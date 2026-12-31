@@ -31,7 +31,8 @@ import { browserLeader, endRunning, restedOn } from "./sharing/running-browsers.
 
 // Chromium's cold-launch attach window; generous for a slow container start.
 const ATTACH_TIMEOUT_MS = 45_000;
-const ATTACH_POLL_MS = 250;
+const ATTACH_POLL_FLOOR_MS = 50;
+const ATTACH_POLL_MAX_MS = 250;
 
 // How long a new tab's id is waited for after the tab itself exists; see browserSessionNewTab.
 const TAB_ID_WAIT_MS = 250;
@@ -118,10 +119,16 @@ const notePage = async (record: BrowserSessionRecord, entry: PageRecord): Promis
         bringForward(record, entry.id);
     }
     entry.url = entry.page.url();
-    await readTitle(entry);
+    const [, nav] = await Promise.all([
+        readTitle(entry),
+        entry.cdp === undefined ? Promise.resolve(undefined) : historyOf(entry.cdp),
+    ]);
+    if (nav !== undefined) {
+        entry.history = nav.history;
+    }
     // Where the window's profile has been, for the address bar's suggestions (history/browsing-feed.ts).
-    noteBrowsing(record.server, entry);
-    entry.history = entry.cdp === undefined ? entry.history : ((await historyOf(entry.cdp)) ?? entry.history);
+    // Reuses the transitionType just read by historyOf so browsing-feed avoids a duplicate Page.getNavigationHistory call.
+    noteBrowsing(record.server, entry, nav?.transitionType);
     // Rate-limited on the bus, not here.
     windowChanged(record);
 };
@@ -161,15 +168,18 @@ const watchPageSession = async (record: BrowserSessionRecord, context: BrowserCo
         }
     });
     entry.page.once("close", () => void session.detach().catch(() => undefined));
-    await session.send("Page.enable").catch(() => undefined);
     // its file chooser and permission asks (permissions/arm-page.ts); a page closing has none left.
     void armPageTools(record, entry.page, entry.id, session, () => windowChanged(record, true)).catch(() => undefined);
-    await watchLoading(session, entry.navigation, () => navigationMoved(record, entry), hear);
-    // Its target id, which the tab helper's sound is keyed by (window-summary.ts): read now, so the tab is listed with its
-    // sound from here on rather than once something else asks for the id.
-    await pageTargetId(entry);
-    // What arrived before this session opened has a history already.
-    entry.history = (await historyOf(session)) ?? entry.history;
+    // Enable Page, read main frame id, target id (for tab helper sound) and navigation history in one parallel batch.
+    const [, , , nav] = await Promise.all([
+        session.send("Page.enable").catch(() => undefined),
+        watchLoading(session, entry.navigation, () => navigationMoved(record, entry), hear),
+        pageTargetId(entry),
+        historyOf(session),
+    ]);
+    if (nav !== undefined) {
+        entry.history = nav.history;
+    }
     windowChanged(record);
 };
 
@@ -276,6 +286,7 @@ const attach = async (record: BrowserSessionRecord, managed: boolean): Promise<B
     const endpoint = `http://127.0.0.1:${record.port}`;
     const deadline = Date.now() + ATTACH_TIMEOUT_MS;
     const { chromium } = await import("playwright");
+    let waitMs = ATTACH_POLL_FLOOR_MS;
     // allow(product-polling): the agent's Chromium is launched by its MCP server, not this daemon, so neither its process nor its profile's DevToolsActivePort is ours to watch; a cold start's bounded wait (45 s), ending with the session.
     while (Date.now() < deadline && record.finishedAt === undefined) {
         try {
@@ -302,7 +313,8 @@ const attach = async (record: BrowserSessionRecord, managed: boolean): Promise<B
             return context;
         } catch {
             // Not listening yet; Chromium is still starting under the tool call that triggered this.
-            await sleep(ATTACH_POLL_MS);
+            await sleep(waitMs);
+            waitMs = Math.min(waitMs * 2, ATTACH_POLL_MAX_MS);
         }
     }
     return undefined;

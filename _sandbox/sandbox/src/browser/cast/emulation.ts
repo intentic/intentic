@@ -25,16 +25,18 @@ export const EmulateMessageSchema = z.object({ type: z.literal("emulate"), devic
 // Dresses one page as the device. A second call replaces the first whole, user agent included: a device without one
 // takes back the browser's own.
 export const putPhoneOn = async (session: CDPSession, device: Device): Promise<void> => {
-    await session.send("Emulation.setDeviceMetricsOverride", {
-        width: device.width,
-        height: device.height,
-        // 0 is no override: the display's own pixel ratio, which is what the picture is taken at.
-        deviceScaleFactor: 0,
-        mobile: device.mobile,
-    });
-    await session.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
-    // An empty user agent is CDP's "no override".
-    await session.send("Emulation.setUserAgentOverride", { userAgent: device.userAgent ?? "" });
+    await Promise.all([
+        session.send("Emulation.setDeviceMetricsOverride", {
+            width: device.width,
+            height: device.height,
+            // 0 is no override: the display's own pixel ratio, which is what the picture is taken at.
+            deviceScaleFactor: 0,
+            mobile: device.mobile,
+        }),
+        session.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 }),
+        // An empty user agent is CDP's "no override".
+        session.send("Emulation.setUserAgentOverride", { userAgent: device.userAgent ?? "" }),
+    ]);
 };
 
 // Undresses it. Explicitly, never by detaching: a page keeps a session's overrides after that session has gone
@@ -42,9 +44,11 @@ export const putPhoneOn = async (session: CDPSession, device: Device): Promise<v
 // the phone also cleared any size Playwright had set on the page (an agent's browser_resize): Playwright is asked to set it
 // again, by way of another size first, since it skips a size it believes is already in force.
 export const takePhoneOff = async (session: CDPSession, page: Page): Promise<void> => {
-    await session.send("Emulation.clearDeviceMetricsOverride");
-    await session.send("Emulation.setTouchEmulationEnabled", { enabled: false });
-    await session.send("Emulation.setUserAgentOverride", { userAgent: "" });
+    await Promise.all([
+        session.send("Emulation.clearDeviceMetricsOverride"),
+        session.send("Emulation.setTouchEmulationEnabled", { enabled: false }),
+        session.send("Emulation.setUserAgentOverride", { userAgent: "" }),
+    ]);
     const viewport = page.viewportSize();
     if (viewport !== null) {
         await page.setViewportSize({ width: viewport.width, height: viewport.height + 1 });

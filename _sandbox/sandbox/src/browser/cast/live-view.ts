@@ -212,8 +212,7 @@ const viewOf = (context: BrowserContext, window: CastWindow, display: string, si
 
     const tokens = handOutTokens(window, mediaKey, (text) => sink.send(text), () => false);
     const watched = whileSeen(window, async () => {
-        await screen.cover();
-        await followFront();
+        await Promise.all([screen.cover(), followFront()]);
     });
 
     const attach = async (page: Page): Promise<void> => {
@@ -318,6 +317,11 @@ export const startLiveView = async (
     if (window === undefined) {
         return NO_CASTD;
     }
-    const firstFront = options.front?.page() ?? (await frontTab(context, options.endpoint)) ?? context.pages().at(-1);
-    return (await window.ready()) ? viewOf(context, window, display.name, sink, options, firstFront, await castdMediaKey()) : CASTD_SILENT;
+    const [front, ready, mediaKey] = await Promise.all([
+        options.front !== undefined ? Promise.resolve(options.front.page()) : frontTab(context, options.endpoint),
+        window.ready(),
+        castdMediaKey(),
+    ]);
+    const firstFront = front ?? context.pages().at(-1);
+    return ready ? viewOf(context, window, display.name, sink, options, firstFront, mediaKey) : CASTD_SILENT;
 };

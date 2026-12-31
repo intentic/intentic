@@ -24,8 +24,8 @@ interface Lock {
     readonly page: Page;
     // What the refusal names, and whether card-number-shaped runs are masked too: a page's own long ids look like them.
     readonly held: Set<Held>;
-    // What was typed, each as typed: masked in every text answer (the number also by its shape, maskCardNumbers).
-    readonly values: Set<string>;
+    // What was typed, each compiled once to its masking RegExp (the number also masked by its shape, maskCardNumbers).
+    readonly patterns: Map<string, RegExp>;
     readonly lift: () => void;
 }
 
@@ -35,10 +35,38 @@ const locks = new Map<string, Lock>();
 const TextBlockSchema = z.looseObject({ type: z.literal("text"), text: z.string() });
 const AnswerSchema = z.looseObject({ content: z.array(z.unknown()) });
 
+// Each digit of a value, each allowed a space or dash after it: a number as a form spaced it. Only for values of four
+// digits or more; a CVC or a month is masked where it stands whole.
+const spacedPattern = (value: string): RegExp | undefined => {
+    if (!/^\d{4,}$/.test(value)) {
+        return undefined;
+    }
+    return new RegExp(`(?<!\\d)${[...value].join("[ -]?")}(?!\\d)`, "g");
+};
+
+const escaped = (value: string): string => value.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+const patternFor = (value: string): RegExp | undefined => {
+    if (value.trim() === "") {
+        return undefined;
+    }
+    return spacedPattern(value) ?? new RegExp(`(?<![\\w])${escaped(value)}(?![\\w])`, "g");
+};
+
+const addPattern = (patterns: Map<string, RegExp>, value: string): void => {
+    if (patterns.has(value)) {
+        return;
+    }
+    const pattern = patternFor(value);
+    if (pattern !== undefined) {
+        patterns.set(value, pattern);
+    }
+};
+
 const lockEntry = (owner: string, page: Page, value: string, kind: Held): void => {
     const standing = locks.get(owner);
     if (standing !== undefined && standing.page === page) {
-        standing.values.add(value);
+        addPattern(standing.patterns, value);
         standing.held.add(kind);
         return;
     }
@@ -53,7 +81,9 @@ const lockEntry = (owner: string, page: Page, value: string, kind: Held): void =
     };
     page.on("domcontentloaded", onDocument);
     page.on("close", onDocument);
-    locks.set(owner, { page, held: new Set([kind]), values: new Set([value]), lift });
+    const patterns = new Map<string, RegExp>();
+    addPattern(patterns, value);
+    locks.set(owner, { page, held: new Set([kind]), patterns, lift });
 };
 
 /** Locks `owner`'s browser on `page`, which a card's detail `value` was just typed into. */
@@ -73,26 +103,6 @@ export const lockedRefusal = (owner: string, tool: string): string | undefined =
         : `${tool} is refused for now: a stored secret too short to be masked everywhere was typed into this browser's page, which may still show it. It is allowed again once the page loads another document (browser_navigate anywhere). browser_snapshot works meanwhile, with the value masked.`;
 };
 
-// Each digit of a value, each allowed a space or dash after it: a number as a form spaced it. Only for values of four
-// digits or more; a CVC or a month is masked where it stands whole.
-const spacedPattern = (value: string): RegExp | undefined => {
-    if (!/^\d{4,}$/.test(value)) {
-        return undefined;
-    }
-    return new RegExp(`(?<!\\d)${[...value].join("[ -]?")}(?!\\d)`, "g");
-};
-
-const escaped = (value: string): string => value.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-// One value masked in text: spaced as a form spaces it, or whole, never inside a longer run of digits or letters.
-const maskValue = (text: string, value: string): string => {
-    const spaced = spacedPattern(value);
-    if (spaced !== undefined) {
-        return text.replace(spaced, "***");
-    }
-    return text.replace(new RegExp(`(?<![\\w])${escaped(value)}(?![\\w])`, "g"), "***");
-};
-
 /** `text` with every value typed into `owner`'s locked page masked, and on a card's page any card-number-shaped run. Pure but for the registry. */
 const maskLockedText = (owner: string, text: string): string => {
     const lock = locks.get(owner);
@@ -100,10 +110,9 @@ const maskLockedText = (owner: string, text: string): string => {
         return text;
     }
     let masked = lock.held.has("card") ? maskCardNumbers(text) : text;
-    for (const value of lock.values) {
-        if (value.trim() !== "") {
-            masked = maskValue(masked, value);
-        }
+    for (const pattern of lock.patterns.values()) {
+        pattern.lastIndex = 0;
+        masked = masked.replace(pattern, "***");
     }
     return masked;
 };

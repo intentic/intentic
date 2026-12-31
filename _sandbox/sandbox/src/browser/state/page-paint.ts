@@ -14,24 +14,39 @@ type Warn = Pick<Logger, "warn">;
 
 // Settles once `page` draws the first content of a document it loads from now on; never for a page that draws nothing or
 // cannot be watched, so the wait is bounded where it is awaited.
-const firstPaint = async (context: BrowserContext, page: Page, logger: Warn): Promise<{ readonly drawn: Promise<void> }> => {
+const firstPaint = async (
+    context: BrowserContext,
+    page: Page,
+    logger: Warn,
+): Promise<{ readonly drawn: Promise<void>; readonly release: () => void }> => {
     const { promise: drawn, resolve } = Promise.withResolvers<void>();
+    let detach = (): void => undefined;
     try {
         const session = await context.newCDPSession(page);
-        const { frameTree } = await session.send("Page.getFrameTree");
-        session.on("Page.lifecycleEvent", ({ name, frameId }) => {
-            if (name === "firstContentfulPaint" && frameId === frameTree.frame.id) {
-                resolve();
+        let detached = false;
+        detach = (): void => {
+            if (!detached) {
+                detached = true;
                 // a page closed as it painted took the session with it.
                 void session.detach().catch(() => undefined);
             }
+        };
+        const [{ frameTree }] = await Promise.all([
+            session.send("Page.getFrameTree"),
+            session.send("Page.enable"),
+            session.send("Page.setLifecycleEventsEnabled", { enabled: true }),
+        ]);
+        const mainFrameId = frameTree.frame.id;
+        session.on("Page.lifecycleEvent", ({ name, frameId }) => {
+            if (name === "firstContentfulPaint" && frameId === mainFrameId) {
+                resolve();
+                detach();
+            }
         });
-        await session.send("Page.enable");
-        await session.send("Page.setLifecycleEventsEnabled", { enabled: true });
     } catch (err) {
         logger.warn({ err }, "browser-profile: the page's first paint is not watched");
     }
-    return { drawn };
+    return { drawn, release: detach };
 };
 
 /**
@@ -46,14 +61,17 @@ export const openingPage = async (
     say: (message: Extract<BrowserViewServerMessage, { type: "opening" | "opened" }>) => void,
     patienceMs = PAINT_PATIENCE_MS,
 ): Promise<(url: string) => Promise<void>> => {
-    const { drawn } = await firstPaint(context, page, logger);
+    const { drawn, release } = await firstPaint(context, page, logger);
     say({ type: "opening" });
     return async (url) => {
         const answered = page.goto(url, { waitUntil: "domcontentloaded" }).then(
             () => undefined,
             (err: unknown) => logger.warn({ err }, "browser-profile initial nav"),
         );
-        void Promise.race([drawn, answered.then(() => within(drawn, patienceMs, undefined))]).then(() => say({ type: "opened" }));
+        void Promise.race([drawn, answered.then(() => within(drawn, patienceMs, undefined))]).then(() => {
+            release();
+            say({ type: "opened" });
+        });
         await answered;
     };
 };

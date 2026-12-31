@@ -61,21 +61,32 @@ const start = async (deps: OwnBrowserDeps): Promise<string | undefined> => {
     } catch {
         throw new Error("the browser is not installed: rebuild the sandbox (Environment card) first");
     }
-    const saved = await readOwnTabs(deps.root);
-    const display = await ensureDisplay(OWN_BROWSER_SERVER);
+    const executablePath = playwright.chromium.executablePath();
+    let displayReady = false;
+    let saved: Awaited<ReturnType<typeof readOwnTabs>>;
     try {
-        // Leaves by the sandbox's own address, so it claims the sandbox's own place: no exit to agree with.
-        const fingerprint = await browserFingerprint(deps.root, OWN_BROWSER_SERVER);
-        const executablePath = playwright.chromium.executablePath();
-        const userDataDir = await launchSessionDir(deps.root, OWN_BROWSER_SERVER);
-        await readyProtectedVideo(deps.root, userDataDir, executablePath, { warn: deps.warn });
+        const [restoredTabs, display, fingerprint, userDataDir, extensions] = await Promise.all([
+            readOwnTabs(deps.root),
+            ensureDisplay(OWN_BROWSER_SERVER).then((started) => {
+                displayReady = true;
+                return started;
+            }),
+            // Leaves by the sandbox's own address, so it claims the sandbox's own place: no exit to agree with.
+            browserFingerprint(deps.root, OWN_BROWSER_SERVER),
+            launchSessionDir(deps.root, OWN_BROWSER_SERVER).then(async (dir) => {
+                await readyProtectedVideo(deps.root, dir, executablePath, { warn: deps.warn });
+                return dir;
+            }),
+            helperFiles(deps),
+        ]);
+        saved = restoredTabs;
         const owned = await launchOwnerBrowser(playwright, {
             executablePath,
             userDataDir,
             display: display.name,
             fingerprint,
             windowArgs: CHROMIUM_WINDOW_ARGS,
-            extensions: await helperFiles(deps),
+            extensions,
             log: deps.info,
         });
         // Patches residual server tells before the first navigation, as on every other window a person sees.
@@ -91,7 +102,9 @@ const start = async (deps: OwnBrowserDeps): Promise<string | undefined> => {
         await armDownloads({ context: owned.context, profile: OWN_BROWSER_SERVER, root: deps.root });
     } catch (err) {
         // Nothing is on the display now; a later open starts a fresh one.
-        releaseDisplay(OWN_BROWSER_SERVER);
+        if (displayReady) {
+            releaseDisplay(OWN_BROWSER_SERVER);
+        }
         throw err;
     }
     return resumeOwnTabs(deps, OWN_BROWSER_SESSION, saved);

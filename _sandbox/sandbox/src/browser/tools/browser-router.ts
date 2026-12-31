@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { errorMessage } from "@intentic/base/errors";
+import { isRecord } from "@intentic/base/escape";
 import type { RpcMessage } from "../../agent/tools/turn-mounts.js";
 import { type Backend, type BrowserBackendSpec, endProcess, forward, type Inflight, type Prepared, rpcError, sendTo, spawnBackend } from "./backend/browser-backend.js";
 import { PROTOCOL_VERSION } from "./backend/browser-schema-cache.js";
@@ -140,6 +141,9 @@ interface Placement {
     readonly note?: string;
 }
 
+const isString = <T>(value: T): value is Extract<T, string> => typeof value === "string";
+const typeofNumber = <T>(value: T): value is Extract<T, number> => typeof value === "number";
+
 // A written file's name moved into the output dir (placeArtifact); every other call, and every call of a router with no
 // output dir, as it came.
 const placeWrittenFile = async (
@@ -147,8 +151,16 @@ const placeWrittenFile = async (
     outputDir: string | undefined,
     taken?: (path: string) => Promise<boolean>,
 ): Promise<Placement> => {
-    const writing = outputDir === undefined ? undefined : WritingCallSchema.safeParse(params);
-    if (outputDir === undefined || writing?.success !== true) {
+    if (outputDir === undefined) {
+        return { params };
+    }
+    const name = params["name"];
+    const args = params["arguments"];
+    if (!isString(name) || !writesFilename(name) || !isRecord(args) || !isString(args["filename"])) {
+        return { params };
+    }
+    const writing = WritingCallSchema.safeParse(params);
+    if (!writing.success) {
         return { params };
     }
     const asked = writing.data.arguments.filename;
@@ -184,15 +196,18 @@ interface BackendCall {
 
 // The call with its arguments less `account`: a WebMCP call as its page tool, any other with its element targets
 // settled (element-targets.ts); or why it goes nowhere, which costs no bring-up.
-const backendCallOf = (listed: readonly McpToolSchema[], call: CallParams, args: CallParams): BackendCall | { readonly refusal: string } => {
+const backendCallOf = (
+    listed: readonly McpToolSchema[],
+    byName: ReadonlyMap<string, McpToolSchema>,
+    call: CallParams,
+    args: CallParams,
+): BackendCall | { readonly refusal: string } => {
     const webmcp = webmcpTargetOf(listed, call, args);
     if (webmcp !== undefined) {
         return "refusal" in webmcp ? webmcp : { asked: { ...call, name: webmcp.backendName, arguments: webmcp.params }, webmcp };
     }
-    const targeted = settleTargets(
-        listed.find((tool) => tool.name === call["name"]),
-        args,
-    );
+    const toolName = call["name"];
+    const targeted = settleTargets(isString(toolName) ? byName.get(toolName) : undefined, args);
     return "refusal" in targeted ? targeted : { asked: { ...call, arguments: targeted.args } };
 };
 
@@ -236,6 +251,18 @@ export const createBrowserRouter = (manifest: RouterManifest, deps: RouterDeps):
     const inflight: Inflight = new Map();
     let clientInitialize: Record<string, unknown> | undefined;
     let closed = false;
+    // Cached once per router after the first successful schema read so every tools/call avoids re-probing runtime paths and scanning the schema list.
+    let cachedSchemas: Promise<{ readonly list: readonly McpToolSchema[]; readonly byName: ReadonlyMap<string, McpToolSchema> }> | undefined;
+    const schemas = () => {
+        cachedSchemas ??= deps
+            .toolSchemas()
+            .then((list) => ({ list, byName: new Map(list.map((tool) => [tool.name, tool] as const)) }))
+            .catch((cause) => {
+                cachedSchemas = undefined;
+                throw cause;
+            });
+        return cachedSchemas;
+    };
     // An app browser_connect attached this server to (apps/app-attach.ts): its backend is one more owner here, under its own key.
     const app = appAttachmentOf(manifest.appAttach === true ? deps.attach : undefined, manifest.conversationId, deps.screenBrowser);
 
@@ -293,7 +320,7 @@ export const createBrowserRouter = (manifest: RouterManifest, deps: RouterDeps):
         }
         const started = (exits.get(owner) ?? Promise.resolve())
             .then(() => app.prepare(owner) ?? deps.prepare(owner, port))
-            .catch((error: unknown) => ({ refusal: `${owner}: that browser could not be started (${errorMessage(error)})` }))
+            .catch((cause) => ({ refusal: `${owner}: that browser could not be started (${errorMessage(cause)})` }))
             .then((prepared) => {
                 if ("refusal" in prepared) {
                     return prepared;
@@ -335,7 +362,8 @@ export const createBrowserRouter = (manifest: RouterManifest, deps: RouterDeps):
     const call = async (message: RpcMessage, signal: AbortSignal | undefined, told: string[]): Promise<RpcMessage> => {
         // `account` is stripped either way: a sole-owner router never declared it, so one passed anyway is noise the
         // real server would reject.
-        const { account, ...rest } = (message.params?.["arguments"] ?? {}) as Record<string, unknown>;
+        const rawArgs = message.params?.["arguments"];
+        const { account, ...rest } = isRecord(rawArgs) ? rawArgs : {};
         const route = callRouteOf(manifest, app, message.params?.["name"], account);
         const attaching = await route.attachment.handle(message, attachRouter, signal);
         if (attaching !== undefined) {
@@ -351,7 +379,8 @@ export const createBrowserRouter = (manifest: RouterManifest, deps: RouterDeps):
         }
         // an unreadable list holds no tool to read a call against, so it goes on as asked and meets
         // whatever broke the list on its way to the backend, which reports it there.
-        const shaped = backendCallOf(await deps.toolSchemas().catch(() => []), message.params ?? {}, rest);
+        const loaded = await schemas().catch(() => ({ list: [] as readonly McpToolSchema[], byName: new Map<string, McpToolSchema>() }));
+        const shaped = backendCallOf(loaded.list, loaded.byName, message.params ?? {}, rest);
         if ("refusal" in shaped) {
             return toolRefusal(message.id, shaped.refusal);
         }
@@ -392,24 +421,26 @@ export const createBrowserRouter = (manifest: RouterManifest, deps: RouterDeps):
 
     const handle = async (message: RpcMessage, signal?: AbortSignal): Promise<RpcMessage | undefined> => {
         switch (message.method) {
-            case "initialize":
+            case "initialize": {
                 clientInitialize = message.params;
+                const version = message.params?.["protocolVersion"];
                 return {
                     jsonrpc: "2.0",
                     id: message.id ?? null,
                     result: {
-                        protocolVersion: (message.params?.["protocolVersion"] as string | undefined) ?? PROTOCOL_VERSION,
+                        protocolVersion: isString(version) ? version : PROTOCOL_VERSION,
                         capabilities: { tools: {} },
                         serverInfo: { name: "intentic-browser", version: "1.0.0" },
                     },
                 };
+            }
             case "ping":
                 return { jsonrpc: "2.0", id: message.id ?? null, result: {} };
             // Answered from the schema cache: the tool list is what a client needs before it can call anything, and
             // paying a browser to learn it is the cost the router exists to avoid.
             case "tools/list":
                 try {
-                    const probed = await deps.toolSchemas();
+                    const { list: probed } = await schemas();
                     const listed = withAnnotateParameter(withSandboxNotes(describeBoundedWait(probed)));
                     const tools = app.tools(listed.some((tool) => tool.name === WEBMCP_CALL_TOOL) ? listed : [...listed, WEBMCP_CALL_SCHEMA]);
                     return {
@@ -426,7 +457,8 @@ export const createBrowserRouter = (manifest: RouterManifest, deps: RouterDeps):
             }
             // A call whose backend is still being prepared has sent nothing to cancel; it lands when the backend does.
             case "notifications/cancelled": {
-                const route = inflight.get(message.params?.["requestId"] as string | number);
+                const requestId = message.params?.["requestId"];
+                const route = isString(requestId) || typeofNumber(requestId) ? inflight.get(requestId) : undefined;
                 if (route !== undefined) {
                     sendTo(route.backend, { ...message, params: { ...message.params, requestId: route.id } });
                 }

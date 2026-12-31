@@ -18,11 +18,15 @@ const STALE_CONFIG_MS = 6 * 3_600_000;
 // (93,000 entries in one sandbox, 2026-12-22), and nothing there goes stale in less than hours.
 const LEFTOVERS_EVERY_MS = 3_600_000;
 
+const DIR_RECHECK_MS = 5 * 60_000;
+
 let configDir: string | undefined;
 let making: Promise<string> | undefined;
+let verifiedAt = 0;
 
 /** This daemon's directory of browser configs, made on first use: importing this module leaves nothing in /tmp. */
 export const browserConfigDir = async (): Promise<string> => {
+    const fresh = making === undefined;
     making ??= mkdtemp(join(tmpdir(), CONFIG_PREFIX));
     try {
         configDir = await making;
@@ -31,8 +35,16 @@ export const browserConfigDir = async (): Promise<string> => {
         making = undefined;
         throw error;
     }
-    // Another daemon's sweep takes a directory nothing was written to for hours.
-    await mkdir(configDir, { recursive: true, mode: 0o700 });
+    const now = Date.now();
+    if (fresh) {
+        verifiedAt = now;
+        return configDir;
+    }
+    // Another daemon's sweep takes a directory nothing was written to for hours; re-verify periodically, not on every read.
+    if (now - verifiedAt >= DIR_RECHECK_MS) {
+        await mkdir(configDir, { recursive: true, mode: 0o700 });
+        verifiedAt = now;
+    }
     return configDir;
 };
 
@@ -73,12 +85,13 @@ const profileLeft = async (dir: string): Promise<boolean> => {
 /** Removes what dead daemons and killed browsers left in `tmp`; `keep` is this daemon's own directory. */
 export const sweepLeftovers = async (now: number, tmp: string = tmpdir(), keep: string | undefined = configDir): Promise<void> => {
     const names = await readdir(tmp);
+    const matching = names.filter((name) => name.startsWith(CONFIG_PREFIX) || name.startsWith(PROFILE_PREFIX));
     await Promise.all(
-        names.map(async (name) => {
+        matching.map(async (name) => {
             const dir = join(tmp, name);
             const left = name.startsWith(CONFIG_PREFIX)
                 ? dir !== keep && (await freshestMs(dir)) <= now - STALE_CONFIG_MS
-                : name.startsWith(PROFILE_PREFIX) && (await profileLeft(dir));
+                : await profileLeft(dir);
             if (left) {
                 await rm(dir, { recursive: true, force: true });
             }

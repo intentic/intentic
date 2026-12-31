@@ -121,6 +121,9 @@ const FileNavigationSchema = z.looseObject({
 
 /** Why a navigation to a file:// URL goes nowhere, said before any browser is started for it; undefined for any other call. */
 export const fileUrlRefusal = (params: RpcMessage["params"]): string | undefined => {
+    if (params?.["name"] !== "browser_navigate") {
+        return undefined;
+    }
     const parsed = FileNavigationSchema.safeParse(params);
     return parsed.success ? `${parsed.data.arguments.url}: ${NAVIGATE_NOTE}` : undefined;
 };

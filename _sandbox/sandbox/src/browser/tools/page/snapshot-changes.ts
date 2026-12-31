@@ -47,15 +47,83 @@ const refParent = (snapshot: ParsedSnapshot, node: SnapNode): SnapNode | undefin
 
 // What a ref'd element shows of itself: its key less focus and its value, and its bare strings, properties and ref-less
 // leaves (a native select's options), which belong to no element of their own.
-const ownText = (snapshot: ParsedSnapshot, node: SnapNode): string[] => [
-    `${keyText(node, { drop: QUIET })}${node.value === undefined ? "" : `: ${node.value}`}`,
-    ...node.children
-        .map((child) => snapshot.nodes[child])
-        .filter((child) => child !== undefined && child.ref === undefined && child.children.length === 0)
-        .map((child) => child?.raw ?? ""),
-];
+const ownText = (snapshot: ParsedSnapshot, node: SnapNode): string[] => {
+    const out = [`${keyText(node, { drop: QUIET })}${node.value === undefined ? "" : `: ${node.value}`}`];
+    for (const childIndex of node.children) {
+        const child = snapshot.nodes[childIndex];
+        if (child !== undefined && child.ref === undefined && child.children.length === 0) {
+            out.push(child.raw);
+        }
+    }
+    return out;
+};
 
-const sameText = (left: readonly string[], right: readonly string[]): boolean => left.length === right.length && left.every((line, index) => line === right[index]);
+const sameQuietAttrs = (left: readonly string[], right: readonly string[]): boolean => {
+    let i = 0;
+    let j = 0;
+    for (;;) {
+        while (i < left.length && left[i] === FOCUS) {
+            i += 1;
+        }
+        while (j < right.length && right[j] === FOCUS) {
+            j += 1;
+        }
+        if (i === left.length || j === right.length) {
+            return i === left.length && j === right.length;
+        }
+        if (left[i] !== right[j]) {
+            return false;
+        }
+        i += 1;
+        j += 1;
+    }
+};
+
+// Equivalent to comparing ownText(before, old) and ownText(after, node) without allocating strings or arrays on the
+// common unchanged path.
+const sameOwnNode = (before: ParsedSnapshot, old: SnapNode, after: ParsedSnapshot, node: SnapNode): boolean => {
+    if (
+        old.raw !== node.raw &&
+        (old.role !== node.role || old.name !== node.name || old.value !== node.value || !sameQuietAttrs(old.attrs, node.attrs))
+    ) {
+        return false;
+    }
+    if (old.children.length === 0 && node.children.length === 0) {
+        return true;
+    }
+    let i = 0;
+    let j = 0;
+    const oldChildren = old.children;
+    const newChildren = node.children;
+    for (;;) {
+        let oldLeaf: SnapNode | undefined;
+        while (i < oldChildren.length) {
+            const childIndex = oldChildren[i];
+            i += 1;
+            const candidate = childIndex === undefined ? undefined : before.nodes[childIndex];
+            if (candidate !== undefined && candidate.ref === undefined && candidate.children.length === 0) {
+                oldLeaf = candidate;
+                break;
+            }
+        }
+        let newLeaf: SnapNode | undefined;
+        while (j < newChildren.length) {
+            const childIndex = newChildren[j];
+            j += 1;
+            const candidate = childIndex === undefined ? undefined : after.nodes[childIndex];
+            if (candidate !== undefined && candidate.ref === undefined && candidate.children.length === 0) {
+                newLeaf = candidate;
+                break;
+            }
+        }
+        if (oldLeaf === undefined || newLeaf === undefined) {
+            return oldLeaf === undefined && newLeaf === undefined;
+        }
+        if (oldLeaf.raw !== newLeaf.raw) {
+            return false;
+        }
+    }
+};
 
 // An element's content, for recognising one re-rendered under a new ref.
 const contentKey = (snapshot: ParsedSnapshot, node: SnapNode): string | undefined =>
@@ -74,17 +142,23 @@ interface RefDiff {
 // A gone element and a new one with the same content are one element its page rendered again: paired, so neither is
 // reported as a change, and the stale ref is named.
 const pairRerendered = (before: ParsedSnapshot, after: ParsedSnapshot, gone: SnapNode[], appeared: SnapNode[]): RefDiff["rerendered"] => {
-    const waiting = new Map<string, SnapNode[]>();
+    const waiting = new Map<string, { readonly nodes: SnapNode[]; head: number }>();
     for (const node of appeared) {
         const key = contentKey(after, node);
         if (key !== undefined) {
-            waiting.set(key, [...(waiting.get(key) ?? []), node]);
+            let bucket = waiting.get(key);
+            if (bucket === undefined) {
+                bucket = { nodes: [], head: 0 };
+                waiting.set(key, bucket);
+            }
+            bucket.nodes.push(node);
         }
     }
     const pairs: RefDiff["rerendered"] = [];
     for (const node of gone) {
         const key = contentKey(before, node);
-        const match = key === undefined ? undefined : waiting.get(key)?.shift();
+        const bucket = key === undefined ? undefined : waiting.get(key);
+        const match = bucket !== undefined && bucket.head < bucket.nodes.length ? bucket.nodes[bucket.head++] : undefined;
         if (match !== undefined) {
             pairs.push({ before: node, after: match });
         }
@@ -94,6 +168,7 @@ const pairRerendered = (before: ParsedSnapshot, after: ParsedSnapshot, gone: Sna
 
 const diffRefs = (before: ParsedSnapshot, after: ParsedSnapshot): RefDiff => {
     const changed: RefDiff["changed"] = [];
+    const appeared: SnapNode[] = [];
     let shared = 0;
     let strangers = 0;
     for (const [ref, node] of after.byRef) {
@@ -101,15 +176,31 @@ const diffRefs = (before: ParsedSnapshot, after: ParsedSnapshot): RefDiff => {
         if (old !== undefined) {
             shared += 1;
             strangers += old.role === node.role ? 0 : 1;
-            if (!sameText(ownText(before, old), ownText(after, node))) {
+            if (!sameOwnNode(before, old, after, node)) {
                 changed.push({ before: old, after: node });
             }
+        } else {
+            appeared.push(node);
         }
     }
-    const appeared = [...after.byRef.values()].filter((node) => node.ref !== undefined && !before.byRef.has(node.ref));
-    const gone = [...before.byRef.values()].filter((node) => node.ref !== undefined && !after.byRef.has(node.ref));
+    const gone: SnapNode[] = [];
+    for (const [ref, node] of before.byRef) {
+        if (!after.byRef.has(ref)) {
+            gone.push(node);
+        }
+    }
+    if (gone.length === 0 || appeared.length === 0) {
+        return { appeared, gone, changed, rerendered: [], shared, strangers };
+    }
     const rerendered = pairRerendered(before, after, gone, appeared);
-    const paired = new Set(rerendered.flatMap((pair) => [pair.before, pair.after]));
+    if (rerendered.length === 0) {
+        return { appeared, gone, changed, rerendered, shared, strangers };
+    }
+    const paired = new Set<SnapNode>();
+    for (const pair of rerendered) {
+        paired.add(pair.before);
+        paired.add(pair.after);
+    }
     return { appeared: appeared.filter((node) => !paired.has(node)), gone: gone.filter((node) => !paired.has(node)), changed, rerendered, shared, strangers };
 };
 
@@ -177,8 +268,10 @@ const describeChange = (before: ParsedSnapshot, after: ParsedSnapshot, pair: Ref
     // A select's options differ only in which is selected: said as the choice, not as two lists of options.
     const wasLeaves = ownText(before, was).slice(1).map((line) => line.replace(SELECTED, ""));
     const nowLeaves = ownText(after, now).slice(1).map((line) => line.replace(SELECTED, ""));
-    const gained = nowLeaves.filter((line) => !wasLeaves.includes(line)).map((line) => shortValue(line, 80));
-    const lost = wasLeaves.filter((line) => !nowLeaves.includes(line)).map((line) => shortValue(line, 80));
+    const wasLeafSet = new Set(wasLeaves);
+    const nowLeafSet = new Set(nowLeaves);
+    const gained = nowLeaves.filter((line) => !wasLeafSet.has(line)).map((line) => shortValue(line, 80));
+    const lost = wasLeaves.filter((line) => !nowLeafSet.has(line)).map((line) => shortValue(line, 80));
     if (gained.length > 0 || lost.length > 0) {
         parts.push(`${gained.length === 0 ? "" : `now ${gained.join(", ")}`}${gained.length > 0 && lost.length > 0 ? " " : ""}${lost.length === 0 ? "" : `(was ${lost.join(", ")})`}`);
     }
@@ -188,13 +281,22 @@ const describeChange = (before: ParsedSnapshot, after: ParsedSnapshot, pair: Ref
             .filter((child) => child?.role === "option" && child.attrs.includes("selected"))
             .map((child) => quoted(child?.name))
             .join(", ");
-    if (chosen(before, was) !== chosen(after, now)) {
-        parts.push(`selected ${chosen(after, now) || "nothing"} (was ${chosen(before, was) || "nothing"})`);
+    const beforeChosen = chosen(before, was);
+    const afterChosen = chosen(after, now);
+    if (beforeChosen !== afterChosen) {
+        parts.push(`selected ${afterChosen || "nothing"} (was ${beforeChosen || "nothing"})`);
     }
     return lineAt(1, `${keyText(now, { drop: QUIET })}: ${parts.join("; ")}`);
 };
 
-const focusOf = (snapshot: ParsedSnapshot): SnapNode | undefined => [...snapshot.byRef.values()].find((node) => node.attrs.includes(FOCUS));
+const focusOf = (snapshot: ParsedSnapshot): SnapNode | undefined => {
+    for (const node of snapshot.byRef.values()) {
+        if (node.attrs.includes(FOCUS)) {
+            return node;
+        }
+    }
+    return undefined;
+};
 
 const headerLines = (facts: ChangeFacts): string[] => {
     const { before, after } = facts;

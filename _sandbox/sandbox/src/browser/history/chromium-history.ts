@@ -1,9 +1,9 @@
 import { copyFile, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { DatabaseSync, type SQLOutputValue } from "node:sqlite";
 import { undefinedIfMissing } from "@intentic/base/errors";
-import { z } from "zod";
+import { siblingModule, workerCalls } from "@intentic/base/worker-calls";
 import type { RecentVisit, SeedPage, SeedTerm } from "./browsing-index.js";
 
 // What Chromium itself recorded in a persistent profile (`<profile>/Default/History`), read once to seed that profile's
@@ -11,8 +11,8 @@ import type { RecentVisit, SeedPage, SeedTerm } from "./browsing-index.js";
 //
 // Never opened in place. Chromium holds the database open while it runs, and keeps it in WAL mode, so its newest writes
 // sit in `History-wal` beside it until a checkpoint: the file and its log are copied to a scratch directory together,
-// the copy is opened (which replays the log into it), and the scratch is removed. Nothing is ever written to the
-// profile.
+// the copy is opened on a worker thread (which replays the log without stalling the daemon's event loop), and the
+// scratch is removed. Nothing is ever written to the profile.
 
 // Chromium's clock: microseconds since 1601-01-01. Divided in SQL, since the raw value is past a double's exact range.
 const EPOCH_DELTA_MS = 11_644_473_600_000;
@@ -41,88 +41,151 @@ export interface ChromiumHistory {
     readonly terms: readonly SeedTerm[];
 }
 
-// Rows as this module's queries name their columns, parsed rather than trusted: the file is Chromium's, of whatever
-// version wrote it, and a row this build cannot read is skipped rather than taken for something it is not.
-const UrlRowSchema = z.object({
-    id: z.number(),
-    url: z.string(),
-    title: z.string().nullable(),
-    visits: z.number(),
-    typed: z.number(),
-    last: z.number(),
-});
-const VisitRowSchema = z.object({ page: z.number(), at: z.number(), transition: z.number() });
-const TermRowSchema = z.object({ term: z.string(), last: z.number() });
+export interface ChromiumHistoryAsk {
+    readonly path: string;
+}
 
-const rowsOf = <T>(schema: z.ZodType<T>, rows: readonly unknown[]): T[] =>
-    rows.flatMap((row) => {
-        const parsed = schema.safeParse(row);
-        return parsed.success ? [parsed.data] : [];
-    });
+type SqliteRow = Record<string, SQLOutputValue>;
 
-// Whether a visit stands for somewhere the person went: not a reload, a frame inside a page, or a hop a redirect
-// passed through on its way.
-const counted = (transition: number): boolean => {
-    const core = transition & 0xff;
-    if (core === RELOAD || core === AUTO_SUBFRAME || core === MANUAL_SUBFRAME) {
-        return false;
-    }
-    const passedThrough = (transition & REDIRECT) === 0 ? false : (transition & CHAIN_END) === 0;
-    return !passedThrough;
-};
+interface RawUrlRow {
+    readonly id: number;
+    readonly url: string;
+    readonly title: string | null;
+    readonly visits: number;
+    readonly typed: number;
+    readonly last: number;
+}
+
+interface RawVisitRow {
+    readonly page: number;
+    readonly at: number;
+    readonly transition: number;
+}
+
+interface RawTermRow {
+    readonly term: string;
+    readonly last: number;
+}
+
+const isUrlRow = (row: SqliteRow): row is SqliteRow & RawUrlRow =>
+    typeof row["id"] === "number" &&
+    typeof row["url"] === "string" &&
+    (row["title"] === null || typeof row["title"] === "string") &&
+    typeof row["visits"] === "number" &&
+    typeof row["typed"] === "number" &&
+    typeof row["last"] === "number";
+
+const isVisitRow = (row: SqliteRow): row is SqliteRow & RawVisitRow =>
+    typeof row["page"] === "number" && typeof row["at"] === "number" && typeof row["transition"] === "number";
+
+const isTermRow = (row: SqliteRow): row is SqliteRow & RawTermRow =>
+    typeof row["term"] === "string" && typeof row["last"] === "number";
 
 const typedCore = (transition: number): boolean => {
     const core = transition & 0xff;
     return core === TYPED || core === GENERATED || core === KEYWORD || core === KEYWORD_GENERATED;
 };
 
-const readCopy = (path: string): ChromiumHistory => {
+/** Reads a copied Chromium History SQLite database; runs on a worker thread (chromium-history-worker.ts). */
+export const readChromiumHistoryCopy = (path: string): ChromiumHistory => {
     const db = new DatabaseSync(path);
     try {
-        const urls = rowsOf(
-            UrlRowSchema,
-            db
-                .prepare(
-                    `SELECT id, url, title, visit_count AS visits, typed_count AS typed, last_visit_time ${MS} AS last
-                     FROM urls WHERE hidden = 0 ORDER BY last_visit_time DESC LIMIT ?`,
-                )
-                .all(PAGE_LIMIT),
-        );
-        const visits = rowsOf(
-            VisitRowSchema,
-            db.prepare(`SELECT url AS page, visit_time ${MS} AS at, transition FROM visits ORDER BY visit_time DESC LIMIT ?`).all(VISIT_LIMIT),
-        );
-        const recent = new Map<number, RecentVisit[]>();
-        for (const visit of visits) {
-            const list = recent.get(visit.page) ?? [];
-            if (list.length < RECENT_PER_PAGE && counted(visit.transition)) {
-                list.push(typedCore(visit.transition) ? { at: visit.at, typed: true } : { at: visit.at });
-                recent.set(visit.page, list);
-            }
+        const rawUrls = db
+            .prepare(
+                `SELECT id, url, title, visit_count AS visits, typed_count AS typed, last_visit_time ${MS} AS last
+                 FROM urls WHERE hidden = 0 ORDER BY last_visit_time DESC LIMIT ?`,
+            )
+            .all(PAGE_LIMIT);
+        interface UrlRow {
+            readonly id: number;
+            readonly url: string;
+            readonly title: string | undefined;
+            readonly visits: number;
+            readonly typed: number;
+            readonly last: number;
         }
-        const pages = urls.map(
-            (row): SeedPage => ({
+        const urls: UrlRow[] = [];
+        const urlIds = new Set<number>();
+        for (const row of rawUrls) {
+            if (!isUrlRow(row)) {
+                continue;
+            }
+            urlIds.add(row.id);
+            urls.push({
+                id: row.id,
                 url: row.url,
                 title: row.title === null || row.title === "" ? undefined : row.title,
                 visits: row.visits,
                 typed: row.typed,
                 last: Math.max(0, row.last),
-                recent: recent.get(row.id) ?? [],
-            }),
-        );
-        const terms = rowsOf(
-            TermRowSchema,
-            db
-                .prepare(
-                    `SELECT k.term AS term, MAX(u.last_visit_time) ${MS} AS last
-                     FROM keyword_search_terms k JOIN urls u ON u.id = k.url_id
-                     GROUP BY k.term ORDER BY last DESC LIMIT ?`,
-                )
-                .all(TERM_LIMIT),
-        );
-        return { pages, terms: terms.map((row) => ({ term: row.term, last: Math.max(0, row.last) })) };
+            });
+        }
+
+        // Filter reloads, subframes and pass-through redirect hops inside SQLite before crossing N-API.
+        const rawVisits = db
+            .prepare(
+                `WITH latest AS (
+                     SELECT url AS page, visit_time ${MS} AS at, transition
+                     FROM visits
+                     ORDER BY visit_time DESC
+                     LIMIT ?
+                 )
+                 SELECT page, at, transition
+                 FROM latest
+                 WHERE (transition & 255) NOT IN (${AUTO_SUBFRAME}, ${MANUAL_SUBFRAME}, ${RELOAD})
+                   AND ((transition & ${REDIRECT}) = 0 OR (transition & ${CHAIN_END}) != 0)`,
+            )
+            .all(VISIT_LIMIT);
+        const recent = new Map<number, RecentVisit[]>();
+        for (const row of rawVisits) {
+            if (!isVisitRow(row) || !urlIds.has(row.page)) {
+                continue;
+            }
+            let list = recent.get(row.page);
+            if (list === undefined) {
+                list = [];
+                recent.set(row.page, list);
+            }
+            if (list.length < RECENT_PER_PAGE) {
+                list.push(typedCore(row.transition) ? { at: row.at, typed: true } : { at: row.at });
+            }
+        }
+
+        const pages: SeedPage[] = urls.map((row) => ({
+            url: row.url,
+            title: row.title,
+            visits: row.visits,
+            typed: row.typed,
+            last: row.last,
+            recent: recent.get(row.id) ?? [],
+        }));
+
+        const rawTerms = db
+            .prepare(
+                `SELECT k.term AS term, MAX(u.last_visit_time) ${MS} AS last
+                 FROM keyword_search_terms k JOIN urls u ON u.id = k.url_id
+                 GROUP BY k.term ORDER BY last DESC LIMIT ?`,
+            )
+            .all(TERM_LIMIT);
+        const terms: SeedTerm[] = [];
+        for (const row of rawTerms) {
+            if (isTermRow(row)) {
+                terms.push({ term: row.term, last: Math.max(0, row.last) });
+            }
+        }
+        return { pages, terms };
     } finally {
         db.close();
+    }
+};
+
+// One-time seed runs off the daemon's event loop, then terminates its worker so no idle thread memory stays behind.
+const readCopyOffLoop = async (path: string): Promise<ChromiumHistory> => {
+    const worker = workerCalls<ChromiumHistoryAsk>(siblingModule(import.meta, "chromium-history-worker"), undefined);
+    try {
+        return await worker.call<ChromiumHistory>({ path });
+    } finally {
+        await worker.close();
     }
 };
 
@@ -142,10 +205,8 @@ export const readChromiumHistory = async (profileDir: string, scratch: string = 
             return undefined;
         }
         // The log and its rollback twin travel with the file, or the copy is missing whatever Chromium wrote last.
-        for (const suffix of ["-wal", "-journal"]) {
-            await copyFile(`${source}${suffix}`, `${copy}${suffix}`).catch(undefinedIfMissing);
-        }
-        return readCopy(copy);
+        await Promise.all(["-wal", "-journal"].map((suffix) => copyFile(`${source}${suffix}`, `${copy}${suffix}`).catch(undefinedIfMissing)));
+        return await readCopyOffLoop(copy);
     } finally {
         await rm(dir, { recursive: true, force: true });
     }

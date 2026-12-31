@@ -41,19 +41,18 @@ const XVFB_HEADER_BYTES = 160 + 256 * 12;
 // Xvfb's own: private, and open to every user.
 const XVFB_MODE = 0o777;
 
+const isScreenCandidate = ({ key, mode, bytes, creator, attached }: Segment): boolean =>
+    key === 0 &&
+    mode === XVFB_MODE &&
+    bytes > XVFB_HEADER_BYTES &&
+    (bytes - XVFB_HEADER_BYTES) % 4 === 0 &&
+    attached === 0 &&
+    creator > 0;
+
 /** The segments that are screens of X servers no longer running: Xvfb's in every way it can be told by, with no process
  *  attached and the one that made it gone. A server between making its segment and attaching it is alive, so is not here. */
 export const screensLeft = (segments: readonly Segment[], alive: ReadonlySet<number>): Segment[] =>
-    segments.filter(
-        ({ key, mode, bytes, creator, attached }) =>
-            key === 0 &&
-            mode === XVFB_MODE &&
-            bytes > XVFB_HEADER_BYTES &&
-            (bytes - XVFB_HEADER_BYTES) % 4 === 0 &&
-            attached === 0 &&
-            creator > 0 &&
-            !alive.has(creator),
-    );
+    segments.filter((segment) => isScreenCandidate(segment) && !alive.has(segment.creator));
 
 // a kernel without System V shared memory has no table, and no segment to free.
 export const segmentsNow = (): Promise<Segment[]> => readFile(SEGMENTS, "utf8").then(segmentsIn, () => []);
@@ -72,8 +71,11 @@ export const freeWithServer = async (pid: number): Promise<void> => remove((awai
 
 /** Frees the screens of servers that ended before theirs was marked: an older daemon's, one killed as it started. */
 export const freeScreensLeft = async (): Promise<void> => {
-    const segments = await segmentsNow();
-    const creators = [...new Set(segments.map(({ creator }) => creator))];
+    const candidates = (await segmentsNow()).filter(isScreenCandidate);
+    if (candidates.length === 0) {
+        return;
+    }
+    const creators = [...new Set(candidates.map(({ creator }) => creator))];
     const alive = await Promise.all(creators.map(running));
-    await remove(screensLeft(segments, new Set(creators.filter((_, index) => alive[index]))));
+    await remove(screensLeft(candidates, new Set(creators.filter((_, index) => alive[index]))));
 };

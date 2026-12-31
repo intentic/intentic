@@ -48,6 +48,17 @@ const publishSeed = async (path: string, seed: string): Promise<boolean> => {
 
 const mintSeed = async (root: string): Promise<string> => {
     const path = seedPath(root);
+    // Common case: seed already exists on disk; read directly without staging/linking/unlinking a temp file.
+    try {
+        const existing = (await readFile(path, "utf8")).trim();
+        if (SEED_SHAPE.test(existing)) {
+            return existing;
+        }
+    } catch (error) {
+        if (errnoCode(error) !== "ENOENT") {
+            throw error;
+        }
+    }
     await mkdir(dirname(path), { recursive: true });
     const minted = randomBytes(32).toString("hex");
     if (await publishSeed(path, minted)) {
@@ -170,8 +181,7 @@ export interface FingerprintPlace {
 // Device for one profile owner, or for the person's own window. Not for `web`, the credential-free browser: it has no
 // identity to disguise and reports the SwiftShader it really renders on (browser-tools.ts isolatedBrowserSpec).
 export const browserFingerprint = async (root: string, owner: string, place?: FingerprintPlace | undefined): Promise<BrowserFingerprint> => {
-    const seed = await sandboxSeed(root);
-    const device = await browserDevice(root, owner);
+    const [seed, device] = await Promise.all([sandboxSeed(root), browserDevice(root, owner)]);
     const gpu = pick(GPUS, device.gpu);
     const machine = pick(MACHINES, device.machine);
     // Drawn against a constant owner: the address's clock, shared by every profile leaving by it (`place` excepted).

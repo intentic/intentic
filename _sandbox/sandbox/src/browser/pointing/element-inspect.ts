@@ -146,6 +146,8 @@ const boundsOf = async (session: CDPSession, backendNodeId: number, facts: Facts
     return rounded((model === undefined ? undefined : quadRect(model.model.border)) ?? facts.rect);
 };
 
+const OptionalString = z.string().optional().catch(undefined);
+
 // Chromium's role and accessible name for the node, as a screen reader is told them; nothing for a node the tree
 // leaves out (a bare div).
 const accessibleOf = async (session: CDPSession, backendNodeId: number): Promise<{ readonly role: string | undefined; readonly name: string | undefined }> => {
@@ -155,8 +157,7 @@ const accessibleOf = async (session: CDPSession, backendNodeId: number): Promise
     if (node === undefined || node.ignored) {
         return { role: undefined, name: undefined };
     }
-    const value = z.string().optional().catch(undefined);
-    return { role: value.parse(node.role?.value), name: foldText(value.parse(node.name?.value)) };
+    return { role: OptionalString.parse(node.role?.value), name: foldText(OptionalString.parse(node.name?.value)) };
 };
 
 // The address of the frame a node is in, when that is not the page itself.

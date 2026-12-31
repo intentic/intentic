@@ -15,7 +15,10 @@ import { type ScreenBrowserSites, screenBrowserSites } from "./screen-browser-si
 
 export const createScreenBrowserRoutes = (sites: () => ScreenBrowserSites, opened: () => Promise<boolean>) => {
     const i = implement(systemContract).$context<OrpcContext>();
-    const answer = async (access: Promise<ScreenBrowserAccess>) => ({ ...(await access), opened: await opened() });
+    const answer = async (access: Promise<ScreenBrowserAccess>) => {
+        const [resolved, isOpened] = await Promise.all([access, opened()]);
+        return { ...resolved, opened: isOpened };
+    };
     return {
         screenBrowserAccess: i.screenBrowserAccess.handler(() => answer(sites().get())),
         setScreenBrowserAccess: i.setScreenBrowserAccess.handler(({ input }) => answer(sites().set(input))),

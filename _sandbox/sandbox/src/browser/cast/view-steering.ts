@@ -53,26 +53,32 @@ export const openTab = async (context: BrowserContext, url: string | undefined):
     return page;
 };
 
+const frameSelection = (frame: ReturnType<Page["frames"]>[number]): Promise<string> =>
+    frame
+        .evaluate(() => {
+            const active = document.activeElement;
+            if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) {
+                const { selectionStart: start, selectionEnd: end } = active;
+                if (typeof start === "number" && typeof end === "number" && start !== end) {
+                    return active.value.slice(start, end);
+                }
+            }
+            return window.getSelection()?.toString() ?? "";
+        })
+        // a frame that detached mid-read has nothing selected; the next is asked.
+        .catch(() => "");
+
 // Selection may be in the focused input/textarea (invisible to window.getSelection()) or inside any frame, including an
 // embedded sign-in iframe; first non-empty answer wins, a detached frame is skipped.
 export const readSelection = async (page: Page): Promise<string> => {
-    for (const frame of page.frames()) {
-        const selected = await frame
-            .evaluate(() => {
-                const active = document.activeElement;
-                if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) {
-                    const { selectionStart: start, selectionEnd: end } = active;
-                    if (typeof start === "number" && typeof end === "number" && start !== end) {
-                        return active.value.slice(start, end);
-                    }
-                }
-                return window.getSelection()?.toString() ?? "";
-            })
-            // a frame that detached mid-read has nothing selected; the next is asked.
-            .catch(() => "");
-        if (selected !== "") {
-            return selected;
-        }
+    const [main, ...rest] = page.frames();
+    if (main === undefined) {
+        return "";
     }
-    return "";
+    const primary = await frameSelection(main);
+    if (primary !== "" || rest.length === 0) {
+        return primary;
+    }
+    const others = await Promise.all(rest.map(frameSelection));
+    return others.find((selected) => selected !== "") ?? "";
 };

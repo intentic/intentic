@@ -44,9 +44,7 @@ export const launchSessionDir = async (root: string, owner: string): Promise<str
     const target = await readlink(join(dir, "SingletonLock")).catch(undefinedIfMissing);
     const host = target === undefined ? undefined : singletonHost(target);
     if (host !== undefined && host !== hostname()) {
-        for (const name of SINGLETON_LINKS) {
-            await rm(join(dir, name), { force: true });
-        }
+        await Promise.all(SINGLETON_LINKS.map((name) => rm(join(dir, name), { force: true })));
     }
     return dir;
 };
@@ -95,25 +93,25 @@ export const markConnected = async (root: string, id: string): Promise<void> => 
 // Tears down a profile owner's whole session: profile, passkeys, and its own marker.
 // For an identity this removes the shared browser; sibling accounts' markers clear via their own removal.
 export const clearSession = async (root: string, id: string): Promise<void> => {
-    await rm(sessionDir(root, id), { recursive: true, force: true });
-    await rm(markerPath(root, id), { force: true });
-    await rm(passkeyPath(root, id), { force: true });
-    await rm(devicePath(root, id), { force: true });
-    for (const suffix of await setAsidePasskeySuffixes(root, id)) {
-        await rm(`${passkeyPath(root, id)}${suffix}`, { force: true });
-    }
+    const suffixes = await setAsidePasskeySuffixes(root, id);
+    await Promise.all([
+        rm(sessionDir(root, id), { recursive: true, force: true }),
+        rm(markerPath(root, id), { force: true }),
+        rm(passkeyPath(root, id), { force: true }),
+        rm(devicePath(root, id), { force: true }),
+        ...suffixes.map((suffix) => rm(`${passkeyPath(root, id)}${suffix}`, { force: true })),
+    ]);
     publishRuntimeChange("capabilities");
 };
 
 // Renames a profile owner's whole session (dir, marker, passkeys, device) rather than removing it, carrying every cookie to the
 // new name. A part that isn't there is skipped; one that won't move throws, or the rename would strand the login.
 export const moveSession = async (root: string, from: string, to: string): Promise<void> => {
-    for (const path of [sessionDir, markerPath, passkeyPath, devicePath]) {
-        await rename(path(root, from), path(root, to)).catch(undefinedIfMissing);
-    }
-    for (const suffix of await setAsidePasskeySuffixes(root, from)) {
-        await rename(`${passkeyPath(root, from)}${suffix}`, `${passkeyPath(root, to)}${suffix}`);
-    }
+    const suffixes = await setAsidePasskeySuffixes(root, from);
+    await Promise.all([
+        ...[sessionDir, markerPath, passkeyPath, devicePath].map((path) => rename(path(root, from), path(root, to)).catch(undefinedIfMissing)),
+        ...suffixes.map((suffix) => rename(`${passkeyPath(root, from)}${suffix}`, `${passkeyPath(root, to)}${suffix}`)),
+    ]);
     publishRuntimeChange("capabilities");
 };
 

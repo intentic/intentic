@@ -3,6 +3,7 @@ import { implement, ORPCError } from "@orpc/server";
 import type { OrpcContext } from "../../app-env.js";
 import type { Services } from "../../composition.js";
 import { browserWindowRecord } from "../sessions/browser-sessions.js";
+import { pageTargetId } from "../state/page-favicon.js";
 import { defineRawRoutes } from "../../http/raw-route-server.js";
 import { DEVTOOLS_PATH, devtoolsBinding, devtoolsFrontendRoute, devtoolsSocketRoute } from "./devtools-proxy.js";
 
@@ -31,14 +32,14 @@ export const createDevtoolsRoutes = (services: Pick<Services, "mediaTickets">) =
     const i = implement(browserContract).$context<OrpcContext>();
     return {
         devtools: i.devtools.handler(async ({ input, context }) => {
-            const { session } = pageOf(input.name, input.pageId);
+            const { entry, session } = pageOf(input.name, input.pageId);
             if (devtoolsPortOf(input.name) === undefined) {
                 throw new ORPCError("PRECONDITION_FAILED", { message: "This browser has no DevTools to open." });
             }
-            const { targetInfo } = await session.send("Target.getTargetInfo");
-            const { ticket, expiresAt } = services.mediaTickets.mint(devtoolsBinding(input.name, targetInfo.targetId), DEVTOOLS_TICKET_MS, context.identity?.email);
+            const targetId = (await pageTargetId(entry)) ?? (await session.send("Target.getTargetInfo")).targetInfo.targetId;
+            const { ticket, expiresAt } = services.mediaTickets.mint(devtoolsBinding(input.name, targetId), DEVTOOLS_TICKET_MS, context.identity?.email);
             const base = `${DEVTOOLS_PATH}${ticket}`;
-            return { path: `${base}/inspector.html`, socket: `${base}/ws/page/${targetInfo.targetId}`, expiresAt };
+            return { path: `${base}/inspector.html`, socket: `${base}/ws/page/${targetId}`, expiresAt };
         }),
         // A new tab of the same window, beside the page, the way view-source: opens from a browser's own menu.
         viewSource: i.viewSource.handler(async ({ input }) => {

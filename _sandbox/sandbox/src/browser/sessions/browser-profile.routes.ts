@@ -232,18 +232,19 @@ const createBrowserProfileRoute = (services: Services) =>
             }
             try {
                 // Headed, not headless: anti-bot WAFs block it, and the display is the owner's picture, so it's
-                // exclusive.
-                const display = await ensureDisplay(profile);
-                // Same seed as the agent's browser fingerprint: a device change mid-session triggers a logout or
-                // captcha.
-                const fingerprint = await browserFingerprint(services.workspace.root, profile, boundExit?.place);
-                // Started plainly and attached afterwards (owner-browser.ts): a Playwright-launched window is
-                // refused by sign-in risk checks that the same browser, started this way, passes.
+                // exclusive. Same seed as the agent's browser fingerprint: a device change mid-session triggers a
+                // logout or captcha. Started plainly and attached afterwards (owner-browser.ts).
                 const executablePath = playwright.chromium.executablePath();
-                const userDataDir = await launchSessionDir(services.workspace.root, profile);
-                await readyProtectedVideo(services.workspace.root, userDataDir, executablePath, {
-                    warn: (fields, message) => services.logger.warn(fields, message),
-                });
+                const [display, fingerprint, userDataDir] = await Promise.all([
+                    ensureDisplay(profile),
+                    browserFingerprint(services.workspace.root, profile, boundExit?.place),
+                    launchSessionDir(services.workspace.root, profile).then(async (dir) => {
+                        await readyProtectedVideo(services.workspace.root, dir, executablePath, {
+                            warn: (fields, message) => services.logger.warn(fields, message),
+                        });
+                        return dir;
+                    }),
+                ]);
                 owned = await launchOwnerBrowser(playwright, {
                     executablePath,
                     userDataDir,

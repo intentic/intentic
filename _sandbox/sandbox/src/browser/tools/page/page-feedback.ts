@@ -18,8 +18,8 @@ import {
     withTextBlock,
 } from "./page-answers.js";
 import { changeLines, type PageState } from "./snapshot-changes.js";
-import { parseSnapshot } from "./snapshot-tree.js";
-import { snapshotView, type SnapshotAsk } from "./snapshot-views.js";
+import { type ParsedSnapshot, parseSnapshot } from "./snapshot-tree.js";
+import { FULL_BUDGET, snapshotView, type SnapshotAsk, withSnapshotFile } from "./snapshot-views.js";
 
 // What the router reads off the page around a call, kept out of browser-router.ts: a browser_snapshot cut to what was
 // asked (snapshot-views.ts), an action answered with what it changed (snapshot-changes.ts), and a pointer action on a
@@ -90,7 +90,7 @@ const createPageMemory = () => {
     const owners = new Map<string, OwnerPages>();
     return {
         // The tab's new state remembered, answering what it was and what changed in the tab list.
-        remember: (owner: string, header: PageHeader, yaml: string): Remembered => {
+        remember: (owner: string, header: PageHeader, yaml: string, parsed?: ParsedSnapshot): Remembered => {
             const pages = owners.get(owner) ?? { tabs: 1, current: 0, byTab: new Map<number, PageState>() };
             owners.set(owner, pages);
             const tabNote = tabNoteOf(pages, header);
@@ -101,7 +101,7 @@ const createPageMemory = () => {
             }
             pages.current = header.current;
             const before = pages.byTab.get(header.current);
-            const after: PageState = { url: header.url, title: header.title, snapshot: parseSnapshot(yaml) };
+            const after: PageState = { url: header.url, title: header.title, snapshot: parsed ?? parseSnapshot(yaml) };
             pages.byTab.set(header.current, after);
             return { before, after, tabNote };
         },
@@ -144,18 +144,26 @@ const snapshotCall = async (feedback: Feedback, owner: string, params: CallParam
         return answer;
     }
     const header = pageHeaderOf(text);
-    // Only the whole page is what the next action is compared with, never a subtree or a shallow cut.
-    if (header !== undefined && rest.target === undefined && rest.depth === undefined) {
-        feedback.memory.remember(owner, header, yaml);
-    }
     const ask: SnapshotAsk = { mode, query, maxChars };
-    const view = snapshotView(yaml, ask);
+    const remembers = header !== undefined && rest.target === undefined && rest.depth === undefined;
+    const needsParse =
+        remembers ||
+        ask.query !== undefined ||
+        ask.maxChars !== undefined ||
+        ask.mode === "interactive" ||
+        (ask.mode === undefined && yaml.length > FULL_BUDGET);
+    const snapshot = needsParse ? parseSnapshot(yaml) : undefined;
+    // Only the whole page is what the next action is compared with, never a subtree or a shallow cut.
+    if (remembers && snapshot !== undefined) {
+        feedback.memory.remember(owner, header, yaml, snapshot);
+    }
+    const view = snapshotView(yaml, ask, undefined, snapshot);
     if (view.note === undefined) {
         return view.yaml === yaml ? answer : withText(answer, withInlineYaml(text, view.yaml, undefined));
     }
     const saved = await saveSnapshot(feedback.outputDir, yaml);
-    const told = saved === undefined ? view : snapshotView(yaml, ask, saved);
-    return withText(answer, withInlineYaml(text, told.yaml, told.note));
+    const note = saved === undefined ? view.note : withSnapshotFile(view.note, saved);
+    return withText(answer, withInlineYaml(text, view.yaml, note));
 };
 
 interface AfterAction {
@@ -189,7 +197,7 @@ const withChanges = async (feedback: Feedback, owner: string, answer: RpcMessage
         return answer;
     }
     const { before, after, tabNote } = feedback.memory.remember(owner, header, read.yaml);
-    return withTextBlock(withoutBackendChanges(answer), ["### Changes", ...changeLines({ before, after, tabNote, fullFile: read.file })].join("\n"));
+    return withTextBlock(withoutBackendChanges(answer, text), ["### Changes", ...changeLines({ before, after, tabNote, fullFile: read.file })].join("\n"));
 };
 
 // Another call that left a snapshot (a tab opened or picked, a text waited for): remembered, so the next action is

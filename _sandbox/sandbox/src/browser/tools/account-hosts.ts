@@ -31,16 +31,22 @@ export const accountSitesOf = async (
     granted: readonly Capability[],
     signInUrls: (capability: Capability) => Promise<readonly string[]>,
 ): Promise<Record<string, string[]>> => {
+    const browserCaps = granted.filter((entry) => entry.kind === "browser");
+    const resolved = await Promise.all(
+        browserCaps.map(async (capability) => {
+            // Started inside the chain, so a lookup that throws before it returns is caught the same way.
+            const urls = await Promise.resolve(capability)
+                .then(signInUrls)
+                // a card whose extension is gone names no site, and a host it cannot name steers nothing.
+                .catch(() => []);
+            const hosts = [...new Set(urls.map(bareHost).filter((host): host is string => host !== undefined))];
+            return [capability.id, hosts] as const;
+        }),
+    );
     const sites = new Map<string, string[]>();
-    for (const capability of granted.filter((entry) => entry.kind === "browser")) {
-        // Started inside the chain, so a lookup that throws before it returns is caught the same way.
-        const urls = await Promise.resolve(capability)
-            .then(signInUrls)
-            // a card whose extension is gone names no site, and a host it cannot name steers nothing.
-            .catch(() => []);
-        const hosts = [...new Set(urls.map(bareHost).filter((host): host is string => host !== undefined))];
+    for (const [id, hosts] of resolved) {
         if (hosts.length > 0) {
-            sites.set(capability.id, hosts);
+            sites.set(id, hosts);
         }
     }
     return Object.fromEntries(sites);
@@ -96,9 +102,12 @@ const ContentAnswerSchema = z.looseObject({ content: z.array(z.unknown()) });
 // A navigation's answer with a first paragraph naming the signed-in door, when it went to a site an account covers;
 // anything else as it came.
 export const withSignedInDoor = (hosts: Readonly<Record<string, string>> | undefined, params: RpcMessage["params"], answer: RpcMessage): RpcMessage => {
-    const navigation = hosts === undefined ? undefined : NavigationSchema.safeParse(params);
+    if (hosts === undefined || params?.["name"] !== NAVIGATE_VERB) {
+        return answer;
+    }
+    const navigation = NavigationSchema.safeParse(params);
     const result = ContentAnswerSchema.safeParse(answer.result);
-    if (hosts === undefined || navigation?.success !== true || !result.success) {
+    if (!navigation.success || !result.success) {
         return answer;
     }
     const covered = accountCovering(hosts, navigation.data.arguments.url);

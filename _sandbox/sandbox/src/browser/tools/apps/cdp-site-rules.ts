@@ -1,5 +1,6 @@
+import { isRecord } from "@intentic/base/escape";
 import { siteCovers } from "@intentic/sandbox-contract/schemas/screen-browser";
-import { z } from "zod";
+import type { z } from "zod";
 
 // What the site-filtering DevTools proxy (site-filter-proxy.ts) lets through to the owner's own browser, as pure
 // decisions: what a URL is to the owner's allowlist, and what one DevTools command may do. The proxy keeps the state
@@ -9,13 +10,6 @@ import { z } from "zod";
 export type Json = z.infer<ReturnType<typeof z.json>>;
 /** A command's parameters, or an answer's result. */
 export type JsonFields = Readonly<Record<string, Json>>;
-
-// Each node of a parsed message, told apart without walking what is under it again: the message was parsed whole at
-// the socket.
-const Node = z.custom<Json>();
-const ListSchema = z.array(Node);
-const FieldsSchema = z.record(z.string(), Node);
-const TextSchema = z.string();
 
 /** The owner's choice as the proxy reads it at every decision. */
 export interface SitePolicy {
@@ -109,45 +103,56 @@ const KEPT_AS_IS = new Set(["Browser.setDownloadBehavior", "Page.setDownloadBeha
 const URL_KEYS = new Set(["url", "urls", "origin", "securityOrigin", "storageKey", "scopeURL", "ownerOrigin", "topLevelSite", "topLevelOrigin"]);
 const SCAN_DEPTH = 3;
 
-// The strings one parameter holds: itself, or each string of a list.
-const textsOf = (value: Json): readonly string[] => {
-    const list = ListSchema.safeParse(value);
-    return (list.success ? list.data : [value]).flatMap((entry) => {
-        const text = TextSchema.safeParse(entry);
-        return text.success ? [text.data] : [];
-    });
-};
+const isString = (value: Json | undefined): value is string => typeof value === "string";
+const isContainer = (value: Json | undefined): value is JsonFields | Json[] => isRecord(value) || Array.isArray(value);
 
-// The URL a cookie's `domain` stands for, its leading dot (Chromium's "and subdomains") dropped.
-const domainUrl = (value: Json): readonly string[] => {
-    const text = TextSchema.safeParse(value);
-    return text.success && text.data !== "" ? [`https://${text.data.replace(/^\./, "")}/`] : [];
-};
-
-const namedUrls = (value: Json, cookieDomains: boolean, depth: number): readonly string[] => {
-    if (depth > SCAN_DEPTH) {
-        return [];
+const collectUrlField = (entry: Json | undefined, out: string[]): void => {
+    if (isString(entry)) {
+        out.push(entry);
+        return;
     }
-    const list = ListSchema.safeParse(value);
-    if (list.success) {
-        return list.data.flatMap((entry) => namedUrls(entry, cookieDomains, depth + 1));
+    if (!Array.isArray(entry)) {
+        return;
     }
-    const fields = FieldsSchema.safeParse(value);
-    if (!fields.success) {
-        return [];
-    }
-    return Object.entries(fields.data).flatMap(([key, entry]) => {
-        if (URL_KEYS.has(key)) {
-            return textsOf(entry);
+    for (const item of entry) {
+        if (isString(item)) {
+            out.push(item);
         }
-        return cookieDomains && key === "domain" ? domainUrl(entry) : namedUrls(entry, cookieDomains, depth + 1);
-    });
+    }
+};
+
+// Collects every site-naming string from a command's params in place without cloning objects through Zod.
+const collectNamedUrls = (value: Json, cookieDomains: boolean, depth: number, out: string[]): void => {
+    if (depth > SCAN_DEPTH || !isContainer(value)) {
+        return;
+    }
+    if (Array.isArray(value)) {
+        for (const entry of value) {
+            if (isContainer(entry)) {
+                collectNamedUrls(entry, cookieDomains, depth + 1, out);
+            }
+        }
+        return;
+    }
+    for (const [key, entry] of Object.entries(value)) {
+        if (URL_KEYS.has(key)) {
+            collectUrlField(entry, out);
+        } else if (cookieDomains && key === "domain") {
+            if (isString(entry) && entry !== "") {
+                out.push(`https://${entry.startsWith(".") ? entry.slice(1) : entry}/`);
+            }
+        } else if (isContainer(entry)) {
+            collectNamedUrls(entry, cookieDomains, depth + 1, out);
+        }
+    }
 };
 
 /** The first site a command's parameters name that the allowlist refuses. A string that is not a URL at all (a
  * blocking pattern such as `*.ads.example`) names no site. */
 export const refusedUrlIn = (method: string, params: JsonFields, sites: readonly string[]): string | undefined => {
-    for (const text of namedUrls(params, method.startsWith("Network.") || method.startsWith("Storage."), 0)) {
+    const urls: string[] = [];
+    collectNamedUrls(params, method.startsWith("Network.") || method.startsWith("Storage."), 0, urls);
+    for (const text of urls) {
         if (text !== "" && !BLANK.test(text) && URL.parse(text) === null) {
             continue;
         }

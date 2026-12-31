@@ -98,15 +98,18 @@ const override = async (state: WindowPermissions, origin: string, permission: Br
 
 // Every standing decision of the profile, set on the browser that just started: overrides do not outlive a session.
 const applyStored = async (state: WindowPermissions): Promise<void> => {
-    for (const [origin, site] of Object.entries(await state.store.sites())) {
+    const sites = await state.store.sites();
+    const tasks: Promise<void>[] = [];
+    for (const [origin, site] of Object.entries(sites)) {
         for (const permission of BROWSER_PERMISSIONS) {
             const setting = site[permission];
             if (setting !== undefined) {
                 // an origin Chromium refuses to key an override on (an opaque one) has no decision to keep.
-                await override(state, origin, permission, setting).catch(() => undefined);
+                tasks.push(override(state, origin, permission, setting).catch(() => undefined));
             }
         }
     }
+    await Promise.all(tasks);
 };
 
 /** Starts answering for a window; `changed` hears an ask arriving or going. Once per window, whatever calls it again. */
@@ -219,10 +222,8 @@ const onMessage = async (state: WindowPermissions, page: { readonly id: string; 
 
 const setLocation = async (state: WindowPermissions, location: Geolocation): Promise<void> => {
     state.location = location;
-    for (const session of state.pages.values()) {
-        // a page closing as the location is set needs none.
-        await session.send("Emulation.setGeolocationOverride", { ...location }).catch(() => undefined);
-    }
+    // a page closing as the location is set needs none.
+    await Promise.all([...state.pages.values()].map((session) => session.send("Emulation.setGeolocationOverride", { ...location }).catch(() => undefined)));
 };
 
 /**
@@ -256,12 +257,12 @@ export const armPageAsks = async (window: PermissionWindow, page: Page, pageId: 
             void onMessage(state, { id: pageId, session }, event.payload, event.executionContextId, names.reply);
         }
     });
-    await session.send("Runtime.enable");
-    await session.send("Runtime.addBinding", { name: names.binding });
+    await Promise.all([
+        session.send("Runtime.enable"),
+        session.send("Runtime.addBinding", { name: names.binding }),
+        ...(state.location === undefined ? [] : [session.send("Emulation.setGeolocationOverride", { ...state.location })]),
+    ]);
     await session.send("Page.addScriptToEvaluateOnNewDocument", { source: askScript(names), runImmediately: true });
-    if (state.location !== undefined) {
-        await session.send("Emulation.setGeolocationOverride", { ...state.location });
-    }
 };
 
 /** The ask the window shows first, if it is waiting on one. */
@@ -328,9 +329,8 @@ export const answerPermissionAsk = async (
 /** What a site may do in this window's profile. */
 export const sitePermissions = async (window: PermissionWindow, origin: string): Promise<SitePermissions> => {
     const state = stateOf(window);
-    const permissions = await Promise.all(
-        BROWSER_PERMISSIONS.map(async (permission) => ({ permission, setting: await state.store.settingOf(origin, permission) })),
-    );
+    const site = (await state.store.sites())[origin];
+    const permissions = BROWSER_PERMISSIONS.map((permission) => ({ permission, setting: site?.[permission] ?? ("ask" as const) }));
     return { origin, permissions, location: state.location !== undefined };
 };
 

@@ -56,11 +56,15 @@ export const createPageMarker = (line: CdpLine, text: string, log: (message: str
 
     const draw = async (targetId: string): Promise<string | undefined> => {
         try {
+            const script = drawScript(text);
             const { sessionId } = AttachedSchema.parse(await line.send("Target.attachToTarget", { targetId, flatten: true }));
-            await line.send("Page.enable", {}, sessionId);
-            await line.send("Page.addScriptToEvaluateOnNewDocument", { source: drawScript(text), worldName: WORLD, runImmediately: true }, sessionId);
-            const world = WorldSchema.parse(await line.send("Page.createIsolatedWorld", { frameId: targetId, worldName: WORLD }, sessionId));
-            await line.send("Runtime.evaluate", { expression: drawScript(text), contextId: world.executionContextId }, sessionId);
+            const [, , worldRaw] = await Promise.all([
+                line.send("Page.enable", {}, sessionId),
+                line.send("Page.addScriptToEvaluateOnNewDocument", { source: script, worldName: WORLD, runImmediately: true }, sessionId),
+                line.send("Page.createIsolatedWorld", { frameId: targetId, worldName: WORLD }, sessionId),
+            ]);
+            const world = WorldSchema.parse(worldRaw);
+            await line.send("Runtime.evaluate", { expression: script, contextId: world.executionContextId }, sessionId);
             return sessionId;
         } catch (error) {
             log(`the agent's marker was not drawn on page ${targetId}: ${errorMessage(error)}`);

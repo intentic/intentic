@@ -45,8 +45,9 @@ chrome.tabs.onRemoved.addListener(bump);
 chrome.tabs.onActivated.addListener(bump);
 const tabIdOf = async (targetId) => (await chrome.debugger.getTargets()).find((target) => target.id === targetId)?.tabId;
 const sound = async () => {
-    const tabs = new Map((await chrome.tabs.query({})).map((tab) => [tab.id, tab]));
-    return (await chrome.debugger.getTargets()).flatMap((target) => {
+    const [queried, targets] = await Promise.all([chrome.tabs.query({}), chrome.debugger.getTargets()]);
+    const tabs = new Map(queried.map((tab) => [tab.id, tab]));
+    return targets.flatMap((target) => {
         const tab = target.type === "page" && target.tabId !== undefined ? tabs.get(target.tabId) : undefined;
         return tab === undefined ? [] : [{ targetId: target.id, audible: tab.audible === true, muted: tab.mutedInfo?.muted === true }];
     });
@@ -92,8 +93,10 @@ const tabHelperDir = (root: string): string => statePath(root, ".intentic/local/
 export const writeTabHelper = async (root: string): Promise<string> => {
     const dir = tabHelperDir(root);
     await mkdir(dir, { recursive: true });
-    await writeFile(join(dir, "manifest.json"), `${JSON.stringify(MANIFEST, undefined, 2)}\n`);
-    await writeFile(join(dir, WORKER_FILE), WORKER_SOURCE);
+    await Promise.all([
+        writeFile(join(dir, "manifest.json"), `${JSON.stringify(MANIFEST, undefined, 2)}\n`),
+        writeFile(join(dir, WORKER_FILE), WORKER_SOURCE),
+    ]);
     return dir;
 };
 

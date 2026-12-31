@@ -81,8 +81,17 @@ export const windowWatched = (name: string): boolean => (watchers.get(name)?.siz
 // (a tab in front, a navigation setting off or arriving) is what a viewer is waiting on, so the list goes sooner too.
 export const windowChanged = (record: { readonly name: string; seq: number }, milestone = false): void => {
     record.seq = nextSeq();
-    for (const listener of [...(watchers.get(record.name) ?? []), ...(listeners.get(record.name) ?? [])]) {
-        listener();
+    const w = watchers.get(record.name);
+    const l = listeners.get(record.name);
+    if (w !== undefined && w.size > 0) {
+        for (const listener of Array.from(w)) {
+            listener();
+        }
+    }
+    if (l !== undefined && l.size > 0) {
+        for (const listener of Array.from(l)) {
+            listener();
+        }
     }
     if (milestone) {
         publishRuntimeMilestone("browsers");

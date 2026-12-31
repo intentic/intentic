@@ -1,4 +1,4 @@
-import { deflateSync } from "node:zlib";
+import { crc32, deflateSync } from "node:zlib";
 
 // A tab's icon as the editor draws it: a small data: URL the daemon built from bytes it fetched itself, so the person's
 // own browser never asks a third-party origin for anything. What a site serves is anything from a 70-byte PNG to a
@@ -25,6 +25,8 @@ const MIME = {
 
 const startsWith = (bytes: Uint8Array, prefix: readonly number[], at = 0): boolean => prefix.every((byte, index) => bytes[at + index] === byte);
 
+const UTF8 = new TextDecoder();
+
 // What the bytes are, read off their own first bytes: a server's Content-Type for /favicon.ico is as often text/html
 // (its 404 page) or application/octet-stream as it is right.
 export const sniffImage = (bytes: Uint8Array): ImageKind | undefined => {
@@ -47,7 +49,7 @@ export const sniffImage = (bytes: Uint8Array): ImageKind | undefined => {
         return "bmp";
     }
     // An SVG is text: skip a byte-order mark and whitespace, then an XML declaration or a comment may lead the <svg.
-    const head = new TextDecoder().decode(bytes.subarray(0, 512)).replace(/^﻿/, "").trimStart();
+    const head = UTF8.decode(bytes.subarray(0, 512)).replace(/^﻿/, "").trimStart();
     return leadsToSvg(head) ? "svg" : undefined;
 };
 
@@ -67,28 +69,12 @@ const leadsToSvg = (head: string): boolean => {
 
 // ===== PNG out =====
 
-const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
-    let c = n;
-    for (let k = 0; k < 8; k++) {
-        c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-    }
-    return c >>> 0;
-});
-
-const crc32 = (bytes: Uint8Array): number => {
-    let crc = 0xffffffff;
-    for (const byte of bytes) {
-        crc = (CRC_TABLE[(crc ^ byte) & 0xff] ?? 0) ^ (crc >>> 8);
-    }
-    return (crc ^ 0xffffffff) >>> 0;
-};
-
 const chunk = (type: string, data: Uint8Array): Buffer => {
-    const body = Buffer.concat([Buffer.from(type, "latin1"), data]);
-    const out = Buffer.alloc(body.length + 8);
+    const out = Buffer.allocUnsafe(data.length + 12);
     out.writeUInt32BE(data.length, 0);
-    body.copy(out, 4);
-    out.writeUInt32BE(crc32(body), body.length + 4);
+    out.write(type, 4, 4, "latin1");
+    out.set(data, 8);
+    out.writeUInt32BE(crc32(out.subarray(4, data.length + 8)) >>> 0, data.length + 8);
     return out;
 };
 
@@ -200,20 +186,6 @@ const dibLayout = (dib: Buffer): DibLayout | undefined => {
     return { width, height, bits, palette, pixelsAt, stride, maskAt, maskStride, hasMask: maskAt + maskStride * height <= dib.length };
 };
 
-// One pixel's colour and its own alpha (opaque for a picture with no alpha of its own).
-const pixelAt = (dib: Buffer, layout: DibLayout, x: number, y: number): readonly number[] => {
-    const row = layout.pixelsAt + (layout.height - 1 - y) * layout.stride;
-    if (layout.bits < 24) {
-        const [r = 0, g = 0, b = 0] = layout.palette[indexAt(dib, row, x, layout.bits)] ?? [];
-        return [r, g, b, 255];
-    }
-    const at = row + x * (layout.bits / 8);
-    return [dib.readUInt8(at + 2), dib.readUInt8(at + 1), dib.readUInt8(at), layout.bits === 32 ? dib.readUInt8(at + 3) : 255];
-};
-
-const maskedAt = (dib: Buffer, layout: DibLayout, x: number, y: number): boolean =>
-    layout.hasMask && indexAt(dib, layout.maskAt + (layout.height - 1 - y) * layout.maskStride, x, 1) === 1;
-
 // A .ico's bitmap picture (a BITMAPINFOHEADER with no file header, twice its own height: the colours, then a one-bit
 // transparency mask) as RGBA, top row first. 32-bit, 24-bit and paletted pictures, uncompressed; anything else is
 // undefined, which is no icon. A 32-bit picture says what is see-through in its own alpha, unless its alpha is all zero,
@@ -223,15 +195,49 @@ export const dibToRgba = (dib: Buffer): { width: number; height: number; rgba: U
     if (layout === undefined) {
         return undefined;
     }
-    const { width, height } = layout;
+    const { width, height, bits, palette, pixelsAt, stride, maskAt, maskStride, hasMask } = layout;
     const rgba = new Uint8Array(width * height * 4);
-    for (let index = 0; index < width * height; index++) {
-        rgba.set(pixelAt(dib, layout, index % width, Math.floor(index / width)), index * 4);
+    let ownAlpha = false;
+    let out = 0;
+    if (bits < 24) {
+        for (let y = 0; y < height; y += 1) {
+            const row = pixelsAt + (height - 1 - y) * stride;
+            for (let x = 0; x < width; x += 1) {
+                const entry = palette[indexAt(dib, row, x, bits)];
+                rgba[out] = entry?.[0] ?? 0;
+                rgba[out + 1] = entry?.[1] ?? 0;
+                rgba[out + 2] = entry?.[2] ?? 0;
+                rgba[out + 3] = 255;
+                out += 4;
+            }
+        }
+    } else {
+        const bpp = bits / 8;
+        const has32 = bits === 32;
+        for (let y = 0; y < height; y += 1) {
+            let at = pixelsAt + (height - 1 - y) * stride;
+            for (let x = 0; x < width; x += 1) {
+                const a = has32 ? (dib[at + 3] ?? 0) : 255;
+                if (has32 && a !== 0) {
+                    ownAlpha = true;
+                }
+                rgba[out] = dib[at + 2] ?? 0;
+                rgba[out + 1] = dib[at + 1] ?? 0;
+                rgba[out + 2] = dib[at] ?? 0;
+                rgba[out + 3] = a;
+                at += bpp;
+                out += 4;
+            }
+        }
     }
-    const ownAlpha = layout.bits === 32 && rgba.some((value, index) => index % 4 === 3 && value !== 0);
     if (!ownAlpha) {
-        for (let index = 0; index < width * height; index++) {
-            rgba[index * 4 + 3] = maskedAt(dib, layout, index % width, Math.floor(index / width)) ? 0 : 255;
+        let alphaAt = 3;
+        for (let y = 0; y < height; y += 1) {
+            const maskRow = maskAt + (height - 1 - y) * maskStride;
+            for (let x = 0; x < width; x += 1) {
+                rgba[alphaAt] = hasMask && indexAt(dib, maskRow, x, 1) === 1 ? 0 : 255;
+                alphaAt += 4;
+            }
         }
     }
     return { width, height, rgba };
@@ -254,7 +260,7 @@ const icoToPng = (bytes: Buffer, wantedPx: number): Buffer | undefined => {
 // What the editor draws for a tab, from the bytes its icon's address answered: a data: URL within the cap, or
 // undefined for something that is no image, an image this cannot read, or one too large to send.
 export const iconDataUrl = (raw: Uint8Array, maxBytes: number = FAVICON_MAX_BYTES, wantedPx: number = WANTED_PX): string | undefined => {
-    const bytes = Buffer.from(raw);
+    const bytes = Buffer.isBuffer(raw) ? raw : Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength);
     const kind = sniffImage(bytes);
     if (kind === undefined || kind === "bmp") {
         return undefined;

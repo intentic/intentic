@@ -52,18 +52,28 @@ export const uploadPath = (root: string, id: string, name: string): string => {
     return path;
 };
 
-// How many bytes the folder holds now, every upload's file summed.
-const folderBytes = async (root: string): Promise<number> => {
-    let total = 0;
+// Sweeps expired uploads and totals bytes of the remaining ones in one parallel directory pass.
+const sweepAndMeasure = async (now: number, root: string, limits: UploadLimits): Promise<number> => {
     // no folder yet holds nothing.
-    for (const id of await readdir(root).catch((): string[] => [])) {
-        // an upload swept between the two reads holds nothing.
-        for (const name of await readdir(join(root, id)).catch((): string[] => [])) {
-            // as above.
-            total += (await stat(join(root, id, name)).catch(() => undefined))?.size ?? 0;
-        }
-    }
-    return total;
+    const ids = await readdir(root).catch((): string[] => []);
+    const sizes = await Promise.all(
+        ids.map(async (id): Promise<number> => {
+            const folder = join(root, id);
+            // an upload removed meanwhile is swept already.
+            const info = await stat(folder).catch(() => undefined);
+            if (info === undefined) {
+                return 0;
+            }
+            if (now - info.mtimeMs > limits.keepMs) {
+                await rm(folder, { recursive: true, force: true });
+                return 0;
+            }
+            const names = await readdir(folder).catch((): string[] => []);
+            const fileSizes = await Promise.all(names.map(async (name) => (await stat(join(folder, name)).catch(() => undefined))?.size ?? 0));
+            return fileSizes.reduce((sum, bytes) => sum + bytes, 0);
+        }),
+    );
+    return sizes.reduce((sum, bytes) => sum + bytes, 0);
 };
 
 // a path that cannot be read holds no first part, which is the refusal it leads to.
@@ -86,8 +96,7 @@ export const writeUploadPart = async (
         throw new UploadRefused("file too large", 413);
     }
     if (input.offset === 0) {
-        await sweepUploads(Date.now(), root, limits);
-        if ((await folderBytes(root)) >= limits.totalBytes) {
+        if ((await sweepAndMeasure(Date.now(), root, limits)) >= limits.totalBytes) {
             throw new UploadRefused("the browser's upload space is full; try again once earlier uploads are cleared", 507);
         }
         // A fresh first part starts the upload over: whatever an earlier attempt under this id left goes.
@@ -110,31 +119,33 @@ export const writeUploadPart = async (
 };
 
 /** The files uploaded under these ids, in order; refuses an id with no file, since the page would get less than was picked. */
-export const uploadedFiles = async (ids: readonly string[], root = UPLOAD_ROOT): Promise<string[]> => {
-    const files: string[] = [];
-    for (const id of ids) {
-        if (!ID.test(id)) {
-            throw new UploadRefused(`no upload ${id}`, 404);
-        }
-        // an upload that is not there is the refusal below.
-        const [name] = await readdir(join(root, id)).catch((): string[] => []);
-        if (name === undefined) {
-            throw new UploadRefused(`no upload ${id}`, 404);
-        }
-        files.push(uploadPath(root, id, name));
-    }
-    return files;
-};
+export const uploadedFiles = async (ids: readonly string[], root = UPLOAD_ROOT): Promise<string[]> =>
+    Promise.all(
+        ids.map(async (id) => {
+            if (!ID.test(id)) {
+                throw new UploadRefused(`no upload ${id}`, 404);
+            }
+            // an upload that is not there is the refusal below.
+            const [name] = await readdir(join(root, id)).catch((): string[] => []);
+            if (name === undefined) {
+                throw new UploadRefused(`no upload ${id}`, 404);
+            }
+            return uploadPath(root, id, name);
+        }),
+    );
 
 /** Removes every upload older than the limits keep. */
 export const sweepUploads = async (now: number, root = UPLOAD_ROOT, limits: UploadLimits = UPLOAD_LIMITS): Promise<void> => {
     // no folder yet has nothing to sweep.
-    for (const id of await readdir(root).catch((): string[] => [])) {
-        const folder = join(root, id);
-        // an upload removed meanwhile is swept already.
-        const info = await stat(folder).catch(() => undefined);
-        if (info !== undefined && now - info.mtimeMs > limits.keepMs) {
-            await rm(folder, { recursive: true, force: true });
-        }
-    }
+    const ids = await readdir(root).catch((): string[] => []);
+    await Promise.all(
+        ids.map(async (id) => {
+            const folder = join(root, id);
+            // an upload removed meanwhile is swept already.
+            const info = await stat(folder).catch(() => undefined);
+            if (info !== undefined && now - info.mtimeMs > limits.keepMs) {
+                await rm(folder, { recursive: true, force: true });
+            }
+        }),
+    );
 };

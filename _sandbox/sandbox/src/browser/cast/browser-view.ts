@@ -138,8 +138,7 @@ export const createBrowserViewRoute = (services: Services) =>
             const [pointing, open] = [pointer, view];
             pointer = undefined;
             view = undefined;
-            await pointing?.stop();
-            await open?.stop();
+            await Promise.all([pointing?.stop(), open?.stop()]);
             if (open !== undefined) {
                 debug({ openMs: Date.now() - openedAt }, "browser-view: closed");
             }

@@ -363,20 +363,26 @@ export const prepareBrowserOwner = async (
     if (bound !== undefined && "refusal" in bound) {
         return bound;
     }
+    const exit = bound?.exit;
     // Logged-in browsers require the display; one that won't start refuses rather than shipping a headless browser, with
     // display.ts's own reason, which tells a missing Xvfb (rebuild) from one that did not come up (no rebuild helps).
-    const display = await ensureDisplay(owner).catch((error: unknown) => ({ failed: errorMessage(error) }));
+    // Display bring-up, fingerprint lookup and Widevine readiness are independent and run together.
+    const [display, fingerprint] = await Promise.all([
+        ensureDisplay(owner).catch((error: unknown) => ({ failed: errorMessage(error) })),
+        browserFingerprint(root, owner, exit?.place),
+        readyProtectedVideo(root, userDataDir, runtime.executablePath),
+    ]);
     if ("failed" in display) {
         return { refusal: `${owner}: no X display could be started for it (${display.failed}), so it was not opened headless instead.` };
     }
-    const exit = bound?.exit;
-    // One device per owner (fingerprint.ts); a bound profile's clock matches its exit's country, not the sandbox's.
-    const fingerprint = await browserFingerprint(root, owner, exit?.place);
-    await readyProtectedVideo(root, userDataDir, runtime.executablePath);
+    const [configPath, stealthScript] = await Promise.all([
+        writeBrowserConfig(owner, port, fingerprint, display, exit),
+        ensureStealthScript(root, owner, fingerprint),
+    ]);
     const spec = launchedBrowserSpec(
         runtime,
-        { configPath: await writeBrowserConfig(owner, port, fingerprint, display, exit), outputDir: browserOutputDir(root), display },
-        ["--user-data-dir", userDataDir, "--init-script", await ensureStealthScript(root, owner, fingerprint)],
+        { configPath, outputDir: browserOutputDir(root), display },
+        ["--user-data-dir", userDataDir, "--init-script", stealthScript],
     );
     return held(spec, { key: owner, display, profile: true });
 };
@@ -428,14 +434,14 @@ export const browserServersOf = async (
         }
     }
     const backends: Record<string, { readonly port: number }> = {};
-    if (anonymous) {
-        ports[ANONYMOUS_BROWSER_SERVER] = await portCandidate();
-        backends[ANONYMOUS_BROWSER_SERVER] = { port: ports[ANONYMOUS_BROWSER_SERVER] };
-    }
-    for (const owner of owners) {
-        ports[owner] = await portCandidate();
-        passkeys[owner] = passkeyPath(root, owner);
-        backends[owner] = { port: ports[owner] };
+    const ownerList = [...(anonymous ? [ANONYMOUS_BROWSER_SERVER] : []), ...owners];
+    const allocated = await Promise.all(ownerList.map(async (owner) => [owner, await portCandidate()] as const));
+    for (const [owner, port] of allocated) {
+        ports[owner] = port;
+        backends[owner] = { port };
+        if (owner !== ANONYMOUS_BROWSER_SERVER) {
+            passkeys[owner] = passkeyPath(root, owner);
+        }
     }
     // One server for every browser (browser-router.ts): the credential-free one is the owner a call naming no `account`
     // acts as, and the only one where the turn holds no signed-in account, whose schemas then carry no `account` at all.

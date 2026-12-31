@@ -1,4 +1,4 @@
-import { ancestry, keyText, lineAt, type ParsedSnapshot, parseSnapshot, shortValue, type SnapNode } from "./snapshot-tree.js";
+import { keyText, lineAt, type ParsedSnapshot, parseSnapshot, shortValue, type SnapNode } from "./snapshot-tree.js";
 
 // What a browser_snapshot answer holds, cut in the router from the YAML the backend printed: the whole tree, only what
 // can be acted on, only what matches a text, and a cap. A plain snapshot of https://en.wikipedia.org/wiki/Computer was
@@ -49,20 +49,28 @@ const isContext = (node: SnapNode): boolean =>
 const isHeading = (node: SnapNode): boolean => node.kind === "element" && node.role === "heading";
 
 // Which nodes the interactive form keeps: what can be acted on, headings, and the containers holding either.
-const interactiveKeep = (snapshot: ParsedSnapshot): boolean[] => {
-    const keep = snapshot.nodes.map((node) => isInteractive(node) || isHeading(node));
+const interactiveKeep = (snapshot: ParsedSnapshot): Uint8Array => {
+    const nodes = snapshot.nodes;
+    const count = nodes.length;
+    const keep = new Uint8Array(count);
+    const holds = new Uint8Array(count);
+    for (let at = 0; at < count; at += 1) {
+        const node = nodes[at];
+        if (node !== undefined && (isInteractive(node) || isHeading(node))) {
+            keep[at] = 1;
+        }
+    }
     // Children come after their parent, so one pass from the end carries a kept descendant up to every ancestor.
-    const holds = snapshot.nodes.map(() => false);
-    for (let at = snapshot.nodes.length - 1; at >= 0; at--) {
-        const node = snapshot.nodes[at];
+    for (let at = count - 1; at >= 0; at -= 1) {
+        const node = nodes[at];
         if (node === undefined) {
             continue;
         }
-        if (isContext(node) && holds[at] === true) {
-            keep[at] = true;
+        if (holds[at] === 1 && isContext(node)) {
+            keep[at] = 1;
         }
-        if (node.parent !== undefined && (keep[at] === true || holds[at] === true)) {
-            holds[node.parent] = true;
+        if (node.parent !== undefined && (keep[at] === 1 || holds[at] === 1)) {
+            holds[node.parent] = 1;
         }
     }
     return keep;
@@ -85,8 +93,15 @@ const innerHint = (snapshot: ParsedSnapshot, node: SnapNode): string | undefined
     return undefined;
 };
 
-const urlOf = (snapshot: ParsedSnapshot, node: SnapNode): string | undefined =>
-    node.children.map((child) => snapshot.nodes[child]).find((child) => child?.kind === "prop" && child.role === "url")?.value;
+const urlOf = (snapshot: ParsedSnapshot, node: SnapNode): string | undefined => {
+    for (const childIndex of node.children) {
+        const child = snapshot.nodes[childIndex];
+        if (child?.kind === "prop" && child.role === "url") {
+            return child.value;
+        }
+    }
+    return undefined;
+};
 
 // A control's line in the interactive form: its key without the pointer noise, its value, and what tells it apart when
 // it has no name: its inner text or image, and a link's address. A named link's address is left out: on Wikipedia's
@@ -105,9 +120,15 @@ const controlLines = (snapshot: ParsedSnapshot, node: SnapNode, depth: number): 
 
 // A native select's options: the first few and the selected ones by name, the rest counted.
 const optionLines = (snapshot: ParsedSnapshot, node: SnapNode, depth: number): string[] => {
-    const options = node.children.map((child) => snapshot.nodes[child]).filter((child) => child?.role === "option" && child.ref === undefined);
-    const shown = options.length <= OPTIONS_WHOLE ? options : options.filter((option, index) => index < OPTIONS_SHOWN || option?.attrs.includes("selected") === true);
-    const lines = shown.map((option) => lineAt(depth + 1, option === undefined ? "" : keyText(option)));
+    const options: SnapNode[] = [];
+    for (const childIndex of node.children) {
+        const child = snapshot.nodes[childIndex];
+        if (child?.role === "option" && child.ref === undefined) {
+            options.push(child);
+        }
+    }
+    const shown = options.length <= OPTIONS_WHOLE ? options : options.filter((option, index) => index < OPTIONS_SHOWN || option.attrs.includes("selected"));
+    const lines = shown.map((option) => lineAt(depth + 1, keyText(option)));
     if (options.length > shown.length) {
         lines.push(lineAt(depth + 1, `# ${options.length - shown.length} more options: browser_snapshot target "${node.ref ?? ""}" lists them`));
     }
@@ -116,22 +137,22 @@ const optionLines = (snapshot: ParsedSnapshot, node: SnapNode, depth: number): s
 
 /** The interactive form: controls with their refs, names and values, flattened under headings and the containers that hold them. */
 export const interactiveLines = (snapshot: ParsedSnapshot, only?: (node: SnapNode) => boolean): string[] => {
-    const keep = interactiveKeep(snapshot).map((kept, index) => {
-        const node = snapshot.nodes[index];
-        return kept && node !== undefined && (only === undefined || only(node));
-    });
+    const keep = interactiveKeep(snapshot);
     // The depth a kept node's own kept descendants print at.
-    const inner: number[] = [];
+    const inner = new Int32Array(snapshot.nodes.length);
     const lines: string[] = [];
     for (const node of snapshot.nodes) {
         const depth = node.parent === undefined ? 0 : (inner[node.parent] ?? 0);
-        inner[node.index] = keep[node.index] === true ? depth + 1 : depth;
-        if (keep[node.index] !== true) {
+        const kept = keep[node.index] === 1 && (only === undefined || only(node));
+        inner[node.index] = kept ? depth + 1 : depth;
+        if (!kept) {
             continue;
         }
         if (isInteractive(node)) {
             lines.push(...controlLines(snapshot, node, depth));
-            lines.push(...(node.role === "combobox" || node.role === "listbox" ? optionLines(snapshot, node, depth) : []));
+            if (node.role === "combobox" || node.role === "listbox") {
+                lines.push(...optionLines(snapshot, node, depth));
+            }
         } else {
             lines.push(lineAt(depth, keyText(node) + (isHeading(node) && node.value !== undefined ? `: ${shortValue(node.value)}` : "")));
         }
@@ -149,40 +170,49 @@ const needlesOf = (query: string): string[] =>
         .map((part) => part.trim())
         .filter((part) => part !== "");
 
-const searchable = (snapshot: ParsedSnapshot, node: SnapNode): string =>
-    [node.role, node.name ?? "", node.value ?? "", node.kind === "element" ? (urlOf(snapshot, node) ?? "") : ""].join(" ").toLowerCase();
-
-const matcherOf =
-    (snapshot: ParsedSnapshot, query: string) =>
-    (node: SnapNode): boolean => {
-        const text = searchable(snapshot, node);
-        return needlesOf(query).some((needle) => text.includes(needle));
-    };
-
-// The lines a query keeps of the full tree: each match, its ancestors, and an element's own address.
-const matchedWithAncestors = (snapshot: ParsedSnapshot, matches: (node: SnapNode) => boolean): Set<number> => {
-    const shown = new Set<number>();
-    for (const node of snapshot.nodes.filter(matches)) {
-        for (const at of ancestry(snapshot, node)) {
-            shown.add(at.index);
-        }
-        for (const child of node.children.filter((index) => snapshot.nodes[index]?.kind === "prop")) {
-            shown.add(child);
-        }
+const matcherOf = (snapshot: ParsedSnapshot, query: string): ((node: SnapNode) => boolean) => {
+    const needles = needlesOf(query);
+    if (needles.length === 0) {
+        return () => false;
     }
-    return shown;
+    return (node: SnapNode): boolean => {
+        const url = node.kind === "element" ? (urlOf(snapshot, node) ?? "") : "";
+        const text = `${node.role} ${node.name ?? ""} ${node.value ?? ""} ${url}`.toLowerCase();
+        for (const needle of needles) {
+            if (text.includes(needle)) {
+                return true;
+            }
+        }
+        return false;
+    };
 };
 
 const isLayout = (node: SnapNode): boolean => node.kind === "element" && node.role === "generic" && (node.name ?? "") === "" && node.value === undefined;
 
 // The full tree cut to matching lines and their ancestors, an unnamed generic ancestor left out.
 const fullMatches = (snapshot: ParsedSnapshot, matches: (node: SnapNode) => boolean): string[] => {
-    const shown = matchedWithAncestors(snapshot, matches);
-    const depths: number[] = [];
+    const count = snapshot.nodes.length;
+    const matched = new Uint8Array(count);
+    const shown = new Uint8Array(count);
+    for (const node of snapshot.nodes) {
+        if (!matches(node)) {
+            continue;
+        }
+        matched[node.index] = 1;
+        for (let at: number | undefined = node.index; at !== undefined && shown[at] === 0; at = snapshot.nodes[at]?.parent) {
+            shown[at] = 1;
+        }
+        for (const child of node.children) {
+            if (snapshot.nodes[child]?.kind === "prop") {
+                shown[child] = 1;
+            }
+        }
+    }
+    const depths = new Int32Array(count);
     const lines: string[] = [];
     for (const node of snapshot.nodes) {
         const depth = node.parent === undefined ? 0 : (depths[node.parent] ?? 0);
-        const skipped = !shown.has(node.index) || (isLayout(node) && !matches(node));
+        const skipped = shown[node.index] === 0 || (isLayout(node) && matched[node.index] === 0);
         depths[node.index] = skipped ? depth : depth + 1;
         if (!skipped) {
             lines.push(lineAt(depth, node.raw));
@@ -193,18 +223,19 @@ const fullMatches = (snapshot: ParsedSnapshot, matches: (node: SnapNode) => bool
 
 // In the interactive form, a matching container brings everything kept inside it.
 const interactiveMatches = (snapshot: ParsedSnapshot, matches: (node: SnapNode) => boolean): string[] => {
-    const inMatch = snapshot.nodes.map(() => false);
-    const keepAncestors = snapshot.nodes.map(() => false);
+    const count = snapshot.nodes.length;
+    const inMatch = new Uint8Array(count);
+    const keepAncestors = new Uint8Array(count);
     for (const node of snapshot.nodes) {
-        const parentIn = node.parent !== undefined && inMatch[node.parent] === true;
-        inMatch[node.index] = parentIn || matches(node);
-        if (inMatch[node.index] === true) {
-            for (const at of ancestry(snapshot, node)) {
-                keepAncestors[at.index] = true;
+        const parentIn = node.parent !== undefined && inMatch[node.parent] === 1;
+        if (parentIn || matches(node)) {
+            inMatch[node.index] = 1;
+            for (let at: number | undefined = node.index; at !== undefined && keepAncestors[at] === 0; at = snapshot.nodes[at]?.parent) {
+                keepAncestors[at] = 1;
             }
         }
     }
-    return interactiveLines(snapshot, (node) => inMatch[node.index] === true || (keepAncestors[node.index] === true && isContext(node)));
+    return interactiveLines(snapshot, (node) => inMatch[node.index] === 1 || (keepAncestors[node.index] === 1 && isContext(node)));
 };
 
 // ---- the answer ----------------------------------------------------------------------------------------------------
@@ -239,14 +270,25 @@ const NARROW = "Narrow it with `query` (text to find, `a|b` for either), `target
 
 // The YAML cut at a line boundary under `cap`, with how much was left out.
 const capped = (lines: readonly string[], cap: number): Capped => {
-    const whole = lines.join("\n");
-    if (whole.length <= cap) {
-        return { text: whole, cut: undefined };
+    let wholeLength = Math.max(0, lines.length - 1);
+    let prefixEnd = -1;
+    for (let index = 0; index < lines.length; index += 1) {
+        wholeLength += lines[index]?.length ?? 0;
+        if (prefixEnd === -1 && wholeLength > cap) {
+            prefixEnd = index;
+        }
     }
-    const end = whole.lastIndexOf("\n", cap);
-    const text = whole.slice(0, end === -1 ? cap : end);
-    const shown = text.split("\n").length;
-    return { text, cut: `Cut at ${text.length} of ${whole.length} characters (${shown} of ${lines.length} lines).` };
+    if (wholeLength <= cap) {
+        return { text: lines.join("\n"), cut: undefined };
+    }
+    const prefix = lines.slice(0, prefixEnd + 1).join("\n");
+    const end = prefix.lastIndexOf("\n", cap);
+    const text = prefix.slice(0, end === -1 ? cap : end);
+    let shown = 1;
+    for (let at = text.indexOf("\n"); at !== -1; at = text.indexOf("\n", at + 1)) {
+        shown += 1;
+    }
+    return { text, cut: `Cut at ${text.length} of ${wholeLength} characters (${shown} of ${lines.length} lines).` };
 };
 
 const linesFor = (yaml: string, snapshot: ParsedSnapshot, mode: SnapshotMode, matches: ((node: SnapNode) => boolean) | undefined): string[] => {
@@ -278,18 +320,21 @@ const noteOf = ({ auto, mode, size, unmatched, cut, fullFile }: NoteFacts): stri
     return [...notes, narrow, ...(fullFile === undefined ? [] : [`The whole snapshot is in ${fullFile}.`])].join(" ");
 };
 
+/** Appends where the whole snapshot was saved to a view note already built without a file path. */
+export const withSnapshotFile = (note: string, fullFile: string): string => `${note} The whole snapshot is in ${fullFile}.`;
+
 /**
  * The YAML a browser_snapshot answers with, as asked. `fullFile` is where the whole snapshot was saved, said in the note
- * whenever less than the whole tree comes back.
+ * whenever less than the whole tree comes back. `parsed`, when already built, avoids parsing the YAML again.
  */
-export const snapshotView = (yaml: string, ask: SnapshotAsk, fullFile?: string): SnapshotView => {
+export const snapshotView = (yaml: string, ask: SnapshotAsk, fullFile?: string, parsed?: ParsedSnapshot): SnapshotView => {
     const plain = ask.mode === undefined && ask.query === undefined && ask.maxChars === undefined;
     const auto = plain && yaml.length > FULL_BUDGET;
     const mode = ask.mode ?? (auto ? "interactive" : "full");
     if (mode === "full" && ask.query === undefined && ask.maxChars === undefined) {
         return { yaml, note: undefined };
     }
-    const snapshot = parseSnapshot(yaml);
+    const snapshot = parsed ?? parseSnapshot(yaml);
     const matches = ask.query === undefined ? undefined : matcherOf(snapshot, ask.query);
     const lines = linesFor(yaml, snapshot, mode, matches);
     const preamble = snapshot.preamble === "" || mode === "full" ? [] : [snapshot.preamble, ""];

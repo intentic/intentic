@@ -19,6 +19,11 @@ const ListedSchema = z.array(z.object({ id: z.string(), type: z.string() }));
 // Each page's CDP target id, read once: the key /json/list names a tab by.
 const targetIds = new WeakMap<Page, string>();
 
+/** Shares a target id already read on a page's own CDP session (page-favicon.ts), avoiding a throwaway session here. */
+export const rememberTargetId = (page: Page, targetId: string): void => {
+    targetIds.set(page, targetId);
+};
+
 const targetIdOf = async (context: BrowserContext, page: Page): Promise<string | undefined> => {
     const known = targetIds.get(page);
     if (known !== undefined) {
@@ -66,9 +71,13 @@ export const frontTab = async (context: BrowserContext, endpoint: string | undef
     }
     const open = context.pages();
     const ids = await Promise.all(open.map((page) => targetIdOf(context, page)));
+    const rankById = order.length > 8 ? new Map(order.map((id, index) => [id, index] as const)) : undefined;
     const rank = (index: number): number => {
         const id = ids[index];
-        const at = id === undefined ? -1 : order.indexOf(id);
+        if (id === undefined) {
+            return Number.POSITIVE_INFINITY;
+        }
+        const at = rankById === undefined ? order.indexOf(id) : (rankById.get(id) ?? -1);
         return at === -1 ? Number.POSITIVE_INFINITY : at;
     };
     let best: Page | undefined;

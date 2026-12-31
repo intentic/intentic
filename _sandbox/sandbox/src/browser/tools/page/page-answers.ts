@@ -1,5 +1,6 @@
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { basename, isAbsolute, join, resolve } from "node:path";
+import { isRecord } from "@intentic/base/escape";
 import { z } from "zod";
 import type { RpcMessage } from "../../../agent/tools/turn-mounts.js";
 
@@ -10,20 +11,39 @@ import type { RpcMessage } from "../../../agent/tools/turn-mounts.js";
 
 const TextAnswerSchema = z.looseObject({ content: z.array(z.looseObject({ type: z.string(), text: z.string().exactOptional() })) });
 
+interface ContentBlock {
+    readonly type: string;
+    readonly text?: string | undefined;
+}
+
+const isContentBlock = <T>(block: T): block is Extract<T, ContentBlock> => {
+    if (!isRecord(block)) {
+        return false;
+    }
+    return typeof block["type"] === "string" && (block["text"] === undefined || typeof block["text"] === "string");
+};
+
 /** The answer's text blocks joined, or undefined for an answer with none (a JSON-RPC error). */
 export const answerText = (answer: RpcMessage): string | undefined => {
-    const parsed = TextAnswerSchema.safeParse(answer.result);
-    if (!parsed.success) {
+    const result = answer.result;
+    if (!isRecord(result) || !Array.isArray(result["content"])) {
         return undefined;
     }
-    return parsed.data.content
-        .filter((block) => block.type === "text")
-        .map((block) => block.text ?? "")
-        .join("\n");
+    const parts: string[] = [];
+    for (const block of result["content"]) {
+        if (!isContentBlock(block)) {
+            return undefined;
+        }
+        if (block.type === "text") {
+            parts.push(block.text ?? "");
+        }
+    }
+    return parts.join("\n");
 };
 
 /** Whether the backend answered with a failure. */
-export const answeredError = (answer: RpcMessage): boolean => answer.error !== undefined || z.looseObject({ isError: z.literal(true) }).safeParse(answer.result).success;
+export const answeredError = (answer: RpcMessage): boolean =>
+    answer.error !== undefined || (isRecord(answer.result) && answer.result["isError"] === true);
 
 /** The text under `### title`, up to the next section, or undefined when the answer has no such section. */
 export const sectionOf = (text: string, title: string): string | undefined => {
@@ -60,8 +80,8 @@ export const snapshotLink = (text: string): string | undefined => SNAPSHOT_LINK.
 const BACKEND_CHANGES = /(?:^|\n)### Snapshot changes since r\d+\n[\s\S]*?(?=\n### |$)/u;
 
 /** The answer without the backend's own diff of the page, for one that is told what changed in the router's words. */
-export const withoutBackendChanges = (answer: RpcMessage): RpcMessage => {
-    const text = answerText(answer);
+export const withoutBackendChanges = (answer: RpcMessage, precomputedText?: string): RpcMessage => {
+    const text = precomputedText ?? answerText(answer);
     return text === undefined || !BACKEND_CHANGES.test(text) ? answer : withText(answer, text.replace(BACKEND_CHANGES, ""));
 };
 

@@ -167,8 +167,10 @@ const listenerCommands = async (port: number, procRoot = "/proc"): Promise<reado
     const commands: string[] = [];
     let pid = listener?.pid;
     for (let hop = 0; pid !== undefined && hop < ANCESTRY_HOPS; hop++) {
-        const cmdline = await readTextIfExists(join(procRoot, String(pid), "cmdline"));
-        const stat = await readTextIfExists(join(procRoot, String(pid), "stat"));
+        const [cmdline, stat] = await Promise.all([
+            readTextIfExists(join(procRoot, String(pid), "cmdline")),
+            readTextIfExists(join(procRoot, String(pid), "stat")),
+        ]);
         if (cmdline === undefined || stat === undefined) {
             break;
         }
@@ -217,6 +219,8 @@ const productOf = (version: z.infer<typeof VersionSchema>): string => {
  * not DevTools, a socket pointing off this sandbox, or an app with no window yet is refused with what to do. */
 export const probeApp = async (endpoint: AppEndpoint): Promise<ProbedApp | Refusal> => {
     const base = `http://${endpoint.host}:${String(endpoint.port)}`;
+    // an endpoint that will not list its targets still has its browser socket; overlap the list fetch with /json/version.
+    const targetsPromise = fetchParsed(`${base}/json/list`, TargetsSchema).catch(() => undefined);
     let version: z.infer<typeof VersionSchema>;
     try {
         version = await fetchParsed(`${base}/json/version`, VersionSchema);
@@ -232,8 +236,7 @@ export const probeApp = async (endpoint: AppEndpoint): Promise<ProbedApp | Refus
     if (!URL.canParse(socket) || !LOOPBACK_HOST.test(new URL(socket).hostname)) {
         return { refusal: `${base}: its DevTools socket is ${socket}, which is not on this sandbox's loopback.` };
     }
-    // an endpoint that will not list its targets still has its browser socket; the attach says the rest.
-    const targets = await fetchParsed(`${base}/json/list`, TargetsSchema).catch(() => undefined);
+    const targets = await targetsPromise;
     const windows = targets?.filter((target) => target.type === "page").length ?? 0;
     const product = productOf(version);
     if (targets !== undefined && windows === 0) {

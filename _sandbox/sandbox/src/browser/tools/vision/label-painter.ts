@@ -32,23 +32,75 @@ interface Raster {
     readonly pixels: Buffer;
     readonly width: number;
     readonly height: number;
+    readonly channels: 3 | 4;
 }
 
 const paint = (raster: Raster, x: number, y: number, colour: Rgb, alpha: number): void => {
     if (x < 0 || y < 0 || x >= raster.width || y >= raster.height || alpha <= 0) {
         return;
     }
-    const at = (y * raster.width + x) * 4;
-    colour.forEach((value, channel) => {
-        raster.pixels[at + channel] = Math.round((raster.pixels[at + channel] ?? 0) * (1 - alpha) + value * alpha);
-    });
-    raster.pixels[at + 3] = 255;
+    const pixels = raster.pixels;
+    const channels = raster.channels;
+    const at = (y * raster.width + x) * channels;
+    if (alpha >= 1) {
+        pixels[at] = colour[0];
+        pixels[at + 1] = colour[1];
+        pixels[at + 2] = colour[2];
+    } else {
+        const inv = 1 - alpha;
+        pixels[at] = Math.round((pixels[at] ?? 0) * inv + colour[0] * alpha);
+        pixels[at + 1] = Math.round((pixels[at + 1] ?? 0) * inv + colour[1] * alpha);
+        pixels[at + 2] = Math.round((pixels[at + 2] ?? 0) * inv + colour[2] * alpha);
+    }
+    if (channels === 4) {
+        pixels[at + 3] = 255;
+    }
 };
 
 const fill = (raster: Raster, box: Box, colour: Rgb, alpha: number): void => {
-    for (let y = Math.floor(box.y); y < Math.ceil(box.y + box.height); y += 1) {
-        for (let x = Math.floor(box.x); x < Math.ceil(box.x + box.width); x += 1) {
-            paint(raster, x, y, colour, alpha);
+    if (alpha <= 0) {
+        return;
+    }
+    const y0 = Math.max(0, Math.floor(box.y));
+    const y1 = Math.min(raster.height, Math.ceil(box.y + box.height));
+    const x0 = Math.max(0, Math.floor(box.x));
+    const x1 = Math.min(raster.width, Math.ceil(box.x + box.width));
+    if (x0 >= x1 || y0 >= y1) {
+        return;
+    }
+    const pixels = raster.pixels;
+    const channels = raster.channels;
+    const stride = raster.width * channels;
+    const [r, g, b] = colour;
+    if (alpha >= 1) {
+        for (let y = y0; y < y1; y += 1) {
+            let at = y * stride + x0 * channels;
+            for (let x = x0; x < x1; x += 1) {
+                pixels[at] = r;
+                pixels[at + 1] = g;
+                pixels[at + 2] = b;
+                if (channels === 4) {
+                    pixels[at + 3] = 255;
+                }
+                at += channels;
+            }
+        }
+        return;
+    }
+    const inv = 1 - alpha;
+    const ra = r * alpha;
+    const ga = g * alpha;
+    const ba = b * alpha;
+    for (let y = y0; y < y1; y += 1) {
+        let at = y * stride + x0 * channels;
+        for (let x = x0; x < x1; x += 1) {
+            pixels[at] = Math.round((pixels[at] ?? 0) * inv + ra);
+            pixels[at + 1] = Math.round((pixels[at + 1] ?? 0) * inv + ga);
+            pixels[at + 2] = Math.round((pixels[at + 2] ?? 0) * inv + ba);
+            if (channels === 4) {
+                pixels[at + 3] = 255;
+            }
+            at += channels;
         }
     }
 };
@@ -84,9 +136,14 @@ const tagPlace = (box: Box, size: { readonly width: number; readonly height: num
 
 /** `image` with each label's outline and number painted on, encoded as `type`. */
 export const paintLabels = async (image: Buffer, labels: readonly Pick<ScreenLabel, "number" | "visible">[], type: "png" | "jpeg" | "webp"): Promise<Buffer> => {
-    const { hasAlpha } = await sharp(image).metadata();
-    const decoded = await sharp(image).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
-    const raster: Raster = { pixels: decoded.data, width: decoded.info.width, height: decoded.info.height };
+    // One libvips decode: RGB/RGBA inputs paint in-place at their native channel count, avoiding separate metadata() + ensureAlpha() + removeAlpha().
+    let decoded = await sharp(image).raw().toBuffer({ resolveWithObject: true });
+    const hasAlpha = decoded.info.channels === 4 || decoded.info.channels === 2;
+    if (decoded.info.channels !== 3 && decoded.info.channels !== 4) {
+        decoded = await sharp(image).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    }
+    const channels: 3 | 4 = decoded.info.channels === 4 ? 4 : 3;
+    const raster: Raster = { pixels: decoded.data, width: decoded.info.width, height: decoded.info.height, channels };
     const colourOf = (number: number): Rgb => PALETTE[(number - 1) % PALETTE.length] ?? WHITE;
     for (const label of labels) {
         outline(raster, label.visible, colourOf(label.number));
@@ -100,12 +157,12 @@ export const paintLabels = async (image: Buffer, labels: readonly Pick<ScreenLab
         fill(raster, tag, colourOf(label.number), 1);
         textCoverage(text, { x: tag.x + PAD, y: tag.y + PAD }, UNIT, (x, y, coverage) => paint(raster, x, y, WHITE, coverage));
     }
-    const raw = sharp(raster.pixels, { raw: { width: raster.width, height: raster.height, channels: 4 } });
+    const raw = sharp(raster.pixels, { raw: { width: raster.width, height: raster.height, channels } });
     if (type === "jpeg") {
-        return raw.removeAlpha().jpeg({ quality: 90 }).toBuffer();
+        return (channels === 4 ? raw.removeAlpha() : raw).jpeg({ quality: 90 }).toBuffer();
     }
     if (type === "webp") {
         return raw.webp().toBuffer();
     }
-    return (hasAlpha ? raw : raw.removeAlpha()).png().toBuffer();
+    return (!hasAlpha && channels === 4 ? raw.removeAlpha() : raw).png().toBuffer();
 };

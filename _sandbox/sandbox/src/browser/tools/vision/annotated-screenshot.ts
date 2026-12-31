@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import sharp from "sharp";
 import { z } from "zod";
 import { errorMessage } from "@intentic/base/errors";
+import { isRecord } from "@intentic/base/escape";
 import type { RpcMessage } from "../../../agent/tools/turn-mounts.js";
 import { SCREENSHOT_VERB } from "../../cast/browser-artifacts.js";
 import { screenshotFileOf } from "../../cast/screenshot-provenance.js";
@@ -44,7 +45,8 @@ export const withAnnotateParameter = (tools: readonly McpToolSchema[]): McpToolS
 const ShotCallSchema = z.looseObject({ name: z.literal(SCREENSHOT_VERB), arguments: z.looseObject({ annotate: z.boolean().optional() }).optional() });
 
 /** Whether a call asks for a numbered screenshot: castd's picture of the window is not one, so it is left to this. */
-export const wantsAnnotation = (params: CallParams): boolean => ShotCallSchema.safeParse(params).data?.arguments?.annotate === true;
+export const wantsAnnotation = (params: CallParams): boolean =>
+    params["name"] === SCREENSHOT_VERB && ShotCallSchema.safeParse(params).data?.arguments?.annotate === true;
 
 const ShotArgsSchema = z.looseObject({
     fullPage: z.boolean().optional(),
@@ -54,27 +56,67 @@ const ShotArgsSchema = z.looseObject({
     scale: z.enum(["css", "device"]).optional(),
 });
 
-const ImageBlockSchema = z.looseObject({ type: z.literal("image"), data: z.string().min(1), mimeType: z.string() });
+interface ImageBlock {
+    readonly type: "image";
+    readonly data: string;
+    readonly mimeType: string;
+}
 
-const imageOf = (answer: RpcMessage): z.infer<typeof ImageBlockSchema> | undefined =>
-    ToolAnswerSchema.safeParse(answer.result)
-        .data?.content.map((block) => ImageBlockSchema.safeParse(block).data)
-        .find((block) => block !== undefined);
+const isImageBlock = <T>(block: T): block is Extract<T, ImageBlock> =>
+    isRecord(block) && block["type"] === "image" && typeof block["data"] === "string" && block["data"].length > 0 && typeof block["mimeType"] === "string";
+
+const imageOf = (answer: RpcMessage): ImageBlock | undefined => {
+    const result = answer.result;
+    if (!isRecord(result) || !Array.isArray(result["content"])) {
+        return undefined;
+    }
+    for (const block of result["content"]) {
+        if (isImageBlock(block)) {
+            return block;
+        }
+    }
+    return undefined;
+};
+
+const pngDimensions = (bytes: Buffer): { readonly width: number; readonly height: number } | undefined => {
+    if (
+        bytes.length >= 24 &&
+        bytes[0] === 0x89 &&
+        bytes[1] === 0x50 &&
+        bytes[2] === 0x4e &&
+        bytes[3] === 0x47 &&
+        bytes[4] === 0x0d &&
+        bytes[5] === 0x0a &&
+        bytes[6] === 0x1a &&
+        bytes[7] === 0x0a
+    ) {
+        return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
+    }
+    return undefined;
+};
 
 // A viewport shot's size, said beside it: the picture often reaches a model scaled down (a browser window on a large
 // screen is over 2000 pixels tall), and a point read off the smaller picture lands short unless it is scaled back up.
 const withPictureSize = async (params: CallParams, answer: RpcMessage): Promise<RpcMessage> => {
-    const args = ShotArgsSchema.safeParse(params["arguments"] ?? {}).data;
-    const image = imageOf(answer);
-    const result = ToolAnswerSchema.safeParse(answer.result).data;
-    if (args === undefined || args.fullPage === true || args.target !== undefined || args.scale === "device" || image === undefined || result === undefined) {
+    const rawArgs = params["arguments"];
+    if (rawArgs !== undefined && !isRecord(rawArgs)) {
         return answer;
     }
-    const { width, height } = await sharp(Buffer.from(image.data, "base64")).metadata();
+    if (rawArgs?.["fullPage"] === true || rawArgs?.["target"] !== undefined || rawArgs?.["scale"] === "device") {
+        return answer;
+    }
+    const image = imageOf(answer);
+    const result = answer.result;
+    if (image === undefined || !isRecord(result) || !Array.isArray(result["content"])) {
+        return answer;
+    }
+    // PNG IHDR is in the first 24 bytes (32 base64 chars); avoids decoding megabytes of base64 + libvips metadata.
+    const fast = image.mimeType === "image/png" && image.data.length >= 32 ? pngDimensions(Buffer.from(image.data.slice(0, 32), "base64")) : undefined;
+    const { width, height } = fast ?? (await sharp(Buffer.from(image.data, "base64")).metadata());
     const said =
         `The picture is ${width}×${height}, the viewport in CSS pixels: a point on it is that point for browser_mouse_click_xy ` +
         "(if the image reached you smaller, scale the point up to this size).";
-    return { ...answer, result: { ...result, content: [...result.content, { type: "text", text: said }] } };
+    return { ...answer, result: { ...result, content: [...result["content"], { type: "text", text: said }] } };
 };
 
 const refusal = (text: string): RpcMessage => ({ jsonrpc: "2.0", result: { content: [{ type: "text", text }], isError: true } });
@@ -151,7 +193,7 @@ const labelled = async (yaml: string, viewport: { readonly width: number; readon
 };
 
 // The screenshot as the backend took it, with why nothing was numbered on it.
-const unnumbered = (shot: RpcMessage, image: z.infer<typeof ImageBlockSchema>, why: string): RpcMessage => ({
+const unnumbered = (shot: RpcMessage, image: ImageBlock, why: string): RpcMessage => ({
     ...shot,
     result: { content: [{ type: "text", text: `${resultText(shot, undefined)}\n### Labels\nNothing was numbered: ${why}` }, image] },
 });
@@ -203,7 +245,8 @@ const annotatedScreenshot = async (params: CallParams, send: Send, signal: Abort
     }
     try {
         const png = Buffer.from(image.data, "base64");
-        const { width = 0, height = 0 } = await sharp(png).metadata();
+        const header = pngDimensions(png);
+        const { width = 0, height = 0 } = header ?? (await sharp(png).metadata());
         const viewport = { width, height };
         const all = await labelled(snapshot.yaml, viewport, send, signal);
         const labels = all.slice(0, MAX_LABELS);
@@ -225,6 +268,9 @@ const annotatedScreenshot = async (params: CallParams, send: Send, signal: Abort
 export const withAnnotatedScreenshots =
     (send: Send, outputDir: string | undefined): Send =>
     async (params, signal) => {
+        if (params["name"] !== SCREENSHOT_VERB) {
+            return send(params, signal);
+        }
         const call = ShotCallSchema.safeParse(params);
         if (!call.success) {
             return send(params, signal);

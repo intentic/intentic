@@ -1,6 +1,8 @@
+import { SingleFlight, within } from "@intentic/base/async";
 import type { CDPSession } from "playwright";
 import { z } from "zod";
 import { FaviconCache } from "./favicons.js";
+import { rememberTargetId } from "./front-tab.js";
 import { windowChanged } from "./window-feed.js";
 import type { BrowserSessionRecord, PageRecord } from "./window-record.js";
 
@@ -26,21 +28,30 @@ const ListedSchema = z.array(z.object({ id: z.string(), type: z.string(), favico
 // Icons by the address they come from, shared by every window: a site's icon is fetched once whichever tab shows it.
 const cache = new FaviconCache();
 
-// The icon address Chromium has settled on for one tab; undefined when it has none (yet), or the list did not answer.
-const listedFaviconUrl = async (endpoint: string, targetId: string): Promise<string | undefined> => {
-    try {
-        const response = await fetch(`${endpoint}/json/list`, { signal: AbortSignal.timeout(LIST_TIMEOUT_MS) });
-        const parsed = ListedSchema.safeParse(await response.json());
-        const url = parsed.data?.find((target) => target.id === targetId && target.type === "page")?.faviconUrl;
-        return url === undefined || url === "" ? undefined : url;
-    } catch {
-        // a window busy or closing has no icon to say; the tab keeps the one it shows.
-        return undefined;
-    }
-};
+// Coalesces concurrent /json/list lookups per DevTools endpoint (e.g. a burst of restored tabs settling together).
+const listingFavicons = new SingleFlight<string, ReadonlyMap<string, string>>();
 
-const withTimeout = <T>(work: Promise<T>, ms: number): Promise<T | undefined> =>
-    Promise.race([work, new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), ms).unref())]);
+const listedFavicons = (endpoint: string): Promise<ReadonlyMap<string, string>> =>
+    listingFavicons.run(endpoint, async () => {
+        try {
+            const response = await fetch(`${endpoint}/json/list`, { signal: AbortSignal.timeout(LIST_TIMEOUT_MS) });
+            const parsed = ListedSchema.safeParse(await response.json());
+            const map = new Map<string, string>();
+            for (const target of parsed.data ?? []) {
+                if (target.type === "page" && target.faviconUrl !== undefined && target.faviconUrl !== "") {
+                    map.set(target.id, target.faviconUrl);
+                }
+            }
+            return map;
+        } catch {
+            // a window busy or closing has no icon to say; the tab keeps the one it shows.
+            return new Map();
+        }
+    });
+
+// The icon address Chromium has settled on for one tab; undefined when it has none (yet), or the list did not answer.
+const listedFaviconUrl = async (endpoint: string, targetId: string): Promise<string | undefined> =>
+    (await listedFavicons(endpoint)).get(targetId);
 
 // The stream a loaded resource answers with, read to its end or to the cap; undefined past the cap.
 const readStream = async (session: CDPSession, handle: string): Promise<Uint8Array | undefined> => {
@@ -80,7 +91,7 @@ const loadThroughTab = async (session: CDPSession, url: string): Promise<Uint8Ar
         }
         return readStream(session, resource.stream);
     };
-    return withTimeout(load(), LOAD_TIMEOUT_MS);
+    return within(load(), LOAD_TIMEOUT_MS, undefined, { unref: true });
 };
 
 // The tab's CDP target id, read once: the key /json/list and Chromium's own tab model name it by.
@@ -88,6 +99,9 @@ export const pageTargetId = async (entry: PageRecord): Promise<string | undefine
     if (entry.targetId === undefined && entry.cdp !== undefined) {
         // a page closing as it is asked has no icon to look for.
         entry.targetId = (await entry.cdp.send("Target.getTargetInfo").catch(() => undefined))?.targetInfo.targetId;
+        if (entry.targetId !== undefined) {
+            rememberTargetId(entry.page, entry.targetId);
+        }
     }
     return entry.targetId;
 };

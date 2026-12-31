@@ -32,10 +32,6 @@ export interface ParsedSnapshot {
     readonly byRef: ReadonlyMap<string, SnapNode>;
 }
 
-const LINE = /^( *)- (.*)$/u;
-const JSON_STRING = /^"(?:[^"\\]|\\.)*"/u;
-const BRACKET = /\[([^\]]*)\]/gu;
-
 interface QuotedKey {
     readonly key: string;
     readonly rest: string;
@@ -93,24 +89,52 @@ const ESCAPES = new Map([
 
 /** A printed value as the text it stands for: a double-quoted one unescaped, anything else as it is. */
 const unescapeValue = (printed: string): string => {
-    if (printed.length < 2 || !printed.startsWith('"') || !printed.endsWith('"')) {
+    if (printed.length < 2 || printed.charCodeAt(0) !== 34 || printed.charCodeAt(printed.length - 1) !== 34) {
         return printed;
     }
-    return printed.slice(1, -1).replace(/\\(x[0-9a-fA-F]{2}|.)/gu, (_all, code: string) =>
+    const inner = printed.slice(1, -1);
+    if (inner.indexOf("\\") === -1) {
+        return inner;
+    }
+    return inner.replace(/\\(x[0-9a-fA-F]{2}|.)/gu, (_all, code: string) =>
         code.startsWith("x") && code.length === 3 ? String.fromCharCode(Number.parseInt(code.slice(1), 16)) : (ESCAPES.get(code) ?? code),
     );
 };
 
 const parseName = (rest: string): ParsedName => {
-    const quoted = JSON_STRING.exec(rest);
-    if (quoted === null) {
+    if (rest.length === 0 || rest.charCodeAt(0) !== 34) {
         return { name: undefined, after: rest };
     }
+    let hasEscapeOrControl = false;
+    let end = -1;
+    for (let at = 1; at < rest.length; at += 1) {
+        const code = rest.charCodeAt(at);
+        if (code === 92) {
+            hasEscapeOrControl = true;
+            at += 1;
+            continue;
+        }
+        if (code === 34) {
+            end = at;
+            break;
+        }
+        if (code < 32) {
+            hasEscapeOrControl = true;
+        }
+    }
+    if (end === -1) {
+        return { name: undefined, after: rest };
+    }
+    const after = rest.slice(end + 1);
+    if (!hasEscapeOrControl) {
+        return { name: rest.slice(1, end), after };
+    }
+    const quoted = rest.slice(0, end + 1);
     try {
-        return { name: String(JSON.parse(quoted[0])), after: rest.slice(quoted[0].length) };
+        return { name: String(JSON.parse(quoted)), after };
     } catch {
         // a name Playwright printed is JSON; one that is not is kept as printed, quotes and all.
-        return { name: quoted[0], after: rest.slice(quoted[0].length) };
+        return { name: quoted, after };
     }
 };
 
@@ -123,12 +147,30 @@ interface KeyParts {
 }
 
 const parseKey = (key: string): KeyParts => {
-    const role = /^\S*/u.exec(key)?.[0] ?? "";
-    const { name, after } = parseName(key.slice(role.length).trimStart());
+    let roleEnd = 0;
+    while (roleEnd < key.length) {
+        const code = key.charCodeAt(roleEnd);
+        if (code === 32 || code === 9 || code === 13 || code === 10) {
+            break;
+        }
+        roleEnd += 1;
+    }
+    const role = key.slice(0, roleEnd);
+    let restStart = roleEnd;
+    while (restStart < key.length && key.charCodeAt(restStart) === 32) {
+        restStart += 1;
+    }
+    const { name, after } = restStart < key.length ? parseName(key.slice(restStart)) : { name: undefined, after: "" };
     const attrs: string[] = [];
     let ref: string | undefined;
     let pointer = false;
-    for (const [, attr = ""] of after.matchAll(BRACKET)) {
+    let open = after.indexOf("[");
+    while (open !== -1) {
+        const close = after.indexOf("]", open + 1);
+        if (close === -1) {
+            break;
+        }
+        const attr = after.slice(open + 1, close);
         if (attr.startsWith("ref=")) {
             ref = attr.slice(4);
         } else if (attr === "cursor=pointer") {
@@ -136,6 +178,7 @@ const parseKey = (key: string): KeyParts => {
         } else if (!attr.startsWith("box=")) {
             attrs.push(attr);
         }
+        open = after.indexOf("[", close + 1);
     }
     return { role, name, attrs, ref, pointer };
 };
@@ -152,40 +195,50 @@ export const parseSnapshot = (yaml: string): ParsedSnapshot => {
     const byRef = new Map<string, SnapNode>();
     // The open ancestors, outermost first.
     const open: SnapNode[] = [];
-    for (const line of body.split("\n")) {
-        const match = LINE.exec(line);
-        if (match === null) {
-            continue;
+    let lineStart = 0;
+    const bodyLength = body.length;
+    while (lineStart <= bodyLength) {
+        const nextNl = body.indexOf("\n", lineStart);
+        const lineEnd = nextNl === -1 ? bodyLength : nextNl;
+        let spaces = lineStart;
+        while (spaces < lineEnd && body.charCodeAt(spaces) === 32) {
+            spaces += 1;
         }
-        const depth = (match[1] ?? "").length / 2;
-        const raw = match[2] ?? "";
-        const { key, value } = splitLine(raw);
-        const parts = parseKey(key);
-        while ((open.at(-1)?.depth ?? -1) >= depth) {
-            open.pop();
+        if (spaces + 1 < lineEnd && body.charCodeAt(spaces) === 45 && body.charCodeAt(spaces + 1) === 32) {
+            const depth = (spaces - lineStart) / 2;
+            const raw = body.slice(spaces + 2, lineEnd);
+            const { key, value } = splitLine(raw);
+            const parts = parseKey(key);
+            while (open.length > 0 && (open.at(-1)?.depth ?? -1) >= depth) {
+                open.pop();
+            }
+            const parent = open.length > 0 ? open.at(-1) : undefined;
+            const kind = kindOf(parts.role);
+            const node: SnapNode = {
+                index: nodes.length,
+                depth,
+                kind,
+                role: kind === "prop" ? parts.role.slice(1) : parts.role,
+                name: parts.name,
+                attrs: parts.attrs,
+                ref: parts.ref,
+                pointer: parts.pointer,
+                value: value === undefined ? undefined : unescapeValue(value),
+                raw,
+                parent: parent?.index,
+                children: [],
+            };
+            parent?.children.push(node.index);
+            nodes.push(node);
+            open.push(node);
+            if (node.ref !== undefined) {
+                byRef.set(node.ref, node);
+            }
         }
-        const parent = open.at(-1);
-        const kind = kindOf(parts.role);
-        const node: SnapNode = {
-            index: nodes.length,
-            depth,
-            kind,
-            role: kind === "prop" ? parts.role.slice(1) : parts.role,
-            name: parts.name,
-            attrs: parts.attrs,
-            ref: parts.ref,
-            pointer: parts.pointer,
-            value: value === undefined ? undefined : unescapeValue(value),
-            raw,
-            parent: parent?.index,
-            children: [],
-        };
-        parent?.children.push(node.index);
-        nodes.push(node);
-        open.push(node);
-        if (node.ref !== undefined) {
-            byRef.set(node.ref, node);
+        if (nextNl === -1) {
+            break;
         }
+        lineStart = nextNl + 1;
     }
     return { preamble, nodes, byRef };
 };
@@ -193,25 +246,21 @@ export const parseSnapshot = (yaml: string): ParsedSnapshot => {
 /** The node's own line printed again: role, name, state and ref, without its value; `pointer` keeps `[cursor=pointer]`. */
 export const keyText = (node: SnapNode, options: { readonly pointer?: boolean; readonly drop?: ReadonlySet<string> } = {}): string => {
     const name = node.name === undefined ? "" : ` ${JSON.stringify(node.name)}`;
-    const attrs = node.attrs.filter((attr) => options.drop?.has(attr) !== true).map((attr) => ` [${attr}]`);
+    let attrs = "";
+    for (const attr of node.attrs) {
+        if (options.drop?.has(attr) !== true) {
+            attrs += ` [${attr}]`;
+        }
+    }
     const ref = node.ref === undefined ? "" : ` [ref=${node.ref}]`;
-    return `${node.role}${name}${attrs.join("")}${ref}${options.pointer === true && node.pointer ? " [cursor=pointer]" : ""}`;
+    return `${node.role}${name}${attrs}${ref}${options.pointer === true && node.pointer ? " [cursor=pointer]" : ""}`;
 };
 
 /** A value as a line prints it, cut at `max` characters. */
 export const shortValue = (value: string, max = 120): string => {
-    const flat = value.replaceAll("\n", " ");
+    const flat = value.indexOf("\n") === -1 ? value : value.replaceAll("\n", " ");
     return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
 };
 
 /** One line at `depth`: `raw` as printed, or a key and an optional value. */
 export const lineAt = (depth: number, text: string): string => `${"  ".repeat(depth)}- ${text}`;
-
-/** The node and its ancestors, outermost first. */
-export const ancestry = (snapshot: ParsedSnapshot, node: SnapNode): SnapNode[] => {
-    const chain: SnapNode[] = [];
-    for (let at: SnapNode | undefined = node; at !== undefined; at = at.parent === undefined ? undefined : snapshot.nodes[at.parent]) {
-        chain.unshift(at);
-    }
-    return chain;
-};

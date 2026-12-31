@@ -101,8 +101,9 @@ const saver = (files: JsonDir<BrowsingFile>, deps: BrowsingStoreDeps): Saver => 
             clearTimeout(pending.timer);
             timers.delete(profile);
         }
-        // Taken now, so what is written is the index as it stands when asked, whatever it becomes meanwhile.
-        const file: BrowsingFile = { profile, ...structuredClone(index.toFile()) };
+        // Taken now: toFile() builds fresh arrays and entry/term copies whose RecentVisit records are immutable, so what
+        // is written is the index as it stands when asked without a full structuredClone pass on the event loop.
+        const file: BrowsingFile = { profile, ...index.toFile() };
         const next = (saving.get(profile) ?? Promise.resolve()).then(() => write(profile, file));
         saving.set(profile, next);
         return next;
@@ -194,8 +195,8 @@ export const browsingStore = (deps: BrowsingStoreDeps): BrowsingStore => {
 
     return {
         read: async (profile, since, limit = SNAPSHOT_LIMIT) => {
-            const index = await open(profile);
-            return { profile, ...index.read(since, now(), limit), profiles: await profiles() };
+            const [index, allProfiles] = await Promise.all([open(profile), profiles()]);
+            return { profile, ...index.read(since, now(), limit), profiles: allProfiles };
         },
         forget: async (profile, what) => {
             const index = await open(profile);

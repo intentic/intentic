@@ -46,15 +46,18 @@ const browserWindows = async (display: string): Promise<string[]> => {
 
 // Makes every browser window on the display cover its screen, as a window manager does for a fullscreen one.
 export const fitWindows = async (display: string, size: { readonly width: number; readonly height: number }): Promise<number> => {
-    if (!(await pathExists(XDOTOOL)) || !(await pathExists(XPROP))) {
+    const [hasXdotool, hasXprop] = await Promise.all([pathExists(XDOTOOL), pathExists(XPROP)]);
+    if (!hasXdotool || !hasXprop) {
         return 0;
     }
     const env = { ...process.env, DISPLAY: display };
     const windows = await browserWindows(display);
-    for (const id of windows) {
-        // A window closed between the search and the move has nothing to fit, which the probe reads as no output.
-        await probe([XDOTOOL, "windowmove", id, "0", "0", "windowsize", id, String(size.width), String(size.height)], env);
-    }
+    await Promise.all(
+        windows.map((id) =>
+            // A window closed between the search and the move has nothing to fit, which the probe reads as no output.
+            probe([XDOTOOL, "windowmove", id, "0", "0", "windowsize", id, String(size.width), String(size.height)], env),
+        ),
+    );
     return windows.length;
 };
 

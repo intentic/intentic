@@ -87,31 +87,47 @@ const starting = new SingleFlight<string, boolean>();
 
 const ensureServer = async (dir: string): Promise<boolean> => starting.joined(dir) ?? starting.run(dir, () => startServer(dir));
 
+const hasModule = (modules: string, moduleName: string, keyValue: string): boolean => {
+    for (const line of modules.split("\n")) {
+        const [, name, args] = line.split("\t");
+        if (name === moduleName && args?.split(" ").includes(keyValue) === true) {
+            return true;
+        }
+    }
+    return false;
+};
+
 // The display's sink, made if it is not there yet; undefined when the sandbox has no PulseAudio or it would not start.
 export const ensureWindowSound = async (display: string, dir: string = CAST_DIR): Promise<WindowSound | undefined> => {
-    if (!(await pathExists(PULSEAUDIO)) || !(await pathExists(PACTL)) || !(await ensureServer(dir))) {
+    const [hasPulse, hasPactl] = await Promise.all([pathExists(PULSEAUDIO), pathExists(PACTL)]);
+    if (!hasPulse || !hasPactl) {
         return undefined;
     }
     const server = soundServerOf(dir);
+    // One `list short modules` probes an already-running server and checks both the sink and silent source at once.
+    let modules = await pactl(server, "list", "short", "modules");
+    if (modules === undefined) {
+        if (!(await ensureServer(dir))) {
+            return undefined;
+        }
+        modules = (await pactl(server, "list", "short", "modules")) ?? "";
+    }
     const sink = sinkOf(display);
-    const sinks = (await pactl(server, "list", "short", "sinks")) ?? "";
-    const present = sinks.split("\n").some((line) => line.split("\t")[1] === sink);
-    if (!present && (await pactl(server, "load-module", "module-null-sink", `sink_name=${sink}`, `rate=${SINK_RATE}`, "channels=2", `sink_properties=device.description=${sink}`)) === undefined) {
+    const hasSink = hasModule(modules, "module-null-sink", `sink_name=${sink}`);
+    const hasMic = hasModule(modules, "module-null-source", `source_name=${MICROPHONE}`);
+    const [sinkLoaded] = await Promise.all([
+        hasSink
+            ? Promise.resolve("ok")
+            : pactl(server, "load-module", "module-null-sink", `sink_name=${sink}`, `rate=${SINK_RATE}`, "channels=2", `sink_properties=device.description=${sink}`),
+        // module-null-source takes no source_properties (PulseAudio 17 refuses the load with them).
+        // Named whether or not it could be made: a PULSE_SOURCE that names nothing fails a recording rather than falling
+        // back to another window's monitor.
+        hasMic ? Promise.resolve(undefined) : pactl(server, "load-module", "module-null-source", `source_name=${MICROPHONE}`, `rate=${SINK_RATE}`, "channels=2"),
+    ]);
+    if (sinkLoaded === undefined) {
         return undefined;
     }
-    // Named whether or not it could be made: a PULSE_SOURCE that names nothing fails a recording rather than falling
-    // back to another window's monitor.
-    await ensureMicrophone(server);
     return { server, sink, source: `${sink}.monitor`, microphone: MICROPHONE };
-};
-
-// The silent source, made once per server.
-const ensureMicrophone = async (server: string): Promise<void> => {
-    const sources = (await pactl(server, "list", "short", "sources")) ?? "";
-    if (!sources.split("\n").some((line) => line.split("\t")[1] === MICROPHONE)) {
-        // module-null-source takes no source_properties (PulseAudio 17 refuses the load with them).
-        await pactl(server, "load-module", "module-null-source", `source_name=${MICROPHONE}`, `rate=${SINK_RATE}`, "channels=2");
-    }
 };
 
 // The sound a display's window would play into, without making it: for a reader that only passes it on.
@@ -133,10 +149,12 @@ export const releaseWindowSound = async (display: string, dir: string = CAST_DIR
     const server = soundServerOf(dir);
     const sink = sinkOf(display);
     const modules = (await pactl(server, "list", "short", "modules")) ?? "";
+    const toUnload: string[] = [];
     for (const line of modules.split("\n")) {
         const [index, name, args] = line.split("\t");
         if (index !== undefined && name === "module-null-sink" && args?.split(" ").includes(`sink_name=${sink}`) === true) {
-            await pactl(server, "unload-module", index);
+            toUnload.push(index);
         }
     }
+    await Promise.all(toUnload.map((index) => pactl(server, "unload-module", index)));
 };

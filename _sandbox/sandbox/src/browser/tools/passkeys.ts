@@ -95,15 +95,24 @@ interface Arm {
 const armings = new WeakMap<Page, Promise<Arm>>();
 
 const plugIn = async (context: BrowserContext, page: Page, storePath: string, onSaveFailure: (error: unknown) => void): Promise<Arm> => {
-    const cdp = await context.newCDPSession(page);
-    await cdp.send("WebAuthn.enable");
-    const { authenticatorId } = await cdp.send("WebAuthn.addVirtualAuthenticator", { options: AUTHENTICATOR });
-    const stored = await passkeyFile(storePath).state();
+    const [{ cdp, authenticatorId }, stored] = await Promise.all([
+        (async () => {
+            const session = await context.newCDPSession(page);
+            await session.send("WebAuthn.enable");
+            const added = await session.send("WebAuthn.addVirtualAuthenticator", { options: AUTHENTICATOR });
+            return { cdp: session, authenticatorId: added.authenticatorId };
+        })(),
+        passkeyFile(storePath).state(),
+    ]);
     const refused: string[] = [];
-    for (const credential of stored.value.credentials) {
-        // One rotten credential must not unplug the rest; refusals are collected here and raised together below.
-        await cdp.send("WebAuthn.addCredential", { authenticatorId, credential }).catch(() => refused.push(credential.credentialId));
-    }
+    // One rotten credential must not unplug the rest; refusals are collected here and raised together below.
+    await Promise.all(
+        stored.value.credentials.map((credential) =>
+            cdp.send("WebAuthn.addCredential", { authenticatorId, credential }).catch(() => {
+                refused.push(credential.credentialId);
+            }),
+        ),
+    );
     // A save that fails loses a key the site now holds the public half of, so it is always reported.
     const save = (credential: PasskeyCredential): void => void upsertPasskey(storePath, credential).catch(onSaveFailure);
     cdp.on("WebAuthn.credentialAdded", (event) => save(event.credential));

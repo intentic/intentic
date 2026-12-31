@@ -81,19 +81,8 @@ const CASTD_XVFB = programPath("/opt/castd/bin/Xvfb");
 // A claim file beside the X socket names which key owns it, so a restarted daemon adopts its own display (browsers and
 // all) instead of leaking one per restart; an exit handler can't cover a SIGKILL or a container stop.
 // In the temp folder, so a run with one of its own (a test's) never adopts, clicks on or ends this daemon's display.
-const claimPath = (number: number): string => join(tmpdir(), `.intentic-display-${number}`);
-
-// The claim's first line is the key; its second the screen's size, for a display started at a size of its own (the
-// agent desktop's), so the one adopted after a restart is described at the size it really has.
-const claimLines = async (number: number): Promise<string[]> => {
-    try {
-        return (await readFile(claimPath(number), "utf8")).split("\n").map((line) => line.trim());
-    } catch {
-        return [];
-    }
-};
-
-const claimedBy = async (number: number): Promise<string | undefined> => (await claimLines(number))[0] || undefined;
+const CLAIM_PREFIX = ".intentic-display-";
+const claimPath = (number: number): string => join(tmpdir(), `${CLAIM_PREFIX}${number}`);
 
 // Claims being taken away with their servers: a new claim waits for them, or one could go with the server before it.
 let unclaiming: Promise<unknown> = Promise.resolve();
@@ -105,9 +94,42 @@ export interface DisplaySize {
 
 const BROWSER_SIZE: DisplaySize = { width: CAST_SCREEN_WIDTH, height: CAST_SCREEN_HEIGHT };
 
-const claimedSize = async (number: number): Promise<DisplaySize> => {
-    const [width, height] = ((await claimLines(number))[1] ?? "").split("x").map(Number);
-    return width !== undefined && height !== undefined && width > 0 && height > 0 ? { width, height } : BROWSER_SIZE;
+interface ClaimRecord {
+    readonly number: number;
+    readonly key: string;
+    readonly size: DisplaySize;
+}
+
+const parseClaim = (number: number, text: string): ClaimRecord | undefined => {
+    const [rawKey = "", rawSize = ""] = text.split("\n");
+    const key = rawKey.trim();
+    if (key === "") {
+        return undefined;
+    }
+    const [width, height] = rawSize.trim().split("x").map(Number);
+    const size = width !== undefined && height !== undefined && width > 0 && height > 0 ? { width, height } : BROWSER_SIZE;
+    return { number, key, size };
+};
+
+// Reads the 62 candidate claim paths directly in parallel without readdir(tmpdir()), which stalls when /tmp holds
+// tens of thousands of unrelated scratch files.
+const readClaimsForKey = async (key: string, skip?: ReadonlySet<number>): Promise<ClaimRecord[]> => {
+    const numbers: number[] = [];
+    for (let number = FIRST; number <= LAST; number += 1) {
+        if (!skip?.has(number)) {
+            numbers.push(number);
+        }
+    }
+    const read = await Promise.all(
+        numbers.map(async (number) => {
+            try {
+                return parseClaim(number, await readFile(claimPath(number), "utf8"));
+            } catch {
+                return undefined;
+            }
+        }),
+    );
+    return read.filter((claim): claim is ClaimRecord => claim !== undefined && claim.key === key);
 };
 
 // "usable": a client can connect. "free": safe to claim. "held": neither — nothing to launch against, nothing to clobber.
@@ -195,44 +217,45 @@ const cameUp = async (number: number, child: ChildProcess): Promise<boolean> => 
 
 const displayAt = (number: number, size: DisplaySize): Display => ({ name: `:${number}`, ...size });
 
-// Two passes: a live server this key already claimed (the restart case, cheaper to adopt), else the lowest number
-// nothing answers on. Probed rather than counted, since a server can outlive the process that started it.
-const placeFor = async (key: string): Promise<{ readonly number: number; readonly adopt: boolean }> => {
+// Two passes: first any live server this key already claimed (read off existing claim files in parallel, cheaper to
+// adopt), else the lowest number nothing answers on (stopping at the first free one instead of probing all 62).
+const placeFor = async (key: string): Promise<{ readonly number: number; readonly adopt: boolean; readonly size?: DisplaySize }> => {
     const held = new Set([...running.values()].map((server) => Number(server.display.name.slice(1))));
-    const free: number[] = [];
+    const claims = await readClaimsForKey(key, held);
+    for (const claim of claims) {
+        if ((await presenceOf(claim.number)) === "usable") {
+            return { number: claim.number, adopt: true, size: claim.size };
+        }
+    }
     for (let number = FIRST; number <= LAST; number++) {
         if (held.has(number)) {
             continue;
         }
-        const presence = await presenceOf(number);
-        if (presence === "usable" && (await claimedBy(number)) === key) {
-            return { number, adopt: true };
-        }
         // Only a number proved to be nobody's is claimable; "held" is skipped rather than taken, since taking it
         // unlinks a live server's socket and leaves the display unreachable to everyone.
-        if (presence === "free") {
-            free.push(number);
+        if ((await presenceOf(number)) === "free") {
+            return { number, adopt: false };
         }
     }
-    const number = free[0];
-    if (number === undefined) {
-        throw new Error(`no free X display between :${FIRST} and :${LAST}`);
-    }
-    return { number, adopt: false };
+    throw new Error(`no free X display between :${FIRST} and :${LAST}`);
 };
 
 const start = async (key: string, size: DisplaySize): Promise<Display> => {
-    const { number, adopt } = await placeFor(key);
+    const placed = await placeFor(key);
+    const { number, adopt } = placed;
     if (adopt) {
         // A previous life started this, still serving this key's browsers; nothing to spawn, and not ours to kill.
-        const display = displayAt(number, await claimedSize(number));
+        const display = displayAt(number, placed.size ?? BROWSER_SIZE);
         running.set(key, { display, child: undefined });
         return display;
     }
-    await freeScreensLeft();
-    // Socket/lock of a server not actually there; Xvfb treats either as taken, so remove them only here.
-    await rm(socketPath(number), { force: true });
-    await rm(lockPath(number), { force: true });
+    // Socket/lock of a server not actually there; Xvfb treats either as taken, so remove them beside sweeping leaked screens.
+    const [, , , hasCastdXvfb] = await Promise.all([
+        freeScreensLeft(),
+        rm(socketPath(number), { force: true }),
+        rm(lockPath(number), { force: true }),
+        pathExists(CASTD_XVFB),
+    ]);
     // -nolisten tcp: local socket only. -ac: no X access control (single-tenant sandbox). -shmem: the screen in a SysV
     // segment castd reads in place instead of copying it out per frame. -noreset: a server otherwise starts over when its
     // last client leaves and refuses who connects meanwhile, so a browser opened as the one before it closed died on
@@ -240,7 +263,7 @@ const start = async (key: string, size: DisplaySize): Promise<Display> => {
     // a crashed daemon's group with it, and this server is the next daemon's to adopt.
     const child = spawnAs(
         { class: "service" },
-        (await pathExists(CASTD_XVFB)) ? CASTD_XVFB : "Xvfb",
+        hasCastdXvfb ? CASTD_XVFB : "Xvfb",
         [`:${number}`, "-screen", "0", `${size.width}x${size.height}x24`, "-nolisten", "tcp", "-ac", "-shmem", "-noreset", "-displayfd", String(READY_FD)],
         { stdio: ["ignore", "ignore", "ignore", "pipe"], detached: true },
     );
@@ -296,9 +319,9 @@ export const adoptDisplay = async (key: string): Promise<Display | undefined> =>
     if (known !== undefined) {
         return known;
     }
-    for (let number = FIRST; number <= LAST; number++) {
-        if ((await claimedBy(number)) === key && (await answers(number))) {
-            return ensureDisplay(key, await claimedSize(number));
+    for (const claim of await readClaimsForKey(key)) {
+        if (await answers(claim.number)) {
+            return ensureDisplay(key, claim.size);
         }
     }
     return undefined;

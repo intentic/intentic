@@ -34,15 +34,19 @@ const WINDOW_GPU: WindowGpu = {
 // Set to 0 in the daemon's environment to keep every window in software.
 const WINDOW_GPU_ENV = "INTENTIC_WINDOW_GPU";
 
+// Cached once for the real host filesystem (container GPU mounts and Mesa drivers are fixed for the container's life).
+let defaultGpuPresent: boolean | undefined;
+
 // The GPU a person's window draws with here, or undefined to stay in software: WSL2's paravirtual GPU device, Windows'
 // libraries and NVIDIA's mounted into the sandbox, and Mesa's d3d12 driver in the image.
 export const windowGpu = (exists: (path: string) => boolean = existsSync, env: NodeJS.ProcessEnv = process.env): WindowGpu | undefined => {
     if (env[WINDOW_GPU_ENV] === "0") {
         return undefined;
     }
-    const present =
+    const probe = (): boolean =>
         exists("/dev/dxg") &&
         ["libd3d12.so", "libdxcore.so", "libcuda.so.1"].every((library) => exists(`${WSL_GPU_LIBRARIES}/${library}`)) &&
         MESA_D3D12_DRIVERS.some(exists);
+    const present = exists === existsSync ? (defaultGpuPresent ??= probe()) : probe();
     return present ? WINDOW_GPU : undefined;
 };

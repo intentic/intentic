@@ -24,7 +24,10 @@ const NetworkCallSchema = z.object({
 });
 export type NetworkCall = z.infer<typeof NetworkCallSchema>;
 
-export const networkCallOf = (params: RpcMessage["params"]): NetworkCall | undefined => NetworkCallSchema.safeParse(params).data;
+export const networkCallOf = (params: RpcMessage["params"]): NetworkCall | undefined => {
+    const name = params?.["name"];
+    return name === "browser_network_requests" || name === "browser_network_request" ? NetworkCallSchema.safeParse(params).data : undefined;
+};
 
 // Only text blocks are read; any other block (an image, a resource link) passes as it came.
 const TextBlockSchema = z.looseObject({ type: z.literal("text"), text: z.string() });

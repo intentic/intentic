@@ -82,12 +82,12 @@ const CODE_WORDS = /\b(code|verification|verify|confirm|one[- ]?time|otp|pin|pas
 // A run glued to more digits (-/:.) is a date, price or version; a sentence-ending full stop doesn't disqualify.
 const digitRuns = (text: string): string[] => text.match(/(?<![\d/.:-])\d{4,8}(?![\d/:-])(?!\.\d)/g) ?? [];
 export const extractCodes = (subject: string, body: string): string[] => {
-    const near = (text: string): string[] =>
-        digitRuns(text).filter((code) => {
-            const at = text.indexOf(code);
-            return CODE_WORDS.test(text.slice(Math.max(0, at - 120), at + code.length + 120));
-        });
-    return [...new Set([...digitRuns(subject), ...near(body), ...digitRuns(body)])];
+    const bodyCodes = digitRuns(body);
+    const near = bodyCodes.filter((code) => {
+        const at = body.indexOf(code);
+        return CODE_WORDS.test(body.slice(Math.max(0, at - 120), at + code.length + 120));
+    });
+    return [...new Set([...digitRuns(subject), ...near, ...bodyCodes])];
 };
 
 // Confirmation-shaped words or the site's name in the host; tracking noise (unsubscribe, preferences) dropped.

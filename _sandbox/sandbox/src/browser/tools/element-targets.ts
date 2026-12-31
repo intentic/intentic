@@ -85,12 +85,21 @@ interface Settled {
 }
 
 const settleObject = (given: Args, schema: ObjectSchema, at: string): Settled => {
+    const properties = schema.properties;
+    if (properties === undefined) {
+        return { args: given, problems: [] };
+    }
     const args = { ...given };
     const problems: string[] = [];
-    for (const [key, property] of Object.entries(schema.properties ?? {})) {
+    for (const [key, property] of Object.entries(properties)) {
         if (isTargetKey(key)) {
             const problem = settleTarget(args, key, schema.required?.includes(key) === true, at);
-            problems.push(...(problem === undefined ? [] : [problem]));
+            if (problem !== undefined) {
+                problems.push(problem);
+            }
+            continue;
+        }
+        if (!Array.isArray(args[key])) {
             continue;
         }
         const items = ItemsSchema.safeParse(property);

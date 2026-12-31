@@ -27,7 +27,17 @@ export const askSocket: Ask = (socket, method, path, timeoutMs = 2_000) =>
             response.on("data", (chunk: Buffer) => chunks.push(chunk));
             response.on("end", () => {
                 const bytes = Buffer.concat(chunks);
-                resolve({ status: response.statusCode ?? 0, body: bytes.toString("utf8"), bytes, headers: response.headers });
+                let decoded: string | undefined;
+                resolve({
+                    status: response.statusCode ?? 0,
+                    // Decoded lazily so binary routes (GET /screenshot) never UTF-8 decode multi-MB PNGs.
+                    get body(): string {
+                        decoded ??= bytes.toString("utf8");
+                        return decoded;
+                    },
+                    bytes,
+                    headers: response.headers,
+                });
             });
             response.on("error", () => resolve(undefined));
         });

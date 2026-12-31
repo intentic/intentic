@@ -80,13 +80,18 @@ export const moveFile = async (from: string, target: string): Promise<void> => {
 export const sweepStaged = async (dir: string, now: number = Date.now()): Promise<void> => {
     // no directory yet is nothing staged.
     const names = await readdir(dir).catch((): string[] => []);
-    for (const name of names.filter((entry) => STAGED.test(entry))) {
-        // a file gone between the list and the look was moved or swept already.
-        const at = await stat(join(dir, name)).catch(() => undefined);
-        if (at !== undefined && now - at.mtimeMs > STAGED_FOR_MS) {
-            await rm(join(dir, name), { force: true });
-        }
-    }
+    await Promise.all(
+        names
+            .filter((entry) => STAGED.test(entry))
+            .map(async (name) => {
+                // a file gone between the list and the look was moved or swept already.
+                const file = join(dir, name);
+                const at = await stat(file).catch(() => undefined);
+                if (at !== undefined && now - at.mtimeMs > STAGED_FOR_MS) {
+                    await rm(file, { force: true });
+                }
+            }),
+    );
 };
 
 // When the daemon stops a recording itself, a little before castd would: castd discards one nobody stops a minute after
@@ -128,38 +133,43 @@ interface Part {
 }
 
 const turnParts = async (outputDir: string): Promise<Part[]> => {
-    const parts: Part[] = [];
     // no artifacts folder yet holds no recording.
     const folders = await readdir(outputDir, { withFileTypes: true }).catch(() => []);
-    for (const folder of folders.filter((entry) => entry.isDirectory())) {
-        // a folder removed between the two reads holds nothing.
-        const names = await readdir(join(outputDir, folder.name)).catch((): string[] => []);
-        for (const name of names.filter((entry) => TURN_PART.test(entry))) {
-            const file = join(outputDir, folder.name, name);
-            // a part removed between the list and the look is already gone.
-            const at = await stat(file).catch(() => undefined);
-            if (at?.isFile() === true) {
-                parts.push({ file, at: at.mtimeMs, bytes: at.size });
-            }
-        }
-    }
-    return parts;
+    const perFolder = await Promise.all(
+        folders
+            .filter((entry) => entry.isDirectory())
+            .map(async (folder) => {
+                // a folder removed between the two reads holds nothing.
+                const names = await readdir(join(outputDir, folder.name)).catch((): string[] => []);
+                const matched = names.filter((entry) => TURN_PART.test(entry));
+                const stats = await Promise.all(
+                    matched.map(async (name) => {
+                        const file = join(outputDir, folder.name, name);
+                        // a part removed between the list and the look is already gone.
+                        const at = await stat(file).catch(() => undefined);
+                        return at?.isFile() === true ? { file, at: at.mtimeMs, bytes: at.size } : undefined;
+                    }),
+                );
+                return stats.filter((part): part is Part => part !== undefined);
+            }),
+    );
+    return perFolder.flat();
 };
 
 /** Removes the agent turns' recordings from before an instant, or past a size, oldest first; answers the files removed. */
 export const pruneTurnRecordings = async (outputDir: string, { before = 0, maxBytes = Infinity }: { readonly before?: number; readonly maxBytes?: number }): Promise<string[]> => {
     const newestFirst = (await turnParts(outputDir)).toSorted((left, right) => right.at - left.at);
-    const removed: string[] = [];
+    const toRemove: Part[] = [];
     let kept = 0;
     for (const part of newestFirst) {
         if (part.at < before || kept + part.bytes > maxBytes) {
-            await rm(part.file, { force: true });
-            removed.push(basename(part.file));
+            toRemove.push(part);
             continue;
         }
         kept += part.bytes;
     }
-    return removed;
+    await Promise.all(toRemove.map((part) => rm(part.file, { force: true })));
+    return toRemove.map((part) => basename(part.file));
 };
 
 // The windows being recorded at the person's ask, by window name: what their state carries (window-summary.ts).

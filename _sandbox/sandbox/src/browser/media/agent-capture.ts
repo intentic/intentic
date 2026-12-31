@@ -106,28 +106,50 @@ const capture = async (owner: string, seams: CaptureSeams): Promise<{ readonly p
     if (castd === undefined || display === undefined || page === undefined || !(await seams.inFront(page))) {
         return undefined;
     }
-    let scale = 1;
     if (castd.framing().kind === "crop") {
         const region = await seams.region(page, display);
         if (region === undefined) {
             return undefined;
         }
         await castd.moveCrop(rectOf(region));
-        scale = region.scale;
-    } else {
-        scale = (await castd.control.geometry())?.scale ?? 1;
+        const shot = await castd.control.screenshot();
+        return shot === undefined ? undefined : { png: shot.png, scale: region.scale };
     }
-    const shot = await castd.control.screenshot();
-    return shot === undefined ? undefined : { png: shot.png, scale };
+    const [geometry, shot] = await Promise.all([castd.control.geometry(), castd.control.screenshot()]);
+    return shot === undefined ? undefined : { png: shot.png, scale: geometry?.scale ?? 1 };
+};
+
+// PNG dimensions live at fixed offsets inside the IHDR chunk (bytes 16..23), avoiding a libvips decode.
+const pngDimensions = (bytes: Buffer): { readonly width: number; readonly height: number } | undefined => {
+    if (
+        bytes.length >= 24 &&
+        bytes[0] === 0x89 &&
+        bytes[1] === 0x50 &&
+        bytes[2] === 0x4e &&
+        bytes[3] === 0x47 &&
+        bytes[4] === 0x0d &&
+        bytes[5] === 0x0a &&
+        bytes[6] === 0x1a &&
+        bytes[7] === 0x0a
+    ) {
+        return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
+    }
+    return undefined;
 };
 
 // The picture as the call asked for it: at CSS pixels unless it asked for the device's, in its format.
 const encoded = async (png: Buffer, scale: number, asked: ShotAsked): Promise<{ readonly bytes: Buffer; readonly width: number; readonly height: number }> => {
+    const needsResize = asked.scale === "css" && scale !== 1;
+    const header = pngDimensions(png);
+    // Castd already hands back a PNG: skip libvips decode + re-encode when no resize or transcode is requested.
+    if (asked.type === "png" && !needsResize && header !== undefined) {
+        return { bytes: png, width: header.width, height: header.height };
+    }
     let image = sharp(png);
-    const meta = await image.metadata();
+    const meta = header ?? (await image.metadata());
     let width = meta.width ?? 0;
     let height = meta.height ?? 0;
-    if (asked.scale === "css" && scale !== 1 && width > 0 && height > 0) {
+    if (needsResize && width > 0 && height > 0) {
         width = Math.max(1, Math.round(width / scale));
         height = Math.max(1, Math.round(height / scale));
         image = image.resize(width, height);

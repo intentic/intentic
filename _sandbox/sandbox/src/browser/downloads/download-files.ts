@@ -44,15 +44,21 @@ export const landKept = async (root: string, profile: string): Promise<void> => 
 
 /** What a profile downloaded that is still where it landed, as records: what a fresh daemon starts the list from. */
 export const landedDownloads = async (root: string, profile: string): Promise<DownloadRecord[]> => {
-    const records: DownloadRecord[] = [];
-    for (const arrival of await arrivalsIn(root)) {
-        const { name, size, at, download } = arrival;
-        const file = join(root, arrivalPath(arrival));
-        // deleted or changed since is the workspace's own business, and no longer this list's.
-        if (download?.profile !== profile || (await stat(file).catch(() => undefined))?.size !== size) {
-            continue;
-        }
-        records.push({ id: download.id, profile, name, url: download.url, state: "done", receivedBytes: size, totalBytes: size, startedAt: at, finishedAt: at, file, failure: undefined });
-    }
-    return records;
+    const matching = (await arrivalsIn(root)).filter((arrival) => arrival.download?.profile === profile);
+    const checked = await Promise.all(
+        matching.map(async (arrival): Promise<DownloadRecord | undefined> => {
+            const { name, size, at, download } = arrival;
+            if (download === undefined) {
+                return undefined;
+            }
+            const file = join(root, arrivalPath(arrival));
+            // deleted or changed since is the workspace's own business, and no longer this list's.
+            const info = await stat(file).catch(() => undefined);
+            if (info?.size !== size) {
+                return undefined;
+            }
+            return { id: download.id, profile, name, url: download.url, state: "done", receivedBytes: size, totalBytes: size, startedAt: at, finishedAt: at, file, failure: undefined };
+        }),
+    );
+    return checked.filter((record): record is DownloadRecord => record !== undefined);
 };

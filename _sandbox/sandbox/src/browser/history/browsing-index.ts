@@ -54,12 +54,10 @@ export interface IndexFile {
 // falling with its age and doubled when it was typed.
 const RECENT_KEPT = 10;
 const DAY_MS = 86_400_000;
-const AGE_POINTS: readonly (readonly [number, number])[] = [
-    [4 * DAY_MS, 100],
-    [14 * DAY_MS, 70],
-    [31 * DAY_MS, 50],
-    [90 * DAY_MS, 30],
-];
+const DAY_4_MS = 4 * DAY_MS;
+const DAY_14_MS = 14 * DAY_MS;
+const DAY_31_MS = 31 * DAY_MS;
+const DAY_90_MS = 90 * DAY_MS;
 const OLD_POINTS = 10;
 const TYPED_FACTOR = 2;
 
@@ -74,28 +72,40 @@ export const SNAPSHOT_LIMIT = 5000;
 const TITLE_MAX = 500;
 const URL_MAX = 4096;
 
-const pointsFor = (age: number): number => AGE_POINTS.find(([within]) => age <= within)?.[1] ?? OLD_POINTS;
+const pointsFor = (age: number): number =>
+    age <= DAY_4_MS ? 100 : age <= DAY_14_MS ? 70 : age <= DAY_31_MS ? 50 : age <= DAY_90_MS ? 30 : OLD_POINTS;
 
 export const frecencyOf = (entry: Pick<IndexEntry, "visits" | "recent">, now: number): number => {
-    if (entry.recent.length === 0) {
+    const recent = entry.recent;
+    const count = recent.length;
+    if (count === 0) {
         return entry.visits * OLD_POINTS;
     }
-    const points = entry.recent.reduce((sum, visit) => sum + pointsFor(Math.max(0, now - visit.at)) * (visit.typed === true ? TYPED_FACTOR : 1), 0);
-    return Math.round((entry.visits * points * 10) / entry.recent.length) / 10;
+    let points = 0;
+    for (const visit of recent) {
+        const age = now - visit.at;
+        const worth = pointsFor(age > 0 ? age : 0);
+        points += visit.typed === true ? worth * TYPED_FACTOR : worth;
+    }
+    return Math.round((entry.visits * points * 10) / count) / 10;
 };
 
 // Only pages a person could go back to: the web, and nothing mid-navigation (Chromium's error and blank pages).
 const rememberable = (url: string): boolean => url.length <= URL_MAX && /^https?:\/\/[^/]/i.test(url);
 
+const SEARCH_ENGINE_PARAMS = new Map<string, string>(
+    Object.values(SEARCH_ENGINE_INFO).map((info) => [info.host.replace(/^www\./, ""), info.param]),
+);
+
 // The search a results page of one of the address bar's engines stands for, or undefined for any other page.
 export const searchTermOf = (url: string): string | undefined => {
-    if (!URL.canParse(url)) {
+    if (url.indexOf("?") === -1 || !URL.canParse(url)) {
         return undefined;
     }
     const parsed = new URL(url);
-    const host = parsed.host.replace(/^www\./, "");
-    const engine = Object.values(SEARCH_ENGINE_INFO).find((info) => info.host.replace(/^www\./, "") === host);
-    const term = engine === undefined ? undefined : parsed.searchParams.get(engine.param)?.trim();
+    const host = parsed.host.startsWith("www.") ? parsed.host.slice(4) : parsed.host;
+    const param = SEARCH_ENGINE_PARAMS.get(host);
+    const term = param === undefined ? undefined : parsed.searchParams.get(param)?.trim();
     return term === undefined || term === "" ? undefined : term.slice(0, 200);
 };
 
@@ -120,7 +130,13 @@ export class BrowsingIndex {
     private floor = 0;
     private readonly entries = new Map<string, IndexEntry>();
     private readonly terms = new Map<string, IndexTerm>();
-    private tombstones: { readonly url: string; readonly rev: number }[] = [];
+    // Insertion order matches ascending rev order, so re-visiting removes in O(1) and overflow trims from the front.
+    private readonly tombstones = new Map<string, number>();
+    // Recently mutated urls/terms, bounded so incremental reads past each floor touch O(changes) instead of all 20,000 entries.
+    private readonly changedEntries = new Map<string, number>();
+    private changedEntriesFloor = 0;
+    private readonly changedTerms = new Map<string, number>();
+    private changedTermsFloor = 0;
     seeded = false;
 
     constructor(file?: IndexFile) {
@@ -145,6 +161,24 @@ export class BrowsingIndex {
         return this.rev;
     }
 
+    private markEntryChanged(url: string, rev: number): void {
+        this.changedEntries.delete(url);
+        this.changedEntries.set(url, rev);
+        if (this.changedEntries.size > MAX_TOMBSTONES) {
+            this.changedEntries.clear();
+            this.changedEntriesFloor = rev;
+        }
+    }
+
+    private markTermChanged(key: string, rev: number): void {
+        this.changedTerms.delete(key);
+        this.changedTerms.set(key, rev);
+        if (this.changedTerms.size > MAX_TERMS) {
+            this.changedTerms.clear();
+            this.changedTermsFloor = rev;
+        }
+    }
+
     /** A page committed in a tab of this profile. Answers whether anything changed. */
     visit(url: string, kind: VisitKind, at: number, title?: string): boolean {
         if (!rememberable(url)) {
@@ -167,7 +201,8 @@ export class BrowsingIndex {
                 recent: [visit],
                 rev,
             });
-            this.tombstones = this.tombstones.filter((stone) => stone.url !== url);
+            this.tombstones.delete(url);
+            this.markEntryChanged(url, rev);
             this.cap();
         } else {
             known.visits += 1;
@@ -176,6 +211,7 @@ export class BrowsingIndex {
             known.recent = [visit, ...known.recent].slice(0, RECENT_KEPT);
             known.title = title?.slice(0, TITLE_MAX) ?? known.title;
             known.rev = rev;
+            this.markEntryChanged(url, rev);
         }
         const term = searchTermOf(url);
         if (term !== undefined) {
@@ -193,6 +229,7 @@ export class BrowsingIndex {
         }
         known.title = next;
         known.rev = this.bump();
+        this.markEntryChanged(url, known.rev);
         return true;
     }
 
@@ -206,24 +243,54 @@ export class BrowsingIndex {
             known.last = Math.max(known.last, at);
             known.rev = this.rev;
         }
+        this.markTermChanged(key, this.rev);
         if (this.terms.size > MAX_TERMS) {
-            const oldest = [...this.terms.entries()].toSorted(([, left], [, right]) => left.last - right.last)[0];
-            if (oldest !== undefined) {
-                this.terms.delete(oldest[0]);
+            let oldestKey: string | undefined;
+            let oldestLast = Number.POSITIVE_INFINITY;
+            for (const [candidateKey, candidate] of this.terms) {
+                if (candidate.last < oldestLast) {
+                    oldestLast = candidate.last;
+                    oldestKey = candidateKey;
+                }
+            }
+            if (oldestKey !== undefined) {
+                this.terms.delete(oldestKey);
+                this.changedTerms.delete(oldestKey);
             }
         }
     }
 
     // Past the ceiling, the pages least worth suggesting go, each leaving a tombstone like any forgotten page.
     private cap(): void {
-        if (this.entries.size <= MAX_ENTRIES) {
+        const excess = this.entries.size - MAX_ENTRIES;
+        if (excess <= 0) {
             return;
         }
         const now = Date.now();
-        const worst = [...this.entries.values()]
-            .toSorted((left, right) => frecencyOf(left, now) - frecencyOf(right, now) || left.last - right.last)
-            .slice(0, this.entries.size - MAX_ENTRIES);
-        this.drop(worst.map((entry) => entry.url));
+        if (excess === 1) {
+            let worstUrl: string | undefined;
+            let worstFrecency = Number.POSITIVE_INFINITY;
+            let worstLast = Number.POSITIVE_INFINITY;
+            for (const entry of this.entries.values()) {
+                const score = frecencyOf(entry, now);
+                if (score < worstFrecency || (score === worstFrecency && entry.last < worstLast)) {
+                    worstFrecency = score;
+                    worstLast = entry.last;
+                    worstUrl = entry.url;
+                }
+            }
+            if (worstUrl !== undefined) {
+                this.drop([worstUrl]);
+            }
+            return;
+        }
+        const scored = Array.from(this.entries.values(), (entry) => ({
+            url: entry.url,
+            frecency: frecencyOf(entry, now),
+            last: entry.last,
+        }));
+        scored.sort((left, right) => left.frecency - right.frecency || left.last - right.last);
+        this.drop(scored.slice(0, excess).map((entry) => entry.url));
     }
 
     private drop(urls: readonly string[]): number {
@@ -231,13 +298,21 @@ export class BrowsingIndex {
         for (const url of urls) {
             if (this.entries.delete(url)) {
                 removed += 1;
-                this.tombstones.push({ url, rev: this.bump() });
+                this.changedEntries.delete(url);
+                this.tombstones.delete(url);
+                this.tombstones.set(url, this.bump());
             }
         }
-        if (this.tombstones.length > MAX_TOMBSTONES) {
-            const cut = this.tombstones.length - MAX_TOMBSTONES;
-            this.floor = this.tombstones[cut - 1]?.rev ?? this.floor;
-            this.tombstones = this.tombstones.slice(cut);
+        if (this.tombstones.size > MAX_TOMBSTONES) {
+            let cut = this.tombstones.size - MAX_TOMBSTONES;
+            for (const [url, rev] of this.tombstones) {
+                this.tombstones.delete(url);
+                this.floor = rev;
+                cut -= 1;
+                if (cut === 0) {
+                    break;
+                }
+            }
         }
         return removed;
     }
@@ -245,8 +320,12 @@ export class BrowsingIndex {
     // Everything older than now is answered whole from here on: a new generation no earlier cursor names.
     private restart(): void {
         this.generation = randomUUID().slice(0, 8);
-        this.tombstones = [];
+        this.tombstones.clear();
+        this.changedEntries.clear();
+        this.changedTerms.clear();
         this.floor = this.bump();
+        this.changedEntriesFloor = this.floor;
+        this.changedTermsFloor = this.floor;
     }
 
     /** Forgets some addresses, a stretch of time, or everything. Answers how many addresses left entirely. */
@@ -296,6 +375,11 @@ export class BrowsingIndex {
     /** Chromium's own record of the profile, taken in once: pages and searches it knows that this index does not. */
     seed(pages: readonly SeedPage[], terms: readonly SeedTerm[]): void {
         const rev = this.bump();
+        const bulkPages = pages.length > MAX_TOMBSTONES;
+        if (bulkPages) {
+            this.changedEntries.clear();
+            this.changedEntriesFloor = rev;
+        }
         for (const page of pages) {
             if (!rememberable(page.url) || this.entries.has(page.url)) {
                 continue;
@@ -309,11 +393,22 @@ export class BrowsingIndex {
                 recent: page.recent.slice(0, RECENT_KEPT),
                 rev,
             });
+            if (!bulkPages) {
+                this.markEntryChanged(page.url, rev);
+            }
+        }
+        const bulkTerms = terms.length > MAX_TERMS;
+        if (bulkTerms) {
+            this.changedTerms.clear();
+            this.changedTermsFloor = rev;
         }
         for (const term of terms) {
             const key = term.term.toLowerCase();
             if (!this.terms.has(key)) {
                 this.terms.set(key, { term: term.term, count: 1, last: term.last, rev });
+                if (!bulkTerms) {
+                    this.markTermChanged(key, rev);
+                }
             }
         }
         this.seeded = true;
@@ -337,6 +432,9 @@ export class BrowsingIndex {
     /** The whole index (best first, at most `limit`), or only what changed after `since` when that cursor is current. */
     read(since: string | undefined, now: number, limit = SNAPSHOT_LIMIT): Omit<BrowsingHistory, "profile" | "profiles"> {
         const from = this.revOf(since);
+        if (from === this.rev) {
+            return { cursor: this.cursor(), full: false, entries: [], removed: [], terms: [] };
+        }
         const entryOf = (entry: IndexEntry): BrowsingEntry => ({
             url: entry.url,
             ...opt("title", entry.title),
@@ -348,26 +446,76 @@ export class BrowsingIndex {
         const termOf = (term: IndexTerm): BrowsingTerm => ({ term: term.term, count: term.count, last: term.last });
         const newest = (left: { last: number }, right: { last: number }): number => right.last - left.last;
         if (from === undefined) {
-            const entries = [...this.entries.values()]
-                .map(entryOf)
-                .toSorted((left, right) => right.frecency - left.frecency || right.last - left.last)
-                .slice(0, limit);
-            return { cursor: this.cursor(), full: true, entries, removed: [], terms: [...this.terms.values()].toSorted(newest).map(termOf) };
+            const all = Array.from(this.entries.values(), entryOf);
+            all.sort((left, right) => right.frecency - left.frecency || right.last - left.last);
+            const entries = all.length > limit ? all.slice(0, limit) : all;
+            const terms = Array.from(this.terms.values(), termOf);
+            terms.sort(newest);
+            return { cursor: this.cursor(), full: true, entries, removed: [], terms };
         }
-        return {
-            cursor: this.cursor(),
-            full: false,
-            entries: [...this.entries.values()].filter((entry) => entry.rev > from).map(entryOf),
-            removed: this.tombstones.filter((stone) => stone.rev > from).map((stone) => stone.url),
-            terms: [...this.terms.values()].filter((term) => term.rev > from).toSorted(newest).map(termOf),
-        };
+        const entries: BrowsingEntry[] = [];
+        if (from >= this.changedEntriesFloor) {
+            for (const [url, rev] of this.changedEntries) {
+                if (rev > from) {
+                    const entry = this.entries.get(url);
+                    if (entry !== undefined) {
+                        entries.push(entryOf(entry));
+                    }
+                }
+            }
+        } else {
+            for (const entry of this.entries.values()) {
+                if (entry.rev > from) {
+                    entries.push(entryOf(entry));
+                }
+            }
+        }
+        const removed: string[] = [];
+        for (const [url, rev] of this.tombstones) {
+            if (rev > from) {
+                removed.push(url);
+            }
+        }
+        const terms: BrowsingTerm[] = [];
+        if (from >= this.changedTermsFloor) {
+            for (const [key, rev] of this.changedTerms) {
+                if (rev > from) {
+                    const term = this.terms.get(key);
+                    if (term !== undefined) {
+                        terms.push(termOf(term));
+                    }
+                }
+            }
+        } else {
+            for (const term of this.terms.values()) {
+                if (term.rev > from) {
+                    terms.push(termOf(term));
+                }
+            }
+        }
+        terms.sort(newest);
+        return { cursor: this.cursor(), full: false, entries, removed, terms };
     }
 
     toFile(): IndexFile {
-        return {
-            seeded: this.seeded,
-            entries: [...this.entries.values()].map(({ rev: _rev, title, recent, ...entry }) => ({ ...entry, recent: [...recent], ...opt("title", title) })),
-            terms: [...this.terms.values()].map(({ rev: _rev, ...term }) => term),
-        };
+        const entries: IndexFile["entries"] = [];
+        for (const entry of this.entries.values()) {
+            const copy: IndexFile["entries"][number] = {
+                url: entry.url,
+                visits: entry.visits,
+                typed: entry.typed,
+                last: entry.last,
+                recent: entry.recent.slice(),
+            };
+            if (entry.title !== undefined) {
+                copy.title = entry.title;
+            }
+            entries.push(copy);
+        }
+        const terms: IndexFile["terms"] = [];
+        for (const term of this.terms.values()) {
+            terms.push({ term: term.term, count: term.count, last: term.last });
+        }
+        return { seeded: this.seeded, entries, terms };
     }
 }

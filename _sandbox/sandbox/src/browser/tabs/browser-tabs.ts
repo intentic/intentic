@@ -171,14 +171,16 @@ export const restoreTabs = async (name: string, saved: OwnTabs): Promise<string 
     if (record === undefined || first === undefined) {
         return undefined;
     }
-    const ids = [first.id];
-    while (ids.length < saved.tabs.length) {
-        const tab = await browserSessionNewTab(name);
-        if (tab?.id === undefined) {
-            break;
+    const extraCount = Math.max(0, saved.tabs.length - 1);
+    const created = extraCount === 0 ? [] : await Promise.all(Array.from({ length: extraCount }, () => browserSessionNewTab(name)));
+    const openedSet = new Set<string>([first.id]);
+    for (const tab of created) {
+        if (tab?.id !== undefined) {
+            openedSet.add(tab.id);
         }
-        ids.push(tab.id);
     }
+    // Assign restored tabs in record.pages insertion order so strip order matches saved.tabs regardless of newPage completion order.
+    const ids = [...record.pages.keys()].filter((id) => openedSet.has(id));
     for (const [index, id] of ids.entries()) {
         const entry = record.pages.get(id);
         const tab = saved.tabs[index];

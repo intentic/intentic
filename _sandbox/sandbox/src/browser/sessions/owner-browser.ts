@@ -182,13 +182,16 @@ export const isOwnerWindow = (argv: readonly string[], userDataDir: string): boo
 // crashes, holding the profile so every later window on it fails to start. The route's profile lock means no window
 // of this daemon's is open on the profile when this runs, so a marked browser still on it is one of those, and goes.
 const reapOrphans = async (userDataDir: string): Promise<void> => {
+    const pids = await pidsOf("/proc");
+    const cmdlines = await Promise.all(
+        pids.map(async (pid) => ({ pid, argv: await readFile(`/proc/${pid}/cmdline`, "utf8").catch(() => "") })),
+    );
     const orphans: ProcessIdentity[] = [];
-    for (const pid of await pidsOf("/proc")) {
-        const path = `/proc/${pid}/cmdline`;
-        const argv = await readFile(path, "utf8").catch(() => "");
+    for (const { pid, argv } of cmdlines) {
         if (!isOwnerWindow(argv.split("\0"), userDataDir)) {
             continue;
         }
+        const path = `/proc/${pid}/cmdline`;
         // Confirm the profile belongs to the lifetime we are about to signal.
         const identity = processIdentity(pid);
         if (!identity || (await readFile(path, "utf8").catch(() => "")) !== argv || !sameProcess(identity)) {
@@ -200,6 +203,9 @@ const reapOrphans = async (userDataDir: string): Promise<void> => {
         } catch {
             // already gone between the scan and the kill.
         }
+    }
+    if (orphans.length === 0) {
+        return;
     }
     // Chromium refuses a profile whose lock names a live pid; a killed one is cleared on the next start.
     // allow(product-polling): these are no child of this daemon (a crashed daemon's windows), so no exit event reaches it, and Node has no pidfd; bounded by CLOSE_TIMEOUT_MS, and only once per window opened over a profile an orphan held.
@@ -250,21 +256,26 @@ const exited = (child: ChildProcess, ms: number): Promise<boolean> =>
 
 export const launchOwnerBrowser = async (playwright: typeof import("playwright"), asked: OwnerBrowserOptions): Promise<OwnerBrowser> => {
     const options: OwnerBrowserOptions = { ...asked, gpu: asked.gpu ?? windowGpu() };
-    if (!(await pathExists(options.executablePath))) {
-        throw new Error("browser not installed, rebuild the sandbox (Environment card) first");
-    }
     // A file a previous run left behind would name a port nobody answers on any more.
     const portFile = join(options.userDataDir, ACTIVE_PORT_FILE);
-    await reapOrphans(options.userDataDir);
+    const [hasExe] = await Promise.all([pathExists(options.executablePath), reapOrphans(options.userDataDir)]);
+    if (!hasExe) {
+        throw new Error("browser not installed, rebuild the sandbox (Environment card) first");
+    }
     // Before anything is written: Chromium started on a profile another one has open hands it the address and exits 0,
     // and what is written below would be written under that browser.
     const holder = await profileHolder(options.userDataDir);
     if (holder !== undefined) {
         throw new Error(`another browser is still open on this profile (process ${String(holder)}): close it and try again`);
     }
-    await rm(portFile, { force: true });
-    await forgetTabs(options.userDataDir);
-    await seedPreferences(options.userDataDir, options.fingerprint.languages);
+    // Its sound into a sink of its own, which the display's castd sends to whoever watches (cast-audio.ts);
+    // independent of clearing stale port/session files and seeding preferences.
+    const [, , , sound] = await Promise.all([
+        rm(portFile, { force: true }),
+        forgetTabs(options.userDataDir),
+        seedPreferences(options.userDataDir, options.fingerprint.languages),
+        ensureWindowSound(options.display, castdDir()),
+    ]);
     // Stamped, so a window its daemon left open when it died is ended at the next boot (system/boot/generation-sweep.ts).
     // Never the GPU a `--gpus` sandbox inherited by accident (rendering/software-rendering.ts): the environment is stripped of it,
     // and the agent browsers' SwiftShader switches are not passed, since sign-in risk checks tell launches apart. Where
@@ -278,8 +289,6 @@ export const launchOwnerBrowser = async (playwright: typeof import("playwright")
         TZ: options.fingerprint.timezoneId,
         LANGUAGE: localeEnv(options.fingerprint.locale),
     };
-    // Its sound into a sink of its own, which the display's castd sends to whoever watches (cast-audio.ts).
-    const sound = await ensureWindowSound(options.display, castdDir());
     if (sound !== undefined) {
         env["PULSE_SERVER"] = sound.server;
         env["PULSE_SINK"] = sound.sink;

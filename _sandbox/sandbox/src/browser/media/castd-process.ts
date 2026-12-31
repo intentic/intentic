@@ -387,8 +387,10 @@ export class CastdProcess {
 
     private async start(binary: string, starting: object): Promise<boolean> {
         try {
-            const keyFile = (await this.deps.mediaKey()).path;
-            const log = await this.deps.openLog(join(this.deps.dir, `${this.session}.log`));
+            const [{ path: keyFile }, log] = await Promise.all([
+                this.deps.mediaKey(),
+                this.deps.openLog(join(this.deps.dir, `${this.session}.log`)),
+            ]);
             let up: Promise<boolean> | undefined;
             try {
                 // Stopped, or started again on another crop, while its files were opened: this one is not wanted.
