@@ -62,8 +62,14 @@ const MEASURE_MS = 60_000;
 const BYTES_PER_TREE = 8 * 1024 ** 3;
 const MAX_TREES = 3;
 
+// A NESTED REPO'S FOLDER HOLDS NO `%2F` (2026-12-31). A line runs in this folder, and Node refuses to import an absolute path
+// with an encoded slash in it, which is how vitest names every module it loads: in `extensions%2Fdeployments` 26 of that
+// repo's 32 test files failed, and none of them on its parent. `+` is in no repo id, and pnpm's own folders are named with it.
+const ENCODED_SLASH = "%2F";
+const folderOf = (repo: string): string => encodeURIComponent(repo).replaceAll(ENCODED_SLASH, "+");
+
 export const treeSlotPath = (offloadRoot: string, repo: string, slot: number): string =>
-    join(offloadRoot, slot === 0 ? encodeURIComponent(repo) : `${encodeURIComponent(repo)}~${String(slot + 1)}`);
+    join(offloadRoot, slot === 0 ? folderOf(repo) : `${folderOf(repo)}~${String(slot + 1)}`);
 
 // The memory this container may use (cgroup v2's memory.max), else the machine's.
 const memoryCeiling = (): number => {
@@ -104,7 +110,7 @@ export interface TreeState {
 export interface TreePool {
     // `needBytes` is what the parent expects a tree of this work to grow to (RunnerCommand `diskMb`), when it knows.
     readonly acquire: (repo: string, signal: AbortSignal, say: (text: string) => void, needBytes?: number) => Promise<TreeLease>;
-    // Every tree on disk, whichever slot it is in.
+    // Every tree on disk, whichever slot it is in, once what no line can lease any more is removed (removeDropped).
     readonly trees: () => Promise<TreeState[]>;
     // Removes a tree no line holds, and answers whether it did; one a line holds stays. Held busy while it is moved
     // aside, so a line starting meanwhile takes another or makes it anew, never one half removed.
@@ -142,7 +148,7 @@ const slotOfName = (offloadRoot: string, name: string): { readonly repo: string;
     const candidates = [{ encoded: name, slot: 0 }, ...(numbered === null ? [] : [{ encoded: numbered[1] ?? "", slot: Number(numbered[2]) - 1 }])];
     for (const { encoded, slot } of candidates.toReversed()) {
         try {
-            const repo = decodeURIComponent(encoded);
+            const repo = decodeURIComponent(encoded.replaceAll("+", "/"));
             if (slot >= 0 && treeSlotPath(offloadRoot, repo, slot) === join(offloadRoot, name)) {
                 return { repo, slot };
             }
@@ -291,9 +297,10 @@ const listTrees = async (offloadRoot: string, repos: ReadonlyMap<string, RepoTre
     return found;
 };
 
-// Whatever an earlier drop moved aside and did not finish removing (a restart mid-way) goes with this one's.
+// Whatever an earlier drop moved aside and did not finish removing (a restart mid-way), and the trees of nested repos under
+// the name they had until 2026-12-31: no line is given one, so nothing else would ever take their disk back.
 const removeDropped = async (offloadRoot: string): Promise<void> => {
-    const dropped = (await namesIn(offloadRoot)).filter((name) => name.startsWith(DROPPED_PREFIX));
+    const dropped = (await namesIn(offloadRoot)).filter((name) => name.startsWith(DROPPED_PREFIX) || name.includes(ENCODED_SLASH));
     await Promise.all(dropped.map((name) => rm(join(offloadRoot, name), { recursive: true, force: true })));
 };
 
@@ -476,5 +483,11 @@ export const createTreePool = (offloadRoot: string, maxTrees: number, room?: Tre
         }
     };
 
-    return { acquire, trees: () => listTrees(offloadRoot, repos), drop: (tree) => dropTree(offloadRoot, repos, tree) };
+    const trees = async (): Promise<TreeState[]> => {
+        // one that will not go now is tried again at the next listing, and is no reason to list nothing
+        await removeDropped(offloadRoot).catch(() => undefined);
+        return await listTrees(offloadRoot, repos);
+    };
+
+    return { acquire, trees, drop: (tree) => dropTree(offloadRoot, repos, tree) };
 };

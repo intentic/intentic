@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -180,6 +181,21 @@ test("a tree is measured by du's total", async () => {
     expect(await measureTree(tree)).toBeGreaterThanOrEqual(3 * 1024 * 1024);
 });
 
+// 2026-12-31: vitest failed on a runner for every nested repo, in a tree at `extensions%2Fdeployments`.
+test("a nested repo's trees are where Node imports by path, each told from the other's and from a repo of a like name", async () => {
+    const root = rootWith();
+    const pool = createTreePool(root, 2);
+    const repos = ["extensions/deployments", "extensions/deployments", "extensions-deployments"];
+    for (const repo of repos) {
+        const { tree } = await pool.acquire(repo, never, mute);
+        mkdirSync(join(tree, ".git"), { recursive: true });
+        writeFileSync(join(tree, "module.mjs"), "export default 'imported';");
+        const script = "console.log((await import(process.argv[1])).default)";
+        expect(execFileSync("node", ["--input-type=module", "-e", script, join(tree, "module.mjs")], { encoding: "utf8" })).toBe("imported\n");
+    }
+    expect((await pool.trees()).map(({ repo }) => repo).toSorted()).toEqual(repos.toSorted());
+});
+
 // What a runner's idle reclaim reads and drops (runners/reclaim/runner-reclaim.ts): a removal never takes a tree a line
 // holds, nor lets a line lease one half removed.
 describe("a runner's trees, listed and dropped", () => {
@@ -208,6 +224,15 @@ describe("a runner's trees, listed and dropped", () => {
         expect(await dropping).toBe(true);
         expect(lease.tree).toBe(treeSlotPath(root, "root", 0));
         expect(existsSync(join(lease.tree, ".git"))).toBe(false);
+    });
+
+    test("a tree under a nested repo's earlier name, and one a drop left half removed, go as the trees are listed", async () => {
+        const root = rootWith({ 0: GB });
+        for (const name of ["extensions%2Fdeployments", "extensions%2Fdeployments~2", ".dropped-root~2-1", "extensions+deployments"]) {
+            mkdirSync(join(root, name, ".git"), { recursive: true });
+        }
+        expect((await createTreePool(root, 3).trees()).map(({ repo }) => repo).toSorted()).toEqual(["extensions/deployments", "root"]);
+        expect(readdirSync(root).toSorted()).toEqual(["extensions+deployments", "root"]);
     });
 
     test("nothing outside the pool's folder, or of a name it never makes, is dropped", async () => {
