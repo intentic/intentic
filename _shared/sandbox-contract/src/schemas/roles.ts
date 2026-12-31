@@ -8,6 +8,7 @@ import { type ModelPin, ModelPinSchema } from "./agent.js";
 import { entryId } from "./internal.js";
 import { SkillDraftSchema, SkillNameSchema, SYSTEM_PROMPT_MAX, SystemPromptModeSchema } from "./settings.js";
 import { ceilingWords, ExtensionIdSchema, intersectCeilings, type ToolCeiling } from "./tool-ceiling.js";
+import { extensionsNow } from "../state/former-extensions.js";
 import { HarnessProfileSchema } from "../models/harness/harness-profile.js";
 import { RevisionSchema, STALE_WRITE } from "./revisions.js";
 import { WAKE_WORDS_MAX, WakeWordSchema } from "./speech.js";
@@ -50,6 +51,8 @@ export const RolePowersSchema = z.object({
     extensions: z
         .array(ExtensionIdSchema)
         .max(100)
+        // One that became part of another counts as that one (state/former-extensions.ts).
+        .overwrite(extensionsNow)
         .optional()
         .describe(
             "Which extensions' own agent tools and agent plugin (skills, commands, subagents) it gets, by extension id. Absent means every enabled one; empty means none. The tools an extension serves for a connected card follow that card's credential instead.",

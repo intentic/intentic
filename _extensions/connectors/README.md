@@ -9,7 +9,7 @@ It also checks the npm and GitHub release watches that automations use.
 
 - A card's `hosts` list turns on the guard for its secret reference. It does not cover the environment variable that
   carries the same credential.
-- The PostHog card is in [product-health](../product-health), whose backend needs the key.
+- The PostHog card is in [problems](../problems), whose backend needs the key.
 - Do not rename a card or watch id. Saved connections and watches point at them.
 - A card that needs a client program adds a Dockerfile fragment in `env/`, limited to `RUN` and `ENV`.
 - Switching the extension off removes its cards, and its watches fail until it is back on.

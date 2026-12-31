@@ -11,7 +11,7 @@ import { type InboxBadgeWords, type InboxRow, inboxBadgeOf, inboxClaims, inboxRo
 
 /* THE INBOX AS AN AREA (2026-12-20): Everything, then each source's own board, in the column beside the rail on the Inbox
    and on every one of those boards (workbench/area/). Until then the column filtered the one list by facet (Issues & PRs,
-   CI, PostHog) while the boards it duplicated (Issues & PRs, Pipelines, Product health) were glyphs in the page's corner,
+   CI, PostHog) while the boards it duplicated (Issues & PRs, Pipelines, PostHog's findings) were glyphs in the page's corner,
    and a board, once open, lit no tile on the rail and listed none of the others. Each place wears what the reader owes in
    it, by the rule the Inbox's tile counts by. A source whose view keeps its own tile (`ownTile`) is no place: its rows are
    in Everything alone. */
@@ -27,9 +27,9 @@ interface InboxBoard {
 }
 
 // The boards in the order the Inbox reads its facets (inboxSources.ts INBOX_FACETS): what the owner's own users hit, the
-// forges, CI, PostHog, what runs. A board not named here follows, by name. Fixed rather than by what each holds now, so a place never
+// forges, CI, then what is wrong in the product and in what runs. A board not named here follows, by name. Fixed rather than by what each holds now, so a place never
 // moves under the reader's hand as findings come and go.
-const BOARD_ORDER: readonly string[] = [`issues`, `forge-inbox`, `pipelines`, `product-health`, `operations`];
+const BOARD_ORDER: readonly string[] = [`issues`, `forge-inbox`, `pipelines`, `problems`];
 const rankOf = (board: InboxBoard): number => {
     const at = BOARD_ORDER.indexOf(board.view);
     return at === -1 ? BOARD_ORDER.length : at;

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { extensionsNow } from "../state/former-extensions.js";
 import type { RolePowers } from "./roles.js";
 
 // THE MOST A TURN'S TOOLS MAY BE, as everything it acts for is held to it: one answer
@@ -28,6 +29,8 @@ export const ToolCeilingSchema = z.object({
     extensions: z
         .array(ExtensionIdSchema)
         .max(100)
+        // One that became part of another counts as that one (state/former-extensions.ts).
+        .overwrite(extensionsNow)
         .optional()
         .describe("Which extensions' own agent tools and agent plugin (skills, commands, subagents) its turns may get, by extension id. Absent means every enabled one; empty means none."),
 });

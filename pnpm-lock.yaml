@@ -1506,18 +1506,15 @@ importers:
       '@intentic/ext-onlyoffice':
         specifier: workspace:*
         version: link:../../_extensions/onlyoffice
-      '@intentic/ext-operations':
-        specifier: workspace:*
-        version: link:../../_extensions/operations
       '@intentic/ext-pipelines':
         specifier: workspace:*
         version: link:../../_extensions/pipelines
       '@intentic/ext-preview':
         specifier: workspace:*
         version: link:../../_extensions/preview
-      '@intentic/ext-product-health':
+      '@intentic/ext-problems':
         specifier: workspace:*
-        version: link:../../_extensions/product-health
+        version: link:../../_extensions/problems
       '@intentic/ext-viewers':
         specifier: workspace:*
         version: link:../../_extensions/viewers
@@ -2208,55 +2205,6 @@ importers:
         specifier: 'catalog:'
         version: 3.4.5(typescript@6.0.3)
 
-  _extensions/operations:
-    dependencies:
-      '@intentic/base':
-        specifier: workspace:*
-        version: link:../../_tools/base
-      '@intentic/extension-api':
-        specifier: workspace:*
-        version: link:../../_shared/extension-api
-      '@intentic/extension-manifest':
-        specifier: workspace:*
-        version: link:../../_shared/extension-manifest
-      '@intentic/extension-ui':
-        specifier: workspace:*
-        version: link:../../_shared/extension-ui
-      '@intentic/sandbox-contract':
-        specifier: workspace:*
-        version: link:../../_shared/sandbox-contract
-      '@tanstack/vue-query':
-        specifier: 'catalog:'
-        version: 5.109.0(vue@3.5.48(typescript@6.0.3))
-      zod:
-        specifier: 4.6.7
-        version: 4.6.7
-    devDependencies:
-      '@intentic/testing':
-        specifier: workspace:*
-        version: link:../../_tools/testing
-      '@intentic/tsconfig':
-        specifier: workspace:*
-        version: link:../../_tools/tsconfig
-      '@types/bun':
-        specifier: 'catalog:'
-        version: 1.5.0
-      '@types/node':
-        specifier: 'catalog:'
-        version: 26.6.12
-      typescript:
-        specifier: catalog:typescript6
-        version: 6.0.3
-      vite:
-        specifier: 'catalog:'
-        version: 8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
-      vue:
-        specifier: 'catalog:'
-        version: 3.5.48(typescript@6.0.3)
-      vue-tsc:
-        specifier: 'catalog:'
-        version: 3.4.5(typescript@6.0.3)
-
   _extensions/passwords:
     dependencies:
       '@intentic/extension-ui':
@@ -2379,7 +2327,7 @@ importers:
         specifier: 'catalog:'
         version: 3.4.5(typescript@6.0.3)
 
-  _extensions/product-health:
+  _extensions/problems:
     dependencies:
       '@intentic/base':
         specifier: workspace:*
@@ -7444,9 +7392,6 @@ packages:
 
   '@types/node@18.19.130':
     resolution: {integrity: sha512-GRaXQx6jGfL8sKfaIDD6OupbIHBr9jv7Jnaml9tB7l4v068PAOXqfcujMMo5PhbIs6ggR1XODELqahT2R8v0fg==}
-
-  '@types/node@24.19.5':
-    resolution: {integrity: sha512-ec/rFZqAUZi/EC7ULlCz+5PA1LhVyJRuKosNWxIwxqmTBl2s3HrNfHePxJboPKzzjPl4POoSp1b0bSyrjz2sRQ==}
 
   '@types/node@26.6.12':
     resolution: {integrity: sha512-h66s0eBOU3ft10iH445vz5xkINr7pxStqYUwrKDsTPlSFX8cpr95NvPL7//EXRZSWHAS5lhQMp+sRWO5a3teXg==}
@@ -14838,13 +14783,13 @@ snapshots:
 
   '@types/docker-modem@3.0.6':
     dependencies:
-      '@types/node': 24.19.5
+      '@types/node': 26.6.12
       '@types/ssh2': 1.15.6
 
   '@types/dockerode@4.0.2':
     dependencies:
       '@types/docker-modem': 3.0.6
-      '@types/node': 24.19.5
+      '@types/node': 26.6.12
       '@types/ssh2': 1.15.6
 
   '@types/estree-jsx@1.0.5':
@@ -14872,10 +14817,6 @@ snapshots:
   '@types/node@18.19.130':
     dependencies:
       undici-types: 5.26.5
-
-  '@types/node@24.19.5':
-    dependencies:
-      undici-types: 7.24.6
 
   '@types/node@26.6.12':
     dependencies:
@@ -14924,7 +14865,7 @@ snapshots:
 
   '@types/ws@8.5.10':
     dependencies:
-      '@types/node': 24.19.5
+      '@types/node': 26.6.12
 
   '@types/yargs-parser@21.0.3': {}
 

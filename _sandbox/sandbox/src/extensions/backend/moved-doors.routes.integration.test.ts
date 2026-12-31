@@ -220,4 +220,7 @@ test("a door path names the install whose own id it is, else the one whose manif
     expect(doorExtension([named], "intentic.visitor-chat")).toBe(named);
     expect(doorExtension([named, exact], "intentic.visitor-chat")).toBe(exact);
     expect(doorExtension([named], "intentic.issues")).toBeUndefined();
+    // PostHog keeps posting its alerts where it was told to before Product health became Problems.
+    const problems = installedAs("intentic.problems", "intentic", "problems");
+    expect(doorExtension([problems], "intentic.product-health")).toBe(problems);
 });

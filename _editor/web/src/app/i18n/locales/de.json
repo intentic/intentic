@@ -13306,7 +13306,7 @@
                 "web": "Suchanfragen, Seitenadressen und was der Agent in Formulare eingibt.",
                 "platform": "Anmeldungen, Benachrichtigungen und der Verkehr zwischen Browser und Sandbox.",
                 "maintenance": "Die Softwareversion oder der Name eines Modells. Keine personenbezogenen Daten.",
-                "analytics": "Klicks und Bildschirmaufnahmen von Personen, die zugestimmt haben, und eine tägliche Zählung genutzter Funktionen."
+                "analytics": "Klicks, App-Fehler und Bildschirmaufnahmen von Personen, die zugestimmt haben, und eine tägliche Zählung genutzter Funktionen."
             },
             "leftBlank": "Bleibt in den Dokumenten offen: {question}",
             "outsideEeaIn": "außerhalb des EWR ({region})",
@@ -13370,7 +13370,7 @@
                 "ingress": "Alles zwischen den Browsern der Nutzer und dieser Sandbox.",
                 "updateCheck": "Nur die Softwareversion. Keine personenbezogenen Daten.",
                 "modelDownload": "Der Name des geladenen Modells. Keine personenbezogenen Daten.",
-                "productAnalytics": "Klicks und Bildschirmaufnahmen im Editor von Personen, die zugestimmt haben, und eine tägliche Zählung, welche Teile des Produkts diese Sandbox genutzt hat.",
+                "productAnalytics": "Klicks, App-Fehler und Bildschirmaufnahmen im Editor von Personen, die zugestimmt haben, und eine tägliche Zählung, welche Teile des Produkts diese Sandbox genutzt hat.",
                 "pushNotifications": "Der kurze Text einer Benachrichtigung.",
                 "dictation": "Aufnahmen dessen, was in eine Nachricht diktiert wird."
             },
@@ -16345,7 +16345,7 @@
         },
         "analytics": {
             "title": "Produktanalyse",
-            "description": "Nutzungsereignisse und Aufzeichnungen dieser Oberfläche, verknüpft mit deinem Konto. Inhalte deines Arbeitsbereichs werden maskiert."
+            "description": "Nutzungsereignisse, Fehler und Aufzeichnungen dieser Oberfläche, verknüpft mit deinem Konto. Inhalte deines Arbeitsbereichs werden maskiert."
         },
         "settingsVoice": {
             "listen": "Auf diesem Gerät auf Namen hören",
@@ -17217,8 +17217,8 @@
             "skippedUnchanged": "{count} unveränderte Datei übersprungen. | {count} unveränderte Dateien übersprungen.",
             "uploadedFiles": "{count} Datei hochgeladen | {count} Dateien hochgeladen",
             "analyticsConsentTitle": "Helfen Sie uns zu sehen, wo intentic im Weg steht?",
-            "analyticsConsentDetail": "Klicks und eine maskierte Aufzeichnung, mit Ihrem Konto verknüpft. Nie Ihre Arbeit.",
-            "analyticsConsentHint": "Die Produktanalyse läuft über PostHog. Ereignisse tragen die ID Ihres Kontos, nie Ihre E-Mail-Adresse oder Ihren Namen. Die Aufzeichnung ersetzt jeden Text, der nicht zur Beschriftung der App selbst gehört, durch Sternchen und blendet Editor und Terminals aus. Sie können Ihre Antwort jederzeit unter Einstellungen, Daten & Datenschutz ändern. Die Datenschutzerklärung unter intentic.dev/privacy sagt genau, was erfasst wird.",
+            "analyticsConsentDetail": "Klicks, Fehler und eine maskierte Aufzeichnung, mit Ihrem Konto verknüpft. Nie Ihre Arbeit.",
+            "analyticsConsentHint": "Die Produktanalyse läuft über PostHog. Ereignisse tragen die ID Ihres Kontos, nie Ihre E-Mail-Adresse oder Ihren Namen. Die Aufzeichnung ersetzt jeden Text, der nicht zur Beschriftung der App selbst gehört, durch Sternchen und blendet Editor und Terminals aus. Ein Fehler nennt die Stelle im Code der App, an der er auftrat; was seine Meldung zitiert, ist maskiert. Sie können Ihre Antwort jederzeit unter Einstellungen, Daten & Datenschutz ändern. Die Datenschutzerklärung unter intentic.dev/privacy sagt genau, was erfasst wird.",
             "analyticsConsentAllow": "Erlauben",
             "analyticsConsentDecline": "Nein, danke"
         },

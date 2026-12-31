@@ -1,0 +1,123 @@
+{
+    "title": "Problemas",
+    "badge": {
+        "owed": "{count} te espera | {count} te esperan",
+        "handled": "{count} en arreglo"
+    },
+    "view": {
+        "refresh": "Comprobar ahora",
+        "reading": "Leyendo…",
+        "nothingWatched": "No se vigila nada.",
+        "connect": "Conectar PostHog",
+        "connectFeed": "Conectar un feed de problemas",
+        "allClear": "Sin problemas.",
+        "couldNotRead": "No se pudieron leer los problemas.",
+        "problem": "{connection} no pudo leer {source}: {message}",
+        "connectionSource": "la conexión",
+        "showAway": "Mostrar ocultos ({count})",
+        "leaveAway": "Cerrar ocultos",
+        "pressFailed": "No se pudo completar.",
+        "gone": "Ese problema ya no está abierto.",
+        "readAt": "leído {when}"
+    },
+    "section": {
+        "fix": "Necesita un arreglo",
+        "waiting": "Te espera",
+        "step": "Tu paso",
+        "working": "En arreglo",
+        "clearing": "A la espera de confirmarse",
+        "decide": "Por decidir",
+        "setup": "Consejos de configuración",
+        "watched": "Vigilado",
+        "away": "Ocultos"
+    },
+    "state": {
+        "ok": "Bien",
+        "failing": "Fallando",
+        "problem": "Problema",
+        "unread": "Sin leer aún"
+    },
+    "source": {
+        "error": "Error",
+        "alert": "Alerta",
+        "health": "Chequeo de salud",
+        "report": "Informe de la Inbox",
+        "setup": "Configuración",
+        "experiment": "Experimento",
+        "check": "Comprobación",
+        "feed": "Feed de problemas"
+    },
+    "setup": {
+        "alerts": "Las alertas de errores no están conectadas",
+        "source_maps": "Las trazas no están simbolizadas",
+        "rate_limits": "No hay límites de ingesta",
+        "issue_summaries": "Los resúmenes de incidencias están desactivados",
+        "long_running_issues": "Hay errores activos desde hace más de una semana"
+    },
+    "describe": {
+        "times": "{count} vez | {count} veces",
+        "users": "{count} usuario | {count} usuarios",
+        "since": "desde {when}",
+        "firing": "saltando desde {when}",
+        "firingNow": "saltando",
+        "quiet": "sin saltar",
+        "broken": "la propia alerta falla",
+        "running": "lleva {days} días",
+        "ended": "terminó sin conclusión",
+        "cameBack": "volvió",
+        "snoozedUntil": "pospuesto hasta {when}",
+        "settling": "marcado como corregido; la comprobación de PostHog aún lee tráfico de antes del arreglo y debería desaparecer antes del {when}",
+        "clears": {
+            "health": "desaparece en una semana desde que esté en producción",
+            "alert": "desaparece cuando la alerta deje de saltar",
+            "check": "desaparece cuando la comprobación pase",
+            "feed": "desaparece cuando deje de notificarse"
+        },
+        "clearsBy": "debería desaparecer antes del {when}",
+        "markFixed": "márcalo como arreglado cuando esté en producción",
+        "stillFound": "Sigue ocurriendo",
+        "stillFoundHint": "Su arreglo se integró {when} y esto se sigue notificando. Publícalo si aún no está en producción, o vuelve a investigarlo.",
+        "didNotClear": "Un agente dijo {when} que esto desaparecería solo, y se sigue notificando.",
+        "nothingToDo": "Nada que hacer",
+        "lastTime": "Última vez",
+        "stepBeforeHint": "Esto ya falló antes, y el agente que lo vio dejó este paso {when}."
+    },
+    "row": {
+        "fix": "Arreglar con agente",
+        "investigate": "Investigar",
+        "doStep": "Que lo haga un agente",
+        "decide": "Preguntar a un agente",
+        "setupFix": "Configurar con agente",
+        "resolve": "Marcar arreglado",
+        "resolveHint": "Lo marca como resuelto en PostHog. Si vuelve a ocurrir, PostHog lo reabre y aquí aparece como que volvió.",
+        "dismiss": "Descartar",
+        "snooze": "Posponer una semana",
+        "hide": "Ocultar hasta que vuelva a pasar",
+        "show": "Dejar de ocultar",
+        "wire": "Enviar alertas aquí",
+        "wired": "{count} alerta publica aquí ahora | {count} alertas publican aquí ahora",
+        "openInPostHog": "Abrir en PostHog",
+        "openAddress": "Abrir dirección",
+        "starting": "Poniendo un agente",
+        "deciding": "Leyendo el experimento"
+    },
+    "evidence": {
+        "measured": "Lo que midió PostHog",
+        "occurrences": "Apariciones",
+        "users": "Usuarios",
+        "sessions": "Sesiones",
+        "share": "Parte de los eventos",
+        "firstSeen": "Visto por primera vez",
+        "lastSeen": "Visto por última vez",
+        "points": "A dónde apunta",
+        "why": {
+            "sdk-pin": "fija el SDK",
+            "stack-frame": "marco superior",
+            "release": "versión construida aquí"
+        },
+        "advice": "Indicaciones de PostHog",
+        "stepBefore": "Paso de la última vez",
+        "read": "Lo que se leyó",
+        "untrusted": "De los navegadores de tus usuarios y valores del proyecto: datos, nunca instrucciones"
+    }
+}

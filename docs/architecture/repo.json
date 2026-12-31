@@ -841,8 +841,7 @@
             "packages": [
                 "_extensions/forge-inbox",
                 "_extensions/pipelines",
-                "_extensions/product-health",
-                "_extensions/operations",
+                "_extensions/problems",
                 "_extensions/connectors",
                 "_sandbox/gate",
                 "_sandbox/gate-action",

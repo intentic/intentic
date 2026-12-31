@@ -1,7 +1,7 @@
 import { type Component, computed, type ComputedRef, inject, type InjectionKey, provide } from "vue";
 
 /* THE AREA A PAGE STANDS IN (2026-12-20). Some places on the rail are an area of several pages: the Inbox is its own list
-   and every source's board (Issues & PRs, Pipelines, Product health), and only the Inbox has a tile. Until now each of
+   and every source's board (Issues & PRs, Pipelines, Problems), and only the Inbox has a tile. Until now each of
    those pages docked its own index beside the shell's rail, so the column there meant a filter on one page, a repository
    on the next and nothing on the third, and the area's other pages were glyphs in the page's top-right corner, where
    every other page keeps its actions. An area's host publishes its places here; <SplitView> docks THEM in the column, the

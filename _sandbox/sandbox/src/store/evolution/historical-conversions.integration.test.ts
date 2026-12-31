@@ -5,6 +5,8 @@ import { STATE_DIR } from "@intentic/constants";
 import pino from "pino";
 import { automationsDocument, automationsRelocationStep, fileAutomationsStore } from "../../automations/automations-store.js";
 import { capabilitiesDocument, fileCapabilitiesStore } from "../../capabilities/capabilities-store.js";
+import { extensionEnablementDocument, readExtensionEnablement } from "../../capabilities/extension-inventory/extension-enablement.js";
+import { extensionConversations, extensionConversationsDocument } from "../../extensions/runtime/extension-conversations.js";
 import { fileGuardrails, guardrailsDocument } from "../../guardrails/guardrails-store.js";
 import { guardrailsFromSettingsStep } from "../../guardrails/guardrails-from-settings-step.js";
 import { contactTasksDocument, contactTasksStep } from "../../links/contacts/contact-tasks-store.js";
@@ -257,6 +259,23 @@ test("a card asking for a link asks for the contact instead; one asking to take 
     expect(subjects.get("need-a")).toEqual({ kind: "contact-pair", sandbox: "billing" });
     expect(subjects.get("need-b")).toEqual({ kind: "contact-pair", sandbox: "Linked sandbox" });
     expect(subjects.get("need-c")).toMatchObject({ kind: "capability", entry: "link", mode: "remove", instance: "ops" });
+});
+
+test.each([
+    ["both off", { "intentic.product-health": false, "intentic.operations": false, "intentic.pipelines": false }, { "intentic.problems": false, "intentic.pipelines": false }],
+    ["one off", { "intentic.product-health": false }, { "intentic.problems": true }],
+    ["both off, and the new one switched since", { "intentic.product-health": false, "intentic.operations": false, "intentic.problems": true }, { "intentic.problems": true }],
+    ["neither touched", { "intentic.pipelines": false }, { "intentic.pipelines": false }],
+])("the board that Product health and Operations became is off only where both were: %s", async (_what, were, are) => {
+    const roots = await volumes();
+    await put(join(roots.workspace, extensionEnablementDocument.path), were);
+    expect(await readExtensionEnablement(roots.workspace)).toEqual(are);
+});
+
+test("a run either of them started before they became one is heard by the one", async () => {
+    const roots = await volumes();
+    await put(join(roots.history, extensionConversationsDocument.path), { "health-x": { extension: "intentic.product-health", at: 1 }, "ops-x": { extension: "intentic.operations", at: 2, unasked: true }, fix: { extension: "intentic.pipelines", at: 3 } });
+    expect(await extensionConversations(roots.history)).toEqual({ "health-x": { extension: "intentic.problems", at: 1 }, "ops-x": { extension: "intentic.problems", at: 2, unasked: true }, fix: { extension: "intentic.pipelines", at: 3 } });
 });
 
 test("what links and route pairings kept is deleted, a person's contact's tasks moved out of it first", async () => {

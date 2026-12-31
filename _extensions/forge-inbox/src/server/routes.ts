@@ -6,7 +6,7 @@ import { ActionRefused, type Service } from "./service.js";
 /* THE VIEW'S DOORS, under /x/<id>: the snapshot and an item read whole are reads anyone who reaches the view may make; a
    press that writes on the forge (comment, close, reopen, merge, GitHub's dependency alerts switched on) is held to a
    maintainer of this sandbox, since it lands in a project other people read, under the owner's own account; Fix or Review with agent starts the turn as whoever
-   pressed, and the sandbox holds that to their own access (POST /agent's collaborator floor), as Product health's and the
+   pressed, and the sandbox holds that to their own access (POST /agent's collaborator floor), as Problems' and the
    Pipelines board's Fix do. Nothing else writes: not this backend on a round, not an agent. */
 
 // Everything a door answers.

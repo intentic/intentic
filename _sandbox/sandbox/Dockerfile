@@ -366,18 +366,14 @@ COPY --from=trees extensions/onlyoffice/dist /opt/extensions/onlyoffice/dist
 # `main_failures` tool `agents ci` reads).
 COPY _extensions/pipelines/intentic-extension.json /opt/extensions/pipelines/
 COPY --from=trees extensions/pipelines/dist /opt/extensions/pipelines/dist
-# product-health is both too (2026-11-26): its view is compiled into the web bundle, and its dist is the backend
-# (`server.js`: the PostHog poll, its findings, Fix with agent, the alert door and the agent's `findings` tools). It
-# carries the PostHog card, its skill and the CLI's image fragment, moved here from connectors so the backend may read
-# the connection (the daemon serves one only to the extension contributing its card): the whole directory in one layer,
-# as connectors does, since the skill and the fragment resolve against it.
-COPY _extensions/product-health /opt/extensions/product-health
-COPY --from=trees extensions/product-health/dist /opt/extensions/product-health/dist
-# operations is both too (2026-12-28): its view is compiled into the web bundle, and its dist is the backend (`server.js`:
-# the checks repositories declare, the connected problem feeds, and the agent on each problem). Its Problem feed card's
-# skill resolves against the directory.
-COPY _extensions/operations /opt/extensions/operations
-COPY --from=trees extensions/operations/dist /opt/extensions/operations/dist
+# problems is both too (2026-12-31, product-health and operations until then): its view is compiled into the web bundle,
+# and its dist is the backend (`server.js`: the rounds over PostHog, the checks repositories declare and the connected
+# problem feeds, the agent on each problem, the door PostHog's alerts post to and the agent's `findings` tools). It carries
+# the PostHog and Problem feed cards, their skills and the PostHog CLI's image fragment, since the daemon serves a
+# connection only to the extension contributing its card: the whole directory in one layer, as connectors does, since the
+# skills and the fragment resolve against it.
+COPY _extensions/problems /opt/extensions/problems
+COPY --from=trees extensions/problems/dist /opt/extensions/problems/dist
 # forge-inbox is both too (2026-12-15): its view (Issues & PRs) is compiled into the web bundle, and its dist is the
 # backend (`server.js`: the rounds over each mapped repository's open issues and pull requests, Fix and Review with agent,
 # the board's writes, its `forge` listener and the agent's `items` tools).

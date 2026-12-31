@@ -119,8 +119,7 @@ export const DEMO_SURFACES: readonly DemoSurface[] = [
     ...VIEWS.map((view) => ({ name: named(`view`, view), path: inDemo(pages.extension(view)) })),
     // The build of Deployments the demo carries has a board per connection, by its name.
     { name: `view-deployments`, path: inDemo(pages.extension(`deployments`, `komodo`)), connect: `komodo` },
-    { name: `view-product-health`, path: inDemo(pages.extension(`product-health`)), connect: `posthog` },
-    { name: `view-operations`, path: inDemo(pages.extension(`operations`)) },
+    { name: `view-problems`, path: inDemo(pages.extension(`problems`)), connect: `posthog` },
     // Last, since a level picked on a page stays picked: every page above is drawn as it is first met.
     ...ADVANCED.map((part) => ({ name: `${named(`hub`, part)}-advanced`, path: hubPath(part), press: [`Advanced`] })),
     pressed(`connections-advanced`, pages.capabilities(), `Advanced`),

@@ -12166,7 +12166,7 @@
                 "web": "Wyszukiwania, adresy stron i to, co agent wpisuje w formularze.",
                 "platform": "Logowania, powiadomienia i ruch między przeglądarką a tym sandboxem.",
                 "maintenance": "Wersja oprogramowania lub nazwa modelu. Bez danych osobowych.",
-                "analytics": "Kliknięcia i nagrania ekranu od osób, które się zgodziły, oraz dzienne liczniki użytych funkcji."
+                "analytics": "Kliknięcia, błędy aplikacji i nagrania ekranu od osób, które się zgodziły, oraz dzienne liczniki użytych funkcji."
             },
             "leftBlank": "Puste miejsce w dokumentach: {question}",
             "outsideEeaIn": "poza EOG ({region})",
@@ -12230,7 +12230,7 @@
                 "ingress": "Cały ruch między przeglądarkami użytkowników a tym sandboxem.",
                 "updateCheck": "Tylko wersja oprogramowania. Bez danych osobowych.",
                 "modelDownload": "Nazwa pobieranego modelu. Bez danych osobowych.",
-                "productAnalytics": "Kliknięcia i nagrania ekranu w edytorze, od osób, które się na to zgodziły, oraz dzienne liczniki tego, z których części produktu korzystał ten sandbox.",
+                "productAnalytics": "Kliknięcia, błędy aplikacji i nagrania ekranu w edytorze, od osób, które się na to zgodziły, oraz dzienne liczniki tego, z których części produktu korzystał ten sandbox.",
                 "pushNotifications": "Krótka treść powiadomienia.",
                 "dictation": "Nagrania tego, co dyktuje się do wiadomości."
             },
@@ -15205,7 +15205,7 @@
         },
         "analytics": {
             "title": "Analityka produktu",
-            "description": "Zdarzenia użycia i nagrania tego interfejsu, powiązane z Twoim kontem. Treść Twojego obszaru roboczego jest maskowana."
+            "description": "Zdarzenia użycia, błędy i nagrania tego interfejsu, powiązane z Twoim kontem. Treść Twojego obszaru roboczego jest maskowana."
         },
         "settingsVoice": {
             "listen": "Nasłuchuj imion na tym urządzeniu",
@@ -16055,8 +16055,8 @@
             "skippedUnchanged": "Pominięto {count} niezmieniony plik. | Pominięto {count} niezmienione pliki. | Pominięto {count} niezmienionych plików.",
             "uploadedFiles": "Wysłano {count} plik | Wysłano {count} pliki | Wysłano {count} plików",
             "analyticsConsentTitle": "Pomożesz nam zobaczyć, gdzie intentic przeszkadza?",
-            "analyticsConsentDetail": "Kliknięcia i zamaskowane nagranie, powiązane z Twoim kontem. Nigdy Twoja praca.",
-            "analyticsConsentHint": "Analityka produktu działa przez PostHog. Zdarzenia zawierają identyfikator Twojego konta, ale nigdy Twojego adresu e-mail ani imienia i nazwiska. Nagranie zastępuje gwiazdkami każdy tekst, który nie jest słowami samej aplikacji, a edytor i terminale zasłania. Odpowiedź zmienisz w każdej chwili w Ustawieniach, w sekcji Dane i prywatność. Polityka prywatności na intentic.dev/privacy mówi dokładnie, co jest zapisywane.",
+            "analyticsConsentDetail": "Kliknięcia, błędy i zamaskowane nagranie, powiązane z Twoim kontem. Nigdy Twoja praca.",
+            "analyticsConsentHint": "Analityka produktu działa przez PostHog. Zdarzenia zawierają identyfikator Twojego konta, ale nigdy Twojego adresu e-mail ani imienia i nazwiska. Nagranie zastępuje gwiazdkami każdy tekst, który nie jest słowami samej aplikacji, a edytor i terminale zasłania. Błąd mówi, w którym miejscu kodu aplikacji wystąpił, a to, co cytuje jego komunikat, jest zamaskowane. Odpowiedź zmienisz w każdej chwili w Ustawieniach, w sekcji Dane i prywatność. Polityka prywatności na intentic.dev/privacy mówi dokładnie, co jest zapisywane.",
             "analyticsConsentAllow": "Zezwól",
             "analyticsConsentDecline": "Nie, dziękuję"
         },

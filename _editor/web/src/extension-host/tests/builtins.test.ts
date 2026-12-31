@@ -15,8 +15,7 @@ import { page } from "@intentic/sandbox-contract/app-routes";
 import { extensionIdOf } from "@intentic/extension-manifest";
 import { registerExtensionMessages } from "@intentic/extension-ui/i18n";
 import { isIconName } from "@intentic/ui/icons";
-import * as operations from "@intentic/ext-operations";
-import * as productHealth from "@intentic/ext-product-health";
+import * as problems from "@intentic/ext-problems";
 import * as forgeInbox from "@intentic/ext-forge-inbox";
 
 // Exercises each compiled-in extension package the way loadBuiltins does: activate() against a minimal fake
@@ -141,9 +140,8 @@ it.each([...builtinModules])(`%s registers only what its manifest declares, unde
 
 // A daemon from before an extension's backend: the view would only fail, so neither it nor its poll starts.
 it.each([
-    [`product-health`, productHealth],
+    [`problems`, problems],
     [`forge-inbox`, forgeInbox],
-    [`operations`, operations],
 ] as const)(`%s registers no view or poll without its backend`, (name, module) => {
     for (const available of [undefined, false]) {
         const { api, views } = capture({ available });
@@ -155,12 +153,10 @@ it.each([
 });
 
 it(`offers a provider's view only with a connection of that provider`, () => {
-    const offered = (module: typeof productHealth | typeof forgeInbox, capabilities: readonly CapabilityFacts[]) =>
+    const offered = (module: typeof forgeInbox, capabilities: readonly CapabilityFacts[]) =>
         activateAndCapture(module)
             .detect([], capabilities)
             .map(({ key }) => key);
-    expect(offered(productHealth, [gitHubCap])).toEqual([]);
-    expect(offered(productHealth, [postHogCap])).toEqual([`product-health`]);
     expect(offered(forgeInbox, [postHogCap])).toEqual([]);
     expect(offered(forgeInbox, [gitHubCap])).toEqual([`forge-inbox`]);
     expect(offered(forgeInbox, [gitHubCap, gitLabCap])).toEqual([`forge-inbox`]);

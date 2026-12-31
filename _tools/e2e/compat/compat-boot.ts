@@ -68,7 +68,7 @@ const readyHealth = async (url: string): Promise<HealthReading> => {
 
 // The extension backend host starts after boot reports ready, and until it is up the daemon answers every /x/<id> call
 // 503 "extension backends are <state>", its retry cue. On a two-core runner that took past the first pages (run
-// 47147175404: product-health's snapshot answered 503 on three of four), so it is waited for here as boot is. Probed
+// 47147175404: product-health's (now problems') snapshot answered 503 on three of four), so it is waited for here as boot is. Probed
 // at an id nothing installs: the proxy answers the host's state before it looks at the id, and anything but that 503
 // means the host took the call. A host that never comes up is left for the spec to report on the pages that call it.
 const BACKEND_DOWN = /"error":"(extension backends are [^"]*)"/u;

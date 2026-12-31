@@ -1,5 +1,5 @@
 import type { ClientDiagnostic, ClientPage } from "@intentic/sandbox-contract/schemas/logs";
-import { replaySessionId } from "./analytics";
+import { captureFault, replaySessionId } from "./analytics";
 import { buildId } from "./buildEpoch";
 import { desktopApp } from "./environments/desktop";
 import { lastFailedRequest } from "./perf/perf";
@@ -16,7 +16,8 @@ import { z } from "zod";
 // 2. Never blocks — batched, fire-and-forget, capped.
 // 3. Never itself the reason something breaks — no await on a UI path, no retry, drops rather than growing a queue.
 //
-// Not analytics (PostHog owns product events, analytics.ts); this carries only what a screenshot can't show.
+// Not analytics (PostHog owns product events, analytics.ts); this carries only what a screenshot can't show. An error nothing
+// caught goes to both: whole to the sandbox's own log, and masked to PostHog when it is the app's fault (`reportFault`).
 
 // How long events wait to batch: long enough to coalesce a burst, short enough to have sent before a quick reload.
 const FLUSH_MS = 5_000;
@@ -399,6 +400,13 @@ export const describeError = (error: unknown): { message: string; fields: Record
     return { message: String(error).slice(0, 2_000), fields: {} };
 };
 
+/** Report an error nothing caught. `event` says who saw it. */
+export const reportFault = (event: string, error: unknown): void => {
+    const { message, fields } = describeError(error);
+    reportClient(event, message, { fields });
+    captureFault(error, kindOf(event, message), { seen_by: event, build: buildId(), commit: import.meta.env.BUILD_COMMIT ?? undefined });
+};
+
 // A failed script or stylesheet, by its address without the query (which can carry a token). Images and media are left
 // out: a broken avatar is not a fault worth a line, a chunk that never loaded is.
 const failedResource = (target: EventTarget | null): { tag: string; url: string } | undefined => {
@@ -416,8 +424,7 @@ const failedResource = (target: EventTarget | null): { tag: string; url: string 
 export const reportWindowError = (event: Event): void => {
     if (event instanceof ErrorEvent) {
         if (event.error instanceof Error) {
-            const { message, fields } = describeError(event.error);
-            reportClient(`window.error`, message, { fields });
+            reportFault(`window.error`, event.error);
             return;
         }
         // No stack to keep, so where it came from is all there is.
@@ -463,10 +470,7 @@ const reportAutomaticReload = (reload: AutomaticReload): void => {
 // Safari's back-forward cache.
 export const installClientDiagnostics = (): void => {
     window.addEventListener(`error`, reportWindowError, { capture: true });
-    window.addEventListener(`unhandledrejection`, (event) => {
-        const { message, fields } = describeError(event.reason);
-        reportClient(`unhandled.rejection`, message, { fields });
-    });
+    window.addEventListener(`unhandledrejection`, (event) => reportFault(`unhandled.rejection`, event.reason));
     window.addEventListener(`pagehide`, () => flushClientDiagnostics());
 };
 

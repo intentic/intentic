@@ -7,10 +7,9 @@ import * as automations from "@intentic/ext-automations";
 import * as forgeInbox from "@intentic/ext-forge-inbox";
 import * as gitHistory from "@intentic/ext-git-history";
 import * as onlyoffice from "@intentic/ext-onlyoffice";
-import * as operations from "@intentic/ext-operations";
 import * as pipelines from "@intentic/ext-pipelines";
 import * as preview from "@intentic/ext-preview";
-import * as productHealth from "@intentic/ext-product-health";
+import * as problems from "@intentic/ext-problems";
 import * as viewers from "@intentic/ext-viewers";
 
 // First-party extensions whose code is compiled into this bundle, keyed by the id the daemon lists them under. Each
@@ -27,6 +26,6 @@ import * as viewers from "@intentic/ext-viewers";
 // it under. Typed on the array below so a package that stops exporting one fails here.
 export type BuiltinModule = ExtensionModule & { readonly manifest: ExtensionManifest };
 
-const modules: readonly BuiltinModule[] = [automations, approvals, activity, pipelines, forgeInbox, gitHistory, onlyoffice, operations, preview, productHealth, viewers];
+const modules: readonly BuiltinModule[] = [automations, approvals, activity, pipelines, forgeInbox, gitHistory, onlyoffice, preview, problems, viewers];
 
 export const builtinModules: ReadonlyMap<string, BuiltinModule> = new Map(modules.map((module) => [extensionIdOf(module.manifest), module]));

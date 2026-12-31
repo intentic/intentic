@@ -619,7 +619,7 @@ test("agent.run merges internal (env) tools with the mcp-kind capabilities for t
     // after them wherever Chromium is on disk, which is the machine's say, not this merge's
     // (browser-tools.integration.test.ts owns that mount). A card is reached on the turn's door with the turn's own
     // bearer, never at its address with its token (capabilities/mcp-oauth/mcp-remote.ts). The built-in extensions whose
-    // servers need a card this turn lacks (ChatGPT a browser, Product health a PostHog card) are left out of it.
+    // servers need a card this turn lacks (ChatGPT a browser) are left out of it.
     const remote = request?.tools.remote?.filter((tool) => tool.name !== ROUTED_BROWSER_SERVER);
     expect(remote).toEqual([
         { name: "obs", url: "https://signoz.example.com/mcp", token: "internal" },

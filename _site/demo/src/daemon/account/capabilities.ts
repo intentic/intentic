@@ -18,6 +18,7 @@ import { derivedModelId } from "@intentic/sandbox-contract/models/endpoints/wind
 import type { SandboxHandlerOutput } from "@intentic/sandbox-contract/protocol/procedure-types";
 import { demoCapabilities } from "../../fixture/sandbox";
 import { demoMode } from "../../mode";
+import { demoState } from "../../states";
 import { demoDownloadBegun, demoLocalModels, watchDemoDownload } from "./localModels";
 import { forgetConnection, vaultConnection } from "./secrets";
 import { pushRuntime } from "../runtimePush";
@@ -35,8 +36,12 @@ const OFFICE_GPU: CapabilitySummary = {
     secrets: [`apiKey`],
 };
 
+// Not of the recording, whose Connections page offers it: only where the Problems board is asked for with what it reads.
+const POSTHOG: CapabilitySummary = { id: `posthog`, kind: `cli`, status: { state: `active` }, config: { provider: `posthog`, host: `https://eu.posthog.com` }, secrets: [`apiKey`] };
+
 let held: CapabilitySummary[] | undefined;
-const connections = (): CapabilitySummary[] => (held ??= [...demoCapabilities(), ...demoLocalModels(), ...(demoMode.id === `full` ? [OFFICE_GPU] : [])]);
+const connections = (): CapabilitySummary[] =>
+    (held ??= [...demoCapabilities(), ...demoLocalModels(), ...(demoMode.id === `full` ? [OFFICE_GPU] : []), ...(demoState(`problems`) === `posthog` ? [POSTHOG] : [])]);
 
 // What the workspace asks for, from what is checked out: the shop's web app ships PostHog and deploys to Cloudflare.
 const RECOMMENDED: CapabilityRecommendation[] = [

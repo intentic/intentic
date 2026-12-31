@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { ExtensionHost } from "../../capabilities/extension-inventory/installed-extensions.js";
 import type { Services } from "../../composition.js";
 import { callingExtensionIdentity } from "./calling-extension.js";
+import { mapValue } from "../../store/evolution/conversions.js";
 import { defineDocument } from "../../store/evolution/documents.js";
 import { openDocument } from "../../store/open-document.js";
 
@@ -29,6 +30,8 @@ export const extensionConversationsDocument = defineDocument({
     portability: "carry",
     granularity: "record",
     schema: StartedSchema,
+    // Product health and Operations became Problems (2026-12-31), which hears the runs either of them started.
+    history: [mapValue("extension", { "intentic.product-health": "intentic.problems", "intentic.operations": "intentic.problems" })],
 });
 
 // Kept newest last up to this many; an extension that starts one conversation an hour fills it in three months, and a

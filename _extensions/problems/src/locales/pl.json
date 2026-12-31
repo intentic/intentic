@@ -1,0 +1,123 @@
+{
+    "title": "Problemy",
+    "badge": {
+        "owed": "{count} czeka na ciebie | {count} czekają na ciebie | {count} czeka na ciebie",
+        "handled": "{count} w naprawie"
+    },
+    "view": {
+        "refresh": "Sprawdź teraz",
+        "reading": "Odczytuję…",
+        "nothingWatched": "Nic nie jest obserwowane.",
+        "connect": "Połącz PostHog",
+        "connectFeed": "Połącz feed problemów",
+        "allClear": "Brak problemów.",
+        "couldNotRead": "Nie udało się odczytać problemów.",
+        "problem": "{connection} nie odczytało {source}: {message}",
+        "connectionSource": "połączenia",
+        "showAway": "Pokaż ukryte ({count})",
+        "leaveAway": "Zamknij ukryte",
+        "pressFailed": "Nie udało się.",
+        "gone": "Ten problem nie jest już otwarty.",
+        "readAt": "odczytano {when}"
+    },
+    "section": {
+        "fix": "Do naprawy",
+        "waiting": "Czeka na ciebie",
+        "step": "Twój krok",
+        "working": "W naprawie",
+        "clearing": "Czeka na potwierdzenie",
+        "decide": "Do decyzji",
+        "setup": "Porady konfiguracyjne",
+        "watched": "Obserwowane",
+        "away": "Ukryte"
+    },
+    "state": {
+        "ok": "OK",
+        "failing": "Zawodzi",
+        "problem": "Problem",
+        "unread": "Jeszcze nie odczytano"
+    },
+    "source": {
+        "error": "Błąd",
+        "alert": "Alert",
+        "health": "Kontrola kondycji",
+        "report": "Raport z Inbox",
+        "setup": "Konfiguracja",
+        "experiment": "Eksperyment",
+        "check": "Kontrola",
+        "feed": "Feed problemów"
+    },
+    "setup": {
+        "alerts": "Alerty o błędach nie są podłączone",
+        "source_maps": "Ślady stosu nie są zsymbolizowane",
+        "rate_limits": "Brak limitów przyjmowania danych",
+        "issue_summaries": "Podsumowania problemów są wyłączone",
+        "long_running_issues": "Błędy są aktywne od ponad tygodnia"
+    },
+    "describe": {
+        "times": "{count} raz | {count} razy | {count} razy",
+        "users": "{count} użytkownik | {count} użytkowników | {count} użytkowników",
+        "since": "od {when}",
+        "firing": "uruchomiony od {when}",
+        "firingNow": "uruchomiony",
+        "quiet": "nieuruchomiony",
+        "broken": "sam alert zawodzi",
+        "running": "trwa od {days} dni",
+        "ended": "zakończony bez wniosku",
+        "cameBack": "wrócił",
+        "snoozedUntil": "odłożone do {when}",
+        "settling": "oznaczone jako naprawione; test PostHoga wciąż czyta ruch sprzed poprawki i powinien zniknąć do {when}",
+        "clears": {
+            "health": "zniknie w ciągu tygodnia od wdrożenia",
+            "alert": "zniknie, gdy alert ucichnie",
+            "check": "zniknie, gdy kontrola przejdzie",
+            "feed": "zniknie, gdy przestanie być zgłaszane"
+        },
+        "clearsBy": "powinno zniknąć do {when}",
+        "markFixed": "oznacz jako naprawione po wdrożeniu",
+        "stillFound": "Nadal występuje",
+        "stillFoundHint": "Poprawka wylądowała {when}, a to wciąż jest zgłaszane. Wdróż ją, jeśli jeszcze nie działa na produkcji, albo zbadaj to ponownie.",
+        "didNotClear": "Agent napisał {when}, że to zniknie samo, a wciąż jest zgłaszane.",
+        "nothingToDo": "Nic do zrobienia",
+        "lastTime": "Poprzednio",
+        "stepBeforeHint": "To już się zdarzyło, a agent, który się tym zajmował, zostawił ten krok {when}."
+    },
+    "row": {
+        "fix": "Napraw z agentem",
+        "investigate": "Zbadaj",
+        "doStep": "Niech zrobi to agent",
+        "decide": "Zapytaj agenta",
+        "setupFix": "Skonfiguruj z agentem",
+        "resolve": "Oznacz jako naprawione",
+        "resolveHint": "Oznacza jako rozwiązane w PostHog. Jeśli wystąpi ponownie, PostHog otworzy to znowu, a tutaj pojawi się jako wrócił.",
+        "dismiss": "Odrzuć",
+        "snooze": "Odłóż na tydzień",
+        "hide": "Ukryj, aż się powtórzy",
+        "show": "Przestań ukrywać",
+        "wire": "Wysyłaj alerty tutaj",
+        "wired": "{count} alert wysyła teraz tutaj | {count} alerty wysyłają teraz tutaj | {count} alertów wysyła teraz tutaj",
+        "openInPostHog": "Otwórz w PostHog",
+        "openAddress": "Otwórz adres",
+        "starting": "Uruchamianie agenta",
+        "deciding": "Odczytywanie eksperymentu"
+    },
+    "evidence": {
+        "measured": "Co zmierzył PostHog",
+        "occurrences": "Wystąpienia",
+        "users": "Użytkownicy",
+        "sessions": "Sesje",
+        "share": "Udział w zdarzeniach",
+        "firstSeen": "Pierwsze wystąpienie",
+        "lastSeen": "Ostatnie wystąpienie",
+        "points": "Na co wskazuje",
+        "why": {
+            "sdk-pin": "przypina SDK",
+            "stack-frame": "górna ramka",
+            "release": "wydanie zbudowane tutaj"
+        },
+        "advice": "Wskazówki PostHog",
+        "stepBefore": "Krok z poprzedniego razu",
+        "read": "Co odczytano",
+        "untrusted": "Z przeglądarek twoich użytkowników i wartości projektu: dane, nigdy polecenia"
+    }
+}

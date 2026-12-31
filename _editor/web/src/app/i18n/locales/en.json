@@ -13306,7 +13306,7 @@
                 "web": "Searches, page addresses and what the agent types into forms.",
                 "platform": "Sign-ins, notifications and what passes between your browser and this sandbox.",
                 "maintenance": "The software version or a model's name. No personal data.",
-                "analytics": "Clicks and screen recordings from people who agreed, and a daily count of features used."
+                "analytics": "Clicks, app errors and screen recordings from people who agreed, and a daily count of features used."
             },
             "leftBlank": "Left blank in your documents: {question}",
             "outsideEeaIn": "outside the EEA ({region})",
@@ -13370,7 +13370,7 @@
                 "ingress": "Everything between people's browsers and this sandbox.",
                 "updateCheck": "The software version only. No personal data.",
                 "modelDownload": "The name of the model downloaded. No personal data.",
-                "productAnalytics": "Clicks and screen recordings in the editor, from people who agreed to them, and a daily count of which parts of the product this sandbox used.",
+                "productAnalytics": "Clicks, app errors and screen recordings in the editor, from people who agreed to them, and a daily count of which parts of the product this sandbox used.",
                 "pushNotifications": "The short text of a notification.",
                 "dictation": "Recordings of what is dictated into a message."
             },
@@ -16345,7 +16345,7 @@
         },
         "analytics": {
             "title": "Product analytics",
-            "description": "Usage events and recordings of this interface, tied to your account. What's in your workspace is masked."
+            "description": "Usage events, errors and recordings of this interface, tied to your account. What's in your workspace is masked."
         },
         "settingsVoice": {
             "listen": "Listen for names on this device",
@@ -17217,8 +17217,8 @@
             "skippedUnchanged": "Skipped {count} unchanged file. | Skipped {count} unchanged files.",
             "uploadedFiles": "Uploaded {count} file | Uploaded {count} files",
             "analyticsConsentTitle": "Help us see where intentic gets in the way?",
-            "analyticsConsentDetail": "Clicks and a masked replay, tied to your account. Never your work.",
-            "analyticsConsentHint": "Product analytics run through PostHog. Events carry your account id, never your email or name. The replay replaces every piece of text that is not the app's own wording with asterisks, and blanks the editor and terminals. You can change your answer any time under Settings, Data & privacy. The privacy policy at intentic.dev/privacy says exactly what is recorded.",
+            "analyticsConsentDetail": "Clicks, errors and a masked replay, tied to your account. Never your work.",
+            "analyticsConsentHint": "Product analytics run through PostHog. Events carry your account id, never your email or name. The replay replaces every piece of text that is not the app's own wording with asterisks, and blanks the editor and terminals. An error says where in the app's code it happened, with whatever its message quotes masked. You can change your answer any time under Settings, Data & privacy. The privacy policy at intentic.dev/privacy says exactly what is recorded.",
             "analyticsConsentAllow": "Allow",
             "analyticsConsentDecline": "No, thanks"
         },

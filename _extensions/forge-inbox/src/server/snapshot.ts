@@ -5,7 +5,7 @@ import type { Item, ItemAgent, RepoState, Snapshot } from "../wire.js";
 import type { State } from "./state.js";
 
 /* WHAT THE VIEW, THE BADGE AND THE AGENT'S TOOLS READ: the last round's items joined with the agent on each. The agent is
-   found the way Product health and the Pipelines board find theirs, by the id derived from what it answers (`fixBase`),
+   found the way Problems and the Pipelines board find theirs, by the id derived from what it answers (`fixBase`),
    never by a store of who started what: the roster is the record. An item an automation woke on is joined by the
    conversation that wake opened instead, when no press started one; a failing run the Pipelines board shows is joined to
    that board's own fix agent, which is the one fix control for it. */

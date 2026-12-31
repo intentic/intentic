@@ -38,11 +38,10 @@ To try a change first, run `extension dev <name> _extensions/<name>`.
 | [microsoft-365](microsoft-365) | Outlook, calendar and OneDrive. |
 | [network](network) | The Feed view. |
 | [onlyoffice](onlyoffice) | Office document editor. |
-| [operations](operations) | What is wrong with the things you run. |
 | [phones](phones) | Card pairing your Android phone. |
 | [pipelines](pipelines) | CI runs and fixes. |
 | [preview](preview) | Exposed ports and public files. |
-| [product-health](product-health) | What PostHog finds wrong. |
+| [problems](problems) | What is wrong with your product and what you run. |
 | [repo-apps](repo-apps) | A repository's tests and dependencies. |
 | [slack](slack) | Slack card and gateway. |
 | [social](social) | Browser cards for social sites. |

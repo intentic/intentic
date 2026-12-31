@@ -7,6 +7,7 @@ import { analyticsAvailable, analyticsChoice, internalHere, noteInternalSwitch }
 import { desktopApp } from "./environments/desktop";
 import { environment } from "./environments/environment";
 import { addressRedactor, eventPrivacy, type RoutePatternOf } from "./eventPrivacy";
+import { appFault } from "./faults";
 import { stampPlace } from "./analyticsEvents/clickPlace";
 import type { AnalyticsEvent, EventProperties } from "./analyticsEvents/eventRegistry";
 import { type CommandVia, commandWord, NO_PRODUCT_WORDS, type ProductWords } from "./analyticsEvents/productWords";
@@ -26,6 +27,13 @@ let words: ProductWords = NO_PRODUCT_WORDS;
 // What a milestone carries, in PostHog's own terms.
 type Milestone = Parameters<PostHog[`capture`]>[1];
 const early: [event: string, properties: Milestone][] = [];
+// Errors from before the SDK is here, which is when a page that never came up threw its own.
+const EARLY_FAULTS = 10;
+const earlyFaults: [error: Error, about: FaultAbout][] = [];
+const forgetEarly = (): void => {
+    early.length = 0;
+    earlyFaults.length = 0;
+};
 
 // After the page's first idle moment, or at once where there is no idle callback to ask (a test's window).
 const firstIdle = (): Promise<void> =>
@@ -88,7 +96,7 @@ export const initAnalytics = async (
         } else {
             client.stopSessionRecording();
             client.opt_out_capturing();
-            early.length = 0;
+            forgetEarly();
         }
     };
     watch(analyticsChoice, sync, { immediate: true, flush: `sync` });
@@ -119,6 +127,10 @@ export const initAnalytics = async (
         // No cookieless counts on refusal: the promise made by switching it off is that this client sends no events.
         defaults: `2026-06-25`,
         persistence: `sessionStorage`,
+        // Only `captureFault` sends errors, whatever the PostHog project's own settings say: not the console's, not a browser
+        // extension's, and no trail of what came before one.
+        capture_exceptions: false,
+        error_tracking: { captureExtensionExceptions: false, exception_steps: { enabled: false } },
         ...replayPrivacy(redactAddress, { touch: touchScreen(), words: product }),
         before_send: (event) => (allowed ? stampPlace(privacy(stampLoadReason(event))) : null),
     });
@@ -131,9 +143,12 @@ export const initAnalytics = async (
         for (const [event, properties] of early.splice(0)) {
             posthog.capture(event, properties);
         }
+        for (const [error, about] of earlyFaults.splice(0)) {
+            posthog.captureException(error, about);
+        }
     } else {
         posthog.opt_out_capturing();
-        early.length = 0;
+        forgetEarly();
     }
 
     // Session resolves (sign-in or reload) → stable identity; sign-out / account deletion → drop it. Immediate, since a
@@ -278,6 +293,33 @@ export const track = <E extends AnalyticsEvent>(event: E, properties: EventPrope
     }
     client.capture(event, checked);
 };
+/** What is said of an error beside itself: how it was seen, and the build whose files its stack names. */
+export interface FaultAbout {
+    readonly seen_by: string;
+    readonly build: string;
+    readonly commit?: string | undefined;
+}
+
+// One of a kind each ten minutes: a render that throws does so on every frame.
+const underFaultCap = createBurstCap(Date.now, 1, 10 * 60_000);
+
+/** An error nothing caught, to PostHog's error tracking when it is a fault of the app's own code (faults.ts). `kind` folds the
+ *  copies of one fault. Never throws: error handlers call it. */
+export const captureFault = (error: unknown, kind: string, about: FaultAbout): void => {
+    try {
+        if (!enabled || !allowed || analyticsChoice.value !== `allow` || !appFault(error) || !underBurstCap(`$exception`) || !underFaultCap(kind)) {
+            return;
+        }
+        if (client !== undefined) {
+            client.captureException(error, about);
+        } else if (earlyFaults.length < EARLY_FAULTS) {
+            earlyFaults.push([error, about]);
+        }
+    } catch {
+        // reporting an error must never be what fails.
+    }
+};
+
 /** `track`'s own type, for a module that takes the capture as a seam its tests replace. */
 export type Track = typeof track;
 

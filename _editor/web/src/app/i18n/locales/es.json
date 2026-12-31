@@ -13306,7 +13306,7 @@
                 "web": "Búsquedas, direcciones de páginas y lo que el agente escribe en formularios.",
                 "platform": "Inicios de sesión, notificaciones y el tráfico entre tu navegador y este sandbox.",
                 "maintenance": "La versión del software o el nombre de un modelo. Sin datos personales.",
-                "analytics": "Clics y grabaciones de pantalla de quienes lo aceptaron, y un recuento diario de las funciones usadas."
+                "analytics": "Clics, errores de la app y grabaciones de pantalla de quienes lo aceptaron, y un recuento diario de las funciones usadas."
             },
             "leftBlank": "Queda en blanco en los documentos: {question}",
             "outsideEeaIn": "fuera del EEE ({region})",
@@ -13370,7 +13370,7 @@
                 "ingress": "Todo lo que pasa entre los navegadores de los usuarios y este sandbox.",
                 "updateCheck": "Solo la versión del software. Sin datos personales.",
                 "modelDownload": "El nombre del modelo descargado. Sin datos personales.",
-                "productAnalytics": "Clics y grabaciones de pantalla en el editor, de quienes lo aceptaron, y un recuento diario de qué partes del producto usó este sandbox.",
+                "productAnalytics": "Clics, errores de la app y grabaciones de pantalla en el editor, de quienes lo aceptaron, y un recuento diario de qué partes del producto usó este sandbox.",
                 "pushNotifications": "El texto breve de una notificación.",
                 "dictation": "Grabaciones de lo que se dicta en un mensaje."
             },
@@ -16345,7 +16345,7 @@
         },
         "analytics": {
             "title": "Análisis del producto",
-            "description": "Eventos de uso y grabaciones de esta interfaz, vinculados a tu cuenta. El contenido de tu espacio de trabajo se enmascara."
+            "description": "Eventos de uso, errores y grabaciones de esta interfaz, vinculados a tu cuenta. El contenido de tu espacio de trabajo se enmascara."
         },
         "settingsVoice": {
             "listen": "Escuchar nombres en este dispositivo",
@@ -17217,8 +17217,8 @@
             "skippedUnchanged": "Se omitió {count} archivo sin cambios. | Se omitieron {count} archivos sin cambios.",
             "uploadedFiles": "Se subió {count} archivo | Se subieron {count} archivos",
             "analyticsConsentTitle": "¿Nos ayudas a ver dónde intentic estorba?",
-            "analyticsConsentDetail": "Clics y una reproducción enmascarada, vinculados a tu cuenta. Nunca tu trabajo.",
-            "analyticsConsentHint": "La analítica del producto funciona con PostHog. Los eventos llevan el identificador de tu cuenta, nunca tu correo ni tu nombre. La reproducción sustituye por asteriscos cada texto que no sea el de la propia app, y deja en blanco el editor y los terminales. Puedes cambiar tu respuesta cuando quieras en Ajustes, Datos y privacidad. La política de privacidad en intentic.dev/privacy explica exactamente qué se registra.",
+            "analyticsConsentDetail": "Clics, errores y una reproducción enmascarada, vinculados a tu cuenta. Nunca tu trabajo.",
+            "analyticsConsentHint": "La analítica del producto funciona con PostHog. Los eventos llevan el identificador de tu cuenta, nunca tu correo ni tu nombre. La reproducción sustituye por asteriscos cada texto que no sea el de la propia app, y deja en blanco el editor y los terminales. Un error indica en qué parte del código de la app ocurrió, con lo que cite su mensaje enmascarado. Puedes cambiar tu respuesta cuando quieras en Ajustes, Datos y privacidad. La política de privacidad en intentic.dev/privacy explica exactamente qué se registra.",
             "analyticsConsentAllow": "Permitir",
             "analyticsConsentDecline": "No, gracias"
         },

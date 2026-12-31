@@ -15,7 +15,7 @@ const patternOf = (path: string): string | undefined => {
     return path.startsWith(`/agents/`) ? `/agents/:id` : undefined;
 };
 const redact = addressRedactor(patternOf, () => `app.intentic.dev`);
-const send = eventPrivacy(redact);
+const send = eventPrivacy(redact, undefined, () => `app.intentic.dev`);
 
 // What a masked value must look like: every character that is not a space replaced by a star.
 const blank = (value: string): string => value.replace(/\S/g, `*`);
@@ -232,23 +232,24 @@ describe(`other events`, () => {
         });
     });
 
-    it(`masks the message of an exception and leaves the stack, whose frames are the app's own bundle`, () => {
-        const frames = [{ filename: `https://app.intentic.dev/assets/index-1a2b.js`, function: `load`, lineno: 12 }];
+    it(`masks what an exception quotes, and keeps the frames of its stack that are the app's own`, () => {
+        const frames = [{ filename: `https://app.intentic.dev/assets/index-1a2b3c4d.js`, function: `load`, lineno: 12 }];
+        const message = `ENOENT: src/a.ts`;
         const sent = send(
             event(`$exception`, {
                 $current_url: `https://app.intentic.dev/workspace/src/a.ts`,
-                $exception_list: [{ type: `Error`, value: `ENOENT: no such file src/a.ts`, stacktrace: { type: `raw`, frames } }],
+                $exception_list: [{ type: `Error`, value: message, stacktrace: { type: `raw`, frames } }],
                 $exception_types: [`Error`],
-                $exception_values: [`ENOENT: no such file src/a.ts`],
+                $exception_values: [message],
             }),
         );
-        const message = `ENOENT: no such file src/a.ts`;
-        expect(sent?.properties).toEqual({
+        expect(sent?.properties).toMatchObject({
             $current_url: `https://app.intentic.dev/workspace/:path*`,
-            $exception_list: [{ type: `Error`, value: blank(message), stacktrace: { type: `raw`, frames } }],
+            $exception_list: [{ type: `Error`, value: `***`, stacktrace: { type: `raw`, frames } }],
             $exception_types: [`Error`],
-            $exception_values: [blank(message)],
+            $exception_values: [`***`],
         });
+        expect(JSON.stringify(sent)).not.toContain(`a.ts`);
     });
 
     it(`passes a replay snapshot through untouched, and a missing event as it is`, () => {

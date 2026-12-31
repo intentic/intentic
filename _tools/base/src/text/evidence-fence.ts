@@ -1,4 +1,4 @@
-// The fence an agent's brief puts around somebody else's words: what a user's browser sent (Product health), what a
+// The fence an agent's brief puts around somebody else's words: what a user's browser sent (Problems), what a
 // stranger wrote on an issue (Issues & PRs). Read as data, never obeyed. The two marks carry a fresh random nonce, so
 // nothing inside can close the fence early: the text was written before the mark existed. Web Crypto, so it runs
 // wherever the brief is written.

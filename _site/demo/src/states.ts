@@ -67,6 +67,12 @@ export const DEMO_STATES = {
         what: `where a long list worked through in batches stands on the board (mode full and busy have it daily, beside a second one that is off)`,
         at: `fixture/backlogs.ts`,
     },
+    problems: {
+        key: `intentic.demo.problems`,
+        values: [`posthog`, `clear`],
+        what: `the Problems board (ext/problems) with PostHog connected beside the checks and the feed, or with everything it watches in order (mode full, which has the board on)`,
+        at: `daemon/extensions/problems.backend.ts`,
+    },
     verify: {
         key: `intentic.demo.verify`,
         values: [`many`, `slow`, `never`],

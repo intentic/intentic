@@ -43,7 +43,7 @@ describe(`givesAgents`, () => {
 describe(`ceilingExtensions`, () => {
     const list = [
         installed(`storefront`, PLUGIN),
-        installed(`intentic.product-health`, OWN_TOOLS, { source: `builtin` }),
+        installed(`intentic.problems`, OWN_TOOLS, { source: `builtin` }),
         installed(`acme.mailbox`, CARD_TOOLS),
         installed(`acme.notes`, manifest(`notes`, { agent: {} }), { enabled: false }),
     ];
@@ -51,7 +51,7 @@ describe(`ceilingExtensions`, () => {
     it(`offers each enabled extension giving agents something, by its installed id, a built-in without its publisher`, () => {
         expect(ceilingExtensions(list, undefined).map(({ id, name, publisher, absent }) => ({ id, name, publisher, absent }))).toEqual([
             { id: `storefront`, name: `storefront`, publisher: `acme`, absent: false },
-            { id: `intentic.product-health`, name: `health`, publisher: undefined, absent: false },
+            { id: `intentic.problems`, name: `health`, publisher: undefined, absent: false },
         ]);
     });
 
@@ -59,7 +59,7 @@ describe(`ceilingExtensions`, () => {
         const offered = ceilingExtensions(list, [`acme.notes`, `gone.thing`, `storefront`, `gone.thing`]);
         expect(offered.map(({ id, name, absent }) => ({ id, name, absent }))).toEqual([
             { id: `storefront`, name: `storefront`, absent: false },
-            { id: `intentic.product-health`, name: `health`, absent: false },
+            { id: `intentic.problems`, name: `health`, absent: false },
             { id: `acme.notes`, name: `notes`, absent: true },
             { id: `gone.thing`, name: `gone.thing`, absent: true },
         ]);

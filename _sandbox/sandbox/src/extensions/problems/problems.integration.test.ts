@@ -23,7 +23,7 @@ const agent = (id: string, over: Partial<AgentSummary> = {}): AgentSummary => ({
 const problem = (id: string, over: Partial<ExtensionProblem> = {}): ExtensionProblem => ({ id, title: `Fix ${id}`, brief: `the whole brief of ${id}`, nudge: "carry on", outside: "GitHub", ...over });
 
 const FORGE: ProblemSource = { id: "intentic.forge-inbox", extension: "intentic.forge-inbox", job: "forge-fix" };
-const HEALTH: ProblemSource = { id: "intentic.product-health", extension: "intentic.product-health", job: "product-health-fix" };
+const HEALTH: ProblemSource = { id: "intentic.problems", extension: "intentic.problems", job: "product-health-fix" };
 
 const minutesAgo = (minutes: number): number => Date.now() - minutes * 60_000;
 

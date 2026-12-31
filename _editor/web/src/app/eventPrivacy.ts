@@ -1,5 +1,6 @@
 import type { CaptureResult, JsonRecord, JsonType } from "posthog-js";
 import { NO_PRODUCT_WORDS, type ProductWords } from "./analyticsEvents/productWords";
+import { maskFault, maskFaultMessage } from "./faults";
 import { attributeMask } from "./replayPrivacy";
 import { maskText } from "./replayText";
 
@@ -15,8 +16,9 @@ import { maskText } from "./replayText";
 //    words (analyticsEvents/productWords.ts).
 //  - A property the SDK copies off an element's `data-ph-capture-attribute-<name>`, which it sends as `<name>` beside
 //    the event's own: an element's attribute like any other, held to the rule of a `data-` attribute.
-//  - Page titles, and the message of an exception, which quotes whatever failed and so often names a path. The stack
-//    stays: its frames are the app's own bundle.
+//  - Page titles.
+//  - The message of an error, which quotes whatever failed and so often names a path, and the frames of its stack that are
+//    not in the app's own files (faults.ts).
 //
 // Nothing else needs a rule. Our own `track()` events carry enums and counts, held to that by a schema per event
 // (analyticsEvents/eventRegistry.ts) that `track` checks before sending (with `sandbox_setup_failed` the machine's own
@@ -102,7 +104,10 @@ const maskProperty = (key: string, value: string, rules: Rules): string => {
     if (key === `$elements_chain`) {
         return maskChain(value, rules);
     }
-    if (key === `$el_text` || TITLE_KEY.test(key) || EXCEPTION_MESSAGE_KEYS.has(key)) {
+    if (EXCEPTION_MESSAGE_KEYS.has(key)) {
+        return maskFaultMessage(value);
+    }
+    if (key === `$el_text` || TITLE_KEY.test(key)) {
         return maskText(value);
     }
     if (key.startsWith(`attr__`)) {
@@ -160,15 +165,6 @@ const maskAugmented = (properties: JsonRecord, { mask }: Rules): JsonRecord => {
     return out;
 };
 
-// Exceptions arrive as a list of `{ type, value, stacktrace }`, and only `value` is the message.
-const maskExceptionMessages = (properties: JsonRecord): JsonRecord => {
-    const list = properties[`$exception_list`];
-    if (list === undefined || !isList(list)) {
-        return properties;
-    }
-    return { ...properties, $exception_list: list.map((item) => (isRecord(item) && isText(item[`value`]) ? { ...item, value: maskText(item[`value`]) } : item)) };
-};
-
 /**
  * `before_send` for `posthog.init`. The replay's snapshot events are skipped: they are large and already masked by the
  * recorder. It takes null as well, which posthog-js's own `BeforeSendFn` no longer names (1.455), because the chain in
@@ -176,13 +172,13 @@ const maskExceptionMessages = (properties: JsonRecord): JsonRecord => {
  * where a click was may keep (replayPrivacy.ts `attributeMask`).
  */
 export const eventPrivacy =
-    (redact: Redact, words: ProductWords = NO_PRODUCT_WORDS): ((event: CaptureResult | null) => CaptureResult | null) => {
+    (redact: Redact, words: ProductWords = NO_PRODUCT_WORDS, appHost: () => string | undefined = () => globalThis.location?.host): ((event: CaptureResult | null) => CaptureResult | null) => {
         const rules: Rules = { redact, mask: attributeMask(words) };
         return (event: CaptureResult | null): CaptureResult | null => {
             if (event === null || event.event === `$snapshot`) {
                 return event;
             }
-            const clean = (properties: JsonRecord): JsonRecord => maskExceptionMessages(sanitizeRecord(properties, rules, 0));
+            const clean = (properties: JsonRecord): JsonRecord => maskFault(sanitizeRecord(properties, rules, 0), appHost());
             const cleaned: CaptureResult = { ...event, properties: clean(maskAugmented(event.properties, rules)) };
             if (event.$set !== undefined) {
                 cleaned.$set = clean(event.$set);

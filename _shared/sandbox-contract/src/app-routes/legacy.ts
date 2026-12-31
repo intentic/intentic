@@ -71,6 +71,16 @@ const LEGACY_ROUTES: readonly LegacyRoute[] = [
             return inside(need === undefined ? page.agents({ hash: h }) : page.need(need));
         },
     },
+    // Product health and Operations were two boards until they became Problems (2026-12-31), which opens a row by `?finding=`
+    // as Product health did; Operations called it `?problem=`.
+    { pattern: `ext/product-health/:key?`, to: (_p, q, h) => inside(page.extension(`problems`, undefined, extras(q, h))) },
+    {
+        pattern: `ext/operations/:key?`,
+        to: (_p, q, h) => {
+            const problem = q[`problem`];
+            return inside(page.extension(`problems`, undefined, extras(problem === undefined ? q : { ...withoutKey(q, `problem`), finding: problem }, h)));
+        },
+    },
     { pattern: `ext/:ext/:key?`, to: (p, q, h) => inside(page.extension(p[`ext`] ?? ``, p[`key`], extras(q, h))) },
     { pattern: `terminal`, to: (_p, q, h) => inside(page.terminal(extras(q, h))) },
     { pattern: `menu`, to: (_p, q, h) => inside(page.menu(extras(q, h))) },
@@ -98,6 +108,9 @@ const LEGACY_ROUTES: readonly LegacyRoute[] = [
 export const FORMER_IN_FRAME: readonly string[] = [
     // The Asks page, until its asks became cards of the board (2026-12-31).
     `ext/asks`,
+    // The two boards that became Problems (2026-12-31).
+    `ext/product-health/:key?`,
+    `ext/operations/:key?`,
     // The Connections page was called Capabilities until 2026-12-19: a bookmark, a push or a link an agent wrote before.
     `capabilities/:entry?`,
 ];

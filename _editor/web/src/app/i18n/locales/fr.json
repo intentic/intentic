@@ -13306,7 +13306,7 @@
                 "web": "Les recherches, les adresses des pages et ce que l'agent saisit dans les formulaires.",
                 "platform": "Les connexions, les notifications et les échanges entre votre navigateur et ce sandbox.",
                 "maintenance": "La version du logiciel ou le nom d'un modèle. Aucune donnée personnelle.",
-                "analytics": "Clics et enregistrements d'écran des personnes qui l'ont accepté, et un décompte quotidien des fonctions utilisées."
+                "analytics": "Clics, erreurs de l'application et enregistrements d'écran des personnes qui l'ont accepté, et un décompte quotidien des fonctions utilisées."
             },
             "leftBlank": "Laissé en blanc dans vos documents : {question}",
             "outsideEeaIn": "hors EEE ({region})",
@@ -13370,7 +13370,7 @@
                 "ingress": "Tout ce qui passe entre les navigateurs des utilisateurs et ce sandbox.",
                 "updateCheck": "Uniquement la version du logiciel. Aucune donnée personnelle.",
                 "modelDownload": "Le nom du modèle téléchargé. Aucune donnée personnelle.",
-                "productAnalytics": "Clics et enregistrements d'écran dans l'éditeur, des personnes qui l'ont accepté, et un décompte quotidien des parties du produit que ce sandbox a utilisées.",
+                "productAnalytics": "Clics, erreurs de l'application et enregistrements d'écran dans l'éditeur, des personnes qui l'ont accepté, et un décompte quotidien des parties du produit que ce sandbox a utilisées.",
                 "pushNotifications": "Le court texte d'une notification.",
                 "dictation": "Les enregistrements de ce qui est dicté dans un message."
             },
@@ -16345,7 +16345,7 @@
         },
         "analytics": {
             "title": "Analyse du produit",
-            "description": "Événements d’utilisation et enregistrements de cette interface, liés à votre compte. Le contenu de votre espace de travail est masqué."
+            "description": "Événements d’utilisation, erreurs et enregistrements de cette interface, liés à votre compte. Le contenu de votre espace de travail est masqué."
         },
         "settingsVoice": {
             "listen": "Écouter les noms sur cet appareil",
@@ -17217,8 +17217,8 @@
             "skippedUnchanged": "{count} fichier inchangé ignoré. | {count} fichiers inchangés ignorés.",
             "uploadedFiles": "{count} fichier envoyé | {count} fichiers envoyés",
             "analyticsConsentTitle": "Nous aider à voir où intentic vous gêne ?",
-            "analyticsConsentDetail": "Clics et rediffusion masquée, liés à votre compte. Jamais votre travail.",
-            "analyticsConsentHint": "L'analyse produit passe par PostHog. Les événements portent l'identifiant de votre compte, jamais votre e-mail ni votre nom. La rediffusion remplace par des astérisques tout texte qui ne fait pas partie des libellés de l'application, et masque l'éditeur et les terminaux. Vous pouvez modifier votre réponse à tout moment dans Réglages, Données et confidentialité. La politique de confidentialité sur intentic.dev/privacy indique précisément ce qui est enregistré.",
+            "analyticsConsentDetail": "Clics, erreurs et rediffusion masquée, liés à votre compte. Jamais votre travail.",
+            "analyticsConsentHint": "L'analyse produit passe par PostHog. Les événements portent l'identifiant de votre compte, jamais votre e-mail ni votre nom. La rediffusion remplace par des astérisques tout texte qui ne fait pas partie des libellés de l'application, et masque l'éditeur et les terminaux. Une erreur indique où elle s'est produite dans le code de l'application, et ce que cite son message est masqué. Vous pouvez modifier votre réponse à tout moment dans Réglages, Données et confidentialité. La politique de confidentialité sur intentic.dev/privacy indique précisément ce qui est enregistré.",
             "analyticsConsentAllow": "Autoriser",
             "analyticsConsentDecline": "Non merci"
         },

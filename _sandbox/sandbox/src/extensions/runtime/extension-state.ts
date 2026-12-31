@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import { isMissing } from "@intentic/base/errors";
 import { pathExists } from "@intentic/base/fs";
 import { type ExtensionManifest, extensionIdOf } from "@intentic/extension-manifest";
+import { formerIdsOf } from "@intentic/sandbox-contract/state/former-extensions";
 import { extensionCacheDir, extensionStateDir, legacyExtensionStateDir } from "@intentic/sandbox-contract/state/workspace-state";
 
 // The two directories an extension's own code keeps things in, `api.stateDir` and `api.cacheDir`: keyed by its identity
@@ -28,30 +29,52 @@ const FIRST_PARTY = "intentic";
 // stale once moved, and rewritten where it now lives the moment the gateway starts.
 const LEGACY_GATEWAY_URL = "gateway.url";
 
+// Whether this call moved it. A move another caller already made (the backend host and a process preparing at once) reads
+// as done.
+const renameOnce = async (from: string, to: string): Promise<boolean> => {
+    try {
+        await rename(from, to);
+        return true;
+    } catch (error) {
+        if (isMissing(error)) {
+            return false;
+        }
+        throw error;
+    }
+};
+
 // Moves a first-party extension's directory from its bare name to its identity, once: only when the old one is there
-// and the new one is not, so a later run never merges or overwrites anything. A move another caller already made
-// (the backend host and a process preparing at once) reads as done.
+// and the new one is not, so a later run never merges or overwrites anything.
 const adoptLegacyState = async (root: string, name: string, stateDir: string): Promise<void> => {
     const legacy = join(root, legacyExtensionStateDir(name));
     if (legacy === stateDir || !(await pathExists(legacy)) || (await pathExists(stateDir))) {
         return;
     }
     await mkdir(dirname(stateDir), { recursive: true });
-    try {
-        await rename(legacy, stateDir);
-    } catch (error) {
-        if (isMissing(error)) {
-            return;
-        }
-        throw error;
+    if (await renameOnce(legacy, stateDir)) {
+        await rm(join(stateDir, LEGACY_GATEWAY_URL), { force: true });
     }
-    await rm(join(stateDir, LEGACY_GATEWAY_URL), { force: true });
+};
+
+// What an extension that became part of this one kept, taken into this one's directory under the old one's name, once:
+// `intentic.product-health/state.json` is `intentic.problems/product-health/state.json`, where the part of the code that
+// wrote it reads it. Its cache is not worth moving.
+const adoptFormerState = async (root: string, former: string, stateDir: string): Promise<void> => {
+    const from = join(root, extensionStateDir(former));
+    const to = join(stateDir, former.slice(former.indexOf(".") + 1));
+    await rm(join(root, extensionCacheDir(former)), { recursive: true, force: true });
+    if (!(await pathExists(from)) || (await pathExists(to))) {
+        return;
+    }
+    await mkdir(stateDir, { recursive: true });
+    await renameOnce(from, to);
 };
 
 export const prepareExtensionDirs = async (root: string, manifest: Pick<ExtensionManifest, "publisher" | "name">): Promise<ExtensionDirs> => {
     const dirs = extensionDirsOf(root, manifest);
     if (manifest.publisher === FIRST_PARTY) {
         await adoptLegacyState(root, manifest.name, dirs.stateDir);
+        await Promise.all(formerIdsOf(extensionIdOf(manifest)).map((former) => adoptFormerState(root, former, dirs.stateDir)));
     }
     await Promise.all([mkdir(dirs.stateDir, { recursive: true }), mkdir(dirs.cacheDir, { recursive: true })]);
     return dirs;

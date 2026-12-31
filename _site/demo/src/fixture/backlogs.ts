@@ -108,8 +108,8 @@ export const demoFindings = (now: number): WaitingFinding[] =>
     served
         ? [
               { id: `finding-refund-twice`, title: `Refund e-mail goes out twice when the webhook is retried`, url: `https://github.com/acme/shop/issues/512`, since: now - 3 * 3_600_000, source: `intentic.forge-inbox`, left: false },
-              { id: `finding-undici`, title: `undici 7.2.0 has a moderate advisory`, since: now - 7 * 3_600_000, source: `intentic.product-health`, left: false },
-              { id: `finding-search-slow`, title: `Search takes 4 s for one shop in twenty`, url: `https://eu.posthog.com/project/1/error_tracking`, since: now - 11 * 3_600_000, source: `intentic.product-health`, left: false },
+              { id: `finding-undici`, title: `undici 7.2.0 has a moderate advisory`, since: now - 7 * 3_600_000, source: `intentic.problems`, left: false },
+              { id: `finding-search-slow`, title: `Search takes 4 s for one shop in twenty`, url: `https://eu.posthog.com/project/1/error_tracking`, since: now - 11 * 3_600_000, source: `intentic.problems`, left: false },
               { id: `finding-typo`, title: `Typo on the returns page`, url: `https://github.com/acme/shop/issues/498`, since: now - 26 * 3_600_000, source: `intentic.forge-inbox`, left: true },
           ]
         : [];

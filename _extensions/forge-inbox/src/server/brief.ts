@@ -7,7 +7,7 @@ import type { ForgeItem } from "./daemon.js";
    agent or an automation woke on it: what the forge says of it in this sandbox's own words (its number, who opened it,
    its branches and checks, where its repository is in the workspace), what the connected account itself wrote, and,
    fenced off, everything anybody else wrote: the title, the description, the comments, even the branch name. The fence
-   carries a fresh random mark (@intentic/base's, the one Product health writes), so text inside cannot close it. */
+   carries a fresh random mark (@intentic/base's, the one Problems writes), so text inside cannot close it. */
 
 export interface BriefContext {
     // The connected account's login on that forge: its words are the owner's.

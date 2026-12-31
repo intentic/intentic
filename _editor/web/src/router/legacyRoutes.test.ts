@@ -76,6 +76,10 @@ describe(`an old address arriving`, () => {
         [`/s/${BOX}/capabilities/github?edit=i1`, insidePath(BOX, page.capabilities(`github`, { query: { edit: `i1` } }))],
         [`/home/other/capabilities/ssh#setting-x`, homePath(`other`, page.capabilities(`ssh`, { hash: `setting-x` }))],
         [`/capabilities/github`, insidePath(BOX, page.capabilities(`github`))],
+        // Product health and Operations became Problems (2026-12-31).
+        [`/s/${BOX}/ext/product-health?finding=f1`, insidePath(BOX, page.extension(`problems`, undefined, { query: { finding: `f1` } }))],
+        [`/home/other/ext/operations`, homePath(`other`, page.extension(`problems`))],
+        [`/ext/operations?problem=ops-1`, insidePath(BOX, page.extension(`problems`, undefined, { query: { finding: `ops-1` } }))],
         [`/connections/github?edit=i1`, insidePath(BOX, page.capabilities(`github`, { query: { edit: `i1` } }))],
     ])(`%s lands on %s`, async (old, landing) => {
         const router = await routerAt(old);

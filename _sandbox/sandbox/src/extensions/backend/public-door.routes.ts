@@ -19,6 +19,7 @@ import {
     type PublicDoorVerification,
     WAKE_DOOR_PARAM,
 } from "@intentic/sandbox-contract/extension-protocol";
+import { extensionNow } from "@intentic/sandbox-contract/state/former-extensions";
 import type { Context } from "hono";
 import type { AppEnv } from "../../app-env.js";
 import { mintChallenge, proofOfWorkSolved, verifyTurnstile } from "../../auth/antibot.js";
@@ -245,8 +246,11 @@ type Landed = {
 // The extension a door path names: its install id, else (2026-12-14) its manifest's own publisher.name. A registry or URL
 // install's id is its capability entry's (`intentic-visitor-chat`), while what an extension hands out (a snippet a
 // customer pasted, a wake URL) names it as the manifest does (`/door/intentic.visitor-chat/…`), the id it had while baked.
-export const doorExtension = (extensions: readonly InstalledExtension[], id: string): InstalledExtension | undefined =>
-    extensions.find((each) => each.id === id) ?? extensions.find((each) => extensionIdOf(each.manifest) === id);
+// (2026-12-31) One that became part of another is that one: what PostHog was told to post to names `intentic.product-health`.
+export const doorExtension = (extensions: readonly InstalledExtension[], id: string): InstalledExtension | undefined => {
+    const now = extensionNow(id);
+    return extensions.find((each) => each.id === now) ?? extensions.find((each) => extensionIdOf(each.manifest) === now);
+};
 
 const landed = async (services: Services, c: Context<AppEnv>): Promise<Response | Landed> => {
     const where = segmentsOf(new URL(c.req.url).pathname);

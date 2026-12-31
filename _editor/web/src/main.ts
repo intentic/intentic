@@ -29,7 +29,7 @@ import { startAccountPreferences } from "./app/accountPreferences";
 import { startDesktopPreferences } from "./app/preferences/desktopPreferences";
 import { dropOutdatedMirrors } from "./app/buildEpoch";
 import { dropTranscriptStore } from "./models/conversations/transcript/transcriptCache";
-import { describeError, installClientDiagnostics, reportAutomaticReloads, reportClient, sendClientDiagnosticsWith } from "./app/clientDiagnostics";
+import { installClientDiagnostics, reportAutomaticReloads, reportClient, reportFault, sendClientDiagnosticsWith } from "./app/clientDiagnostics";
 import { postClientDiagnostics } from "./client/sandbox/clientReport";
 import { localFace } from "./app/environments/local";
 import { localRosterAtStart } from "./features/sandbox/gates/localRoster";
@@ -255,8 +255,7 @@ const app = createApp(App);
 app.config.errorHandler = (err, _instance, info) => {
     console.error(`[vue] ${info}:`, err);
     // Durable record for whoever actually hit it, not just whoever's watching; `info` carries the diagnosis.
-    const { message, fields } = describeError(err);
-    reportClient(`vue.${info.replace(/\s+/g, `-`)}`, message, { fields });
+    reportFault(`vue.${info.replace(/\s+/g, `-`)}`, err);
     // A render that threw because this tab now runs two builds at once (a view loaded after the dev server re-bundled
     // its dependencies, against the new bundle) left that view blank, and nothing in the view can repair it: the one
     // reload onto this page that a dead chunk gets (loadChunk) is the fix here too.

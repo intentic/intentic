@@ -14,7 +14,7 @@ import { startable, type UnaskedRoom, unaskedRoom } from "./unasked-rule.js";
 
 /* A PROBLEM WAS FOUND: PUT AN AGENT ON IT (2026-12-21), once for every extension that finds problems (`api.problems`).
    The source says what the problem is and what its agent is told; what is here is everything that must be the same
-   whoever found it, which Issues & PRs, Product health and Pipelines each carried a copy of until then:
+   whoever found it, which Issues & PRs, PostHog's findings and Pipelines each carried a copy of until then:
 
    - One problem, many attempts, one live answer, on the contract's plan (state/fix-attempt-plan.ts): a second press
      continues the attempt in play rather than opening a rival, and "Start over" files the last one away first.

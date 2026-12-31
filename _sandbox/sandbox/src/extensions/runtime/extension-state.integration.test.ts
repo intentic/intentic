@@ -1,9 +1,9 @@
 import { mkdtempSync } from "node:fs";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathExists } from "@intentic/base/fs";
-import { extensionStateDir, legacyExtensionStateDir } from "@intentic/sandbox-contract/state/workspace-state";
+import { extensionCacheDir, extensionStateDir, legacyExtensionStateDir } from "@intentic/sandbox-contract/state/workspace-state";
 import { prepareExtensionDirs } from "./extension-state.js";
 
 // The directories an extension's own code keeps things in: made before its code runs, and for a first-party extension
@@ -35,4 +35,28 @@ test("a first-party extension's name-keyed directory moves to its identity once,
     await mkdir(other, { recursive: true });
     await prepareExtensionDirs(root, { publisher: "acme", name: "tool" });
     expect(await pathExists(other)).toBe(true);
+});
+
+test("what two extensions kept is taken into the one they became, each under its own name, and never twice", async () => {
+    const root = mkdtempSync(join(tmpdir(), "extension-state-"));
+    const kept = async (id: string, text: string) => {
+        await mkdir(join(root, extensionStateDir(id)), { recursive: true });
+        await writeFile(join(root, extensionStateDir(id), "state.json"), text);
+    };
+    await kept("intentic.product-health", "posthog");
+    await kept("intentic.operations", "checks");
+    await mkdir(join(root, extensionCacheDir("intentic.operations")), { recursive: true });
+
+    // Its backend and a process of it may prepare at once.
+    const problems = { publisher: "intentic", name: "problems" };
+    const [{ stateDir }] = await Promise.all([prepareExtensionDirs(root, problems), prepareExtensionDirs(root, problems)]);
+    expect(await readFile(join(stateDir, "product-health/state.json"), "utf8")).toBe("posthog");
+    expect(await readFile(join(stateDir, "operations/state.json"), "utf8")).toBe("checks");
+    expect(await pathExists(join(root, extensionStateDir("intentic.operations")))).toBe(false);
+    expect(await pathExists(join(root, extensionCacheDir("intentic.operations")))).toBe(false);
+
+    // An older image that ran again meanwhile wrote its own: what is here stands.
+    await kept("intentic.operations", "stale");
+    await prepareExtensionDirs(root, problems);
+    expect(await readFile(join(stateDir, "operations/state.json"), "utf8")).toBe("checks");
 });

@@ -12,6 +12,7 @@ jest.doMock("posthog-js", () => ({
         identify: jest.fn(),
         reset: jest.fn(),
         capture: jest.fn(),
+        captureException: jest.fn(),
         opt_in_capturing: jest.fn(),
         opt_out_capturing: jest.fn(),
         startSessionRecording: jest.fn(),
@@ -116,6 +117,8 @@ describe(`what the privacy policy promises`, () => {
             },
             enable_recording_console_log: false,
             capture_performance: { network_timing: false, web_vitals_attribution: false },
+            capture_exceptions: false,
+            error_tracking: { captureExtensionExceptions: false, exception_steps: { enabled: false } },
         });
     });
 
@@ -338,4 +341,32 @@ it(`names a click's rail tile in the product's words, in events and in the repla
         tile: `extension`,
     });
     expect(config().session_recording!.maskAttributeFn!(`data-tile`, `acme-client-portal`)).toBe(`extension`);
+});
+
+describe(`an error nothing caught`, () => {
+    const about = { seen_by: `window.error`, build: `b1` };
+    const fault = (message = `x is not a function`): Error => Object.assign(new TypeError(message), { stack: `TypeError: ${message}\n    at https://app.intentic.dev/assets/index-1a2b3c4d.js:1:2` });
+    beforeEach(() => stubGlobal(`location`, { host: `app.intentic.dev`, search: `` }));
+
+    it(`is sent once however often it is thrown, and one thrown while the SDK loads goes with it`, async () => {
+        const { posthog, analytics, loading } = await load();
+        const early = fault();
+        analytics.captureFault(early, `early`, about);
+        expect(posthog.captureException).not.toHaveBeenCalled();
+        await loading;
+        expect(mocked(posthog.captureException).mock.calls).toEqual([[early, about]]);
+        for (const kind of [`later`, `later`, `later`]) {
+            analytics.captureFault(fault(`y is not defined`), kind, about);
+        }
+        expect(posthog.captureException).toHaveBeenCalledTimes(2);
+    });
+
+    it(`is not sent from a browser that said no, nor when it is not the app's own`, async () => {
+        const refused = await boot({ choice: `allow` });
+        analyticsChoice.value = `deny`;
+        refused.analytics.captureFault(fault(), `a`, about);
+        analyticsChoice.value = `allow`;
+        refused.analytics.captureFault(new TypeError(`Failed to fetch`), `b`, about);
+        expect(refused.posthog.captureException).not.toHaveBeenCalled();
+    });
 });

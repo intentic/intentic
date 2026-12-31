@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { z } from "zod";
+import { fold } from "../../store/evolution/conversions.js";
 import { defineDocument } from "../../store/evolution/documents.js";
 import type { JsonFile } from "../../store/json-file.js";
 import { openDocument } from "../../store/open-document.js";
@@ -15,7 +16,22 @@ import { invalidateContributions } from "../contributions.js";
 const FileSchema = z.record(z.string(), z.boolean());
 type EnablementFile = z.infer<typeof FileSchema>;
 
-export const extensionEnablementDocument = defineDocument({ path: stateRelPath(".intentic/config/extension-enablement.json"), schema: FileSchema });
+export const extensionEnablementDocument = defineDocument({
+    path: stateRelPath(".intentic/config/extension-enablement.json"),
+    schema: FileSchema,
+    history: [
+        // The two boards that became one (2026-12-31): off only for an owner who had switched both off.
+        fold("switches Problems as Product health and Operations were", {
+            from: ["intentic.product-health", "intentic.operations"],
+            into: "intentic.problems",
+            applies: (file) => Object.hasOwn(file, "intentic.product-health") || Object.hasOwn(file, "intentic.operations"),
+            convert: (were, file) => {
+                const now = file["intentic.problems"];
+                return typeof now === "boolean" ? now : were["intentic.product-health"] !== false || were["intentic.operations"] !== false;
+            },
+        }),
+    ],
+});
 
 // A handle per call: every handle on one path shares its write queue (queueOnFile), so two toggles never read the same
 // map and the second erase the first's key.

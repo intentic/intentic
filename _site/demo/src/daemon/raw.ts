@@ -7,8 +7,7 @@ import { issuesBackend } from "./extensions/issues.backend";
 import { deploymentsBackend } from "./extensions/deployments.backend";
 import { pipelinesBackend } from "./board/ci.handler";
 import { networkBackend } from "./extensions/network.backend";
-import { operationsBackend } from "./extensions/operations.backend";
-import { productHealthBackend } from "./extensions/product-health.backend";
+import { problemsBackend } from "./extensions/problems.backend";
 import { forgeInboxBackend } from "./extensions/forge-inbox.backend";
 import { visitorChatBackend } from "./extensions/visitor-chat.backend";
 import { cameraRoutes } from "./camera/camera.routes";
@@ -33,7 +32,7 @@ const documentBytes = (bytes: Uint8Array<ArrayBuffer>): Response =>
     new Response(bytes, { status: 200, headers: { "content-type": `application/vnd.openxmlformats-officedocument.wordprocessingml.document` } });
 
 // Every extension backend the demo stands in for, by method and path.
-const backends: Readonly<Record<string, (context: RawContext) => Response | Promise<Response>>> = { ...repoAppsBackend, ...issuesBackend, ...visitorChatBackend, ...pipelinesBackend, ...productHealthBackend, ...operationsBackend, ...forgeInboxBackend, ...networkBackend, ...deploymentsBackend };
+const backends: Readonly<Record<string, (context: RawContext) => Response | Promise<Response>>> = { ...repoAppsBackend, ...issuesBackend, ...visitorChatBackend, ...pipelinesBackend, ...problemsBackend, ...forgeInboxBackend, ...networkBackend, ...deploymentsBackend };
 
 // The routes the daemon serves outside oRPC that the app reaches here, keyed as the contract declares them.
 export const raw = {

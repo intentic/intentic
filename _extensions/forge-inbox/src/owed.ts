@@ -1,7 +1,7 @@
 import type { Item } from "./wire";
 
 /* WHAT AN ITEM OWES THE READER, the one rule the badge, the view's sections and the agent's tool all count by, the rule
-   Pipelines and Product health count by: a tile that stays red over work an agent is already doing teaches the reader to
+   Pipelines and Problems count by: a tile that stays red over work an agent is already doing teaches the reader to
    stop looking. So an item counts only when its next move is the reader's: an issue nobody is on, or whose agent gave it
    back; its agent waiting on an answer or a review; its fix landed and still to ship, or shipped and the issue still
    open; a pull request whose checks fail with nobody on it, whose review is asked of the connected account, or that is
