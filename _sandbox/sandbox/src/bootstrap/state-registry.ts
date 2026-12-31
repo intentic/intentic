@@ -129,6 +129,7 @@ import { runnerIdentityDocument } from "../runners/runner-identity.js";
 import { s2sFollowsDocument } from "../s2s/chats/follows-store.js";
 import { s2sContactsDocument } from "../s2s/contacts/contacts-store.js";
 import { s2sSecretsDocument } from "../s2s/contacts/s2s-secrets.js";
+import { toConnectDocument } from "../s2s/contacts/to-connect.js";
 import { s2sListedOnDocument } from "../s2s/directory/listed-on-store.js";
 import { s2sListingDocument } from "../s2s/directory/listing-store.js";
 import { s2sMirrorsDocument } from "../s2s/files/mirror-store.js";
@@ -258,10 +259,10 @@ const documentsPart1 = (): readonly DocumentSpec[] => [
     capabilitySecretsDocument,
     extensionSecretsDocument,
     extensionHoldsDocument,
+    extensionDevDocument,
 ];
 
 const documentsPart2 = (): readonly DocumentSpec[] => [
-    extensionDevDocument,
     extensionEnablementDocument,
     dismissalsDocument,
     ciDocument,
@@ -311,11 +312,11 @@ const documentsPart2 = (): readonly DocumentSpec[] => [
     needsDocument,
     noteUsesDocument,
     orgJoinedDocument,
+    hostEnrollmentsDocument,
+    hostPairConsumedDocument,
 ];
 
 const documentsPart3 = (): readonly DocumentSpec[] => [
-    hostEnrollmentsDocument,
-    hostPairConsumedDocument,
     phoneEnrollmentsDocument,
     phonePairConsumedDocument,
     runnerEnrollmentsDocument,
@@ -346,6 +347,7 @@ const documentsPart3 = (): readonly DocumentSpec[] => [
     s2sFollowsDocument,
     s2sContactsDocument,
     s2sSecretsDocument,
+    toConnectDocument,
     s2sListedOnDocument,
     s2sListingDocument,
     s2sMirrorsDocument,
@@ -364,11 +366,11 @@ const documentsPart3 = (): readonly DocumentSpec[] => [
     keyringCopiesDocument,
     keyringDevicesDocument,
     keyringSyncMailboxDocument,
+    secretHostGuardsDocument,
+    secretProgramGuardsDocument,
 ];
 
 const documentsPart4 = (): readonly DocumentSpec[] => [
-    secretHostGuardsDocument,
-    secretProgramGuardsDocument,
     secretMarksDocument,
     secretNotesDocument,
     sandboxSecretsDocument,

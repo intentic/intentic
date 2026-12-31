@@ -3,6 +3,7 @@ import { computed } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { browserHasBar } from "../app/environments/presence/intenticBrowser";
 import { activeSandboxId } from "../app/storage/activeSandbox";
+import { assistantWord } from "../models/home/assistantSandbox";
 import { assistantDoor } from "../models/sandbox/sandboxScreen";
 import { showsHomeChat } from "../lib/routes/home";
 import { here, isPage, page } from "../lib/routes/links";
@@ -44,7 +45,7 @@ export const useBrowserBar = (): void => {
             {
                 id: `assistant`,
                 icon: `home`,
-                label: t(`home.section.homeConversation`),
+                label: assistantWord(activeSandboxId.value),
                 on: showsHomeChat(route),
                 press: () => void router.push(assistantDoor(route)),
             },

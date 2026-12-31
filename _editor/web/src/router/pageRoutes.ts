@@ -21,6 +21,8 @@ import { heldView } from "../components/heldPlace";
 import { frameOf, here, routeName, routeSandbox, toHome } from "../lib/routes/links";
 import { mobileChatPath } from "../lib/routes/phoneScreens";
 import { ASSISTANT_TAB, CONTACTS_TAB, FILES_TAB } from "../lib/routes/placeTab";
+import { activeSandboxId } from "../app/storage/activeSandbox";
+import { assistantWord } from "../models/home/assistantSandbox";
 import { useVocabulary } from "../workbench/views/vocabulary";
 import { sandboxSectionGroups } from "../models/sandbox/sandboxNav";
 import { accountSettingsView, hubOutline, settingsPartRoutes } from "./routeParts";
@@ -126,7 +128,7 @@ const SANDBOX_VIEWS = {
     // The chat's old page, never drawn: every visit is sent on by `chatEntry` (the conversation's own screen on a phone, the
     // Agents board on a desktop), so it names the board's view rather than one of its own.
     chat: { title: () => t(`shared.chat`), beforeEnter: [chatEntry], component: agentsView },
-    assistant: { title: () => t(`home.section.homeConversation`), beforeEnter: [besideRail], component: homeView },
+    assistant: { title: () => assistantWord(activeSandboxId.value), beforeEnter: [besideRail], component: homeView },
     agents: { title: () => useVocabulary().value.agents, component: agentsView },
     // Drill-in for one agent: full-screen chat plus isolated diff review; an agent's conversation is its chat surface.
     agent: {

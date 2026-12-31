@@ -40,6 +40,7 @@ export const directoryDoors = {
 // Allow or Decline for one that waits.
 export const contactsDoors = {
     list: (_input, { url }) => contactsList(url),
+    toConnect: () => ({ sandboxes: [] }),
     add: (add, { url }) => addContact(url, add),
     change: ({ id, ...change }, { url }) => changeContact(url, id, change),
     remove: ({ id }, { url }) => removeContact(url, id),

@@ -33,6 +33,8 @@ export interface FleetGateDeps extends AskDeps {
     readonly list: (token: string) => Promise<CliAnswer>;
     /** What the owner's guardrails answer for a create the conversation asks for. */
     readonly createRule: (conversationId: string | undefined) => Promise<OwnersRule>;
+    readonly created: (sandboxId: string, conversationId: string | undefined) => Promise<void>;
+    readonly removed: (sandboxId: string) => Promise<void>;
     readonly provision: (token: string, ask: { name: string; definition?: string }) => Promise<CliAnswer>;
     /** The machines this sandbox can reach, and which of them runs this sandbox (undefined when unread, not "none"). */
     readonly devices: () => Promise<{ readonly ids: readonly string[]; readonly self: string | undefined }>;
@@ -205,9 +207,14 @@ export const createSandboxThroughFleet = async (deps: FleetGateDeps, ask: Create
         return refusalAnswer(502, "provision_failed", `The platform would not create that sandbox: ${answerError(minted)}`);
     }
     const sandbox = parseJsonWith(minted.body, FleetProvisionedSchema);
-    return sandbox === undefined
-        ? refusalAnswer(502, "provision_failed", "The platform's answer to the provision was unreadable; nothing was built.")
-        : await buildOn(deps, machine.id, sandbox);
+    if (sandbox === undefined) {
+        return refusalAnswer(502, "provision_failed", "The platform's answer to the provision was unreadable; nothing was built.");
+    }
+    const answer = await buildOn(deps, machine.id, sandbox);
+    if (answer.status === 200) {
+        await deps.created(sandbox.sandboxId, ask.conversationId);
+    }
+    return answer;
 };
 
 /** Every sandbox on the owner's account. A plain read: no card, since listing changes nothing. */
@@ -350,5 +357,9 @@ export const removeSandboxThroughFleet = async (deps: FleetGateDeps, ask: Remove
     if (refused !== undefined) {
         return refused;
     }
-    return removal.kind === "machine" ? removeOn(deps, sandbox, removal) : removeRow(deps, token, sandbox);
+    const answer = await (removal.kind === "machine" ? removeOn(deps, sandbox, removal) : removeRow(deps, token, sandbox));
+    if (answer.status === 200) {
+        await deps.removed(sandbox.id);
+    }
+    return answer;
 };

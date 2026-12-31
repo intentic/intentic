@@ -103,6 +103,7 @@ export const HISTORY_DOCUMENT_FILES: readonly StateFile[] = [
     { path: "s2s/listing.json", portability: "identity", note: "List the sandbox again from Settings ▸ Contacts ▸ Identity if you want it found: the new sandbox has a key of its own." },
     { path: "s2s/mirrors/", portability: "derived" },
     { path: "s2s/seen-ids.jsonl", portability: "derived" },
+    { path: "s2s/to-connect.json", portability: "identity", note: "Pending pairings belong to the assistant that created the sandboxes." },
     { path: "script-runs/", portability: "carry" },
     { path: "share-copies.json", portability: "identity", note: "Share again what this sandbox served from its own address: those links open there and nowhere else." },
     { path: "shares.json", portability: "carry" },

@@ -33,7 +33,7 @@ import { createLiveRoutes } from "./live/live.routes.js";
 import { createMessagesRoutes, messageDoorsOf, type MessagesRouteDeps } from "./messages/messages.routes.js";
 import { sendAsk } from "./messages/send-guard.js";
 import type { S2sFetch } from "./messages/outbox.js";
-import { createS2s, type S2s } from "./s2s-service.js";
+import { createS2s, type S2s, type S2sDeps } from "./s2s-service.js";
 import { hostUrl, identityFetcher } from "./s2s-wiring.js";
 import { personActor } from "../auth/actor.js";
 
@@ -90,6 +90,7 @@ export interface S2sDaemon {
 }
 
 export interface S2sDaemonOptions {
+    readonly about?: S2sDeps["about"];
     readonly roster: Readonly<Record<string, Caller>>;
     // The conversations a proven turn acts for, by id; empty acts for the owner.
     readonly people?: Readonly<Record<string, readonly string[]>>;
@@ -202,6 +203,7 @@ export const s2sDaemon = async (name: string, options: S2sDaemonOptions): Promis
         return hooks.intercept?.(url) ?? fetch(url, init);
     };
     const s2s = createS2s({
+        about: options.about ?? (async () => ({ projects: [] })),
         historyRoot: join(root, "history"),
         authRoot: join(root, "auth"),
         identity: () => identity,

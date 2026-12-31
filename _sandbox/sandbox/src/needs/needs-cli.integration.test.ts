@@ -763,7 +763,8 @@ describe("the contacts command speaks the s2s, drop, report and delegate routes,
         scope: { kind: "sandbox" },
         state: "accepted",
         grants: {},
-        theirGrants: { task: { approve: false, turnsPerHour: 20 } },
+        theirGrants: { task: { approve: false, turnsPerHour: 20, control: true } },
+        about: { description: "Operations", projects: ["acme/infra", "status"] },
         holdsWake: false,
         notices: [],
         origin: "paired",
@@ -882,6 +883,7 @@ describe("the contacts command speaks the s2s, drop, report and delegate routes,
         const listed = await run(server.port, "agents", ["links"]);
         expect(listed.code).toBe(0);
         expect(listed.stdout).toContain("c-ops  Ops  ops.acme.example  accepted  the sandbox");
+        expect(listed.stdout).toContain("    about: Operations — acme/infra, status\n");
         expect(listed.stdout).toContain("lets this sandbox there: message (into the chats it answers), task");
         expect(listed.stdout).toContain("followed by the chat conv-cli: Keep the changelog.");
         expect(routes()).toEqual(["GET /s2s/contacts", "GET /s2s/follows"]);

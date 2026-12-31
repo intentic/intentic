@@ -16,6 +16,7 @@ import type { S2sOutbox } from "../messages/outbox.js";
 import { grantsAfter, grantsFor, sameGrants } from "./contact-view.js";
 import { follow, hold, repinned } from "./contact-whereabouts.js";
 import { cleared, contactOf, type ContactRow, type ContactsStore } from "./contacts-store.js";
+import type { ToConnect } from "./to-connect.js";
 import type { WakeSecrets } from "./s2s-secrets.js";
 
 // WHAT A PERSON DOES TO A CONTACT: the handshake's first half (add), accepting
@@ -35,6 +36,8 @@ export const isContactRefusal = <T extends object>(value: T | ContactRefusal): v
 
 export interface ContactsDeps {
     readonly store: ContactsStore;
+    readonly toConnect: ToConnect;
+    readonly announceAbout: (id?: string) => Promise<void>;
     readonly secrets: WakeSecrets;
     readonly outbox: Pick<S2sOutbox, "enqueue" | "kickContact">;
     readonly identity: () => Pick<S2sIdentity, "document">;
@@ -69,9 +72,21 @@ const handsWake = (row: ContactRow, payload: S2sPayload): boolean =>
     payload.kind === "contact.update" ? payload.wake !== undefined && payload.wake !== null : (payload.kind === "contact.request" || payload.kind === "contact.accept") && row.grants.wake;
 
 export const createContactsCore = (deps: ContactsDeps) => {
+    const announceAbout = (id?: string): void => {
+        void deps.announceAbout(id).catch((err: Error) => deps.logger.warn({ err, id }, "s2s: telling a contact about this sandbox failed"));
+    };
     const newId = deps.newId ?? ((): string => `c-${randomUUID().replaceAll("-", "").slice(0, 16)}`);
 
-    const touch = (row: ContactRow, change: Partial<ContactRow>): ContactRow => ({ ...row, ...change, updatedAt: deps.now() });
+    const touch = (row: ContactRow, change: Partial<ContactRow>): ContactRow => {
+        const next = { ...row, ...change, updatedAt: deps.now() };
+        if (next.state !== "accepted" || next.theirGrants?.task?.control !== true) {
+            delete next.about;
+        }
+        if (next.state !== "accepted" || next.grants.task?.control !== true) {
+            delete next.toldAbout;
+        }
+        return next;
+    };
 
     /** Marks a contact as handed the inbound wake secret, so its leaving replaces it. */
     const handedWake = async (id: string): Promise<void> => {
@@ -133,7 +148,7 @@ export const createContactsCore = (deps: ContactsDeps) => {
         return { id: newId(), notices: [], createdAt: at, updatedAt: at, ...fields, grants: grantsFor(fields.grants, fields.scope) };
     };
 
-    return { deps, send, touch, rewake, leaving, sweepLeavers, handedWake, newRow };
+    return { deps, send, announceAbout, touch, rewake, leaving, sweepLeavers, handedWake, newRow };
 };
 
 export type ContactsCore = ReturnType<typeof createContactsCore>;

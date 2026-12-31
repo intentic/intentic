@@ -1,6 +1,7 @@
 import {
     S2S_NOTE_MAX,
     S2sAddressSchema,
+    S2sContactAboutSchema,
     S2sContactNoticeSchema,
     S2sContactOriginSchema,
     S2sContactScopeSchema,
@@ -37,6 +38,9 @@ const ContactRowSchema = z.object({
     recovery: S2sRecoveryFingerprintSchema.optional(),
     // The host of this sandbox's own that this contact was last told of: another one since is announced to it.
     toldHost: S2sAddressSchema.optional(),
+    // What it told us, and what we last sent it, respectively. Either side can direct the other.
+    about: S2sContactAboutSchema.optional(),
+    toldAbout: S2sContactAboutSchema.optional(),
     scope: S2sContactScopeSchema,
     state: S2sContactStateSchema,
     grants: S2sGrantsSchema,
@@ -79,7 +83,7 @@ export const sameScope = (left: S2sContactScope, right: S2sContactScope): boolea
 export const scopeOfAs = (as: string | undefined): S2sContactScope => (as === undefined ? { kind: "sandbox" } : { kind: "person", person: as.toLowerCase() });
 
 /** The row without the fields named: a request's note once answered, a key no longer waiting. */
-export const cleared = (row: ContactRow, keys: readonly ("note" | "pending" | "heldFrom")[]): ContactRow => {
+export const cleared = (row: ContactRow, keys: readonly ("note" | "pending" | "heldFrom" | "about" | "toldAbout" | "theirGrants")[]): ContactRow => {
     const copy = { ...row };
     for (const key of keys) {
         delete copy[key];

@@ -9881,6 +9881,11 @@
                 "machine": "Urządzenie lub runner",
                 "enrollment": "Własny klucz rejestracji",
                 "here": "Ten sandbox"
+            },
+            "assistantHere": {
+                "title": "Twój asystent mieszka tutaj",
+                "body": "Osoby, które dodasz, mogłyby użyć tego, do czego sięga w Twoich innych sandboxach.",
+                "move": "Przenieś asystenta"
             }
         },
         "sandboxAgent": {
@@ -18150,7 +18155,8 @@
             "attachments": "Załączony plik zostaje tutaj. | {count} załączone pliki zostają tutaj. | {count} załączonych plików zostaje tutaj.",
             "clipped": "Z tak długiej wiadomości idzie tylko początek.",
             "personOnly": "Czeka na {person}: tylko ta osoba może przesłać swoją wiadomość dalej.",
-            "unreachable": "{target} nie ma wśród twoich piaskownic w tym edytorze: otwórz ją raz, a potem wyślij to stąd."
+            "unreachable": "{target} nie ma wśród twoich piaskownic w tym edytorze: otwórz ją raz, a potem wyślij to stąd.",
+            "assistant": "Niech od teraz zajmuje się tym Twój asystent"
         },
         "instruction": {
             "approve": "Dodaj do {file}",
@@ -19270,7 +19276,41 @@
             "connect": "Połącz sandboxy",
             "disconnect": "Odłącz {name}",
             "failed": "Nie udało się zmienić tego, na co pozwala {name}",
-            "tooOld": "{name} wymaga aktualizacji, zanim będzie można nim stąd kierować."
+            "tooOld": "{name} wymaga aktualizacji, zanim będzie można nim stąd kierować.",
+            "titleYours": "Sandboxy, w których pracuje Twój asystent",
+            "waits": "Gdy znów się włączy",
+            "notYours": "Należy do kogoś innego",
+            "move": "Przenieś asystenta gdzie indziej",
+            "shared": "W {name} pracują też inni i mogliby użyć tego, do czego sięga Twój asystent."
+        },
+        "offer": {
+            "titleBoth": "Prosić o wszystko dla obu w jednym miejscu?",
+            "titleAll": "Prosić o wszystko w jednym miejscu?",
+            "titleMove": "Gdzie ma mieszkać Twój asystent?",
+            "lead": "Jeden asystent przyjmuje Twoje prośby i zaczyna pracę w {names}, tak jak Ty byś to zrobił.",
+            "where": "Mieszka w",
+            "personal": "Osobisty",
+            "newOne": "{name}, nowy sandbox",
+            "newNote": "Tylko dla Twojego asystenta",
+            "suggested": "Sugerowany",
+            "noProject": "Bez żadnego projektu",
+            "shared": "Pracują tu też inni",
+            "asleep": "Teraz uśpiony",
+            "silent": "Teraz nie odpowiada",
+            "more": "jeszcze {count}",
+            "another": "Inny sandbox",
+            "yes": "Tak, połącz",
+            "create": "Tak, utwórz {name}",
+            "move": "Przenieś tutaj",
+            "notNow": "Nie teraz",
+            "livesIn": "Twój asystent mieszka w {name} i pracuje w",
+            "connected": "Połączony",
+            "connecting": "Łączenie",
+            "connectNew": "Połącz z Twoim asystentem",
+            "livesInNew": "Twój asystent zamieszka tutaj i będzie pracować w {names}.",
+            "livesInOne": "Mieszka w {name}",
+            "livesInNewOne": "Mieszka w {name}, nowym sandboxie",
+            "change": "Zmień"
         },
         "lane": {
             "sent": "Wysłane",

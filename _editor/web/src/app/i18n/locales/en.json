@@ -8013,7 +8013,8 @@
             "attachments": "The file attached to it stays here. | The {count} files attached to it stay here.",
             "clipped": "Only the start of a message this long goes.",
             "personOnly": "Waiting for {person}: only they can send their message on.",
-            "unreachable": "{target} is not among your sandboxes in this editor: open it once, then send this from here."
+            "unreachable": "{target} is not among your sandboxes in this editor: open it once, then send this from here.",
+            "assistant": "Let your assistant sort this from now on"
         },
         "instruction": {
             "approve": "Add to {file}",
@@ -11170,6 +11171,11 @@
                 "machine": "A device or runner",
                 "enrollment": "Its own enrollment key",
                 "here": "This sandbox"
+            },
+            "assistantHere": {
+                "title": "Your assistant lives here",
+                "body": "Whoever you add could use what it can reach in your other sandboxes.",
+                "move": "Move your assistant"
             }
         },
         "sandboxAgent": {
@@ -19270,7 +19276,41 @@
             "connect": "Connect sandboxes",
             "disconnect": "Disconnect {name}",
             "failed": "Couldn't change what {name} allows",
-            "tooOld": "{name} needs an update before it can be directed from here."
+            "tooOld": "{name} needs an update before it can be directed from here.",
+            "titleYours": "Sandboxes your assistant works in",
+            "waits": "When it is next on",
+            "notYours": "Someone else’s",
+            "move": "Have your assistant live somewhere else",
+            "shared": "Other people work in {name}, and could use what your assistant can reach."
+        },
+        "offer": {
+            "titleBoth": "Ask for both in one place?",
+            "titleAll": "Ask for all of them in one place?",
+            "titleMove": "Where should your assistant live?",
+            "lead": "One assistant takes what you ask and starts the work in {names}, as you would.",
+            "where": "It lives in",
+            "personal": "Personal",
+            "newOne": "{name}, a new sandbox",
+            "newNote": "Just for your assistant",
+            "suggested": "Suggested",
+            "noProject": "No project in it",
+            "shared": "Others work here too",
+            "asleep": "Asleep now",
+            "silent": "Not answering now",
+            "more": "{count} more",
+            "another": "Another sandbox",
+            "yes": "Yes, connect them",
+            "create": "Yes, create {name}",
+            "move": "Move it here",
+            "notNow": "Not now",
+            "livesIn": "Your assistant lives in {name} and works in",
+            "connected": "Connected",
+            "connecting": "Connecting",
+            "connectNew": "Connect to your assistant",
+            "livesInNew": "Your assistant will live here and work in {names}.",
+            "livesInOne": "It lives in {name}",
+            "livesInNewOne": "It lives in {name}, a new sandbox",
+            "change": "Change"
         },
         "lane": {
             "sent": "Sent",

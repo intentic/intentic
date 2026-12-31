@@ -23,10 +23,14 @@ import { noticeFrom } from "@intentic/ui/async";
 import { computed, nextTick, ref, useId, useTemplateRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { selfMember, useMembers } from "../../../../client/sandbox/useMembers";
+import { useSandbox } from "../../../../client/sandbox/useSandbox";
 import { useAccess } from "../../../../client/sandbox/access/useAccess";
 import { useAuth } from "../../../../client/auth/useAuth";
 import { useTier } from "../../../../client/sandbox/useTier";
 import { identityHue } from "../../../../lib/identityHue";
+import { toHome } from "../../../../lib/routes/links";
+import { askToMoveAssistant } from "../../../../models/home/assistantQuestion";
+import { assistantSandbox } from "../../../../models/home/assistantSandbox";
 import { accessWantHash } from "../../../../models/sandbox/sandboxNav";
 import { presenceActivity, presenceOthers } from "../../../../workbench/presence/usePresence";
 import AiLiteracySettings from "../../ai-literacy/AiLiteracySettings.vue";
@@ -195,6 +199,13 @@ const addPerson = async (): Promise<void> => {
     }
 };
 
+const { activeSandboxId } = useSandbox();
+const assistantHere = computed(() => assistantSandbox.value !== undefined && assistantSandbox.value.id === activeSandboxId.value);
+const moveAssistant = (): void => {
+    askToMoveAssistant();
+    void router.push(toHome(activeSandboxId.value));
+};
+
 // The line under a person's address: what they can do, and where their invite stands while it is not yet taken.
 const lineOf = (member: InviteRecord): string => {
     if (member.status === `accepted`) {
@@ -245,6 +256,17 @@ watch(
             <!-- A link the mail could not carry rides in the slot, so a long one can wrap. -->
             <Notice v-if="notice && (selectedMember === undefined || handover !== undefined)" :of="notice">
                 <span v-if="handover" class="mt-1 block break-all font-medium">{{ handover }}</span>
+            </Notice>
+            <!-- The reader's assistant works in their other sandboxes from here, which is theirs alone to do: said as somebody
+                 is let in, and for as long as anybody is, with the way to have it live elsewhere. -->
+            <Notice
+                v-if="assistantHere && (adding || members.length > 0)"
+                :of="{ tone: `warning`, title: t(`sandbox.sandboxAccess.assistantHere.title`), detail: t(`sandbox.sandboxAccess.assistantHere.body`) }"
+                data-access-assistant
+            >
+                <template #actions>
+                    <Button size="small" tier="boring" :label="t(`sandbox.sandboxAccess.assistantHere.move`)" @click="moveAssistant" />
+                </template>
             </Notice>
             <Section data-setting="access-people" :label="t(`sandbox.sandboxAccess.people`)">
                 <!-- Adding someone is the group's own action, top right where every list in the app keeps it; offered once the

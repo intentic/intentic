@@ -6,6 +6,7 @@ import { S2S_WAKE_QUERY, type S2sEnvelope, type S2sPayload, type S2sLargeFile, t
 import type { Logger } from "pino";
 import { z } from "zod";
 import { opt } from "../../opt.js";
+import { mayHearAbout } from "../contacts/contact-about.js";
 import type { SealableContact } from "../contacts/contact-protocol.js";
 import type { Lost } from "../contacts/contact-whereabouts.js";
 import type { ContactRow, ContactsStore } from "../contacts/contacts-store.js";
@@ -130,6 +131,9 @@ const standingOf = (row: ContactRow | undefined, entry: OutboxEntry): Standing =
     }
     if (row.state === "key-changed") {
         return { hold: "its key changed with no proof: trust the new one on the Contacts tab first" };
+    }
+    if (entry.payload.kind === "contact.update" && entry.payload.about !== undefined && !mayHearAbout(row)) {
+        return { end: "this contact no longer directs the sandbox" };
     }
     if (row.state !== "accepted" && !HANDSHAKE_KINDS.has(entry.payload.kind)) {
         return { hold: row.state === "pending-out" ? "waiting for it to accept this sandbox as a contact" : "accept it as a contact first" };

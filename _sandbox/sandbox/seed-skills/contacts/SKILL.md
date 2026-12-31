@@ -116,7 +116,7 @@ The person can let this sandbox direct another of theirs. `mcp__<name>__about` t
   clashes. Only say it is in once it landed.
 
 The other way round, a task from a sandbox that directs this one opens by saying so: take it as that person's own.
-Only a person's press gives this: the switch under Home's text area, or **Treat its tasks as mine** on the contact.
+Only a person's press gives this: on Home, in **New sandbox**, or **Treat its tasks as mine** on the contact.
 
 ## A contact's own tools
 

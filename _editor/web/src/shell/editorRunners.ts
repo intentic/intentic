@@ -31,6 +31,7 @@ import { startRememberingSandboxes } from "../features/sandbox/recovery/remember
 import { startDraftingReceipts } from "../features/workspace/changes/commit/draftingReceipts";
 import { startQueuedCommits } from "../features/workspace/changes/commit/queuedCommit";
 import { windowRole } from "../lib/windows/windowRole";
+import { startAssistantJoining } from "../models/home/assistantJoining";
 import { startDownloadPasses } from "../models/home/downloadPasses";
 import { startOwnSandboxListing } from "../models/home/ownSandboxListed";
 import { startMessageReads } from "../models/contacts/messageReads";
@@ -112,6 +113,8 @@ const EDITOR_RUNNERS: readonly Runner[] = [
     // Follows the runs that end in this sandbox being replaced: the restart reaches the reader wherever they are, so what
     // explains it cannot live on the card that started it.
     { name: `restart-watch`, lifetime: `session`, start: () => startRestartWatch() },
+    // The sandboxes the person's assistant may work in, connected to it as each is awake, whichever sandbox is open.
+    { name: `assistant-joining`, lifetime: `session`, start: () => startAssistantJoining() },
     // How long the reader has waited for the open sandbox, and whether it is waking: one clock for the gate's scene and the
     // lane's card, begun by the switch itself.
     { name: `sandbox-waits`, lifetime: `session`, start: () => startSandboxWaits() },

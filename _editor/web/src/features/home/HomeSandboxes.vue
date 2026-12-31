@@ -13,6 +13,7 @@ import SandboxPresenceDot from "../../components/rail/SandboxPresenceDot.vue";
 import SandboxTileFace from "../../components/rail/SandboxTileFace.vue";
 import { presenceWords } from "../sandbox/gates/switcherRows";
 import { useTier } from "../../client/sandbox/useTier";
+import { assistantSandbox } from "../../models/home/assistantSandbox";
 import { tileAction } from "../../models/home/homeFacts";
 import { arrangedSandboxes, sandboxOrder } from "../../models/home/sandboxOrder";
 import { movedOrder, useSortableDrag } from "../../components/sortable/sortableDrag";
@@ -36,6 +37,7 @@ import { useFaceProcesses } from "../../models/processes/faceProcesses";
 import { sandboxRunOf } from "../../models/processes/processTiles";
 import { processNote } from "../../models/processes/processWords";
 import HomeNoSandbox from "./HomeNoSandbox.vue";
+import AssistantOffer from "./room/offer/AssistantOffer.vue";
 import { desktopApp } from "../../app/environments/desktop";
 import { goToThisComputer, onThisComputer } from "../../models/home/thisComputerAway";
 import { commandShortcut } from "../../workbench/commands/useCommands";
@@ -54,7 +56,12 @@ const { user } = useAuth();
 // rows: a setup never finished has no daemon to open a home conversation on, and a desktop folder window's own row is no
 // sandbox at all. The sandbox Home is making (newSandbox.ts) is its own tile until its run ends, not a second one beside it.
 const making = computed(() => newSandbox.value?.here.add.created.value?.id);
-const boxes = computed(() => arrangedSandboxes(sandbox.sandboxes.value).filter((box) => box.id !== making.value));
+const boxes = computed(() => {
+    const listed = arrangedSandboxes(sandbox.sandboxes.value).filter((box) => box.id !== making.value);
+    // A phone opens on this list where a desktop opens on the assistant, so there the assistant's sandbox leads it.
+    const first = phone ? listed.find((box) => box.id === assistantSandbox.value?.id) : undefined;
+    return first === undefined ? listed : [first, ...listed.filter((box) => box !== first)];
+});
 // A tile carried along the rail lifts off it and follows the pointer, its place an empty dashed slot the others make way
 // for (sortableDrag.ts); where it is let go is kept, for the switcher's rows as well.
 const list = ref<HTMLElement | null>(null);
@@ -159,11 +166,9 @@ const standing = (box: SandboxSummary) => presenceWords(presenceAt(box), { worki
 // in the hover, rather than standing as a second tile with the same letters (processTiles.ts `foldedOnSandbox`).
 const { list: processes } = useFaceProcesses();
 const runOf = (id: string) => sandboxRunOf(processes.value, id);
-const noteOf = (box: SandboxSummary): string => {
-    const stands = standing(box);
-    const rest = actionNoteOf(box.id);
-    return stands === undefined ? rest : `${stands} · ${rest}`;
-};
+// The one the reader's assistant lives in says so first: it is the tile to ask in.
+const livesIn = (id: string): string | undefined => (assistantSandbox.value?.id === id ? t(`home.section.homeConversation`) : undefined);
+const noteOf = (box: SandboxSummary): string => [livesIn(box.id), standing(box), actionNoteOf(box.id)].filter((part) => part !== undefined).join(` · `);
 const actionNoteOf = (id: string): string => {
     const run = runOf(id);
     if (run !== undefined) {
@@ -187,7 +192,7 @@ const selected = (id: string): boolean =>
     !newSandboxPageShown(route, newSandbox.value) &&
     processAskedBy(route) === undefined;
 const labelOf = (box: SandboxSummary): string =>
-    [t(`home.sandboxAttention`, { name: box.name, count: presence.value.get(box.id)?.needsYou ?? `—` }), standing(box)]
+    [t(`home.sandboxAttention`, { name: box.name, count: presence.value.get(box.id)?.needsYou ?? `—` }), livesIn(box.id), standing(box)]
         .filter((part) => part !== undefined)
         .join(` · `);
 // THIS COMPUTER, in the desktop app: a place of the same rank as the sandboxes, first on this rail as it is first in the
@@ -260,7 +265,10 @@ const choose = (id: string, input: `click` | `enter`): void => {
                     <SandboxLogo :size="36" :image="box.image ?? null" :name="box.name" :class="{ 'opacity-40 grayscale': fadedPresence(presenceAt(box)) }" />
                     <SandboxPresenceDot :presence="presenceAt(box)" />
                 </span>
-                <span class="min-w-0 flex-1 truncate" data-select-title>{{ box.name }}</span>
+                <span class="flex min-w-0 flex-1 flex-col">
+                    <span class="truncate" data-select-title>{{ box.name }}</span>
+                    <span v-if="livesIn(box.id) !== undefined" class="truncate text-xs text-muted">{{ livesIn(box.id) }}</span>
+                </span>
                 <HomeTileBadge :sandbox-id="box.id" :name="box.name" class="text-[0.625rem]" />
             </button>
             <button
@@ -289,6 +297,7 @@ const choose = (id: string, input: `click` | `enter`): void => {
             <Beacon v-if="!boxes.length" size="sm" class="absolute left-9 top-1" />
         </span>
         <HomeNoSandbox v-if="!boxes.length" nested />
+        <AssistantOffer class="border border-line" />
     </nav>
     <!-- On a desktop, the tiles of the shell's own rail (ShellDesktop.vue draws the rail around them, account included),
          worn like every other tile: the same size, selection and corner chip. Only what needs you is counted, in the upper

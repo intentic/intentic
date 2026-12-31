@@ -9,8 +9,9 @@
      careful agents are each have a default a newcomer has no reason to change and settings that change it later, so they
      fold under one line, one press away. From the second on they are asked, since by then they mean something. -->
 <script setup lang="ts">
-import { Notice, ui } from "@intentic/ui";
+import { CHOICE_MARK, Notice, SandboxLogo, ToggleSwitch, ui } from "@intentic/ui";
 import { SANDBOX_NAME_MAX } from "@intentic/constants";
+import { formatList } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, useId } from "vue";
 import { RouterLink } from "vue-router";
@@ -32,7 +33,7 @@ const { add } = defineProps<{ add: AddSandboxHere[`add`] }>();
 const emit = defineEmits<{ submit: [] }>();
 
 const t = useT();
-const { name, problem, pick, options, moreOptions, hostedProblem, hostedHeldBy, loaded, busy, error, attach, mode, posture, plan, first } = add;
+const { name, problem, pick, options, moreOptions, hostedProblem, hostedHeldBy, loaded, busy, error, attach, mode, posture, plan, first, assistant } = add;
 // Unfolded for good once asked for, or where the name needs fixing before anything can be made.
 const answersAsked = ref(false);
 const answersShown = computed(() => !first.value || answersAsked.value || problem.value !== undefined);
@@ -78,6 +79,9 @@ const notice = computed(() => (pick.value === ATTACH ? attach.notice.value : err
 
 <template>
     <form class="flex flex-col gap-4" data-add-sandbox @submit.prevent="emit(`submit`)">
+        <p v-if="assistant.livesHere" class="text-sm text-muted" data-add-sandbox-lives>
+            {{ t(`home.offer.livesInNew`, { names: formatList(assistant.others.value.map((box) => box.name)) }) }}
+        </p>
         <label v-if="answersShown" class="ui-field">
             <span class="ui-field-label">{{ t(`shared.name`) }}</span>
             <input
@@ -177,6 +181,16 @@ const notice = computed(() => (pick.value === ATTACH ? attach.notice.value : err
             {{ t(`setup.addSandbox.moreAnswers`) }}
             <Icon name="chevron-down" class="text-2xs" />
         </button>
+
+        <!-- THE PERSON'S ASSISTANT, where they have one: a new sandbox of theirs is connected to it unless they say not to. -->
+        <label v-if="assistant.home.value" class="flex items-center gap-3" data-add-sandbox-assistant>
+            <SandboxLogo :size="CHOICE_MARK" :image="assistant.home.value.image" :name="assistant.home.value.name" class="shrink-0" />
+            <span class="flex min-w-0 flex-1 flex-col">
+                <span class="text-sm font-medium text-content">{{ t(`home.offer.connectNew`) }}</span>
+                <span class="truncate text-xs text-muted">{{ t(`home.offer.livesInOne`, { name: assistant.home.value.name }) }}</span>
+            </span>
+            <ToggleSwitch v-model="assistant.connect.value" class="ui-switch-sm" :disabled="busy" />
+        </label>
 
         <Notice v-if="notice" :of="notice" />
         <button type="submit" class="hidden" tabindex="-1" aria-hidden="true"></button>

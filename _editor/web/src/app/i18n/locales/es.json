@@ -8013,7 +8013,8 @@
             "attachments": "El archivo adjunto se queda aquí. | Los {count} archivos adjuntos se quedan aquí.",
             "clipped": "De un mensaje tan largo solo se envía el comienzo.",
             "personOnly": "Esperando a {person}: solo esa persona puede reenviar su mensaje.",
-            "unreachable": "{target} no está entre tus sandboxes en este editor: ábrelo una vez y luego envíalo desde aquí."
+            "unreachable": "{target} no está entre tus sandboxes en este editor: ábrelo una vez y luego envíalo desde aquí.",
+            "assistant": "Que tu asistente se ocupe de esto a partir de ahora"
         },
         "instruction": {
             "approve": "Añadir a {file}",
@@ -11170,6 +11171,11 @@
                 "machine": "Un dispositivo o runner",
                 "enrollment": "Su propia clave de registro",
                 "here": "Este sandbox"
+            },
+            "assistantHere": {
+                "title": "Tu asistente vive aquí",
+                "body": "Quien añadas podría usar lo que alcanza en tus otros sandboxes.",
+                "move": "Mover tu asistente"
             }
         },
         "sandboxAgent": {
@@ -19270,7 +19276,41 @@
             "connect": "Conectar sandboxes",
             "disconnect": "Desconectar {name}",
             "failed": "No se pudo cambiar lo que permite {name}",
-            "tooOld": "{name} necesita una actualización antes de poder dirigirse desde aquí."
+            "tooOld": "{name} necesita una actualización antes de poder dirigirse desde aquí.",
+            "titleYours": "Sandboxes en los que trabaja tu asistente",
+            "waits": "Cuando vuelva a encenderse",
+            "notYours": "De otra persona",
+            "move": "Hacer que tu asistente viva en otro sitio",
+            "shared": "Otras personas trabajan en {name} y podrían usar lo que alcanza tu asistente."
+        },
+        "offer": {
+            "titleBoth": "¿Pedir para los dos en un solo sitio?",
+            "titleAll": "¿Pedir para todos en un solo sitio?",
+            "titleMove": "¿Dónde debe vivir tu asistente?",
+            "lead": "Un solo asistente recibe lo que pides y empieza el trabajo en {names}, como lo harías tú.",
+            "where": "Vive en",
+            "personal": "Personal",
+            "newOne": "{name}, un sandbox nuevo",
+            "newNote": "Solo para tu asistente",
+            "suggested": "Sugerido",
+            "noProject": "Sin ningún proyecto",
+            "shared": "Aquí también trabajan otros",
+            "asleep": "Dormido ahora",
+            "silent": "No responde ahora",
+            "more": "{count} más",
+            "another": "Otro sandbox",
+            "yes": "Sí, conectarlos",
+            "create": "Sí, crear {name}",
+            "move": "Moverlo aquí",
+            "notNow": "Ahora no",
+            "livesIn": "Tu asistente vive en {name} y trabaja en",
+            "connected": "Conectado",
+            "connecting": "Conectando",
+            "connectNew": "Conectar con tu asistente",
+            "livesInNew": "Tu asistente vivirá aquí y trabajará en {names}.",
+            "livesInOne": "Vive en {name}",
+            "livesInNewOne": "Vive en {name}, un sandbox nuevo",
+            "change": "Cambiar"
         },
         "lane": {
             "sent": "Enviado",

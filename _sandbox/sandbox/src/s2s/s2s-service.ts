@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { keyedLock } from "@intentic/base/async";
 import { type AddressIo, type RandomBytes, resolveAddress } from "@intentic/sandbox-contract/s2s";
 import { rawRouteUrl } from "@intentic/sandbox-contract/protocol/raw/raw-routes";
-import { S2S_WAKE_QUERY, type S2sContact, type S2sEnvelope, type S2sInboxAccepted, type S2sLargeFile, type S2sMirrorStatus, type S2sRefusal } from "@intentic/sandbox-contract/schemas/s2s";
+import { S2S_WAKE_QUERY, type S2sContact, type S2sContactAbout, type S2sEnvelope, type S2sInboxAccepted, type S2sLargeFile, type S2sMirrorStatus, type S2sRefusal } from "@intentic/sandbox-contract/schemas/s2s";
 import type { Logger } from "pino";
 import type { Caller } from "../auth/auth.js";
 import { opt } from "../opt.js";
@@ -13,6 +13,8 @@ import { type CallClient, createCallClient } from "./calls/call-client.js";
 import { type CallDoor, createCallDoor } from "./calls/call-door.js";
 import type { ChatDoors } from "./chats/chat-doors.js";
 import { endingFollowsOf, endingThreadFollows, fileFollowsStore, type FollowsStore, s2sFollowsDocument } from "./chats/follows-store.js";
+import { createAboutUpdates } from "./contacts/contact-about.js";
+import { fileToConnect } from "./contacts/to-connect.js";
 import { createAnnouncements } from "./contacts/contact-announcements.js";
 import { registerContactKinds } from "./contacts/contact-kinds.js";
 import { type SealableContact, sealableContactOf } from "./contacts/contact-protocol.js";
@@ -49,6 +51,7 @@ import type { DatabasesIn } from "../store/evolution/sqlite-migrations.js";
 
 export interface S2sDeps {
     readonly historyRoot: string;
+    readonly about: () => Promise<S2sContactAbout>;
     // Absent, the messages are the volume's; a one-shot that composes and keeps nothing asks for memory.
     readonly databases?: DatabasesIn | undefined;
     readonly authRoot: string;
@@ -243,6 +246,8 @@ export const createS2s = (deps: S2sDeps): S2s => {
     const resolve = (address: string) => resolveAddress(address, deps.addressIo);
     const core: ContactsCore = createContactsCore({
         store: contacts,
+        announceAbout: createAboutUpdates(contacts, outbox, deps.about),
+        toConnect: fileToConnect(deps.historyRoot, deps.now, changed),
         secrets,
         outbox,
         identity: deps.identity,
@@ -251,6 +256,13 @@ export const createS2s = (deps: S2sDeps): S2s => {
         logger: deps.logger,
         zone: deps.zone,
         roster: deps.roster,
+    });
+    // A profile may only arrive once the other end knows about the grant. An accept or grant
+    // change can itself wait in the outbox for days.
+    outbox.onSettled(async ({ contact, payload }, settled) => {
+        if (settled.state === "sent" && (payload.kind === "contact.accept" || payload.kind === "contact.update") && payload.grants?.task?.control === true) {
+            core.announceAbout(contact);
+        }
     });
     const whereabouts = createWhereabouts({ ...core.deps, listedAt: deps.listedAt });
     const kinds = createS2sKinds();

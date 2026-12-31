@@ -12,7 +12,7 @@ import { arrivingMode, profileForMode } from "../../../app/useProfile";
 import type { GuardrailPosture } from "@intentic/sandbox-contract/schemas/guardrails";
 import { holdPosture } from "../../../models/sandbox/guardrails/heldPosture";
 import type { apiClient } from "../../../lib/useApi";
-import { autoSandboxName, SANDBOX_NAME_MAX } from "../../../client/sandbox/sandboxName";
+import { SANDBOX_NAME_MAX } from "../../../client/sandbox/sandboxName";
 import { osLabel, osMark } from "../../../models/sandbox/devices/deviceFacts";
 import { ownCloudSandboxes } from "../../../models/sandbox/live/cloudSandboxes";
 import type { MachineDoor } from "../../sandbox/live/sandboxDoors";
@@ -25,6 +25,7 @@ import type { AttachLaneHost } from "../flow/useAttachLane";
 import { type RegistryWatchHost, useRegistryWatch } from "../flow/useRegistryWatch";
 import { HERE, type SetupOnMachineApi, useSetupOnMachine } from "../flow/useSetupOnMachine";
 import { type SetupRow, type SetupRowHost, useSetupRow } from "../flow/useSetupRow";
+import { useAddAssistant } from "./useAddAssistant";
 import { useAddAttach } from "./useAddAttach";
 import { useAddCommand } from "./useAddCommand";
 import { useCodeRenewal } from "./useCodeRenewal";
@@ -174,6 +175,8 @@ interface Flows {
     readonly posture: Ref<GuardrailPosture>;
     // The plan a machine of ours is made on, as the picker holds it (useAddPlan).
     readonly plan: AddPlan;
+    // What it has to do with the person's assistant (useAddAssistant.ts).
+    readonly assistant: AddAssistant;
 }
 
 
@@ -252,10 +255,11 @@ const useAddOffers = ({ host, row, hosted, setup }: Flows) => {
 const useAddForm = (
     rows: Readonly<Ref<readonly { readonly name: string }[]>>,
     offers: Pick<AddOffers, `options` | `moreOptions` | `hostedProblem` | `loaded`>,
+    nameFrom: (taken: readonly string[]) => string,
 ) => {
     const typed = ref<string | undefined>(undefined);
     const name = computed<string>({
-        get: () => typed.value ?? autoSandboxName(rows.value.map((entry) => entry.name)),
+        get: () => typed.value ?? nameFrom(rows.value.map((entry) => entry.name)),
         set: (next) => {
             typed.value = next;
         },
@@ -366,6 +370,7 @@ const useAddStarts = (flows: Flows, onMachine: SetupOnMachineApi) => {
     return { started, error, refused, startHosted, startWithCode, restartHosted };
 };
 
+type AddAssistant = ReturnType<typeof useAddAssistant>;
 type AddOffers = ReturnType<typeof useAddOffers>;
 type AddForm = ReturnType<typeof useAddForm>;
 type AddStarts = ReturnType<typeof useAddStarts>;
@@ -436,6 +441,10 @@ const useAddPresses = (flows: Flows, offers: AddOffers, form: AddForm, starts: A
         if (target === ATTACH) {
             track(`sandbox_add_started`, { target: `attach` });
             await attach.connect();
+            // One already on the list is opened, not made: whatever it has to do with the assistant is said already.
+            if (started.value !== undefined && row.created.value !== null && row.createdHere.value) {
+                flows.assistant.made(row.created.value);
+            }
             return;
         }
         error.value = null;
@@ -456,6 +465,7 @@ const useAddPresses = (flows: Flows, offers: AddOffers, form: AddForm, starts: A
             row.createdHere.value = true;
             track(`sandbox_add_started`, { target: target === HERE || target === HOSTED || target === COMMAND ? target : `machine`, mode: flows.mode.value });
             holdPosture(made.id, flows.posture.value);
+            flows.assistant.made(made);
             await (target === HOSTED ? startHosted() : startWithCode(target, made.id, sandboxName));
         }, error);
     };
@@ -529,11 +539,12 @@ export const useAddSandbox = (host: AddSandboxHost) => {
     // The offer is read for the address's plan: its "none left" is Free's only where that plan is Free.
     const plan = useAddPlan(host.plans, host.sandbox, host.tier, () => (host.tier === undefined || host.tier === FREE_TIER.id) && hosted.hostedSpent.value);
     const hosted = useHostedLane({ platform, sandbox, row, project: undefined, appTakesProjects: () => false, tier: plan.laneTier, mode: () => mode.value });
-    const flows: Flows = { host, row, hosted, setup: ref<SetupCode | null>(null), mintedFor: ref<string | undefined>(undefined), mode, posture, plan };
+    const assistant = useAddAssistant(sandbox.sandboxes);
+    const flows: Flows = { host, row, hosted, setup: ref<SetupCode | null>(null), mintedFor: ref<string | undefined>(undefined), mode, posture, plan, assistant };
     // Opens the workspace once the row reports in (and, for a machine of ours, once it is ready to be used).
     const watching = useRegistryWatch({ sandbox, row, hosted, mintedFor: flows.mintedFor });
     const offers = useAddOffers(flows);
-    const form = useAddForm(sandbox.sandboxes, offers);
+    const form = useAddForm(sandbox.sandboxes, offers, assistant.nameFrom);
     const starts = useAddStarts(flows, offers.onMachine);
     // The command's code, minted again once it runs out while the command is on the page, unless a run holds it.
     const renewal = useCodeRenewal({
@@ -562,6 +573,8 @@ export const useAddSandbox = (host: AddSandboxHost) => {
         first: computed(() => sandbox.sandboxes.value.every((entry) => entry.id === row.created.value?.id)),
         // The plan a machine of ours is made on: the pick, the plans offered and why one cannot be, and the press's words.
         plan,
+        // Whether it is connected to the person's assistant, or made for it to live in.
+        assistant,
         ...presses,
         options: offers.options,
         moreOptions: offers.moreOptions,

@@ -22,6 +22,7 @@ export const contactView = (row: ContactRow, holdsWake: boolean, mirror?: S2sMir
     state: row.state,
     grants: row.grants,
     ...opt("theirGrants", row.theirGrants),
+    ...opt("about", row.about),
     holdsWake,
     notices: row.notices,
     origin: row.origin,

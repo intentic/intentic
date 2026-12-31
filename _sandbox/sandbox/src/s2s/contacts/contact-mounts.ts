@@ -153,6 +153,7 @@ const aboutTool = (contact: MountedContact) => {
                         to,
                         contact: name,
                         address: row.address,
+                        ...opt("about", row.about),
                         fingerprint: row.document.fingerprint,
                         scope: row.scope.kind === "person" ? row.scope.person : "sandbox",
                         allows: {

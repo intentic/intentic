@@ -30,6 +30,10 @@ export const ACCOUNT_PREFERENCE_KEYS: readonly string[] = [
     `ui-pinned-sandboxes`,
     // The sandboxes this person used last, wherever that was: the one a new sign-in opens (client/sandbox/recentSandboxes.ts).
     `ui-recent-sandboxes`,
+    // Which of their sandboxes this person's assistant lives in, and what is still to be connected to it
+    // (models/home/assistantSandbox.ts, assistantJoins.ts).
+    `ui-assistant-sandbox`,
+    `ui-assistant-joins`,
     // The new sandboxes not to be offered another one's things again (models/copies/notOffered.ts).
     `ui-copy-not-offered`,
     // Whether updates go in by themselves while nobody is there or are offered as they are out, and whether that was said

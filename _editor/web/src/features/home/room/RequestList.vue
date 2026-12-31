@@ -51,6 +51,7 @@ const loading = computed(() => conversation.transcript.loading.value);
             <!-- What a new sandbox shows first: the AI plan to run on, then tasks to press. Nothing at all once there is neither. -->
             <div v-else-if="!loading" class="flex flex-col rounded-2xl bg-card p-5 shadow-(--wallpaper-card-drop) empty:hidden"><slot name="empty" /></div>
             <Notice v-if="held !== undefined" tone="info" size="sm" role="status">{{ held }}</Notice>
+            <slot name="last" />
         </div>
     </div>
 </template>

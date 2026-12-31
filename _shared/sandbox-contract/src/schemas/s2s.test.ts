@@ -9,6 +9,7 @@ import {
     S2sAddressSchema,
     S2sClaimsSchema,
     S2sContactScopeSchema,
+    S2sContactUpdateSchema,
     S2sPayloadSchema,
 } from "./s2s.js";
 
@@ -17,6 +18,17 @@ const s2sRoutes = [...RAW_ROUTE_LIST, ...SANDBOX_ROUTES]
     .map((route) => [routeAddress(route), route.meta] as const)
     .filter(([key]) => key.includes(` /s2s/`) || key.endsWith(`/contact-bootstrap`));
 const reach = (address: string) => s2sRoutes.find(([key]) => key === address)?.[1];
+
+test("contact updates work across the introduction of about in either direction", () => {
+    const before = S2sContactUpdateSchema.omit({ about: true });
+    const update = { kind: "contact.update", wake: null } as const;
+    const about = { description: "Translations", projects: ["acme/editor"] };
+    expect(before.parse({ ...update, about })).toEqual(update);
+    expect(before.parse({ kind: update.kind, about })).toEqual({ kind: update.kind });
+    expect(S2sPayloadSchema.parse(update)).toEqual(update);
+    expect(S2sPayloadSchema.parse({ ...update, about })).toEqual({ ...update, about });
+    expect(reach("GET /s2s/contacts/to-connect")).toEqual(reach("POST /s2s/contacts/paired"));
+});
 
 describe("addresses and scopes", () => {
     it("take a host, a domain, localhost with a port, and nothing uppercase or with a path", () => {

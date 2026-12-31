@@ -35,6 +35,8 @@ const fake = (
         token: async () => "itk_test",
         list: async () => ok({ sandboxes: [] }),
         createRule: async () => ({ rule: "ask", source: "posture" }),
+        created: jest.fn(async () => undefined),
+        removed: jest.fn(async () => undefined),
         provision,
         devices: async () => ({ ids: ["radarsu-rog"], self: "radarsu-rog" }),
         async *runFlow(id, flow) {
@@ -82,6 +84,7 @@ it("asks first, then provisions and builds, reporting where it landed", async ()
         url: "https://sandbox-abc123def456.sbx.test",
     });
     // The claim reached the machine as a `create`, under the slug the hostname names.
+    expect(deps.created).toHaveBeenCalledWith(PROVISIONED.sandboxId, ASKED_IN);
     expect(flows[0]).toEqual({ op: "create", slug: "sandbox-abc123def456", setupCode: "CODE123" });
     expect(provision).toHaveBeenCalledTimes(1);
     expect(h.frames.map((frame) => frame.kind)).toEqual(["question", "resolved"]);
@@ -160,6 +163,7 @@ it("reports a failed build as a name that now exists, with ic's own lines", asyn
     expect(answer.status).toBe(502);
     const body = JSON.parse(answer.body) as { error: { type: string; message: string }; lines: string[] };
     expect(body.error.type).toBe("build_failed");
+    expect(deps.created).not.toHaveBeenCalled();
     // The row survives the failure, so the report has to say the name is taken rather than that nothing happened.
     expect(body.error.message).toMatch(/created on the account/);
     expect(body.lines).toEqual(["pulling ghcr.io/intentic/sandbox…", "no space left on device"]);
@@ -197,6 +201,7 @@ describe("removing a sandbox", () => {
         expect(answer.status).toBe(200);
         expect(JSON.parse(answer.body)).toMatchObject({ name: "linktest", removed: "machine", on: "rog" });
         expect(flows).toEqual([{ op: "remove", slug: "sandbox-7e8d0ffa8bed" }]);
+        expect(deps.removed).toHaveBeenCalledWith("sbx-linktest");
         // The machine's own removal takes it off the account: the row is not trashed a second time.
         expect(remove).not.toHaveBeenCalled();
     });
@@ -209,6 +214,7 @@ describe("removing a sandbox", () => {
         const answer = await pending;
         expect(JSON.parse(answer.body)).toEqual({ name: "linktest-omen", removed: "account", recoverableUntil: "2026-10-22T19:00:00.000Z" });
         expect(remove).toHaveBeenCalledWith("itk_test", "sbx-omen");
+        expect(deps.removed).toHaveBeenCalledWith("sbx-omen");
         expect(flows).toHaveLength(0);
     });
 

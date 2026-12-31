@@ -248,6 +248,15 @@ const choresOf = (phase: BootPhase): Chore[] => {
     const { config, logger, role, services, traits } = phase;
     return [
         ...retentionChores(phase),
+        // The platform sends no event when a project changes hands, including a claim made in another sandbox.
+        ...(role.container && traits.residentAutomation ? [{
+            name: "contact-projects",
+            everyMs: 15 * 60_000,
+            run: async () => {
+                await services.s2s.core.deps.toConnect.sweep();
+                await services.s2s.core.deps.announceAbout();
+            },
+        }] : []),
         ...(role.roots
             ? [
                   gitMaintenanceChore({ workspace: services.workspace, logger }),

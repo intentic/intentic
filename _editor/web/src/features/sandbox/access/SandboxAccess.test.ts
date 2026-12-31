@@ -1,6 +1,7 @@
 // Access as its reader works it: what an invite and a change of somebody's access send to the daemon and the platform,
 // what is held back or refused, and which parts each tier is drawn. How answers make a grant is accessGrant.test.ts.
 import "@intentic/testing/dom";
+import type { SandboxSummary } from "@intentic/api-contract";
 import { WORKSPACE_ROOT } from "@intentic/constants";
 import { SANDBOX_ROUTE_NAMES } from "@intentic/sandbox-contract";
 import type { JsonObject } from "@intentic/sandbox-contract/protocol/tool-schemas/json";
@@ -16,6 +17,7 @@ import { type App, computed, createApp, h, nextTick, ref } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { SandboxHttpError } from "../../../client/sandbox/sandboxHttpError";
 import { namedSandboxRpc } from "../../../testing/sandboxRpcFake";
+import { sandboxSummary } from "../../../testing/sandboxSummary";
 
 // What the daemon answers a call the test at hand is not about.
 const QUIET: Record<string, unknown> = {
@@ -46,8 +48,10 @@ const invite = { create: jest.fn(), list: jest.fn(), setTier: jest.fn(), resend:
 jest.doMock(`../../../lib/useApi`, () => ({ apiClient: { invite } }));
 jest.doMock(`../../../client/auth/useAuth`, () => ({ useAuth: () => ({ user: ref({ email: `owner@example.com` }) }) }));
 const role = ref<MemberTier>(`owner`);
+const sandboxes = ref<SandboxSummary[]>([]);
 jest.doMock(`../../../client/sandbox/useSandbox`, () => ({
     useSandbox: () => ({
+        sandboxes,
         active: computed(() => ({ name: `radarsu-mig`, tier: role.value })),
         activeSandboxId: ref(`s1`),
         daemonUrl: ref(`https://sandbox-abc.example.test`),
@@ -81,6 +85,8 @@ storeJson(`intentic:agent-tools-detail`, { "page:access": `advanced` });
 const { default: SandboxAccess } = await import("./SandboxAccess.vue");
 // The parts the tests open, loaded ahead: compiling a lazy part's .vue outlasts settle()'s ticks.
 await Promise.all([import("./parts/AccessPeople.vue"), import("./parts/AccessWaysIn.vue")]);
+const { assistantLivesIn, leaveAssistantUnsaid } = await import("../../../models/home/assistantSandbox");
+const { assistantMoving } = await import("../../../models/home/assistantQuestion");
 const { setDaemonRoutes } = await import("../../../client/sandbox/useDaemonRoutes");
 const { forgetOperations } = await import("../../../workbench/operations/operations");
 const { flushAutosave, forgetAutosaves } = await import("../../../workbench/autosave/autosave");
@@ -279,6 +285,29 @@ describe(`an invite`, () => {
         unmount();
         await mount();
         expect(shown()).toContain(`https://localhost:47145/invite/tok`);
+    });
+});
+
+// Whoever is let in could use what the owner's assistant reaches in their other sandboxes.
+describe(`where the owner's assistant lives`, () => {
+    const warning = (): HTMLElement | null => document.body.querySelector(`[data-access-assistant]`);
+    afterEach(() => {
+        sandboxes.value = [];
+        leaveAssistantUnsaid();
+    });
+
+    it(`says so as somebody is let in, and moves it on a press`, async () => {
+        sandboxes.value = [sandboxSummary({ id: `s1`, daemonUrl: `https://s1.example.test`, lastSeenAt: `2026-12-27T00:00:00.000Z` })];
+        await mount();
+        buttonLabelled(`Add person`)?.click();
+        await settle();
+        expect(warning()).toBeNull();
+        assistantLivesIn(`s1`);
+        await settle();
+        expect(warning()?.textContent).toContain(`Your assistant lives here`);
+        buttonLabelled(`Move your assistant`)?.click();
+        await settle();
+        expect(assistantMoving.value).toBe(true);
     });
 });
 

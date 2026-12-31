@@ -1,6 +1,7 @@
 import { refuse } from "@intentic/contract-serve";
 import { accessRefusal, memberAccess, tierOf } from "@intentic/sandbox-contract/schemas/members";
 import { accessRequests, askAccess, grantAccess, grants, revokeAccess, settleAccess } from "../../fixture/access";
+import { isShared } from "../../fixture/home/assistant";
 import { demoSelf } from "../../floors";
 import { DEMO_USER } from "../../world/account";
 import type { Doors } from "../doors";
@@ -11,7 +12,7 @@ const members = () => [...grants(), ...orgAdminRows()];
 
 // The enforced roster, mutable: the Access tab pushes its grant here first, and a guest's chips come back from it.
 export const membersDoors = {
-    list: () => ({ owner: `ada@acme.dev`, members: members() }),
+    list: (_input, { url }) => ({ owner: `ada@acme.dev`, members: isShared(url) ? members() : [] }),
     // The refusals the real daemon makes on the spot (auth/members/members.routes.ts), through the contract's own rules: an
     // access no grant could make, a role that is not the tier the access makes, and a maintainer carrying a fence. A
     // maintainer may carry a list of credentials or AI accounts, as anyone may: managing and spending are separate answers.

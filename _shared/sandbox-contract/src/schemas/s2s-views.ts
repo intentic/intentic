@@ -21,7 +21,7 @@ import {
     S2sRefSchema,
     SandboxIdentitySchema,
 } from "./s2s-identity.js";
-import { S2S_MESSAGE_FILES_MAX, S2S_MESSAGE_TEXT_MAX, S2S_SUBJECT_MAX, S2sAttachmentSchema, S2sEmojiSchema, S2sEnvelopeIdSchema, S2sPayloadKindSchema } from "./s2s-wire.js";
+import { S2S_MESSAGE_FILES_MAX, S2S_MESSAGE_TEXT_MAX, S2S_SUBJECT_MAX, S2sAttachmentSchema, S2sContactAboutSchema, S2sEmojiSchema, S2sEnvelopeIdSchema, S2sPayloadKindSchema } from "./s2s-wire.js";
 
 // SANDBOX-TO-SANDBOX, what the editor and the `messages` command read and send: the
 // Contacts tab's contacts, threads, outbox and identity, and the pairing exchange.
@@ -43,6 +43,7 @@ export const S2sContactSchema = z.object({
     state: S2sContactStateSchema,
     grants: S2sGrantsSchema.describe("What this sandbox lets it do here."),
     theirGrants: S2sGrantsSchema.optional().describe("What it said it lets this sandbox do there; informational."),
+    about: S2sContactAboutSchema.optional(),
     holdsWake: z.boolean().describe("This sandbox holds its wake secret, so messages to it wake it."),
     notices: z.array(S2sContactNoticeSchema),
     origin: S2sContactOriginSchema,

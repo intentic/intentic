@@ -22,6 +22,7 @@ jest.doMock(`../../models/home/useSandboxPresence`, () => ({
 jest.doMock(`../../models/sandbox/sandboxScreen`, () => ({ homeEntryPath: (id: string) => `/home/${id}` }));
 const signInAsk = ref<object | undefined>();
 jest.doMock(`../auth/signInDialog`, () => ({ signInAsk }));
+const { assistantLivesIn, leaveAssistantUnsaid } = await import(`../../models/home/assistantSandbox`);
 const { default: MasterHomeView } = await import(`./MasterHomeView.vue`);
 
 const ran = (id: string, name = id): SandboxSummary => sandboxSummary({ id, name, lastSeenAt: `2026-12-27T00:00:00.000Z` });
@@ -46,6 +47,7 @@ beforeEach(() => {
     activeSandboxId.value = undefined;
     sandboxes.value = [];
     signInAsk.value = undefined;
+    leaveAssistantUnsaid();
 });
 afterEach(() => {
     app?.unmount();
@@ -71,6 +73,16 @@ it(`goes to the sandbox that is open`, async () => {
     const { at } = await mount();
     await settled();
     expect(at()).toBe(`/home/work`);
+});
+
+it(`goes to the sandbox the reader's assistant lives in, whichever was open last`, async () => {
+    const at = (id: string): SandboxSummary => ({ ...ran(id), daemonUrl: `https://${id}.intentic.app` });
+    sandboxes.value = [at(`mine`), at(`work`)];
+    activeSandboxId.value = `work`;
+    assistantLivesIn(`mine`);
+    const { router } = await mount();
+    await settled();
+    expect(router.currentRoute.value.path).toBe(`/home/mine`);
 });
 
 it(`goes nowhere behind a sign-in, which says where it leads`, async () => {

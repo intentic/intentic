@@ -78,6 +78,15 @@ export const newSandboxLink = (machine?: `hosted`, tier?: string): RouteLocation
     return { path: toHome(), query };
 };
 
+/** What a new sandbox is made for, where that is said by the press: to have the person's assistant live in it. */
+export type AddSandboxPurpose = `assistant`;
+
+// what the press that last asked for one said it is for; the run it opens reads it as it starts
+const purpose = ref<AddSandboxPurpose | undefined>();
+
+/** What the new sandbox being asked for is for; undefined for any other. */
+export const addSandboxPurpose = readonly(purpose);
+
 // one Add sandbox dialog for the window, asked for from wherever its press is
 const asked = ref(false);
 
@@ -85,7 +94,8 @@ const asked = ref(false);
 export const addSandboxAsked = readonly(asked);
 
 /** Opens the dialog. */
-export const askAddSandbox = (): void => {
+export const askAddSandbox = (madeFor?: AddSandboxPurpose): void => {
+    purpose.value = madeFor;
     asked.value = true;
 };
 
@@ -125,7 +135,8 @@ const askedHere = ref(false);
 export const newSandboxAsked = readonly(askedHere);
 
 /** Puts Home's new sandbox dialog up over the screen the reader is on, without taking them anywhere. */
-export const askNewSandbox = (): void => {
+export const askNewSandbox = (madeFor?: AddSandboxPurpose): void => {
+    purpose.value = madeFor;
     askedHere.value = true;
 };
 
@@ -160,16 +171,21 @@ const addsOnHome = (input: { readonly mobile: boolean; readonly isGuest: boolean
  * Once signed in, Home's dialog or the shell's, either opened in place over the screen the reader is on; signed out, the
  * sign-in first, returning to the same ask on Home.
  */
-export const requestAddSandbox = (authenticated: boolean, onHome: boolean, navigate: (destination: RouteLocationRaw) => void): void => {
+export const requestAddSandbox = (
+    authenticated: boolean,
+    onHome: boolean,
+    navigate: (destination: RouteLocationRaw) => void,
+    madeFor?: AddSandboxPurpose,
+): void => {
     if (!authenticated) {
         navigate(signInAt(ADD_SANDBOX_HOME_PATH));
         return;
     }
     if (onHome) {
-        askNewSandbox();
+        askNewSandbox(madeFor);
         return;
     }
-    askAddSandbox();
+    askAddSandbox(madeFor);
 };
 
 /** Whether this window adds on Home (above), as its shell and its role stand now. */
@@ -180,9 +196,9 @@ export const useAddsOnHome = (): (() => boolean) => {
 };
 
 /** The add action shared by the home rail, sandbox switcher, phone menu and command palette. */
-export const useRequestAddSandbox = (): (() => void) => {
+export const useRequestAddSandbox = (madeFor?: AddSandboxPurpose): (() => void) => {
     const { user } = useAccount();
     const router = useRouter();
     const onHome = useAddsOnHome();
-    return () => requestAddSandbox(user.value !== null, onHome(), (destination) => void router.push(destination));
+    return () => requestAddSandbox(user.value !== null, onHome(), (destination) => void router.push(destination), madeFor);
 };

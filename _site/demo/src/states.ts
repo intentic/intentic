@@ -210,6 +210,12 @@ export const DEMO_STATES = {
         what: `the models this sandbox runs itself (settings/models, Local): one on its way, both serving with an old download left over, one put away while unused, one that stopped, a machine with no memory for a chat model, or none and no Ollama found on the computer`,
         at: `daemon/account/localModels.ts`,
     },
+    assistant: {
+        key: `intentic.demo.assistant`,
+        values: [`ask`, `both`, `waits`],
+        what: `where the person's assistant lives (mode home, where it is in Personal and directs the other two): not said yet with three sandboxes, not said yet with two that each hold a project, or said with one of the others asleep and so not connected yet`,
+        at: `fixture/home/assistant.ts`,
+    },
     open: {
         key: `intentic.demo.open`,
         values: [`ask`],

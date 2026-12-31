@@ -8,6 +8,7 @@ import ViewBadgeChip from "../../../workbench/views/ViewBadgeChip.vue";
 import { RUNNING_MARK_CLASS } from "../../../workbench/views/viewBadge";
 import TileMark from "../../../components/TileMark.vue";
 import { showsHomeChat } from "../../../lib/routes/home";
+import { assistantWord } from "../../../models/home/assistantSandbox";
 import { assistantDoor } from "../../../models/sandbox/sandboxScreen";
 import { sandboxAvailabilityVisual } from "../overview/availability";
 import { useSandboxAvailability } from "../overview/useSandboxAvailability";
@@ -60,7 +61,7 @@ const connectionInkClass = computed(() => availabilityVisual.value.inkClass);
 const { isGuest, homeOnly } = useTier();
 const onAssistant = computed(() => showsHomeChat(route));
 const sandboxName = computed(() => sandbox.active.value?.name ?? t(`sandbox.sandboxSwitcher.sandboxes`));
-const doorWord = computed(() => (isGuest.value && !homeOnly.value ? t(`shared.chat`) : t(`home.section.homeConversation`)));
+const doorWord = computed(() => (isGuest.value && !homeOnly.value ? t(`shared.chat`) : assistantWord(sandbox.activeSandboxId.value)));
 const doorTip = computed<TooltipValue>(() => ({ title: doorWord.value, note: sandboxName.value, keys: commandShortcut(`view.home`) }));
 // One label for the whole control, its marks included, since a tooltip on a mark would nest inside this one.
 const doorLabel = computed(() => {

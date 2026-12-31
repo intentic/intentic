@@ -7,7 +7,9 @@ import { useT } from "@intentic/ui/i18n";
 import { useRoute, useRouter } from "vue-router";
 import { homeTalkQuery } from "../../../lib/routes/homeTalk";
 import { isAssistantAlone } from "../../../lib/routes/placeTab";
+import { useSandbox } from "../../../client/sandbox/useSandbox";
 import type { Conversation } from "../../../models/conversations/session/conversation";
+import { ownSandboxes } from "../../../models/home/assistantSandbox";
 import DuskLight from "../../../skins/DuskLight.vue";
 import { duskWorn } from "../../../skins/lastLight";
 import { useSkin } from "../../../skins/useSkin";
@@ -16,6 +18,7 @@ import ChatPane from "../../chat/panel/ChatPane.vue";
 import ChatPaneEmpty from "../../chat/panel/pane/ChatPaneEmpty.vue";
 import HomeEar from "./HomeEar.vue";
 import HomeFoot from "./HomeFoot.vue";
+import AssistantOffer from "./offer/AssistantOffer.vue";
 import RequestList from "./RequestList.vue";
 import { ROOM_PLATES } from "./roomPlates";
 
@@ -26,7 +29,11 @@ const route = useRoute();
 const router = useRouter();
 const { skin } = useSkin();
 const { wallpaper } = useWallpaper();
+const { sandboxes, activeSandboxId } = useSandbox();
 // On Intentic OS the page draws the picture itself and lights that (AssistantAlone.vue); this room is a part of it.
+// In a sandbox of the reader's own: another person's is no place to be asked about theirs. Not on Intentic OS's desktop, whose
+// PC came with a sandbox for this, and whose room is a few lines high.
+const offers = computed(() => !isAssistantAlone(route) && ownSandboxes(sandboxes.value).some(({ id }) => id === activeSandboxId.value));
 const sun = computed(() => duskWorn(skin.value, wallpaper.value) && !isAssistantAlone(route));
 </script>
 
@@ -37,6 +44,7 @@ const sun = computed(() => duskWorn(skin.value, wallpaper.value) && !isAssistant
             <template #room="{ first }">
                 <RequestList :conversation="conversation" :held="held">
                     <template #empty><ChatPaneEmpty v-bind="first" wordless /></template>
+                    <template #last><AssistantOffer v-if="offers" /></template>
                 </RequestList>
             </template>
             <template #ear><HomeEar /></template>

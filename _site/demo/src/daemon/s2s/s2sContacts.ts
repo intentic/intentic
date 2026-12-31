@@ -12,7 +12,8 @@ import {
     type S2sPairingRequest,
 } from "@intentic/sandbox-contract/schemas/s2s";
 import { refuse } from "@intentic/contract-serve";
-import { HOME_SANDBOXES } from "../../fixture/home/sandboxes";
+import { ABOUT, assistantUnsaid, researchAsleep } from "../../fixture/home/assistant";
+import { HOME_SANDBOXES, type RecordedSandbox } from "../../fixture/home/sandboxes";
 import { demoMode } from "../../mode";
 import { DEMO_USER } from "../../world/account";
 import { LAPTOP_SANDBOX } from "../../world/sandboxRegistry";
@@ -122,10 +123,19 @@ const routeTo = (sandbox: keyof typeof HOME_SANDBOXES, side: Pick<S2sContact, `g
         ...side,
     });
 };
-const homeContacts = (at: string): S2sContact[] =>
-    at === HOME_SANDBOXES.personal.origin
-        ? ([`shop`, `research`] as const).map((sandbox) => routeTo(sandbox, { grants: grants({ wake: true }), theirGrants: DIRECTING }))
-        : [routeTo(`personal`, { grants: DIRECTING, theirGrants: grants({ wake: true }) })];
+const homeContacts = (at: string): S2sContact[] => {
+    if (assistantUnsaid) {
+        return [];
+    }
+    const directed = researchAsleep ? ([`shop`] as const) : ([`shop`, `research`] as const);
+    if (at === HOME_SANDBOXES.personal.origin) {
+        return directed.map((sandbox) => ({ ...routeTo(sandbox, { grants: grants({ wake: true }), theirGrants: DIRECTING }), about: aboutOf(sandbox) }));
+    }
+    return researchAsleep && at === HOME_SANDBOXES.research.origin ? [] : [routeTo(`personal`, { grants: DIRECTING, theirGrants: grants({ wake: true }) })];
+};
+const RECORDED: readonly RecordedSandbox[] = [`shop`, `research`, `personal`];
+// What a sandbox tells the one directing it.
+const aboutOf = (sandbox: RecordedSandbox) => ({ ...ABOUT[sandbox], projects: [...ABOUT[sandbox].projects] });
 
 const contactsFirst = (at: string): S2sContact[] => [...(at === `shop` ? shopContacts() : []), ...(demoMode.id === `home` ? homeContacts(at) : [])];
 
@@ -274,6 +284,10 @@ export const paired = (at: URL, { answer, scope, grants: given }: S2sPaired): S2
         createdAt: Date.now(),
         updatedAt: Date.now(),
     });
+    const directed = demoMode.id === `home` && answer.grants.task?.control === true ? RECORDED.find((sandbox) => HOME_SANDBOXES[sandbox].id === answer.document.sandbox) : undefined;
+    if (directed !== undefined) {
+        filed.about = aboutOf(directed);
+    }
     write(at, [...contactsAt(at).filter((each) => each.id !== id), filed]);
     return filed;
 };

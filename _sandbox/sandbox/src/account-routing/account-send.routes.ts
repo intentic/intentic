@@ -11,7 +11,7 @@ import { type DropAsMessageDeps, sendDrop } from "./messages/drop-as-message.js"
 import { reachAs } from "./person-contact.js";
 import { routeClientOf } from "./route-client.js";
 import { titleOf } from "./report-fingerprint.js";
-import { claimedHere } from "./project-claims.js";
+import { claimedHere } from "../system/project-claims.js";
 import { projectSuggestions } from "./project-suggestions.js";
 
 // The sending side's calls, for the `contacts` and `projects` commands on the agent's PATH: report a problem to

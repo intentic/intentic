@@ -50,6 +50,13 @@ export const createContactsRoutes = (services: Pick<Services, "s2s">, askers: As
             const rows = (await s2s.contacts.list()).filter((row) => mayUse(asker, row.scope));
             return { contacts: await Promise.all(rows.toSorted((a, b) => b.updatedAt - a.updatedAt).map(s2s.view)) };
         }),
+        toConnect: i.toConnect.handler(async ({ context }) => {
+            const asker = await askerOf(askers, context);
+            if (asker.kind !== "person") {
+                throw refusedWith(403, "Only a signed-in person can see their pending pairings.");
+            }
+            return { sandboxes: await services.s2s.core.deps.toConnect.list(asker.email) };
+        }),
         add: i.add.handler(async ({ input }) => answered(await addContact(services.s2s.core, input))),
         change: i.change.handler(async ({ input: { id, ...change }, context }) =>
             answered(await changeContact(services.s2s.core, (await usable(id, context)).id, change)),

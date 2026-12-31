@@ -3,6 +3,7 @@ import type { S2sContact, S2sGrantsInput, S2sMe, S2sPairingAnswer, SandboxIdenti
 import { hasInjectionContext, inject, type InjectionKey } from "vue";
 import { SandboxHttpError } from "../client/sandbox/sandboxHttpError";
 import { sandboxRaw } from "../client/sandbox/sandboxRaw";
+import { sandboxScopeOf } from "../client/sandbox/scope/sandboxScopeOf";
 import { type ProcedureInput, sandboxRpc } from "../client/sandbox/sandboxRpc";
 
 // PAIRING TWO OF THE READER'S SANDBOXES AS CONTACTS, done by this editor because it is the one party signed in to both.
@@ -28,6 +29,17 @@ export const daemonContactPairingApi: ContactPairingApi = {
     identity: () => sandboxRaw(`GET /s2s/identity`),
     pairAt: (sandboxId, request) => sandboxRpc.contacts.pair(request, { context: { at: sandboxId } }),
     paired: (paired) => sandboxRpc.contacts.paired(paired),
+};
+
+/** The same calls with the first half at a sandbox named by id: two of the reader's paired while they are in either, or a third. */
+export const contactPairingApiAt = (sandboxId: string): ContactPairingApi => {
+    const { rpc } = sandboxScopeOf(sandboxId);
+    return {
+        me: () => rpc.identity.view(),
+        identity: async () => (await rpc.identity.view()).document,
+        pairAt: daemonContactPairingApi.pairAt,
+        paired: (paired) => rpc.contacts.paired(paired),
+    };
 };
 
 export const CONTACT_PAIRING_API: InjectionKey<ContactPairingApi> = Symbol.for(`intentic.contact-pairing-api`);

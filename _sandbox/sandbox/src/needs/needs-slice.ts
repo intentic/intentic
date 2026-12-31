@@ -51,7 +51,8 @@ import { addStackSecrets, pairedDevice, stackGrantFor } from "../secrets/stack-g
 import { routeNeedOf } from "./kinds/route-need.js";
 import { redirectNeedOf } from "./kinds/redirect-need.js";
 import { projectOfRemote } from "../account-routing/account-outbox.js";
-import { claimedHere, holderOf } from "../account-routing/project-claims.js";
+import { holderOf } from "../account-routing/project-claims.js";
+import { claimedHere } from "../system/project-claims.js";
 import { resolveRealWithin } from "../workspace/files/workspace-files-paths.js";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import { refuseInvalidAutomation, saveAutomation } from "../automations/automation-save.js";

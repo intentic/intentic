@@ -5,12 +5,15 @@
      which wakes the agent to carry on with the message. Anyone else reads whom it waits on. -->
 <script setup lang="ts">
 import type { Need, RedirectNeed } from "@intentic/sandbox-contract/schemas/needs";
-import { Notice } from "@intentic/ui";
+import { Notice, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
+import { useRouter } from "vue-router";
 import ChatDecisionButton from "../../../components/ChatDecisionButton.vue";
 import { useAuth } from "../../../client/auth/useAuth";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
+import { toHome } from "../../../lib/routes/links";
+import { askWhereAssistantLives, assistantSandbox, ownSandboxes } from "../../../models/home/assistantSandbox";
 import { startAgent } from "../../../models/fleet/agentActions";
 import { useNeeds } from "../../../models/needs/useNeeds";
 import { useNeedAnswer } from "../needAnswer";
@@ -22,11 +25,21 @@ const props = defineProps<{ need: Need; subject: RedirectNeed }>();
 
 const needs = useNeeds();
 const { user } = useAuth();
-const { sandboxes } = useSandbox();
+const { sandboxes, activeSandboxId } = useSandbox();
 // Their own words: the daemon's answer checks the same address.
 const theirs = computed(() => user.value?.email.toLowerCase() === props.subject.person.toLowerCase());
 const far = computed(() => farSandboxOf(sandboxes.value, props.subject));
 const target = computed(() => props.subject.targetName);
+
+// Which sandbox a request is for is what one assistant over all of them sorts out; somebody with one has been asked already.
+const router = useRouter();
+const own = computed(() => ownSandboxes(sandboxes.value));
+const couldSort = computed(() => assistantSandbox.value === undefined && own.value.length > 1);
+const sortFromNowOn = (): void => {
+    askWhereAssistantLives();
+    // It is asked in Home's room of a sandbox of theirs (features/home/room/offer/AssistantOffer.vue).
+    void router.push(toHome((own.value.find(({ id }) => id === activeSandboxId.value) ?? own.value[0])?.id));
+};
 
 const { busy, notice, answer } = useNeedAnswer(() => props.need);
 // The answer first, so a press the daemon refuses sends nothing and a second press cannot send the words twice.
@@ -66,6 +79,9 @@ const send = async (): Promise<void> => {
             <span v-else class="text-2xs text-subtle" data-redirect-waits>{{ t(`needs.redirect.personOnly`, { person: subject.person }) }}</span>
             <slot name="decline" />
         </div>
+        <button v-if="theirs && need.status === `open` && couldSort" type="button" :class="ui.textButton({ size: `xs` }, `self-start`)" data-redirect-assistant @click="sortFromNowOn">
+            {{ t(`needs.redirect.assistant`) }}
+        </button>
         <Notice v-if="notice" :of="notice" />
     </div>
 </template>

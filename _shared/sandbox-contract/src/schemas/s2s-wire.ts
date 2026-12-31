@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { S2S_CARD_DESCRIPTION_MAX } from "./s2s-directory.js";
 import { DROP_BYTES_MAX, DROP_FILES_MAX, DropFileSchema, DropWakeSchema } from "./account-routes.js";
 import { ConversationBundleSchema, DiagnosticsAnswerSchema, DiagnosticsQuerySchema } from "./diagnostics.js";
 import { AccountReportSchema } from "./issues.js";
@@ -222,8 +223,20 @@ export const S2sContactAcceptSchema = z.object({
     grants: S2sGrantsSchema.describe("What the accepting sandbox gives the asking one."),
     wake: wakeSecret.optional(),
 });
+// This travels only to a contact given control, never in the identity document. The inbox accepts
+// longer text on the wire and cuts it down before it becomes part of a contact.
+export const S2S_ABOUT_PROJECTS_MAX = 20;
+export const S2S_ABOUT_PROJECT_MAX = 120;
+const about = z.object({ description: z.string().optional(), projects: z.array(z.string()) });
+export const S2sContactAboutSchema = about.extend({
+    description: z.string().max(S2S_CARD_DESCRIPTION_MAX).optional(),
+    projects: z.array(z.string().max(S2S_ABOUT_PROJECT_MAX)).max(S2S_ABOUT_PROJECTS_MAX),
+});
+export type S2sContactAbout = z.infer<typeof S2sContactAboutSchema>;
+
 export const S2sContactUpdateSchema = z.object({
     kind: z.literal("contact.update"),
+    about: about.optional(),
     grants: S2sGrantsSchema.optional().describe("The grants as they are now, when they changed."),
     wake: wakeSecret.nullable().optional().describe("A new wake secret, or null when the grant was taken away."),
 });

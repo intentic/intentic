@@ -1,29 +1,9 @@
-import type { S2sContact } from "@intentic/sandbox-contract/schemas/s2s";
 import { S2sGrantsSchema } from "@intentic/sandbox-contract/schemas/s2s";
+import { CONTACT_PERSON as ME, contactStub as contact, DIRECTED as directed } from "../../testing/contactStub";
 import { reachAsks, reachOf } from "./reach";
 
 const SHOP = { id: `shop`, name: `acme-shop`, daemonUrl: `https://shop.intentic.app` };
 const LAB = { id: `lab`, name: `lab`, daemonUrl: `https://lab.intentic.app` };
-const ME = `ada@acme.dev`;
-
-const contact = (address: string, more: Partial<S2sContact> = {}): S2sContact => ({
-    id: address,
-    address,
-    name: address,
-    host: address,
-    domains: [],
-    fingerprint: `isk1:${`a`.repeat(52)}`,
-    scope: { kind: `person`, person: ME },
-    state: `accepted`,
-    grants: S2sGrantsSchema.parse({}),
-    holdsWake: false,
-    notices: [],
-    origin: `paired`,
-    createdAt: 1,
-    updatedAt: 1,
-    ...more,
-});
-const directed = S2sGrantsSchema.parse({ task: { approve: false, turnsPerHour: 120, control: true }, files: { folders: [`docs`], write: false } });
 
 describe(`the sandboxes this one directs`, () => {
     it(`reads the ones that take its tasks as the reader's own, by their route or the sandbox's`, () => {

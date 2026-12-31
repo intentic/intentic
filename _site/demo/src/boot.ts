@@ -22,6 +22,7 @@ import { declineLocalShortcut } from "./world/browserSeeds";
 import { installIdentity } from "./world/identity";
 import { installElementAddresses } from "./world/elements";
 import { withPreviewSites } from "./daemon/workspace/previewSites";
+import { assistantPreferences } from "./fixture/home/assistant";
 import { installOwnSandbox } from "./ownSandbox";
 import { showRailHint } from "./railHint";
 import { demoState, endDemoState } from "./states";
@@ -34,6 +35,14 @@ import { deviceTerminalSocket } from "./deviceTerminal";
 const ACTIVE_SANDBOX_KEY = `intentic.activeSandboxId`;
 // Key the app reads to restore a window's open chat tabs (composables/chat/tabSnapshot.ts).
 const CHAT_TABS_KEY = `intentic.chatTabs.${DEMO_SANDBOX.id}`;
+
+// What an earlier load of this browser kept of where the assistant lives, in whichever account's drawer: this one's is the
+// state's to say, and is there before the page first asks which sandbox Home opens on.
+const seedAssistant = (): void => {
+    const said = Object.keys(localStorage).filter((key) => /ui-assistant-(?:sandbox|joins)$/u.test(key));
+    said.forEach((key) => localStorage.removeItem(key));
+    Object.entries(assistantPreferences).forEach(([key, value]) => localStorage.setItem(key, value));
+};
 
 const seedCredentials = (): void => {
     if (demoState(`open`) === `ask`) {
@@ -96,6 +105,7 @@ installMediaWorker(deviceScreenSocket);
 installElementAddresses();
 // Google, as the demo's world has it: the visitor is signed in as the demo account (world/identity.ts).
 installIdentity();
+seedAssistant();
 seedCredentials();
 seedOpenChats();
 openOnFleet();

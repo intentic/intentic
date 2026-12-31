@@ -1,6 +1,7 @@
 import type { HostedPlanState, SandboxSummary, TrashedSandbox, User } from "@intentic/api-contract";
 import { FREE_TIER, type HostedTierId, hostedTier } from "@intentic/constants";
 import { DESK_SANDBOX_NAME } from "../fixture/desk";
+import { researchAsleep, twoSandboxes } from "../fixture/home/assistant";
 import { homeSandboxLogos } from "../fixture/home/logos";
 import { HOME_SANDBOXES } from "../fixture/home/sandboxes";
 import { deskEdition, demoMode, demoTier, homeRecording, noSandboxes } from "../mode";
@@ -59,15 +60,20 @@ export const DEMO_SANDBOXES: readonly SandboxSummary[] = noSandboxes
                 image: homeSandboxLogos.research,
                 color: `#7c9b8b`,
                 daemonUrl: HOME_SANDBOXES.research.origin,
+                ...(researchAsleep ? { sleep: { heardAt: new Date().toISOString(), wakeable: false } } : {}),
             },
-            {
-                ...DEMO_SANDBOX,
-                id: HOME_SANDBOXES.personal.id,
-                name: `Personal`,
-                image: homeSandboxLogos.personal,
-                color: `#a395b3`,
-                daemonUrl: HOME_SANDBOXES.personal.origin,
-            },
+            ...(twoSandboxes
+                ? []
+                : [
+                      {
+                          ...DEMO_SANDBOX,
+                          id: HOME_SANDBOXES.personal.id,
+                          name: `Personal`,
+                          image: homeSandboxLogos.personal,
+                          color: `#a395b3`,
+                          daemonUrl: HOME_SANDBOXES.personal.origin,
+                      },
+                  ]),
         ]
       : [DEMO_SANDBOX];
 

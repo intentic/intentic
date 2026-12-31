@@ -1,8 +1,8 @@
 <!-- THE ASSISTANT WITH NOTHING AROUND IT, as Intentic OS has it on its desktop and over whatever is in front (2026-12-31, the
      app's browser/room.rs): Home's chat on the picture that the strip's own page draws the rest of (local/browser/desk/), with
      this PC's apps under it. So this page draws its own part of that picture, and the two are one.
-     It is with the sandbox this PC came with until another is picked under the text area (room/AssistantWhose.vue), and then
-     with that one from the start. -->
+     It is with the one picked under the text area on this PC (room/AssistantWhose.vue), else with the one the person's assistant
+     lives in wherever they sign in (models/home/assistantSandbox.ts), else with the sandbox this PC came with. -->
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, shallowRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
@@ -11,6 +11,7 @@ import { useSandbox } from "../../client/sandbox/useSandbox";
 import { routeSandbox } from "../../lib/routes/links";
 import { assistantTabPath } from "../../lib/routes/windowPaths";
 import { focusComposer } from "../../models/conversations/tabs/useChat-tabs";
+import { assistantSandbox } from "../../models/home/assistantSandbox";
 import { desktopAssistant } from "../../models/home/desktopAssistant";
 import { homeConversation } from "../../models/home/homeChat";
 import { switchableSandboxes } from "../../models/sandbox/live/roster";
@@ -33,7 +34,7 @@ const sun = computed(() => duskWorn(skin.value, wallpaper.value));
 /* WHOSE IT IS. The app always opens the one this PC came with. */
 const listed = computed(() => switchableSandboxes(sandbox.sandboxes.value));
 const elsewhere = computed(() => {
-    const picked = desktopAssistant.value;
+    const picked = desktopAssistant.value ?? assistantSandbox.value?.id;
     return picked === undefined || picked === routeSandbox(route) ? undefined : picked;
 });
 const goesTo = computed(() => (listed.value.some(({ id }) => id === elsewhere.value) ? elsewhere.value : undefined));

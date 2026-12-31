@@ -1,3 +1,4 @@
+import { homeConversationId, isHomeConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
 import type { FleetConfig } from "@intentic/sandbox-contract/schemas/capabilities";
 import type { Context } from "hono";
 import { stream } from "hono/streaming";
@@ -131,6 +132,15 @@ const moveRoute =
         });
     };
 
+// Another maintainer can speak in this home. The pairing is still its owner's.
+export const homeCreator = (conversationId: string | undefined, ownerOf: (id: string) => string | undefined): string | undefined => {
+    if (conversationId === undefined || !isHomeConversationId(conversationId)) {
+        return undefined;
+    }
+    const owner = ownerOf(conversationId);
+    return owner !== undefined && homeConversationId(owner) === conversationId ? owner : undefined;
+};
+
 const createSandboxesRoutes = (services: Services) => {
     const deps = {
         token: async () => (await fleetEntry(services))?.token,
@@ -140,6 +150,15 @@ const createSandboxesRoutes = (services: Services) => {
             conversationId !== undefined && (await turnOperates(services, conversationId))
                 ? services.guardrails.resolve("sandbox.manage", { tainted: conversationTainted(conversationId), risky: true })
                 : { rule: "ask", source: "posture" },
+        created: async (sandboxId: string, conversationId: string | undefined) => {
+            const owner = homeCreator(conversationId, (id) => services.agents.entry(id)?.social.owner?.email);
+            if (owner !== undefined) {
+                await services.s2s.core.deps.toConnect.remember(sandboxId, owner)
+                    .catch((err: Error) => services.logger.warn({ err, sandboxId }, "fleet: could not remember a pending pairing"));
+            }
+        },
+        removed: (sandboxId: string) => services.s2s.core.deps.toConnect.forget(sandboxId)
+            .catch((err: Error) => services.logger.warn({ err, sandboxId }, "fleet: could not forget a pending pairing")),
         provision: (token: string, ask: { name: string; definition?: string }) => fleetProvision(services.config, token, ask),
         devices: () => reachableDevices(services),
         lacks: async (machineId: string, definition: string) => {

@@ -3,6 +3,7 @@ import { type S2sContactNotice, S2sGrantsSchema } from "@intentic/sandbox-contra
 import { opt } from "../../opt.js";
 import type { S2sHearing } from "../heard.js";
 import { fromContact, type S2sKindOutcome, type S2sKinds, type S2sReceived } from "../messages/kinds.js";
+import { contactAbout, mayHearAbout } from "./contact-about.js";
 import { learn } from "./contact-whereabouts.js";
 import { type ContactsCore, sendAccept } from "./contacts.js";
 import { cleared, contactOf, type ContactRow } from "./contacts-store.js";
@@ -72,13 +73,23 @@ const accept = async (core: ContactsCore, row: ContactRow, received: S2sReceived
     await core.deps.store.change(row.id, (held) => core.touch(cleared(held, ["note"]), { state: "accepted", theirGrants: payload.grants }));
     await learn(core.deps, row, payload.document);
     await core.deps.secrets.setTheirs(row.id, payload.wake);
+    if (row.grants.task?.control === true) {
+        core.announceAbout(row.id);
+    }
     return { stored: true, after: async () => core.deps.outbox.kickContact(row.id) };
 };
 
 const update = async (core: ContactsCore, row: ContactRow, received: S2sReceived<"contact.update">): Promise<S2sKindOutcome> => {
     const { payload } = received;
-    if (payload.grants !== undefined) {
-        await core.deps.store.change(row.id, (held) => core.touch(held, { theirGrants: payload.grants }));
+    if (payload.grants !== undefined || payload.about !== undefined) {
+        const changed = await core.deps.store.change(row.id, (held) => {
+            const theirGrants = payload.grants ?? held.theirGrants;
+            const about = payload.about === undefined ? undefined : contactAbout(payload.about);
+            return core.touch(held, { ...opt("theirGrants", theirGrants), ...opt("about", about) });
+        });
+        if (payload.grants !== undefined && changed !== undefined && mayHearAbout(changed) && changed.toldAbout === undefined) {
+            core.announceAbout(row.id);
+        }
     }
     if (payload.wake !== undefined) {
         await core.deps.secrets.setTheirs(row.id, payload.wake ?? undefined);
@@ -88,7 +99,7 @@ const update = async (core: ContactsCore, row: ContactRow, received: S2sReceived
 
 const remove = async (core: ContactsCore, row: ContactRow): Promise<S2sKindOutcome> => {
     await core.deps.store.change(row.id, (held) => {
-        const { theirGrants: _theirs, ...rest } = held;
+        const { theirGrants: _theirs, toldAbout: _told, ...rest } = held;
         return core.touch(rest, { notices: [...held.notices, removedNotice(core.deps.now())] });
     });
     await core.deps.secrets.setTheirs(row.id, undefined);

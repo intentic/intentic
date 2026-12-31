@@ -37,6 +37,14 @@ export const contactsContract = {
         })
         .meta({ floor: "viewer", agent: true, control: "never" })
         .output(S2sContactsListSchema),
+    toConnect: ownContactPress
+        .route({
+            method: "GET",
+            path: "/s2s/contacts/to-connect",
+            summary: "Sandboxes your assistant made that still need pairing",
+            description: "The sandbox ids waiting for your pairing, newest first, for up to seven days.",
+        })
+        .output(z.object({ sandboxes: z.array(z.string()) })),
     add: contactPress
         .route({
             method: "POST",

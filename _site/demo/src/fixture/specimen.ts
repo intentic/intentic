@@ -921,6 +921,27 @@ const messages: TranscriptRow[] = [
             updatedAt: Date.now() - HOUR,
         },
     },
+    // Words that reached the wrong sandbox, offered to the one whose project they are about.
+    {
+        role: `notice`,
+        text: `Send your message to docs-site`,
+        need: {
+            id: `need-spec-redirect`,
+            conversationId: SPECIMEN_CHAT_ID,
+            subject: {
+                kind: `redirect`,
+                target: `docs-site`,
+                targetName: `docs-site`,
+                person: `ada@acme.dev`,
+                words: `The install page still says Node 22. Change it to 26 and check the commands under it.`,
+                project: `acme/docs`,
+            },
+            title: `Send your message to docs-site`,
+            status: `open`,
+            createdAt: Date.now() - HOUR,
+            updatedAt: Date.now() - HOUR,
+        },
+    },
     // Calls the owner's guardrails queued: the delete on ada-air the
     // flaky-signup agent is waiting on, drawn live from the needs fixture so answering it here settles it in place, then
     // a secret send allowed and spent, and a payment over the cap declined with a word back.

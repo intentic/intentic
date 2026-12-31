@@ -1,4 +1,5 @@
 import type { AccountPreferences, AccountPreferencesPatch } from "@intentic/api-contract";
+import { assistantPreferences } from "../fixture/home/assistant";
 import { inviteRecords } from "../fixture/access";
 import { signedOut } from "../mode";
 import { DEMO_USER } from "../world/account";
@@ -38,8 +39,8 @@ const exportOf = () => {
 };
 
 // The account's own look and reading preferences (the live platform's me/preferences.ts), for this page's life: the
-// visitor has one device here, so the account starts with nothing and keeps what the editor sends it.
-let preferences: AccountPreferences[`values`] = {};
+// visitor has one device here, so the account starts with where their assistant lives and keeps what the editor sends it.
+let preferences: AccountPreferences[`values`] = { ...assistantPreferences };
 
 export const meAnswers = {
     get: () => (signedOut ? null : DEMO_USER),

@@ -1,3 +1,5 @@
+import { claimedHere } from "../system/project-claims.js";
+import { currentRepos } from "../workspace/watch/repo-watch.js";
 import type { AddressIo } from "@intentic/sandbox-contract/s2s";
 import type { CompositionCore, Services } from "../composition.js";
 import { rosterReader } from "../auth/members/member-caller.js";
@@ -56,10 +58,19 @@ export const s2sSlice = defineSlice<S2sSlice>({
             logger,
             changed: () => publishRuntimeChange("messages"),
         });
+        // The platform alone knows the claims. A failed look does not mean they were withdrawn.
+        let claims: readonly string[] = [];
         return {
             contactMirrors,
             s2s: createS2s({
                 historyRoot: config.historyRoot,
+                about: async () => {
+                    const [{ listing }, here, repos] = await Promise.all([whole().s2sDirectory.listing.view(), claimedHere(config), currentRepos(config.workspaceRoot)]);
+                    if (here.ok) {
+                        claims = here.projects;
+                    }
+                    return { description: listing.description, projects: [...claims, ...repos] };
+                },
                 databases,
                 authRoot,
                 // Read through `whole` when asked: the identity and the roster are composed beside this slice.

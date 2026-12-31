@@ -24,14 +24,14 @@ import { cleared, contactOf, type ContactRow } from "./contacts-store.js";
 // holds).
 
 // Who may pair in this scope, and the scope the contact is filed under.
-const scopeFor = (asker: S2sAsker, scope: "sandbox" | "person"): S2sContactScope | ContactRefusal => {
+const scopeFor = (asker: S2sAsker, scope: "sandbox" | "person"): { scope: S2sContactScope; person: string } | ContactRefusal => {
     if (asker.kind !== "person") {
         return { refused: "pairing is a person's press, signed in to both sandboxes", status: 403 };
     }
     if (scope === "sandbox" && !asker.maintainer) {
         return { refused: "pairing this sandbox as itself is its owner's or a maintainer's: pair as yourself instead", status: 403 };
     }
-    return scope === "sandbox" ? { kind: "sandbox" } : { kind: "person", person: asker.email };
+    return { scope: scope === "sandbox" ? { kind: "sandbox" } : { kind: "person", person: asker.email }, person: asker.email };
 };
 
 // The other sandbox's document, checked: it verifies, speaks s2s/2 (one still on s2s/1 is told it needs an update), and
@@ -49,6 +49,7 @@ const documentProblem = (document: SandboxIdentity, ours: SandboxIdentity): Cont
 };
 
 interface Pairing {
+    readonly person: string;
     readonly document: SandboxIdentity;
     readonly scope: S2sContactScope;
     readonly grants: S2sGrants;
@@ -72,12 +73,14 @@ const filePaired = async (core: ContactsCore, pairing: Pairing): Promise<Contact
         vouchedSandbox: pairing.document.sandbox,
         // One a request made before is a pairing from here on: a person signed in to both has spoken for it.
         origin: "paired" as const,
+        notices: held?.notices.filter((notice) => notice.kind !== "removed") ?? [],
     };
     const row = await core.deps.store.put(
         held === undefined
             ? core.newRow({ address, document: pairing.document, scope: pairing.scope, ...fields })
-            : core.touch(cleared(repinned(held, pairing.document), ["note", "pending", "heldFrom"]), fields),
+            : core.touch(cleared(repinned(held, pairing.document), ["note", "pending", "heldFrom", "theirGrants", "about", "toldAbout"]), fields),
     );
+    await core.deps.toConnect.forget(pairing.document.sandbox, pairing.person);
     await core.deps.secrets.setTheirs(row.id, pairing.wake);
     await core.deps.outbox.kickContact(row.id);
     return row;
@@ -97,7 +100,7 @@ export const pairIn = async (core: ContactsCore, request: S2sPairingRequest, ask
     if (problem !== undefined) {
         return problem;
     }
-    const row = await filePaired(core, { document: request.document, scope, grants: grantsWaking(request.grants, mayWake), theirGrants: request.theirGrants, wake: request.wake });
+    const row = await filePaired(core, { document: request.document, ...scope, grants: grantsWaking(request.grants, mayWake), theirGrants: request.theirGrants, wake: request.wake });
     if ("refused" in row) {
         return row;
     }
@@ -118,13 +121,15 @@ export const pairOut = async (core: ContactsCore, paired: S2sPaired, asker: S2sA
     if (problem !== undefined) {
         return problem;
     }
-    const row = await filePaired(core, { document: paired.answer.document, scope, grants: grantsWaking(paired.grants, mayWake), theirGrants: paired.answer.grants, wake: paired.answer.wake });
+    const row = await filePaired(core, { document: paired.answer.document, ...scope, grants: grantsWaking(paired.grants, mayWake), theirGrants: paired.answer.grants, wake: paired.answer.wake });
     if ("refused" in row) {
         return row;
     }
-    // The editor carried no wake secret of this side's over there, so the contact is handed it now when it may hold one.
-    if (row.grants.wake) {
-        await core.send(row, { kind: "contact.update", grants: row.grants, wake: await core.deps.secrets.inbound() });
+    // Only now can the far side send its profile without arriving as a stranger. Confirm the grants
+    // even without a wake secret when we direct it, so it knows our half has been filed.
+    if (row.grants.wake || row.theirGrants?.task?.control === true || row.grants.task?.control === true) {
+        const wake = row.grants.wake ? await core.deps.secrets.inbound() : undefined;
+        await core.send(row, { kind: "contact.update", grants: row.grants, ...opt("wake", wake) });
     }
     return row;
 };

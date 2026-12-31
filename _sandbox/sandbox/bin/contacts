@@ -133,6 +133,13 @@ const describeFollow = (follow) => {
 
 const describeContact = (contact, follows) => {
     out(`${contact.id}  ${oneLine(contact.name)}  ${contact.address}  ${contact.state}  ${scopeOf(contact.scope)}`);
+    if (contact.about !== undefined) {
+        const { description, projects } = contact.about;
+        const words = [description, projects.join(", ")].filter(Boolean).join(" — ");
+        if (words !== "") {
+            out(`    about: ${oneLine(words)}`);
+        }
+    }
     out(`    may here: ${grantsOf(contact.grants)}`);
     if (contact.theirGrants !== undefined) {
         out(`    lets this sandbox there: ${grantsOf(contact.theirGrants)}`);

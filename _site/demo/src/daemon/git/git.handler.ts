@@ -1,6 +1,7 @@
 import { inGitView } from "./gitView";
 import { refuse } from "@intentic/contract-serve";
 import { fileBody, fileDiff, REMOTE_REPOS, REPOS } from "../../fixture/workspace";
+import { reposAt } from "../../fixture/home/assistant";
 import { graphOf } from "./gitGraph";
 import { commit, dirtyPaths, discard, gitChanges, indexRunState, stage, startIndexRun, stopTracking, unstage } from "./gitIndex";
 import { pendingDiff } from "./gitPending";
@@ -28,7 +29,7 @@ const onDisk = (repo: string, path: string) => {
 
 export const gitDoors = {
     branchLandings: ({ repo, branch, before }) => branchLandings(repo, branch, before),
-    repos: () => ({ repos: [...REPOS] }),
+    repos: (_input, { url }) => ({ repos: reposAt(url, REPOS) }),
     changes: ({ view } = {}) => inTime(PACE.read, () => inGitView(view, gitChanges)),
     viewChanges: ({ view }) => inTime(PACE.read, () => inGitView(view, gitChanges)),
     fileDiff: ({ view, repo, path }) => inGitView(view, () => pendingDiff(repo, path) ?? fileDiff(repo, path)),

@@ -1,6 +1,6 @@
 import type { S2sContact, S2sGrantsInput } from "@intentic/sandbox-contract/schemas/s2s";
-import { ASKER_GRANTS, directingGrants, type PairContactAsk } from "../../../../components/contactPairing";
-import { contactAt, typedAddress } from "../../../../models/contacts/newContact";
+import { ASKER_GRANTS, directingGrants, type PairContactAsk } from "../../components/contactPairing";
+import { contactAt, typedAddress } from "./newContact";
 
 // WHICH OF THE READER'S OTHER SANDBOXES THIS ONE DIRECTS, read off the contacts it holds: a contact there that takes its
 // tasks as their own words (a task grant's `control`). Turning one on pairs the reader's own route to it, used for them

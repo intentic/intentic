@@ -3,6 +3,7 @@ import { computed, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useDevice } from "@intentic/ui";
 import { useSandbox } from "../../client/sandbox/useSandbox";
+import { assistantSandbox } from "../../models/home/assistantSandbox";
 import { switchableSandboxes } from "../../models/sandbox/live/roster";
 import HomeSandboxes from "./HomeSandboxes.vue";
 import HomeChat from "./HomeChat.vue";
@@ -28,13 +29,14 @@ const following = computed(() => !mobile.value && !making.value && processAskedB
 // Several sandboxes and none of them open: Home asks which (HomePick.vue), in the chat's place.
 const picking = computed(() => sandbox.activeSandboxId.value === undefined && switchableSandboxes(sandbox.sandboxes.value).length > 0);
 // HOME'S BARE ADDRESS NAMES A SANDBOX BEFORE IT SHOWS ONE, on a desktop: the first screen, the Home command and a dialog
-// closing back onto it (`/home`) become the sandbox open last, on the section chosen for every sandbox
+// closing back onto it (`/home`) become the sandbox the reader's assistant lives in (models/home/assistantSandbox.ts), else
+// the one open last, on the section chosen for every sandbox
 // (lib/routes/homeSection.ts) or its home conversation, so the address says what the page shows and Back returns to it.
 // Every other ask of Home (a dialog, a process's page, a view shown in place) is answered here as it always was; a phone
 // keeps the bare address for its list of sandboxes. The sandbox an address names is selected by the router
 // (router/shellGates.ts). Not while a sign-in is up over Home: where that leads is the sign-in's (auth/signInDialog.ts).
 const sectionTarget = computed(() => {
-    const id = sandbox.activeSandboxId.value;
+    const id = assistantSandbox.value?.id ?? sandbox.activeSandboxId.value;
     const bare = route.name === `home` && route.params[`sandbox`] === undefined && Object.keys(route.query).length === 0 && route.hash === ``;
     const offered = switchableSandboxes(sandbox.sandboxes.value).some((box) => box.id === id);
     return mobile.value || id === undefined || !bare || !offered || signInAsk.value !== undefined ? undefined : homeEntryPath(id);

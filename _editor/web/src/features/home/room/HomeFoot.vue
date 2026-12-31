@@ -1,16 +1,18 @@
 <!-- The one line under Home's text area: whether it listens, and the ways on from here. Why Send will not go takes the
      listening's place while something holds it. -->
 <script setup lang="ts">
-import { Icon } from "@intentic/ui";
+import { Icon, SandboxLogo } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
+import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { useTier } from "../../../client/sandbox/useTier";
 import { usePaneView } from "../../../models/conversations/panel/useChat-view";
 import { homeTalkQuery } from "../../../lib/routes/homeTalk";
-import { frameOf } from "../../../lib/routes/links";
+import { frameOf, toHome } from "../../../lib/routes/links";
 import { isAssistantAlone } from "../../../lib/routes/placeTab";
+import { assistantSandbox } from "../../../models/home/assistantSandbox";
 import { useWakeListener } from "../../../models/voice/useWakeListener";
 import { voiceUnsupported } from "../../../models/voice/useVoiceInput";
 import { useWakeNames } from "../../../models/voice/wakeNames";
@@ -28,6 +30,12 @@ const route = useRoute();
 const router = useRouter();
 const { homeOnly } = useTier();
 const { messages } = usePaneView();
+const { activeSandboxId } = useSandbox();
+// In another sandbox's assistant, the way to the reader's own. Intentic OS's desktop has its own (AssistantWhose.vue), and a
+// phone comes here from the list that has it first (HomeSandboxes.vue).
+const assistantElsewhere = computed(() =>
+    homeOnly.value || isAssistantAlone(route) || assistantSandbox.value?.id === activeSandboxId.value ? undefined : assistantSandbox.value,
+);
 
 const listener = useWakeListener();
 const now = useNow(() => listener.pausedUntil.value !== undefined, 30_000);
@@ -70,6 +78,14 @@ const press = (): void => {
         </button>
         <span class="ml-auto flex min-w-0 items-center gap-4">
             <HomeReach v-if="!homeOnly" />
+            <RouterLink
+                v-if="assistantElsewhere !== undefined"
+                :to="toHome(assistantElsewhere.id)"
+                class="touch-target flex min-w-0 items-center gap-1.5 whitespace-nowrap transition-colors hover:text-content max-md:hidden"
+                data-home-assistant
+            >
+                <SandboxLogo :size="16" :image="assistantElsewhere.image" :name="assistantElsewhere.name" class="shrink-0" />{{ t(`home.section.homeConversation`) }}
+            </RouterLink>
             <RouterLink v-if="messages.length > 0" :to="{ path: route.path, query: homeTalkQuery() }" class="touch-target whitespace-nowrap transition-colors hover:text-content">{{
                 t(`home.room.conversation`)
             }}</RouterLink>

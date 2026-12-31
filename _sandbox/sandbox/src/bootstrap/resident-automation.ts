@@ -114,6 +114,8 @@ const startAcrossSandboxes = ({ services, shutdown }: Resident): void => {
     startCopies(services);
     // This sandbox's listing in the platform's directory, when a person turned it on: its card renewed and announced (s2s/directory/).
     shutdown.push(startS2sDirectory(services));
+    services.s2s.core.announceAbout();
+    shutdown.push(services.s2sDirectory.listing.onCardChanged(() => services.s2s.core.announceAbout()));
     shutdown.push(registerReportKind(services.s2s, { intake: reportIntakeOf(services), logger: services.logger }));
     shutdown.push(
         services.s2s.onHeard(async (heard) => {

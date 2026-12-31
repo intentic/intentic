@@ -112,6 +112,14 @@ test("each contact that gives tasks is a server named after it; one that gives n
     server.close();
 });
 
+test("a directed contact's about tool includes its own description and projects", async () => {
+    const about = { description: "Translations", projects: ["acme/editor"] };
+    const contact = row("c1", "Languages", S2sGrantsSchema.parse({ task: { control: true } }));
+    const server = await started(serverOf((await mounted([{ ...contact, about }]))[0]));
+    expect(JSON.parse(textOf(await call(server, "tools/call", { name: "about", arguments: {} })))).toMatchObject({ about });
+    server.close();
+});
+
 // The servers' tool names, by server, for these contacts.
 const toolNames = async (rows: readonly ContactRow[], options: Parameters<typeof mounted>[1] = {}) => {
     const names: Record<string, string[] | undefined> = {};
