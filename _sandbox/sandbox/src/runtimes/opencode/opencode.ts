@@ -2,7 +2,6 @@ import { OPENCODE_GEMINI_PROVIDER } from "@intentic/sandbox-contract/models/prov
 import { dirname, isAbsolute, join } from "node:path";
 import { within } from "@intentic/base/async";
 import { OpenCode, type OpenCodeClient } from "@opencode/client";
-import type { Logger } from "pino";
 import { engineBinary } from "../../engines/engine-resolve.js";
 import { DAEMON_OWNER, WORKLOAD_ENV } from "../../seams/workload-stamp.js";
 import { geminiProviderConfig, OPENCODE_LOCKDOWN_ENV, type OpenCodeConfig, type OpenCodeGeminiConfig, serverConfig, variantOf, xaiProviderConfig } from "./opencode-config.js";

@@ -353,7 +353,7 @@ test.skipIf(!built.runs)(built.title("turns go on over a daemon killed with -9, 
     expect(JSON.stringify(await cut.rows("asked"))).toContain("Blue it is.");
     // Each command ran once, and only the answer that streamed through the daemon was asked for again.
     expect([await cut.waits("command"), await cut.waits("steered")].map((pids) => pids.length)).toEqual([1, 1]);
-    expect(names.filter((name) => name !== "stream" && cut.steps(name).join() !== calm.steps(name).join())).toEqual([]);
+    expect(names.filter((name) => name !== "stream" && cut.steps(name).join(",") !== calm.steps(name).join(","))).toEqual([]);
     expect(await cut.leaves()).toEqual([]);
 });
 
