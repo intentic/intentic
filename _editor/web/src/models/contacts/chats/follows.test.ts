@@ -41,7 +41,7 @@ it(`shows one contact's follows, and keeps each to its thread when its words cha
 });
 
 it(`says why a follow was refused, on every surface of the contact that is open`, async () => {
-    const pressed = pane({ follow: async () => Promise.reject(new Error(`whoever that chat works for may not read this contact's messages`)) });
+    const pressed = pane({ follow: async () => { throw new Error(`whoever that chat works for may not read this contact's messages`); } });
     const beside = pane({});
     await pressed.result.add(`a-new`);
     expect([pressed, beside].map(({ result }) => result.failure.value?.detail)).toEqual(Array(2).fill(`whoever that chat works for may not read this contact's messages`));

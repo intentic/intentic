@@ -1,6 +1,5 @@
 import { z } from "zod";
-import { S2sRefSchema } from "./s2s-identity.js";
-import { S2sChatIdSchema } from "./s2s-identity.js";
+import { S2sRefSchema,S2sChatIdSchema } from "./s2s-identity.js";
 import { S2S_MESSAGE_TEXT_MAX, S2S_SUBJECT_MAX, S2sEnvelopeIdSchema } from "./s2s-wire.js";
 import { WorkspaceScopeSchema } from "./workspace/workspace-tree.js";
 
