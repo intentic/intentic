@@ -1684,7 +1684,8 @@ def test_desktop():
             time.sleep(3)
             picture(vm, "browser")
             assert not vm.run("ls -d /nix/store/*chromium* /nix/store/*firefox* 2> /dev/null || true"), "another browser is in the image"
-            apart = "for p in $(pgrep -f '[b]rowser-engine/intentic-browser'); do echo $(readlink /proc/$p/ns/pid) $(awk '/^Seccomp:/ { print $2 }' /proc/$p/status); done | sort -u"
+            apart = "for p in $(pgrep -f '[b]rowser-engine/intentic-browser'); do echo $(readlink /proc/$p/ns/pid) $(awk '/^Seccomp:/ { print $2 }' /proc/$p/status); done | sort -u | grep ."
+            # A process that ended meanwhile leaves an empty line.
             assert re.search(r" 2$", vm.run(apart), re.M) and len({line.split()[0] for line in vm.run(apart).splitlines()}) > 1, vm.run(apart)
         except Exception:
             picture(vm, "failed")
@@ -2434,6 +2435,9 @@ def test_backup():
             assert types_a_key(("", ""))[1] == {"no": "key"} and keeper(vm, {"op": "list"})["entries"] == []
             # A letter read wrong is told by its group, typed as a French keyboard does it, with 6 for a dash.
             typo = key[:7] + ("C" if key[7] != "C" else "B") + key[8:]
+            # Whoever looks for the key longer than the screen stays lit comes back to a dark one, and the app starts beside it.
+            vm.run(session("ic os power rest"))
+            rests(vm, dark=True, locked=bool(vm.run("pgrep -x swaylock || true")))
             state, said = types_a_key(("cbdef", "not a whole recovery key"), (typo.replace("-", "6"), "Group 2 does not match"), (other, "does not open it"), (key.lower(), ""))
             assert said == made
             vm.run("cat /tmp/key > /var/lib/os/recovery-key")
@@ -2443,6 +2447,7 @@ def test_backup():
             told = json.loads(vm.run(f"(printf 'screen\\n%s\\n' '{line}'; sleep 3) | curl -sS --max-time 30 --unix-socket /run/os/passwords/door.sock telnet://os"))
             assert told.get("value") == "enchantress-1843", told
             assert not vm.run(f"ls {PASSWORDS} | grep returned || true") and not vm.run("ls /var/lib/os/browser | grep passwords || true")
+            assert not inner(vm)["lit"], "the screen was lit"
             starts_again()
             assert visits() == first
             is_in(state, "{}", before=used)

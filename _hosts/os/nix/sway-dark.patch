@@ -1,0 +1,49 @@
+A screen that is found while it is to be dark has a size, and is not one of 0 x 0 until it is lit.
+
+--- a/sway/config/output.c
++++ b/sway/config/output.c
+@@ -631,6 +631,33 @@
+ 	}
+ }
+ 
++// INTENTIC OS: A SCREEN THAT IS FOUND WHILE IT IS TO BE DARK HAS A SIZE AS WELL. It got one only as it was lit. Until then every
++// program heard of a screen of 0 x 0: Chromium waits for one with a size and does not start before, and the windows and the lock
++// screen were laid out for none. So it has from the start what it is going to have, as one that went dark later does.
++static void size_in_the_dark(struct output_config *oc, struct sway_output *output) {
++	struct wlr_output *wlr_output = output->wlr_output;
++	struct output_config lit = *oc;
++	lit.power = 1;
++	struct wlr_output_state state;
++	wlr_output_state_init(&state);
++	queue_output_config(&lit, output, &state);
++	if (state.committed & WLR_OUTPUT_STATE_MODE) {
++		if (state.mode_type == WLR_OUTPUT_STATE_MODE_FIXED) {
++			wlr_output->current_mode = state.mode;
++			wlr_output->width = state.mode->width;
++			wlr_output->height = state.mode->height;
++			wlr_output->refresh = state.mode->refresh;
++		} else {
++			wlr_output->width = state.custom_mode.width;
++			wlr_output->height = state.custom_mode.height;
++			wlr_output->refresh = state.custom_mode.refresh;
++		}
++		wlr_output->scale = state.scale;
++		wlr_output->transform = state.transform;
++	}
++	wlr_output_state_finish(&state);
++}
++
+ static bool finalize_output_config(struct output_config *oc, struct sway_output *output,
+ 		const struct wlr_output_state *applied, const struct config_output_state *config_applied) {
+ 	if (output == root->fallback_output) {
+@@ -647,6 +674,10 @@
+ 		return true;
+ 	}
+ 
++	if (oc && oc->power == 0 && wlr_output->width == 0 && wlr_output->height == 0) {
++		size_in_the_dark(oc, output);
++	}
++
+ 	enum scale_filter_mode scale_filter_old = output->scale_filter;
+ 	enum scale_filter_mode scale_filter_new = oc ? oc->scale_filter : SCALE_FILTER_DEFAULT;
+ 	switch (scale_filter_new) {
