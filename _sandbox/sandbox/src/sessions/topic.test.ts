@@ -26,6 +26,12 @@ it("begins at the message that opened the last topic, which stands above the row
     expect(preferencesIn(last)?.text).toBe("- short answers");
 });
 
+it("begins at a subagent's report where that, and no message, opened the topic", () => {
+    const report: TranscriptRow = { role: "notice", text: "the report", run: "r2" };
+    const last = [report, started("topic", "r2"), answered("d", "r2")];
+    expect(sinceTopic([said("a", "r1"), answered("b", "r1"), ...last])).toEqual(last);
+});
+
 it("steps back over the opening words alone where rows name no run", () => {
     const last = [said("c"), started("topic"), answered("d")];
     expect(sinceTopic([said("a"), answered("b"), ...last])).toEqual(last);

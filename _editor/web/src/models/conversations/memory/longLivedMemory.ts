@@ -13,7 +13,7 @@ import type { Conversation } from "../session/conversation";
 // so, `longLived`; a person's home is one), so the daemon opens its next turn in a fresh session once its context passes
 // `LONG_LIVED_FRESH_OVER` (handoff.ts): a summary and its latest messages instead of all of it re-read on every call. Its
 // person reads how close that is, and may start fresh now, start a new topic (nothing of the old one but their standing
-// preferences) or clear the history outright (agents-long-lived.contract.ts).
+// preferences) or delete the messages outright (agents-long-lived.contract.ts).
 
 // From here the readout says the fresh start is near, so the next one does not arrive unannounced.
 const FRESH_SOON_PERCENT = 80;

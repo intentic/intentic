@@ -530,7 +530,7 @@ export const AgentSummarySchema = z.object({
         .describe(
             "A home conversation's latest lands as they were committed, newest last: which land, when, under what subject, and the commit each repository took. Kept for the last few only. Absent for every other conversation.",
         ),
-    // Set by Start fresh, New topic or Clear history (agents.startFresh / newTopic / clearHistory) and cleared by the turn
+    // Set by Start fresh, New topic or Delete messages (agents.startFresh / newTopic / clearHistory) and cleared by the turn
     // that opens the fresh session: what lets the chat say its next message starts over.
     freshPending: z
         .enum(["asked", "topic", "cleared"])

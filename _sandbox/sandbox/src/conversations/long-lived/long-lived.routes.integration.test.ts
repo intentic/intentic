@@ -59,7 +59,7 @@ test.each(["asked", "topic"] as const)("starting over (%s) lets the old session 
     expect(checkpoints.kept).toBe(Number.POSITIVE_INFINITY);
 });
 
-test("Clear history deletes every message and saved point, and marks the next turn fresh", async () => {
+test("Delete messages deletes every message and saved point, and marks the next turn fresh", async () => {
     const { deps, checkpoints } = await homeWithHistory();
 
     expect(await clearHistory(deps, HOME)).toEqual({ dropped: ROWS.length });

@@ -341,6 +341,13 @@
     text-decoration-color: currentColor;
     transition: opacity 120ms ease-out;
 }
+/* A turn of a topic the conversation has left (transcript.ts topicsOf): all of it is here to read, and none of it is known
+   to the agent any more. Of the whole turn at once, so a picture, a code block and a card fade as the words do, and the
+   bubble held at the top still hides what passes under it. As faint as body text can be and be read in every look: 4.9:1
+   in the light one, where 0.6 is 4.2:1. */
+.chat-past {
+    opacity: 0.65;
+}
 /* Six lines plus the bubble's own `py-2.5`. */
 .chat-prompt-text {
     max-height: calc(6lh + 1.25rem);

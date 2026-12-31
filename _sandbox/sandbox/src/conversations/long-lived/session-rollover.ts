@@ -17,7 +17,7 @@ import { isLongLived } from "./long-lived.js";
 //   cold    it has reached half of that and its prompt cache has expired, so resuming would write it all again anyway;
 //   asked   its person pressed Start fresh (agents.startFresh);
 //   topic   its person started a new topic (agents.newTopic);
-//   cleared its person cleared its history (agents.clearHistory).
+//   cleared its person deleted its messages (agents.clearHistory).
 // The fresh session opens with a summary a smaller model wrote, where one is set for hand-off summaries (the turn's
 // agent/run/turn/holds/turn-continuation.ts asks, and limit-handoff.ts summaryNote writes it), the newest part of the conversation word for word
 // (runtime-history.ts), where the work stands (the hand-off's own state note), the subagents it started and what each
@@ -29,7 +29,7 @@ import { isLongLived } from "./long-lived.js";
 
 export interface RolloverBasis {
     readonly longLived: boolean;
-    // What Start fresh, New topic or Clear history left for this turn (PersistedAgent.freshPending).
+    // What Start fresh, New topic or Delete messages left for this turn (PersistedAgent.freshPending).
     readonly pending: PersistedAgent["freshPending"];
     // The session the turn would resume; none means it opens fresh anyway, and only a pending ask has anything to say.
     readonly sessionId: string | undefined;

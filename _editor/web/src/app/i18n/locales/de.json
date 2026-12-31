@@ -4239,7 +4239,7 @@
                 "asked": "Neu begonnen, wie Sie es wollten",
                 "topic": "Neues Thema: neu begonnen.",
                 "topicKept": "Neues Thema: neu begonnen, mit Ihren allgemeinen Vorlieben.",
-                "cleared": "Verlauf gelöscht: neu begonnen",
+                "cleared": "Nachrichten gelöscht: neu begonnen.",
                 "summary": ", ab einer Zusammenfassung.",
                 "summaryBy": ", ab einer Zusammenfassung von {model}.",
                 "recent": ", ab den jüngsten Nachrichten.",
@@ -4836,6 +4836,9 @@
         "chatToolDiff": {
             "truncated": "gekürzt",
             "unchangedLines": "{count} unveränderte Zeile | {count} unveränderte Zeilen"
+        },
+        "chatTopicLine": {
+            "pastAbove": "Oben Vergangenes, unten Neues"
         },
         "chatTranscriptSkeleton": {
             "loadingConversation": "Unterhaltung wird geladen…",
@@ -6098,17 +6101,17 @@
             "explain": "Wenn das Gedächtnis dieses Chats voll ist, geht es in einer neuen Sitzung weiter, die von einer Zusammenfassung und den neuesten Nachrichten ausgeht. So bleibt jede Nachricht schnell und günstig. Alle Ihre Nachrichten bleiben hier.",
             "filled": "Sein Gedächtnis ist zu {percent} % voll.",
             "pendingAsked": "Ihre nächste Nachricht beginnt eine neue Sitzung, wie Sie es wollten.",
-            "pendingTopic": "Ihre nächste Nachricht beginnt ein neues Thema. Alles darüber bleibt hier.",
-            "pendingCleared": "Verlauf gelöscht. Ihre nächste Nachricht beginnt eine neue Sitzung.",
+            "pendingTopic": "Ihre nächste Nachricht beginnt ein neues Thema. Alles darüber bleibt, verblasst.",
+            "pendingCleared": "Nachrichten gelöscht. Ihre nächste Nachricht beginnt eine neue Sitzung.",
             "newTopic": "Neues Thema",
             "startFresh": "Neu beginnen",
-            "clear": "Verlauf löschen…",
+            "clear": "Nachrichten löschen…",
             "waitForReply": "Warten Sie zuerst, bis die Antwort fertig ist.",
             "busy": "Hier wird gerade gearbeitet: Warten Sie, bis das fertig ist, oder stoppen Sie es zuerst.",
             "failed": "Die Sandbox war nicht erreichbar. Versuchen Sie es noch einmal.",
-            "confirmHeader": "Den Verlauf dieses Chats löschen?",
+            "confirmHeader": "Die Nachrichten dieses Chats löschen?",
             "confirmBody": "Jede Nachricht hier wird gelöscht, ebenso die Punkte, zu denen Sie zurückgehen können. Was er schon gelandet oder committet hat, bleibt unberührt, und seine Subagenten bleiben erhalten. Das lässt sich nicht rückgängig machen.",
-            "confirmLabel": "Verlauf löschen",
+            "confirmLabel": "Nachrichten löschen",
             "plain": {
                 "confirmBody": "Jede Nachricht hier wird gelöscht, ebenso die Punkte, zu denen Sie zurückgehen können. Was schon in Ihren Dateien ist, ändert sich nicht, und seine Helfer behalten ihre Arbeit. Das lässt sich nicht rückgängig machen."
             }

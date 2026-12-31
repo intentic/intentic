@@ -52,7 +52,7 @@ it(`locks every door to one chat's seal, keeping a refusal on the row that asked
     expect([back.progress.value, back.failure.value]).toEqual([row, `not a reader`]);
 });
 
-it(`holds Start fresh while Clear history runs, and says why it was refused`, async () => {
+it(`holds Start fresh while Delete messages runs, and says why it was refused`, async () => {
     const pending = Promise.withResolvers<string | undefined>();
     const start = jest.fn(async () => undefined);
     const chat = drawn(() => useMemoryPress(() => new Conversation(`home`), { start, topic: start, clear: () => pending.promise }));

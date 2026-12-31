@@ -10,7 +10,7 @@ import { patchAgent, roster } from "./roster";
 
 // What a person did to a conversation's record this page load, laid over the recorded transcript (fixture/transcripts.ts)
 // the way the daemon's own record changes under the same presses: a line placed in the agent's mouth, a rewind that drops
-// every message after a point, a home conversation's history cleared. Every later read of the record says so.
+// every message after a point, a home conversation's messages deleted. Every later read of the record says so.
 
 type Transcript = SandboxHandlerOutput<`agents`, `transcript`>;
 type TranscriptRow = Transcript[`messages`][number];

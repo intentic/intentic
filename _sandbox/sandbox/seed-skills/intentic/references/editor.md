@@ -67,9 +67,9 @@ page by name.
 - **Memory** (the percentage in the status strip of a long-lived chat, the kind kept for good, as a person's assistant
   is): how close it is to starting over by itself, which it does at 150k tokens, or half that once its cache is cold. A
   press opens **New topic** (the next message opens a fresh session told only of its subagents and the person's standing
-  preferences, every message stays), **Start fresh** (the same with a summary and the latest messages) and **Clear
-  history…** (deletes the messages). There `/clear` is **New topic**, and on a phone, which has no strip, the way to it;
-  in any other chat it opens a new one. The preferences and the summary are written by the model set for hand-off
+  preferences; what is above it stays, faded), **Start fresh** (the same with a summary and the latest messages) and
+  **Delete messages…**. There `/clear` is **New topic**, and on a phone, which has no strip, the way to it; in any other
+  chat it opens a new one. The preferences and the summary are written by the model set for hand-off
   summaries: with none set, a new topic keeps only the subagents.
 - **Code review**: an engine's own reviewer draws its findings as one card (Claude Code's
   `/code-review [low|medium|high|xhigh|max]`, Codex's `/review [branch <name> | commit <sha> | …]`). Each finding opens

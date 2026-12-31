@@ -5,6 +5,7 @@ import type { TranscriptRefresh } from "../../../../models/conversations/session
 import { attachedPathsOf, type ChatShot, shotsByTurn } from "../../transcript/shots/shots";
 import {
     type ChatMessage,
+    type ChatTopics,
     type ChatTurn,
     type ChecklistView,
     checklistViewsOf,
@@ -13,6 +14,7 @@ import {
     forkCutsOf,
     liveBubbleOf,
     repeatedChecklistIds,
+    topicsOf,
     turnsOf,
 } from "../../../../models/conversations/transcript/transcript";
 import { noticeFailure } from "../../../../models/conversations/transcript/sandboxNotice";
@@ -169,6 +171,8 @@ export const usePaneTranscript = (pane: PaneTranscriptHost) => {
         writingIn: (turn: ChatTurn): ReadonlySet<string> | undefined => (turn.id === writingTurn.value?.id ? live.writing.value : undefined),
         // How each surviving checklist snapshot draws: the list once per turn, then only what moved.
         checklistViews: computed<Map<number, ChecklistView>>((previous) => checklistViewsOf(turns.value, repeatedChecklists.value, previous)),
+        // Where its topics begin, and the turns of the ones it has left, which are drawn faded.
+        topics: computed<ChatTopics>((previous) => topicsOf(turns.value, previous)),
         // The date named above the first turn sent on a given day, so each prompt's own stamp shrinks to the clock.
         dayMarks: computed(() => dayMarksOf(turns.value)),
         // What a fork below each turn inherits, built as one index since `turns` rebuilds every streaming paint.

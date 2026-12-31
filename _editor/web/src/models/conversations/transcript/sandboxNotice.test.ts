@@ -74,6 +74,8 @@ const FOLDED: readonly TranscriptRow[] = [
     ...turn([{ kind: `handoff`, mode: `summary`, fellBack: true, reason: `All summary models refused` }]),
     ...turn([{ kind: `fresh_start`, why: `budget`, from: 182_000, model: `claude-haiku-5-5`, summarized: true }]),
     ...turn([{ kind: `fresh_start`, why: `cold`, from: 91_000, summarized: false }]),
+    ...turn([{ kind: `fresh_start`, why: `topic`, summarized: true }]),
+    ...turn([{ kind: `fresh_start`, why: `cleared`, summarized: false }]),
     ...turn([{ kind: `switched`, segment: `provider`, provider: `codex`, model: `gpt-5-codex`, loop: `Codex`, fresh: true }]),
     ...turn([{ kind: `switched`, segment: `account`, provider: `codex`, loop: `Codex`, fresh: true }]),
     ...turn([{ kind: `switched`, segment: `loop`, provider: `kimi`, loop: `OpenCode`, fresh: true }]),

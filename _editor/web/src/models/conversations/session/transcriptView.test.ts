@@ -256,7 +256,7 @@ describe(`the transcript's own lines`, () => {
     });
 });
 
-// A home's Clear history empties the daemon's record under the transcript, which no read would ever redraw as empty.
+// Delete messages empties the daemon's record under the transcript, which no read would ever redraw as empty.
 describe(`clearRecord`, () => {
     it(`empties the rows and the paging, retires the session, and disarms an edit`, async () => {
         const { host, view, row } = viewOf();

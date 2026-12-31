@@ -1,8 +1,8 @@
 <!-- HOW FULL A LONG-LIVED CONVERSATION'S MEMORY IS, said to everyone who talks to it (models/conversations/memory/longLivedMemory.ts): a maker and a
      home-only guest alike, since this chat is theirs to keep cheap, unlike the context ring, which is a developer's
      instrument and which this stands in for here. One quiet item of the status strip (ChatPaneStatus); its press
-     opens what it means, and where they are the reader's to press the ways to empty it: a new topic, a fresh start, or the
-     history cleared. -->
+     opens what it means, and where they are the reader's to press the ways to empty it: a new topic, a fresh start, or its
+     messages deleted. -->
 <script setup lang="ts">
 import { Button, ConfirmDialog, formatTokens, Icon, ProgressRing, ResponsiveOverlay, type Tip } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";

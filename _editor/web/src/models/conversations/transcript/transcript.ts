@@ -1,4 +1,5 @@
 import { agentWordsBody } from "@intentic/sandbox-contract/events/agent-words";
+import { opensTopic, topicStart } from "@intentic/sandbox-contract/events/topic";
 import { settledRequests } from "@intentic/sandbox-contract/policy/request-status";
 import { editorContextPointer, holdsRequest, isAwaitingDecision, type TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
 import type { EditorContext } from "@intentic/sandbox-contract/schemas/agent";
@@ -386,6 +387,12 @@ const NOTHING_FOLDED: readonly ChatMessage[] = [];
 
 const sameRows = (a: readonly ChatMessage[], b: readonly ChatMessage[]): boolean => a.length === b.length && a.every((message, index) => message === b[index]);
 
+// The messages a turn of these rows folds in, for a turn cut out of another.
+const foldedIn = (rows: readonly ChatMessage[]): readonly ChatMessage[] => {
+    const folded = rows.filter((message, index) => index > 0 && message.role === `user`);
+    return folded.length === 0 ? NOTHING_FOLDED : folded;
+};
+
 // How many of `previous`'s turns stand unchanged at the head of `messages`, and the index of the first row after them. A
 // turn stands when its rows are the very same objects in the same places and the row after it still opens a turn (or
 // there is none), since a turn's grouping is its own rows and where the next prompt cuts it off.
@@ -424,6 +431,15 @@ export const turnsOf = (messages: readonly ChatMessage[], previous: readonly Cha
             continue;
         }
         open.messages.push(message);
+        // A new topic opens a turn of its own even where no message of the person's opened it (a subagent's report did):
+        // its rows were joining the last turn of the topic before it.
+        const topicAt = opensTopic(message) ? topicStart(open.messages, open.messages.length - 1) : 0;
+        if (topicAt > 0) {
+            const own = open.messages.splice(topicAt);
+            open.folded = foldedIn(open.messages);
+            turns.push({ id: own[0]!.id, messages: own, folded: foldedIn(own) });
+            continue;
+        }
         // Assigned only when there is a folded message, so a turn with none keeps the shared empty array.
         if (message.role === `user`) {
             open.folded = open.folded === NOTHING_FOLDED ? [message] : [...open.folded, message];
@@ -447,6 +463,39 @@ export const turnsOf = (messages: readonly ChatMessage[], previous: readonly Cha
             return turn.folded !== NOTHING_FOLDED && sameRows(was.folded, turn.folded) ? { ...turn, folded: was.folded } : turn;
         }),
     ];
+};
+
+/** Where a conversation's topics begin, turn by turn, and which turns are of a topic it has left. */
+export interface ChatTopics {
+    // The row that marks a topic, by the turn it opens. None for the first turn here: nothing stands above it to leave.
+    readonly marks: ReadonlyMap<number, ChatMessage>;
+    // The turns above the topic it is on, which its agent is told nothing of.
+    readonly past: ReadonlySet<number>;
+}
+
+const ONE_TOPIC: ChatTopics = { marks: new Map(), past: new Set() };
+
+// `previous` is handed back while it says the same, since this is asked on every frame of a streaming reply.
+export const topicsOf = (turns: readonly ChatTurn[], previous: ChatTopics = ONE_TOPIC): ChatTopics => {
+    const marks = new Map<number, ChatMessage>();
+    let now = 0;
+    turns.forEach((turn, index) => {
+        const mark = index === 0 ? undefined : turn.messages.find(opensTopic);
+        if (mark !== undefined) {
+            marks.set(turn.id, mark);
+            now = index;
+        }
+    });
+    if (marks.size === 0) {
+        return ONE_TOPIC;
+    }
+    const past = new Set(turns.slice(0, now).map((turn) => turn.id));
+    const same =
+        previous.marks.size === marks.size &&
+        previous.past.size === past.size &&
+        [...marks].every(([id, mark]) => previous.marks.get(id) === mark) &&
+        [...past].every((id) => previous.past.has(id));
+    return same ? previous : { marks, past };
 };
 
 // Bubble a live turn is writing into, found by scanning back to the last USER row (or another sandbox's words), not the

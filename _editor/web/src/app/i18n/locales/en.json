@@ -4239,7 +4239,7 @@
                 "asked": "Started fresh, as you asked",
                 "topic": "New topic: started fresh.",
                 "topicKept": "New topic: started fresh, with your standing preferences.",
-                "cleared": "History cleared: started fresh",
+                "cleared": "Messages deleted: started fresh.",
                 "summary": ", from a summary.",
                 "summaryBy": ", from a summary by {model}.",
                 "recent": ", from its recent messages.",
@@ -4836,6 +4836,9 @@
         "chatToolDiff": {
             "truncated": "truncated",
             "unchangedLines": "{count} unchanged line | {count} unchanged lines"
+        },
+        "chatTopicLine": {
+            "pastAbove": "Past above, new below"
         },
         "chatTranscriptSkeleton": {
             "loadingConversation": "Loading conversation…",
@@ -6098,17 +6101,17 @@
             "explain": "When this chat's memory fills up, it carries on in a fresh session that starts from a summary and its latest messages, so every message stays quick and cheap. All your messages stay here.",
             "filled": "Its memory is {percent}% full.",
             "pendingAsked": "Your next message starts a fresh session, as you asked.",
-            "pendingTopic": "Your next message starts a new topic. Everything above stays here.",
-            "pendingCleared": "History cleared. Your next message starts a fresh session.",
+            "pendingTopic": "Your next message starts a new topic. Everything above stays, faded.",
+            "pendingCleared": "Messages deleted. Your next message starts a fresh session.",
             "newTopic": "New topic",
             "startFresh": "Start fresh",
-            "clear": "Clear history…",
+            "clear": "Delete messages…",
             "waitForReply": "Wait for the reply to finish first.",
             "busy": "It's working right now: wait for it to finish, or stop it first.",
             "failed": "Couldn't reach the sandbox. Try again.",
-            "confirmHeader": "Clear this chat's history?",
+            "confirmHeader": "Delete this chat's messages?",
             "confirmBody": "Every message here is deleted, and so are the points to go back to. Nothing it landed or committed is touched, and its subagents are kept. This can't be undone.",
-            "confirmLabel": "Clear history",
+            "confirmLabel": "Delete messages",
             "plain": {
                 "confirmBody": "Every message here is deleted, and so are the points to go back to. Nothing already in your files changes, and its helpers keep their work. This can't be undone."
             }

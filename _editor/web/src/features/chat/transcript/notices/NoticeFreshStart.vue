@@ -20,7 +20,7 @@ const t = useT();
 const { audience, maker } = useAudience();
 const { conversation } = usePaneView();
 const line = computed(() => noticeLine(message, audience.value) ?? message.text);
-// A history cleared by hand is the one fresh start that left nothing above it.
+// Messages deleted by hand are the one fresh start that left nothing above it.
 const cleared = computed(() => {
     const notice = sandboxNoticeOf(message);
     return notice?.code === `freshStart` && notice.params.why === `cleared`;

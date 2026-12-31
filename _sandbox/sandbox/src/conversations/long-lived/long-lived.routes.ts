@@ -11,7 +11,7 @@ import { isLongLived } from "./long-lived.js";
 //                  keeps every row.
 //   New topic      the same with nothing of what was said but the person's standing preferences. The chat keeps every
 //                  row, and no later session is told of the ones above the topic (sessions/topic.ts).
-//   Clear history  every row goes, and the saved points to go back to with them; its next message opens a fresh
+//   Delete messages  every row goes, and the saved points to go back to with them; its next message opens a fresh
 //                  session that knows only the work it has in hand. Nothing it landed or committed moves, and neither
 //                  do its subagents.
 // All under the rewind lease, which a live turn or a rewind holds: a record cannot be cut under a turn writing to it. Who

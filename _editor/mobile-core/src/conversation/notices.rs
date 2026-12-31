@@ -246,13 +246,16 @@ pub fn said(builder: &mut Builder, row: &TranscriptRow, plain: bool) -> bool {
             },
             &[],
         ),
+        // Deleted messages leave neither to open on either.
+        "freshStart" if text(params, "why") == Some("cleared") => {
+            builder.say(&w::CHAT_SANDBOX_NOTICE_FRESH_START_CLEARED, &[])
+        }
         // Neither a token count nor a model's name, which say nothing to who reads plain words.
         "freshStart" if plain => {
             let why = match text(params, "why").unwrap_or("") {
                 "budget" => &w::CHAT_SANDBOX_NOTICE_FRESH_START_PLAIN_BUDGET,
                 "cold" => &w::CHAT_SANDBOX_NOTICE_FRESH_START_PLAIN_COLD,
                 "asked" => &w::CHAT_SANDBOX_NOTICE_FRESH_START_ASKED,
-                "cleared" => &w::CHAT_SANDBOX_NOTICE_FRESH_START_CLEARED,
                 _ => return false,
             };
             builder.say(why, &[]);
@@ -279,7 +282,6 @@ pub fn said(builder: &mut Builder, row: &TranscriptRow, plain: bool) -> bool {
                     &[("from", Arg::S(from))],
                 ),
                 ("asked", _) => builder.say(&w::CHAT_SANDBOX_NOTICE_FRESH_START_ASKED, &[]),
-                ("cleared", _) => builder.say(&w::CHAT_SANDBOX_NOTICE_FRESH_START_CLEARED, &[]),
                 _ => return false,
             }
             match (flag(params, "summarized"), text(params, "model")) {

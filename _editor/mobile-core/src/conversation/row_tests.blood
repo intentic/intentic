@@ -404,7 +404,7 @@ test "says a hands-off sandbox's notices in plain words" {
                 ("synced", "{\"commits\":0,\"blocked\":\"app\"}", "Couldn't update the draft in app; accepting it may need a fix."),
                 // Neither a token count nor a model's name.
                 ("freshStart", "{\"why\":\"budget\",\"from\":\"190k\",\"summarized\":true,\"model\":\"Haiku\"}", "Memory full, so it started fresh, from a summary."),
-                ("freshStart", "{\"why\":\"cleared\"}", "History cleared: started fresh, from its latest messages."),
+                ("freshStart", "{\"why\":\"cleared\"}", "Messages deleted: started fresh."),
                 // The same for everyone.
                 ("stopped", "{}", "Stopped."),
             ] {

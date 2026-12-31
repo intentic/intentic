@@ -15,6 +15,7 @@ import ChatJobRow from "../../transcript/ChatJobRow.vue";
 import { jobOfRow, newsOnRow } from "../../transcript/jobPhase";
 import ChatStepGroup from "../../transcript/steps/ChatStepGroup.vue";
 import { useStepGroups } from "../../transcript/steps/useStepGroups";
+import ChatTopicLine from "../../transcript/ChatTopicLine.vue";
 import ChatTranscriptSkeleton from "../../transcript/ChatTranscriptSkeleton.vue";
 import { QUIET_TRANSCRIPT_WAIT } from "../../../../models/conversations/transcript/transcriptWait";
 import ChatTurnStatus from "../../transcript/ChatTurnStatus.vue";
@@ -101,6 +102,7 @@ const {
     markdownOf,
     writingIn,
     checklistViews,
+    topics,
     dayMarks,
     forkCuts,
     cutsAbove,
@@ -175,9 +177,12 @@ const promptOnDay = (index: number): boolean =>
     index === 0 && showsPrompt.value && !(opening.value !== undefined && opening.value.role === `user` && errandOf(opening.value) === undefined);
 const doomed = computed(() => conversation.value.transcript.doomed.value);
 const backgroundJobs = computed(() => agentById(conversation.value.conversationId)?.jobs);
+// The rows that mark a new topic, each drawn as a line over the turn it opens (ChatTopicLine).
+const topicMarks = computed(() => new Set([...topics.value.marks.values()].map((mark) => mark.id)));
 // A row not drawn where it stands: folded into the incident drawn after it, onto its turn's receipt or a fleet's card, a
-// checklist repeating the one above, or a hold whose message has its own line at the foot (ChatFoot).
+// checklist repeating the one above, a topic's mark, or a hold whose message has its own line at the foot (ChatFoot).
 const unseen = (message: ChatMessage): boolean =>
+    topicMarks.value.has(message.id) ||
     incidents.value.folded.has(message.id) ||
     notices.value.folded.has(message.id) ||
     isQueuedHold(message) ||
@@ -269,6 +274,14 @@ const imprint = computed(() => (quiet ? undefined : `chat.transcript:${conversat
             <!-- One section per turn, so each prompt's sticky range ends where its own answer does. -->
             <!-- `index` is for the day marker below, the one row that cares about its column position, not its turn. -->
             <template v-for="(turn, index) in shownTurns" :key="turn.id">
+                <!-- Over the first message of a new topic, and of nothing else: what is above it fades (`chat-past`). -->
+                <ChatTopicLine
+                    v-if="topics.marks.has(turn.id)"
+                    :class="{ 'chat-past': topics.past.has(turn.id) }"
+                    :conversation-id="conversation.conversationId"
+                    :mark="topics.marks.get(turn.id)!"
+                    :past="topics.past.has(turn.id)"
+                />
                 <!-- The day this stretch was sent, drawn only where the date changes (dayMarks), between sections rather than inside one (a boundary, not part of a turn). -->
                 <!-- The first is not drawn when it is today, or when the bar says it (`dayOf`). The Context glyph stands here only
                      for a first message with no bubble of its own, and only at the real top (`showsPrompt`), since mid-history it
@@ -276,14 +289,14 @@ const imprint = computed(() => (quiet ? undefined : `chat.transcript:${conversat
                 <div
                     v-if="dayOf(turn) || promptOnDay(index)"
                     class="flex items-center justify-center gap-1.5 pb-0.5 text-2xs text-subtle"
-                    :class="index === 0 ? '' : 'pt-3'"
+                    :class="{ 'pt-3': index > 0, 'chat-past': topics.past.has(turn.id) }"
                 >
                     <span v-if="dayOf(turn)">{{ dayOf(turn) }}</span>
                     <ChatSystemPrompt v-if="promptOnDay(index)" :conversation-id="conversation.conversationId" :notes="opening?.notes" />
                 </div>
                 <!-- `chat-pin-host` carries `--chat-pin`: this turn's prompt writes its pinned height there, and anything sticky inside the turn reads it. -->
                 <!-- `chat-turn` scopes the fork marks' hover (chat.css): each lights for the rows above it, not for the whole turn. -->
-                <section class="chat-pin-host chat-stack chat-turn relative flex flex-col">
+                <section class="chat-pin-host chat-stack chat-turn relative flex flex-col" :class="{ 'chat-past': topics.past.has(turn.id) }">
                     <!-- v-memo keys rendered inputs so streaming updates only the active row. -->
                     <!-- `doomed` is part of the memo key because struck rows render differently. -->
                     <!-- The checklist view is a fresh object per rebuild, so only the few rows that carry a
@@ -305,6 +318,7 @@ const imprint = computed(() => (quiet ? undefined : `chat.transcript:${conversat
                             notices.tiers.get(message.id),
                             notices.groups.get(message.id),
                             notices.folded.has(message.id),
+                            topicMarks.has(message.id),
                             checklistViews.get(message.id),
                             opening?.id === message.id,
                             stepGroups.heads.get(message.id),

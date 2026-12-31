@@ -17,6 +17,7 @@ import {
     liveBubbleOf,
     recordedRows,
     repeatedChecklistIds,
+    topicsOf,
     turnsOf,
 } from "../../../../models/conversations/transcript/transcript";
 
@@ -219,10 +220,15 @@ describe(`turnsOf across frames`, () => {
             if (pick < 0.25) {
                 return { id, role: `user`, text: `prompt ${id}` };
             }
+            // Runs of a few rows each, so a new topic's mark finds what opened it, in the same turn or not.
+            const run = `r${Math.floor(id / 4)}`;
             if (pick < 0.3) {
-                return { id, role: `user`, text: `continue` };
+                return { id, role: `user`, text: `continue`, run };
             }
-            return pick < 0.4 ? { id, role: `notice`, text: `note ${id}` } : { id, role: `assistant`, text: `answer ${id}` };
+            if (pick < 0.35) {
+                return { id, role: `notice`, text: `new topic`, run, noticeCode: { code: `freshStart`, params: { why: `topic`, summarized: false } } };
+            }
+            return pick < 0.45 ? { id, role: `notice`, text: `note ${id}`, run } : { id, role: `assistant`, text: `answer ${id}`, run };
         };
         let rows: ChatMessage[] = [];
         let turns = turnsOf(rows);
@@ -248,6 +254,53 @@ describe(`turnsOf across frames`, () => {
             expect(shape(reused)).toEqual(shape(fresh));
             turns = reused;
         }
+    });
+});
+
+describe(`a new topic`, () => {
+    const said = (id: number, run: string): ChatMessage => ({ id, role: `user`, text: `prompt ${id}`, run });
+    const answered = (id: number, run: string): ChatMessage => ({ id, role: `assistant`, text: `answer ${id}`, run });
+    const mark = (id: number, run: string, why: `topic` | `budget` = `topic`): ChatMessage => ({
+        id,
+        role: `notice`,
+        text: `started fresh`,
+        run,
+        noticeCode: { code: `freshStart`, params: { why, summarized: false } },
+    });
+
+    it(`leaves every turn above the message that opened it in the past, and none from there on`, () => {
+        const opened = mark(4, `r2`);
+        const turns = turnsOf([said(1, `r1`), answered(2, `r1`), said(3, `r2`), opened, answered(5, `r2`), said(6, `r3`), mark(7, `r3`, `budget`)]);
+        const topics = topicsOf(turns);
+        expect([...topics.past]).toEqual([1]);
+        expect([...topics.marks]).toEqual([[3, opened]]);
+    });
+
+    it(`puts the topic before it in the past too, and keeps its line`, () => {
+        const turns = turnsOf([said(1, `r1`), said(2, `r2`), mark(3, `r2`), said(4, `r3`), mark(5, `r3`)]);
+        const topics = topicsOf(turns);
+        expect([...topics.past]).toEqual([1, 2]);
+        expect([...topics.marks.keys()]).toEqual([2, 4]);
+    });
+
+    it(`begins at a subagent's report where that opened it, out of the turn it was joining`, () => {
+        const report: ChatMessage = { id: 3, role: `notice`, text: `the report`, run: `r2` };
+        const before = turnsOf([said(1, `r1`), answered(2, `r1`), report]);
+        expect(before.map((turn) => turn.id)).toEqual([1]);
+        const turns = turnsOf([said(1, `r1`), answered(2, `r1`), report, mark(4, `r2`), answered(5, `r2`)], before);
+        expect(turns.map((turn) => turn.messages.map((message) => message.id))).toEqual([
+            [1, 2],
+            [3, 4, 5],
+        ]);
+        expect([...topicsOf(turns).past]).toEqual([1]);
+    });
+
+    it(`has no past where nothing stands above it, and hands back the same answer while a reply streams`, () => {
+        expect(topicsOf(turnsOf([said(1, `r1`), mark(2, `r1`)])).marks.size).toBe(0);
+        const rows = [said(1, `r1`), said(2, `r2`), mark(3, `r2`), answered(4, `r2`)];
+        const first = turnsOf(rows);
+        const topics = topicsOf(first);
+        expect(topicsOf(turnsOf([...rows.slice(0, 3), { ...rows[3]!, text: `more` }], first), topics)).toBe(topics);
     });
 });
 

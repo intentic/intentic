@@ -218,7 +218,7 @@ export const handedOffLine = (event: HandedOff): string => {
 // prompt cache already cold, its next turn opens a fresh session: a summary where a model is set for hand-off summaries,
 // the newest part of the conversation word for word, its subagents and what they hold, and a home's policy again. Its
 // person may also start one fresh by hand, start a new topic (nothing of the old one but the person's standing
-// preferences and the subagents), or clear its history. The chat itself keeps every row unless it is cleared; only what
+// preferences and the subagents), or delete its messages. The chat itself keeps every row unless they are deleted; only what
 // the model re-reads starts over. Any other conversation starts fresh only where a message asks it to (`startFresh`), and is told
 // the same way: why `asked`.
 export const FRESH_START_WHYS = ["budget", "cold", "asked", "topic", "cleared"] as const;
@@ -227,7 +227,7 @@ export type FreshStartWhy = z.infer<typeof FreshStartWhySchema>;
 
 export const FreshStartSchema = z.object({
     why: FreshStartWhySchema.describe(
-        "Why the conversation went on in a fresh session: it outgrew the budget (`budget`), it had grown past half of it while its prompt cache was already cold (`cold`), its person asked (`asked`), its person moved on to a new topic (`topic`), or its person cleared its history (`cleared`).",
+        "Why the conversation went on in a fresh session: it outgrew the budget (`budget`), it had grown past half of it while its prompt cache was already cold (`cold`), its person asked (`asked`), its person moved on to a new topic (`topic`), or its person deleted its messages (`cleared`).",
     ),
     from: z.number().optional().describe("The context the old session had grown to, in tokens. Absent where nothing measured it."),
     model: z.string().optional().describe("The model that wrote the summary the fresh session opened with."),
@@ -255,15 +255,16 @@ export const freshStartLine = (event: FreshStart): string => {
     if (event.why === "topic") {
         return `New topic: started fresh${event.summarized ? ", with your standing preferences" : ""}.`;
     }
+    if (event.why === "cleared") {
+        return "Messages deleted: started fresh.";
+    }
     const from = event.from === undefined ? "" : ` at ~${tokensLabel(event.from)} tokens`;
     const why =
         event.why === "budget"
             ? `Memory full${from}: fresh session`
             : event.why === "cold"
               ? `Idle too long to re-read${from}: fresh session`
-              : event.why === "asked"
-                ? "Started fresh, as you asked"
-                : "History cleared: started fresh";
+              : "Started fresh, as you asked";
     const carried = event.summarized
         ? `, from a summary${event.model === undefined ? "" : ` by ${event.model}`}.`
         : ", from its recent messages.";

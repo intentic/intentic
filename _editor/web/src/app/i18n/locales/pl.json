@@ -4239,7 +4239,7 @@
                 "asked": "Zaczęto od nowa, zgodnie z Twoją prośbą",
                 "topic": "Nowy temat: zaczęto od nowa.",
                 "topicKept": "Nowy temat: zaczęto od nowa, z Twoimi stałymi preferencjami.",
-                "cleared": "Historia wyczyszczona: zaczęto od nowa",
+                "cleared": "Wiadomości usunięte: zaczęto od nowa.",
                 "summary": ", od streszczenia.",
                 "summaryBy": ", od streszczenia napisanego przez {model}.",
                 "recent": ", od najnowszych wiadomości.",
@@ -4836,6 +4836,9 @@
         "chatToolDiff": {
             "truncated": "ucięte",
             "unchangedLines": "{count} niezmieniony wiersz | {count} niezmienione wiersze | {count} niezmienionych wierszy"
+        },
+        "chatTopicLine": {
+            "pastAbove": "Powyżej przeszłe, poniżej nowe"
         },
         "chatTranscriptSkeleton": {
             "loadingConversation": "Wczytywanie rozmowy…",
@@ -6098,17 +6101,17 @@
             "explain": "Gdy pamięć tego czatu się zapełni, kontynuuje on w nowej sesji, która zaczyna od streszczenia i najnowszych wiadomości, więc każda wiadomość pozostaje szybka i tania. Wszystkie Twoje wiadomości zostają tutaj.",
             "filled": "Jego pamięć jest zapełniona w {percent}%.",
             "pendingAsked": "Twoja następna wiadomość rozpocznie nową sesję, zgodnie z Twoją prośbą.",
-            "pendingTopic": "Twoja następna wiadomość rozpocznie nowy temat. Wszystko powyżej zostaje tutaj.",
-            "pendingCleared": "Historia wyczyszczona. Twoja następna wiadomość rozpocznie nową sesję.",
+            "pendingTopic": "Twoja następna wiadomość rozpocznie nowy temat. Wszystko powyżej zostaje, wyblakłe.",
+            "pendingCleared": "Wiadomości usunięte. Twoja następna wiadomość rozpocznie nową sesję.",
             "newTopic": "Nowy temat",
             "startFresh": "Zacznij od nowa",
-            "clear": "Wyczyść historię…",
+            "clear": "Usuń wiadomości…",
             "waitForReply": "Najpierw poczekaj, aż odpowiedź się skończy.",
             "busy": "Właśnie pracuje: poczekaj, aż skończy, albo najpierw go zatrzymaj.",
             "failed": "Nie udało się połączyć z sandboxem. Spróbuj ponownie.",
-            "confirmHeader": "Wyczyścić historię tego czatu?",
+            "confirmHeader": "Usunąć wiadomości z tego czatu?",
             "confirmBody": "Każda wiadomość tutaj zostanie usunięta, razem z punktami, do których można wrócić. Nic, co już scalił lub zacommitował, się nie zmieni, a jego subagenci zostają. Tego nie da się cofnąć.",
-            "confirmLabel": "Wyczyść historię",
+            "confirmLabel": "Usuń wiadomości",
             "plain": {
                 "confirmBody": "Każda wiadomość tutaj zostanie usunięta, razem z punktami, do których można wrócić. Nic, co już jest w Twoich plikach, się nie zmieni, a jego pomocnicy zachowują swoją pracę. Tego nie da się cofnąć."
             }

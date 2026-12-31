@@ -700,7 +700,7 @@ fn says_a_hands_off_sandboxs_notices_in_plain_words() {
         (
             "freshStart",
             json!({"why": "cleared"}),
-            "History cleared: started fresh, from its latest messages.",
+            "Messages deleted: started fresh.",
         ),
         // The same for everyone.
         ("stopped", json!({}), "Stopped."),

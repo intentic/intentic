@@ -2029,11 +2029,11 @@ pub const CHAT_SANDBOX_NOTICE_FRESH_START_TOPIC_KEPT: Word = Word {
 
 /// `chat.sandboxNotice.freshStart.cleared`
 pub const CHAT_SANDBOX_NOTICE_FRESH_START_CLEARED: Word = Word {
-    en: "History cleared: started fresh"
-    de: "Verlauf gelöscht: neu begonnen"
-    es: "Historial borrado: empezó de nuevo"
-    fr: "Historique effacé : reparti de zéro"
-    pl: "Historia wyczyszczona: zaczęto od nowa"
+    en: "Messages deleted: started fresh."
+    de: "Nachrichten gelöscht: neu begonnen."
+    es: "Mensajes borrados: empezó de nuevo."
+    fr: "Messages supprimés : reparti de zéro."
+    pl: "Wiadomości usunięte: zaczęto od nowa."
 }
 
 /// `chat.sandboxNotice.freshStart.summary`

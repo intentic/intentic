@@ -4239,7 +4239,7 @@
                 "asked": "Empezó de nuevo, como pediste",
                 "topic": "Tema nuevo: empezó de nuevo.",
                 "topicKept": "Tema nuevo: empezó de nuevo, con tus preferencias generales.",
-                "cleared": "Historial borrado: empezó de nuevo",
+                "cleared": "Mensajes borrados: empezó de nuevo.",
                 "summary": ", desde un resumen.",
                 "summaryBy": ", desde un resumen de {model}.",
                 "recent": ", desde sus mensajes recientes.",
@@ -4836,6 +4836,9 @@
         "chatToolDiff": {
             "truncated": "truncado",
             "unchangedLines": "{count} línea sin cambios | {count} líneas sin cambios"
+        },
+        "chatTopicLine": {
+            "pastAbove": "Arriba lo pasado, abajo lo nuevo"
         },
         "chatTranscriptSkeleton": {
             "loadingConversation": "Cargando la conversación…",
@@ -6098,17 +6101,17 @@
             "explain": "Cuando la memoria de este chat se llena, sigue en una sesión nueva que parte de un resumen y sus últimos mensajes, para que cada mensaje siga siendo rápido y barato. Todos tus mensajes se quedan aquí.",
             "filled": "Su memoria está llena al {percent} %.",
             "pendingAsked": "Tu próximo mensaje empieza una sesión nueva, como pediste.",
-            "pendingTopic": "Tu próximo mensaje empieza un tema nuevo. Todo lo anterior se queda aquí.",
-            "pendingCleared": "Historial borrado. Tu próximo mensaje empieza una sesión nueva.",
+            "pendingTopic": "Tu próximo mensaje empieza un tema nuevo. Todo lo anterior se queda, atenuado.",
+            "pendingCleared": "Mensajes borrados. Tu próximo mensaje empieza una sesión nueva.",
             "newTopic": "Tema nuevo",
             "startFresh": "Empezar de nuevo",
-            "clear": "Borrar historial…",
+            "clear": "Borrar mensajes…",
             "waitForReply": "Espera primero a que termine la respuesta.",
             "busy": "Está trabajando ahora: espera a que termine o detenlo primero.",
             "failed": "No se pudo contactar con el sandbox. Vuelve a intentarlo.",
-            "confirmHeader": "¿Borrar el historial de este chat?",
+            "confirmHeader": "¿Borrar los mensajes de este chat?",
             "confirmBody": "Se borran todos los mensajes de aquí y los puntos a los que volver. No se toca nada de lo que ya integró o confirmó con commit, y sus subagentes se conservan. No se puede deshacer.",
-            "confirmLabel": "Borrar historial",
+            "confirmLabel": "Borrar mensajes",
             "plain": {
                 "confirmBody": "Se borran todos los mensajes de aquí y los puntos a los que volver. Nada de lo que ya está en tus archivos cambia, y sus ayudantes conservan su trabajo. No se puede deshacer."
             }
