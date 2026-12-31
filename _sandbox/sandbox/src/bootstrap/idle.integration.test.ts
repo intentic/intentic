@@ -28,6 +28,10 @@ const REPO = join(SRC, "../../..");
 const CHECK = "product-polling";
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
+// The daemon's clock starts at midday, whatever the hour the suite runs at. What is due once a day at a set hour (the
+// findings' night, 02:00: extensions/problems/findings-night.ts) is the owner's schedule and not a poll, and a run
+// started within a few hours before it met it in a measured stretch (failed daemon-3 at 23:55, 2026-12-30).
+const STARTS_AT = new Date().setHours(12, 0, 0, 0);
 
 /* THE KEPT TIMERS. */
 
@@ -422,7 +426,7 @@ jest.doMock("../netdisk/mountinfo.js", () => ({ ...mountinfo, readMountinfo: asy
 // own install prefixes (a real walk of tens of thousands of files, still running when the hour it began in is over) and
 // read its birth as the clock less its uptime, a fake clock against a real /proc/uptime.
 const drift = await import("../environment/drift.js");
-const BORN_AT = Date.now() - 6 * HOUR_MS;
+const BORN_AT = STARTS_AT - 6 * HOUR_MS;
 jest.doMock("../environment/drift.js", () => ({
     ...drift,
     containerBornAtMs: async () => BORN_AT,
@@ -494,7 +498,7 @@ stubGlobal("fetch", async (input: string | URL | Request): Promise<never> => {
 /* EVERY TIMER, ATTRIBUTED. */
 
 // Bun's fake timers freeze every clock; setImmediate and Atomics.waitAsync alone stay real (realYield, realSleep).
-jest.useFakeTimers();
+jest.useFakeTimers({ now: STARTS_AT });
 const fakeSetTimeout = globalThis.setTimeout;
 const fakeSetInterval = globalThis.setInterval;
 
