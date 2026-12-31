@@ -1,4 +1,4 @@
-import type { VisitorChat, VisitorSummary } from "../wire";
+import type { VisitorChat, VisitorMessage, VisitorSummary } from "../wire";
 
 /* WHO HAS A VISITOR'S CHAT, as the conversation says it over its composer, and the one press that changes it. */
 
@@ -33,12 +33,7 @@ export const countdown = (at: number, now: number): string => {
     return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, `0`)}`;
 };
 
-export interface DrawnMessage {
-    readonly seq: number;
-    readonly at: number;
-    readonly text: string;
-    readonly from: VisitorChat[`messages`][number][`from`];
-    readonly by: string | undefined;
+export interface DrawnMessage extends VisitorMessage {
     /** It opens a run by the same writer, which names who. */
     readonly opens: boolean;
     /** The first of its day, which a heading over it names. */
@@ -49,8 +44,12 @@ const dayOf = (at: number): string => new Date(at).toDateString();
 
 /** The conversation as it is drawn: whose run each message is in, and where a day turns. */
 export const drawn = (messages: VisitorChat[`messages`]): DrawnMessage[] =>
-    messages.map(({ seq, at, text, from, by }, index) => {
+    messages.map((message, index) => {
         const before = messages[index - 1];
-        const day = before === undefined || dayOf(before.at) !== dayOf(at);
-        return { seq, at, text, from, by, day, opens: day || before?.from !== from || before?.by !== by };
+        const day = before === undefined || dayOf(before.at) !== dayOf(message.at);
+        return { ...message, day, opens: day || before?.from !== message.from || before?.by !== message.by };
     });
+
+/** A message as one line: how it began, or what it carries. */
+export const lineOf = ({ text, files }: Pick<VisitorMessage, `text` | `files`>): string =>
+    text.replaceAll(/[*_`#>]+/gu, ``).replaceAll(/\s+/gu, ` `).trim() || (files ?? []).map((file) => file.name).join(`, `);

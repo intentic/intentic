@@ -16,6 +16,15 @@
         "pasteIntoSiteBefore": "Paste this into your site, before"
     },
     "visitors": {
+        "act": {
+            "what": "What to do with it",
+            "react": "React with {emoji}",
+            "more": "More reactions",
+            "reply": "Reply",
+            "copy": "Copy",
+            "edit": "Edit",
+            "drop": "Cancel"
+        },
         "agent": "Agent",
         "agentFailed": "The agent couldn't answer",
         "agentSaid": "Agent: {text}",
@@ -24,7 +33,17 @@
         "deleteAsk": "Delete the chat with {name}?",
         "deleteWhat": "Its messages go for the visitor too. This can't be undone.",
         "deleted": "This chat was deleted.",
+        "edited": "edited",
         "failed": "That didn't go through. Try again.",
+        "files": {
+            "attach": "Attach files",
+            "drop": "Drop files here",
+            "gone": "No longer kept",
+            "large": "Over 50 MB",
+            "many": "{most} files go with one message.",
+            "remove": "Remove {name}",
+            "save": "Save {name}"
+        },
         "label": "Visitors",
         "openAgent": "Open the agent's chat",
         "press": {
@@ -34,6 +53,7 @@
             "letAgent": "Let the agent answer"
         },
         "send": "Send",
+        "sentFiles": "Sent a file | Sent {count} files",
         "standing": {
             "writing": "The agent is answering…",
             "failed": "The agent couldn't answer.",
@@ -44,6 +64,7 @@
         "team": "Your team",
         "unnamed": "Visitor {mark}",
         "writeTo": "Write to {name}",
+        "writes": "{name} is writing",
         "youSaid": "You: {text}"
     }
 }

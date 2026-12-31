@@ -1,104 +1,17 @@
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { type FakeExtension, fakeExtensionApi } from "@intentic/extension-api/testing";
+import type { FakeExtension } from "@intentic/extension-api/testing";
 import { InputParametersSchema } from "@intentic/sandbox-contract/protocol/doors/input-parameters";
 import { SETTLES, waitFor } from "@intentic/testing/bun";
 import { z } from "zod";
-import { manifest } from "../manifest.js";
-import { VisitorChatSchema, VISITORS_DIR, VisitorsSchema } from "../wire.js";
+import { VISITORS_DIR, VisitorsSchema } from "../wire.js";
 import { INSTALLS_FILE } from "./installs.js";
 import { OUTBOX_FILE, workspaceOutbox } from "./outbox.js";
-import * as server from "./server.js";
-
-// The backend as the host activates it, on the SDK's fake daemon (@intentic/extension-api/testing), which refuses any
-// daemon route the manifest does not declare, as the daemon would: GET /automations by declaration, and the `webchat`
-// listener's own routes (dispatch, identity) because the extension owns that listener. Each public route is reached as
-// the daemon's door hands it over, with what the door checked.
-
-// One dispatch the backend sent: where, and the listener message, read as JSON.
-const DispatchedSchema = z.record(z.string(), z.unknown());
-interface Dispatched {
-    readonly url: string;
-    readonly body: z.infer<typeof DispatchedSchema>;
-}
+import { type Dispatched, ID, KEY, page, press, send, start, stopAll } from "./server.testing.js";
 
 const InstallsSchema = z.object({ origins: z.array(z.object({ origin: z.string(), allowed: z.boolean() }).loose()) });
 
-// A chat as the daemon lists it (the contract's typed client parses the answer, so it must be one).
-const CHAT = { id: `chat`, prompt: `Answer the visitor.`, enabled: true, trigger: { kind: `listener`, provider: `webchat`, allowedOrigins: [`https://shop.example`] }, runs: [] };
-
-interface Setup {
-    // Read on every ask, so a test may change the chat's settings between two of them.
-    webchat?: Record<string, unknown>;
-    // Whether the sandbox takes a message a person answers.
-    heard?: boolean;
-    // What the dispatch answer waits for before its frames, standing for an agent at work.
-    working?: Promise<void>;
-    readonly workspaceRoot?: string;
-    // The ndjson frames the daemon's streamed dispatch answers with.
-    readonly frames?: readonly Record<string, unknown>[];
-    // The same for each message in turn, where they differ.
-    readonly byMessage?: readonly { readonly frames: readonly Record<string, unknown>[]; readonly working?: Promise<void> }[];
-    readonly identity?: Response;
-    // The dispatch answer's bytes per chunk; whole when unset.
-    readonly chunkSize?: number;
-}
-
-let extension: FakeExtension | undefined;
-afterEach(async () => {
-    await extension?.deactivate();
-    await extension?.dispose();
-    extension = undefined;
-});
-
-const start = async (setup: Setup = {}) => {
-    const dispatched: Dispatched[] = [];
-    const plain = setup.frames ?? [{ automationId: `chat`, delta: `Hello` }, { automationId: `chat`, delta: ` there` }, { automationId: `chat`, end: true }];
-    extension = await fakeExtensionApi({
-        manifest,
-        ...(setup.workspaceRoot === undefined ? {} : { workspaceRoot: setup.workspaceRoot }),
-        daemon: async (request) => {
-            const url = new URL(request.url);
-            if (request.method === `GET` && url.pathname === `/automations`) {
-                return Response.json({ automations: [{ ...CHAT, webchat: setup.webchat }] });
-            }
-            if (request.method === `POST` && url.pathname === `/listeners/webchat/dispatch`) {
-                dispatched.push({ url: `${url.pathname}${url.search}`, body: DispatchedSchema.parse(await request.json()) });
-                if (url.searchParams.get(`answer`) === `person`) {
-                    return Response.json({ heard: setup.heard ?? true });
-                }
-                const { frames, working } = setup.byMessage?.[dispatched.length - 1] ?? { frames: plain, working: setup.working };
-                const bytes = new TextEncoder().encode(frames.map((frame) => `${JSON.stringify(frame)}\n`).join(``));
-                const size = setup.chunkSize ?? bytes.length;
-                let at = 0;
-                const body = new ReadableStream<Uint8Array>({
-                    async pull(controller) {
-                        await working;
-                        if (at >= bytes.length) {
-                            controller.close();
-                            return;
-                        }
-                        controller.enqueue(bytes.slice(at, (at += size)));
-                    },
-                });
-                return new Response(body, { headers: { "content-type": `application/x-ndjson` } });
-            }
-            if (request.method === `POST` && url.pathname === `/listeners/webchat/stop`) {
-                dispatched.push({ url: url.pathname, body: DispatchedSchema.parse(await request.json()) });
-                return Response.json({ stopped: true });
-            }
-            if (request.method === `POST` && url.pathname === `/listeners/webchat/identity`) {
-                return setup.identity ?? Response.json({ error: `unauthorized` }, { status: 401 });
-            }
-            return undefined;
-        },
-    });
-    await extension.activate(server);
-    return { extension, dispatched };
-};
-
-const send = (ext: FakeExtension, body: Record<string, unknown>, route = `message`, verified = {}) =>
-    ext.publicRoute(`chat/${route}`, { method: `POST`, headers: { "content-type": `application/json` }, body: JSON.stringify(body) }, { origin: `https://shop.example`, ...verified });
+afterEach(stopAll);
 
 test(`a visitor's message wakes the chat's own automation through the listener and its answer streams back as SSE`, async () => {
     const { extension: ext, dispatched } = await start();
@@ -131,14 +44,10 @@ test(`a visitor came in as this browser's thread on its network, a signed-in one
     await (await send(anonymous.extension, { conversationId: `c1`, content: `hi`, displayName: `Ann` }, `message`, { network: `ab12cd` })).text();
     // The name they typed is nobody.
     expect(who(anonymous.dispatched[0]?.body)).toEqual([`webchat.visitor=c1`, `web.network=ab12cd`]);
-    await anonymous.extension.dispose();
-    extension = undefined;
     const google = { access: `google`, googleClientId: `site-client` };
     const signed = await start({ webchat: google, identity: Response.json({ email: `ann@shop.example`, name: `Ann`, member: false }) });
     await (await send(signed.extension, { conversationId: `c2`, content: `hi`, idToken: `t` })).text();
     expect(who(signed.dispatched[0]?.body)).toEqual([`mail.address=ann@shop.example`, `mail.domain=shop.example`, `webchat.visitor=c2`]);
-    await signed.extension.dispose();
-    extension = undefined;
     const member = await start({ webchat: google, identity: Response.json({ email: `ann@shop.example`, name: `Ann`, member: true }) });
     await (await send(member.extension, { conversationId: `c3`, content: `hi`, idToken: `t` })).text();
     expect(who(member.dispatched[0]?.body)).toEqual([`mail.address=ann@shop.example trusted`, `mail.domain=shop.example`, `webchat.visitor=c3 trusted`]);
@@ -149,8 +58,6 @@ test(`a wake held for a person tells the visitor so, and a stream that ends with
     expect(await (await send(held.extension, { conversationId: `c1`, content: `hi` })).text()).toBe(
         `event: seq\ndata: 1\n\nevent: pending\ndata: Thanks, your request was received and a human will review it shortly.\n\nevent: done\ndata: \n\n`,
     );
-    await held.extension.dispose();
-    extension = undefined;
     const silent = await start({ frames: [{ automationId: `chat`, end: true }] });
     expect(await (await send(silent.extension, { conversationId: `c1`, content: `hi` })).text()).toBe(
         `event: seq\ndata: 1\n\nevent: error\ndata: Sorry: I couldn't answer that just now. Please try again in a moment.\n\nevent: done\ndata: \n\n`,
@@ -169,9 +76,7 @@ test(`a thread's first message clears the proof of work signed to it once; later
 
 test(`a chat that asks for Google sign-in refuses a visitor without one, and tells the agent who a signed-in one is`, async () => {
     const gated = await start({ webchat: { access: `google`, googleClientId: `site-client` } });
-    expect(await (await send(gated.extension, { conversationId: `c1`, content: `hi` })).json()).toEqual({ error: `sign in to continue` });
-    await gated.extension.dispose();
-    extension = undefined;
+    expect(await (await send(gated.extension, { conversationId: `c1`, content: `hi` })).json()).toEqual({ error: `sign in to continue`, code: `signin` });
 
     const { extension: ext, dispatched } = await start({
         webchat: { access: `google`, googleClientId: `site-client` },
@@ -191,7 +96,7 @@ test(`a thread's ceiling holds, and nothing a browser says was said before is be
     expect((await send(ext, { conversationId: `c1`, content: `two`, history })).status).toBe(200);
     const third = await send(ext, { conversationId: `c1`, content: `three`, history });
     expect(third.status).toBe(429);
-    expect(await third.json()).toEqual({ error: `this conversation has reached its message limit` });
+    expect(await third.json()).toEqual({ error: `this conversation has reached its message limit`, code: `limit` });
     expect(dispatched[0]?.body[`history`]).toBeUndefined();
 });
 
@@ -246,14 +151,13 @@ test(`a record this version cannot read is left as it is, by a new reply, a page
 
     await expect(workspaceOutbox(ext.api).append(`webchat:chat:c2`, `hello`, Date.now())).rejects.toThrow(/cannot read/);
     await ext.publicRoute(`chat/config`, {}, { origin: `https://shop.example` });
-    await extension?.deactivate();
+    await ext.deactivate();
     expect(await readFile(outbox, `utf8`)).toBe(broken);
     expect(await readFile(installs, `utf8`)).toBe(broken);
     expect(ext.logs.some((line) => line.includes(`install probes failed`))).toBe(true);
 });
 
 // (2026-12-31) The conversation kept here, and who answers it.
-const KEY = `browser-secret-0001`;
 const PollSchema = z.object({ replies: z.array(z.object({ seq: z.number(), text: z.string(), from: z.string().optional() })), cursor: z.number(), state: z.string().optional() });
 const poll = async (ext: FakeExtension, after = 0, key: string | null = KEY, conversation = `c1`) => {
     const answer = await ext.publicRoute(`chat/messages?conversation=${conversation}&after=${after}${key === null ? `` : `&visitor=${key}`}`, {}, { origin: `https://shop.example` });
@@ -262,7 +166,6 @@ const poll = async (ext: FakeExtension, after = 0, key: string | null = KEY, con
 const wrote = async (ext: FakeExtension, content: string, conversationId = `c1`) => (await send(ext, { conversationId, content, key: KEY })).text();
 const lines = (told: Awaited<ReturnType<typeof poll>>) => (typeof told === `number` ? told : told.replies.map((reply) => `${reply.from}: ${reply.text}`));
 
-const ID = `webchat:chat:c1`;
 // Every thread's clock wound back, as if that long had passed.
 const rewind = async (root: string, ms: number): Promise<void> => {
     const dir = join(root, VISITORS_DIR);
@@ -271,9 +174,6 @@ const rewind = async (root: string, ms: number): Promise<void> => {
         await writeFile(join(dir, name), JSON.stringify({ ...thread, dueAt: thread.dueAt - ms }));
     }
 };
-const page = async (ext: FakeExtension, path = `/${encodeURIComponent(ID)}`, init: RequestInit = {}) => VisitorChatSchema.parse(await (await ext.route(`visitors${path}`, init)).json());
-const press = (ext: FakeExtension, verb: string, body: object = {}) => page(ext, `/${encodeURIComponent(ID)}/${verb}`, { method: `POST`, body: JSON.stringify(body) });
-
 test(`a reloaded page draws the whole conversation, for the browser that has it and no other`, async () => {
     const { extension: ext } = await start();
     await wrote(ext, `Do you ship to Poland?`);

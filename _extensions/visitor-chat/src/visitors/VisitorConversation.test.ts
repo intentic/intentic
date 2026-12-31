@@ -43,10 +43,12 @@ afterEach(() => {
 });
 
 // The backend with one chat, moved by each press as the real one moves it.
-const mount = async (first: VisitorChat = CHAT) => {
+const mount = async (first: VisitorChat = CHAT, visitorWrites = false) => {
     let chat = first;
+    const put: string[] = [];
     const pressed: string[] = [];
-    const press = (verb: string, body: { readonly text?: string }): VisitorChat => {
+    const bodies: Record<string, unknown>[] = [];
+    const press = (verb: string, body: { readonly text?: string; readonly seq?: number; readonly emoji?: string }): VisitorChat => {
         const { agentAt: _stopped, ...rest } = chat;
         switch (verb) {
             case `take`:
@@ -55,6 +57,10 @@ const mount = async (first: VisitorChat = CHAT) => {
                 return { ...rest, held: true, answers: `agent`, waiting: false, writing: true };
             case `reply`:
                 return { ...rest, held: true, waiting: false, unread: 0, messages: [...chat.messages, { seq: 2, at: NOW, from: `person`, text: body.text ?? ``, by: `Sam` }] };
+            case `react`:
+                return { ...chat, messages: chat.messages.map((message) => (message.seq === body.seq ? { ...message, reactions: { team: [body.emoji ?? ``] } } : message)) };
+            case `edit`:
+                return { ...chat, messages: chat.messages.map((message) => (message.seq === body.seq ? { ...message, text: body.text ?? ``, edited: NOW } : message)) };
             default:
                 return { ...chat, unread: 0 };
         }
@@ -73,10 +79,20 @@ const mount = async (first: VisitorChat = CHAT) => {
         navigate: () => undefined,
         backend: {
             json: async (path: string, init?: RequestInit) => {
-                const verb = path.split(`/`)[2];
+                const verb = path.split(`?`)[0]?.split(`/`)[2];
+                // Said while somebody types, and asked while the chat is on screen: neither moves the chat.
+                if (verb === `writing` || verb === `live`) {
+                    return { writing: visitorWrites };
+                }
+                if (verb === `files`) {
+                    put.push(path);
+                    return { id: `f`.repeat(32) };
+                }
                 if (init?.method === `POST` && verb !== undefined) {
+                    const body = JSON.parse(String(init.body));
                     pressed.push(verb);
-                    chat = press(verb, JSON.parse(String(init.body)));
+                    bodies.push(body);
+                    chat = press(verb, body);
                 }
                 return structuredClone(chat);
             },
@@ -107,7 +123,7 @@ const mount = async (first: VisitorChat = CHAT) => {
         await nextTick();
     };
     const standing = () => find(`[data-standing]`)?.dataset[`standing`];
-    return { find, type, standing, pressed, root };
+    return { find, type, standing, pressed, bodies, put, root };
 };
 
 test(`a chat the agent is about to answer counts down, is read once it is on screen, and is the reader's from the first letter`, async () => {
@@ -152,4 +168,48 @@ test(`a chat behind another tab is not called read`, async () => {
     const { pressed } = await mount();
     await nextTick();
     expect(pressed).toEqual([]);
+});
+
+const { agentAt: _clock, ...STILL } = CHAT;
+const QUIET: VisitorChat = { ...STILL, unread: 0 };
+const submit = (find: (selector: string) => HTMLElement | null): unknown => find(`[data-reply]`)?.dispatchEvent(new Event(`submit`, { cancelable: true }));
+
+test(`a message is answered in place: a reaction, a reply that quotes it, and new words for that reply`, async () => {
+    const { find, type, pressed, bodies, root } = await mount(QUIET);
+    find(`[data-seq="1"] [data-react="❤️"]`)?.click();
+    await waitFor(() => expect(find(`[data-seq="1"] [data-reaction="❤️"]`)?.getAttribute(`aria-pressed`)).toBe(`true`));
+    find(`[data-seq="1"] [data-act="reply"]`)?.click();
+    await nextTick();
+    expect(find(`[data-about="reply"]`)?.textContent).toContain(`Do you ship?`);
+    await type(`We do.`);
+    submit(find);
+    await waitFor(() => expect(find(`[data-seq="2"]`)?.textContent).toContain(`We do.`));
+    expect(find(`[data-about]`)).toBeNull();
+    find(`[data-seq="2"] [data-act="edit"]`)?.click();
+    await nextTick();
+    expect(find(`textarea`)).toHaveProperty(`value`, `We do.`);
+    await type(`We do, everywhere.`);
+    submit(find);
+    await waitFor(() => expect(find(`[data-seq="2"] [data-edited]`)).not.toBeNull());
+    expect(pressed).toEqual([`react`, `reply`, `edit`]);
+    expect(bodies).toEqual([{ seq: 1, emoji: `❤️`, on: true }, { text: `We do.`, files: [], answers: 1 }, { seq: 2, text: `We do, everywhere.` }]);
+    // Only what was written here is this side's to change.
+    expect(root.querySelector(`[data-seq="1"] [data-act="edit"]`)).toBeNull();
+});
+
+test(`a file picked for a reply is put there at once, and goes with it by its id`, async () => {
+    const { find, put, bodies } = await mount(QUIET);
+    const picker = find(`[data-reply] input[type="file"]`);
+    Object.defineProperty(picker, `files`, { configurable: true, value: [new File([`x`.repeat(12)], `terms.txt`, { type: `text/plain` })] });
+    picker?.dispatchEvent(new Event(`change`));
+    await waitFor(() => expect(find<HTMLButtonElement>(`[data-send]`)?.disabled).toBe(false));
+    expect(new URLSearchParams(put[0]?.split(`?`)[1]).get(`name`)).toBe(`terms.txt`);
+    submit(find);
+    await waitFor(() => expect(bodies).toEqual([{ text: ``, files: [`f`.repeat(32)] }]));
+    await waitFor(() => expect(find(`[data-picked-file]`)).toBeNull());
+});
+
+test(`a visitor who is writing is seen at it`, async () => {
+    const { find } = await mount(QUIET, true);
+    await waitFor(() => expect(find(`[data-writing]`)?.getAttribute(`aria-label`)).toBe(`Ann is writing`));
 });

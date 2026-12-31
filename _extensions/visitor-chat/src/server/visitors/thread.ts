@@ -1,6 +1,6 @@
 import type { WebchatConfig } from "@intentic/sandbox-contract/schemas/automations";
 import { z } from "zod";
-import { VISITOR_TEXT_MAX, type VisitorMessage, VisitorMessageSchema } from "../../wire.js";
+import { VISITOR_TEXT_MAX, type VisitorFile, type VisitorMessage, VisitorMessageSchema } from "../../wire.js";
 
 /* ONE VISITOR'S CONVERSATION, as this backend keeps it (2026-12-31), and the rules for who answers it. Every message is here
    whichever side wrote it and whether or not an agent ever started: a reloaded page draws it from here, a person reads and
@@ -32,6 +32,9 @@ export const VisitorThreadSchema = z.object({
     counted: z.number().int().min(0),
     // Per thread, strictly increasing, never reused after a trim.
     nextSeq: z.number().int().min(1),
+    // Up by one with each change to a message already filed (new words, a reaction, a file let go), which that message then
+    // carries: how a page that has the message hears of it.
+    rev: z.number().int().min(0).default(0),
     messages: z.array(VisitorMessageSchema),
     name: z.string().optional(),
     displayName: z.string().optional(),
@@ -76,12 +79,23 @@ export const unanswered = (thread: Pick<VisitorThread, `messages`>): readonly Vi
 export const waitsOnPerson = (thread: VisitorThread, config: WebchatConfig): boolean =>
     thread.answering !== true && unanswered(thread).length > 0 && (answererOf(thread, config) === `person` || thread.failed === true);
 
-type Said = Pick<VisitorMessage, `from` | `text`> & { readonly by?: string | undefined };
+/** What a message says, before it is filed. */
+export type Said = Pick<VisitorMessage, `from` | `text` | `by` | `files` | `answers` | `nonce`>;
+
+// SAFETY: the same facts with the undefined ones left out, which every field of T being optional allows.
+const defined = <T extends object>(facts: T): T => Object.fromEntries(Object.entries(facts).filter(([, value]) => value !== undefined)) as T;
 
 /** The thread with one more message in it, at `now`. */
-export const said = (thread: VisitorThread, { from, text, by }: Said, now: number): VisitorThread => {
+export const said = (thread: VisitorThread, { from, text, by, files, answers, nonce }: Said, now: number): VisitorThread => {
     const seq = thread.nextSeq;
-    const message: VisitorMessage = { seq, at: now, from, text: text.slice(0, VISITOR_TEXT_MAX), by };
+    const message: VisitorMessage = {
+        seq,
+        at: now,
+        from,
+        text: text.slice(0, VISITOR_TEXT_MAX),
+        // An answer to nothing here says it answers nothing.
+        ...defined({ by, nonce, files: files?.length === 0 ? undefined : files, answers: thread.messages.some((each) => each.seq === answers) ? answers : undefined }),
+    };
     const { failed: _over, ...rest } = thread;
     return { ...rest, nextSeq: seq + 1, lastAt: now, messages: [...thread.messages, message].slice(-MESSAGES_MAX) };
 };
@@ -89,8 +103,49 @@ export const said = (thread: VisitorThread, { from, text, by }: Said, now: numbe
 /** What is known of who writes, apart from what they wrote. */
 export type VisitorFacts = Pick<VisitorThread, `name` | `displayName` | `verified` | `member` | `network` | `site` | `keyHash`>;
 
-// SAFETY: the same facts with the undefined ones left out, which every field of T being optional allows.
-const defined = <T extends Partial<VisitorThread>>(facts: T): T => Object.fromEntries(Object.entries(facts).filter(([, value]) => value !== undefined)) as T;
+/** The thread with one of its messages changed; as it was when the message is not there or `change` leaves it alone. */
+const changed = (thread: VisitorThread, seq: number, change: (message: VisitorMessage) => VisitorMessage | undefined): VisitorThread | undefined => {
+    const found = thread.messages.find((message) => message.seq === seq);
+    const next = found === undefined ? undefined : change(found);
+    if (next === undefined) {
+        return undefined;
+    }
+    const rev = thread.rev + 1;
+    return { ...thread, rev, messages: thread.messages.map((message) => (message === found ? { ...next, rev } : message)) };
+};
+
+/** One side's reaction left on a message, or taken back. */
+export const reacted = (thread: VisitorThread, side: `visitor` | `team`, { seq, emoji, on }: { readonly seq: number; readonly emoji: string; readonly on: boolean }): VisitorThread | undefined =>
+    changed(thread, seq, (message) => {
+        const worn = message.reactions?.[side] ?? [];
+        if (worn.includes(emoji) === on) {
+            return undefined;
+        }
+        return { ...message, reactions: { ...message.reactions, [side]: on ? [...worn, emoji] : worn.filter((each) => each !== emoji) } };
+    });
+
+/** Whether the visitor may still reword this message: until somebody has answered it, or the agent has it. */
+const isOpen = (thread: VisitorThread, seq: number): boolean => thread.answering !== true && unanswered(thread).some((message) => message.seq === seq) && (thread.toldSeq < seq || thread.failed === true);
+
+/** A message given new words by whoever wrote it. */
+export const reworded = (thread: VisitorThread, from: `visitor` | `person`, { seq, text }: { readonly seq: number; readonly text: string }, now: number): VisitorThread | undefined =>
+    from === `visitor` && !isOpen(thread, seq)
+        ? undefined
+        : changed(thread, seq, (message) => (message.from !== from || message.text === text ? undefined : { ...message, text: text.slice(0, VISITOR_TEXT_MAX), edited: now }));
+
+/** A file whose bytes were let go, said on the message that carries it. */
+export const fileGone = (thread: VisitorThread, seq: number, id: string): VisitorThread | undefined =>
+    changed(thread, seq, (message) => ({ ...message, files: message.files?.map((file) => (file.id === id ? { ...file, gone: true as const } : file)) }));
+
+/** The files a thread keeps, each with the message it came on. */
+export const filesOf = (thread: Pick<VisitorThread, `messages`>): readonly { readonly seq: number; readonly at: number; readonly file: VisitorFile }[] =>
+    thread.messages.flatMap(({ seq, at, files = [] }) => files.filter((file) => file.gone !== true).map((file) => ({ seq, at, file })));
+
+/** A message as one line of text: its words, and the names of what came with them. */
+export const asText = ({ text, files = [] }: Pick<VisitorMessage, `text` | `files`>): string => {
+    const names = files.map((file) => file.name).join(`, `);
+    return names === `` ? text : text === `` ? `[${names}]` : `${text}\n[${names}]`;
+};
 
 /** A thread nobody has written in yet. `owed`: what the gateway's outbox held for it from before threads were kept here. */
 export const newThread = (chat: string, conversation: string, now: number, generation = 0): VisitorThread => ({
@@ -102,6 +157,7 @@ export const newThread = (chat: string, conversation: string, now: number, gener
     generation,
     counted: 0,
     nextSeq: 1,
+    rev: 0,
     messages: [],
     toldSeq: 0,
     readSeq: 0,
@@ -109,17 +165,17 @@ export const newThread = (chat: string, conversation: string, now: number, gener
 });
 
 /** The visitor's message filed. One written after the thread's time starts the next conversation in it, nobody's yet. */
-export const visitorSaid = (thread: VisitorThread, live: boolean, facts: VisitorFacts, text: string, now: number): VisitorThread => {
+export const visitorSaid = (thread: VisitorThread, live: boolean, facts: VisitorFacts, message: Omit<Said, `from` | `by`>, now: number): VisitorThread => {
     const { holder, dueAt, conversationId, ...rest } = thread;
     const base: VisitorThread = live
         ? { ...rest, ...defined({ holder, dueAt, conversationId }) }
         : { ...rest, generation: thread.counted === 0 ? thread.generation : thread.generation + 1, counted: 0, toldSeq: 0 };
-    return { ...said({ ...base, ...defined(facts) }, { from: `visitor`, text }, now), spokeAt: now, counted: base.counted + 1 };
+    return { ...said({ ...base, ...defined(facts) }, { ...message, from: `visitor` }, now), spokeAt: now, counted: base.counted + 1 };
 };
 
-/** What the agent is handed: the visitor's unanswered words as one message, and what was said before that it has not heard. */
+/** What the agent is handed: the visitor's unanswered messages, and what was said before that it has not heard. */
 export interface ToTell {
-    readonly content: string;
+    readonly asked: readonly VisitorMessage[];
     readonly recap: readonly VisitorMessage[];
 }
 
@@ -133,7 +189,7 @@ export const tell = (thread: VisitorThread): { readonly thread: VisitorThread; r
     const { dueAt: _started, failed: _again, ...rest } = thread;
     return {
         thread: { ...rest, toldSeq: thread.nextSeq - 1, answering: true },
-        told: { content: asked.map((message) => message.text).join(`\n\n`), recap: unheard.slice(0, unheard.length - asked.length).slice(-RECAP_MAX) },
+        told: { asked, recap: unheard.slice(0, unheard.length - asked.length).slice(-RECAP_MAX) },
     };
 };
 

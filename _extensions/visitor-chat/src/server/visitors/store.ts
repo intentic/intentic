@@ -3,6 +3,7 @@ import { readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { ExtensionServerApi, ServerDocument } from "@intentic/extension-api";
 import { VISITORS_DIR } from "../../wire.js";
+import type { FilesStore } from "../files/files.js";
 import { outboxKeyOf } from "../outbox.js";
 import { type VisitorThread, VisitorThreadSchema } from "./thread.js";
 
@@ -30,7 +31,7 @@ const threadIdOf = (thread: Pick<VisitorThread, `chat` | `conversation`>): strin
 // A visitor names their own conversation, so its file is named by a hash of it.
 const fileOf = (id: string): string => `${createHash(`sha256`).update(id).digest(`hex`).slice(0, 40)}.json`;
 
-export const visitorsStore = (api: Pick<ExtensionServerApi, `workspace` | `workspaceRoot` | `log`>, now: () => number): VisitorsStore => {
+export const visitorsStore = (api: Pick<ExtensionServerApi, `workspace` | `workspaceRoot` | `log`>, files: Pick<FilesStore, `removeAll`>, now: () => number): VisitorsStore => {
     const dir = join(api.workspaceRoot, VISITORS_DIR);
     const documentOf = (file: string): ServerDocument<VisitorThread | undefined> =>
         api.workspace.document<VisitorThread | undefined>(`${VISITORS_DIR}/${file}`, { parse: (raw) => VisitorThreadSchema.safeParse(raw).data, fallback: () => undefined });
@@ -44,9 +45,9 @@ export const visitorsStore = (api: Pick<ExtensionServerApi, `workspace` | `works
     const threads = new Map<string, VisitorThread>();
     const read = async (): Promise<void> => {
         // no visitor has written yet
-        const files = (await readdir(dir).catch((): string[] => [])).filter((name) => name.endsWith(`.json`));
-        for (let at = 0; at < files.length; at += READ_AT_ONCE) {
-            const some = await Promise.all(files.slice(at, at + READ_AT_ONCE).map((file) => documentOf(file).read()));
+        const names = (await readdir(dir).catch((): string[] => [])).filter((name) => name.endsWith(`.json`));
+        for (let at = 0; at < names.length; at += READ_AT_ONCE) {
+            const some = await Promise.all(names.slice(at, at + READ_AT_ONCE).map((file) => documentOf(file).read()));
             for (const thread of some) {
                 if (thread !== undefined) {
                     threads.set(threadIdOf(thread), thread);
@@ -60,6 +61,7 @@ export const visitorsStore = (api: Pick<ExtensionServerApi, `workspace` | `works
         threads.delete(id);
         documents.delete(id);
         await rm(join(dir, fileOf(id)), { force: true });
+        await files.removeAll(id);
     };
     const prune = async (): Promise<void> => {
         const past = [...threads].filter(([, thread]) => now() - thread.lastAt > KEPT_MS);

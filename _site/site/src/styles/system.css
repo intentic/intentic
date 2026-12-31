@@ -172,6 +172,30 @@
     --role-picked-fill: color-mix(in oklab, var(--color-accent) 6%, var(--color-card));
 }
 
+/* THE VISITOR CHAT (components/VisitorChat.astro). It comes from the sandbox and draws itself in a shadow root, and asks its
+   page for these names (docs/guide/visitor-chat.md); answered from the look, it changes with it. Its loud button is the
+   site's own bronze and its sky the look's picture. */
+intentic-visitor-chat {
+    --visitor-chat-accent: var(--color-gold);
+    --visitor-chat-on-accent: var(--house-bronze-ink);
+    --visitor-chat-action: var(--house-bronze-body);
+    --visitor-chat-action-shadow: var(--house-bronze-bevel);
+    --visitor-chat-card: var(--color-card);
+    --visitor-chat-raised: var(--color-overlay);
+    --visitor-chat-well: var(--color-canvas);
+    --visitor-chat-line: var(--color-line);
+    --visitor-chat-line-strong: var(--color-line-strong);
+    --visitor-chat-ink: var(--color-content);
+    --visitor-chat-muted: var(--color-muted);
+    --visitor-chat-subtle: var(--color-subtle);
+    --visitor-chat-danger: var(--color-danger);
+    --visitor-chat-shadow: var(--ui-overlay-shadow);
+    --visitor-chat-scene: var(--role-plate-tall);
+    --visitor-chat-mark: url("/favicon.svg");
+    --visitor-chat-font: var(--font-sans);
+    --visitor-chat-mono: var(--font-mono);
+}
+
 /* Reduced motion keeps every end state and drops every journey. A token at zero, not a rule per component, so a
    component that only reads the tokens is correct without knowing the preference exists. */
 @media (prefers-reduced-motion: reduce) {

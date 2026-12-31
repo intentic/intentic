@@ -1,12 +1,12 @@
 {
     "name": "@intentic/ext-visitor-chat",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "description": "Visitor chat, the chat widget a website embeds to talk to a sandbox agent: the install panel, the public door's backend, the reply gateway and the widget itself",
     "license": "MIT",
     "private": true,
     "type": "module",
     "scripts": {
-        "build": "vite build && vite build --config vite.server.config.ts && vite build --config vite.gateway.config.ts && vite build --config vite.widget.config.ts",
+        "build": "vite build && vite build --config vite.server.config.ts && vite build --config vite.gateway.config.ts && vite build --config vite.widget.config.ts && vite build --config vite.panel.config.ts",
         "typecheck": "node ../../_tools/scripts/verify/whole-run-guard.mjs vue-typecheck && vue-tsc --noEmit",
         "test": "suites"
     },

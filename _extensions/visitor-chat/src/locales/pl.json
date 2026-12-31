@@ -16,6 +16,15 @@
         "pasteIntoSiteBefore": "Wklej to na swojej stronie, przed"
     },
     "visitors": {
+        "act": {
+            "what": "Co z tym zrobić",
+            "react": "Zareaguj {emoji}",
+            "more": "Więcej reakcji",
+            "reply": "Odpowiedz",
+            "copy": "Kopiuj",
+            "edit": "Edytuj",
+            "drop": "Anuluj"
+        },
         "agent": "Agent",
         "agentFailed": "Agent nie zdołał odpowiedzieć",
         "agentSaid": "Agent: {text}",
@@ -24,7 +33,17 @@
         "deleteAsk": "Usunąć czat z {name}?",
         "deleteWhat": "Wiadomości znikną też u gościa. Nie można tego cofnąć.",
         "deleted": "Ten czat został usunięty.",
+        "edited": "edytowano",
         "failed": "Nie udało się. Spróbuj ponownie.",
+        "files": {
+            "attach": "Dodaj pliki",
+            "drop": "Upuść pliki tutaj",
+            "gone": "Już nie przechowujemy",
+            "large": "Ponad 50 MB",
+            "many": "Do jednej wiadomości można dodać {most} plików.",
+            "remove": "Usuń {name}",
+            "save": "Zapisz {name}"
+        },
         "label": "Odwiedzający",
         "openAgent": "Otwórz czat agenta",
         "press": {
@@ -34,6 +53,7 @@
             "letAgent": "Niech odpowie agent"
         },
         "send": "Wyślij",
+        "sentFiles": "Wysłano plik | Wysłano {count} pliki | Wysłano {count} plików",
         "standing": {
             "writing": "Agent odpowiada…",
             "failed": "Agent nie zdołał odpowiedzieć.",
@@ -44,6 +64,7 @@
         "team": "Twój zespół",
         "unnamed": "Gość {mark}",
         "writeTo": "Napisz do: {name}",
+        "writes": "{name} pisze",
         "youSaid": "Ty: {text}"
     }
 }

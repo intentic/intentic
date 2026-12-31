@@ -1,18 +1,18 @@
 <script setup lang="ts">
-import { Avatar, Await, Button, ConfirmDialog, formatClock, formatDateLong, formatDateTime, Icon, messageOr, Notice, noticeOf, SkeletonRows, ui, useNow } from "@intentic/extension-ui";
+import { Avatar, Await, ConfirmDialog, DropZone, formatDateLong, Icon, messageOr, Notice, noticeOf, SkeletonRows, ui, useNow } from "@intentic/extension-ui";
 import { useQueryClient } from "@tanstack/vue-query";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { host } from "../host";
 import { t } from "../i18n.js";
-import { VISITOR_TEXT_MAX } from "../wire";
-import { countdown, drawn, pressFor, type Standing, standingOf } from "./standing";
-import { chatQuery, forget, pressOn, visitorName, type VisitorPress } from "./visitors";
+import { countdown, drawn, type DrawnMessage, pressFor, type Standing, standingOf } from "./standing";
+import VisitorComposer, { type Written } from "./VisitorComposer.vue";
+import VisitorMessage from "./VisitorMessage.vue";
+import { chatQuery, forget, liveQuery, pressOn, sayWriting, visitorName, type VisitorPress } from "./visitors";
 
 // ONE VISITOR'S CONVERSATION, read and answered: on the Contacts page under its bar, or in the side panel. What they wrote
-// stands on the left, what went back on the right under whoever wrote it, the agent or one of the owner's people. The
-// composer is a contact's own (the editor's ChatComposer.vue): the words, and along the foot what holds for them, here who
-// has the chat and what changes that, with Send at its end. Until 2026-12-31 that stood on a line over a one-row box, whose
-// filled press outweighed Send and whose Send, smaller than every other composer's, hung low in the row.
+// stands on the left, what went back on the right under whoever wrote it, the agent or one of the owner's people
+// (VisitorMessage.vue); under it a contact's own composer (VisitorComposer.vue), which says along its foot who has the chat
+// and what changes that.
 //
 // Whoever writes here has the chat: the agent stays out from the first letter while its clock runs, since an answer half
 // written that it overtakes is one the visitor reads twice.
@@ -58,32 +58,27 @@ const act = async (press: VisitorPress): Promise<boolean> => {
 };
 
 const text = ref(``);
-const field = ref<HTMLTextAreaElement>();
-const ready = computed(() => text.value.trim() !== `` && busy.value !== `reply`);
-const send = async (): Promise<void> => {
-    if (ready.value && (await act({ verb: `reply`, text: text.value.trim() }))) {
-        text.value = ``;
+const composer = ref<InstanceType<typeof VisitorComposer>>();
+const send = ({ text: said, files, answers, edits }: Written): Promise<boolean> =>
+    act(edits === undefined ? { verb: `reply`, text: said, files, answers } : { verb: `edit`, seq: edits, text: said });
+const answeredBy = ({ answers }: DrawnMessage): DrawnMessage | undefined => (answers === undefined ? undefined : messages.value.find((message) => message.seq === answers));
+
+// Each side sees the other at it. Said at most this often while somebody types.
+const SAY_MS = 4_000;
+const live = api.sandbox.query(liveQuery(id.value, () => chat.value?.lastAt ?? 0));
+const theyWrite = computed(() => live.query.data.value === true);
+let saidAt = 0;
+const onWrites = (words: string): void => {
+    text.value = words;
+    if (words !== `` && Date.now() - saidAt > SAY_MS) {
+        saidAt = Date.now();
+        // it is said again with the next letters
+        void sayWriting(id.value).catch(() => undefined);
     }
 };
-// As tall as its words up to its cap, from the moment it is drawn.
-watch(
-    [field, text],
-    () => {
-        if (field.value !== undefined) {
-            field.value.style.height = `auto`;
-            field.value.style.height = `${field.value.scrollHeight}px`;
-        }
-    },
-    { flush: `post` },
-);
-const onEnter = (event: KeyboardEvent): void => {
-    if (!event.shiftKey && !event.isComposing) {
-        event.preventDefault();
-        void send();
-    }
-};
+
 // The first letter stops the agent's clock; the press beside it says so and gives it back.
-const claiming = computed(() => standing.value === `counting` && text.value.trim() !== ``);
+const claiming = computed(() => standing.value === `counting` && text.value !== ``);
 watch(claiming, (claims) => {
     if (claims && busy.value === undefined) {
         void act({ verb: `take` });
@@ -111,8 +106,19 @@ const onScroll = (): void => {
     const at = scroller.value;
     atBottom = at === undefined || at.scrollHeight - at.scrollTop - at.clientHeight < 48;
 };
+// The composer grew, or the window did: whoever was at the end still is.
+const held = typeof ResizeObserver === `function` ? new ResizeObserver(() => atBottom && scroller.value?.scrollTo({ top: scroller.value.scrollHeight })) : undefined;
+watch(scroller, (at, before) => {
+    if (before !== undefined) {
+        held?.unobserve(before);
+    }
+    if (at !== undefined) {
+        held?.observe(at);
+    }
+});
+onBeforeUnmount(() => held?.disconnect());
 watch(
-    () => messages.value.at(-1)?.seq,
+    [() => messages.value.at(-1)?.seq, theyWrite],
     async () => {
         const stay = atBottom;
         await nextTick();
@@ -122,6 +128,29 @@ watch(
     },
     { immediate: true, flush: `post` },
 );
+
+const find = (seq: number): void => {
+    const at = scroller.value?.querySelector<HTMLElement>(`[data-seq="${String(seq)}"]`);
+    at?.scrollIntoView({ block: `center`, behavior: `smooth` });
+    at?.animate?.({ opacity: [1, 0.35, 1] }, { duration: 700, delay: 250 });
+};
+
+// Files carried over the chat land in the reply.
+const over = ref(0);
+const carries = (event: DragEvent): boolean => event.dataTransfer?.types.includes(`Files`) === true;
+const onDrag = (event: DragEvent, by: number): void => {
+    if (carries(event)) {
+        event.preventDefault();
+        over.value = Math.max(0, over.value + by);
+    }
+};
+const onDrop = (event: DragEvent): void => {
+    if (carries(event)) {
+        event.preventDefault();
+        over.value = 0;
+        composer.value?.pick(event.dataTransfer?.files ?? []);
+    }
+};
 
 const facts = computed(() => {
     const site = chat.value?.site;
@@ -158,7 +187,16 @@ const presses = computed(() => ({
 </script>
 
 <template>
-    <section ref="root" class="flex min-h-0 flex-1 flex-col" :data-visitor="id">
+    <section
+        ref="root"
+        class="relative flex min-h-0 flex-1 flex-col"
+        :data-visitor="id"
+        @dragenter="onDrag($event, 1)"
+        @dragleave="onDrag($event, -1)"
+        @dragover="onDrag($event, 0)"
+        @drop="onDrop"
+    >
+        <DropZone v-if="over > 0" :label="t(`visitors.files.drop`)" />
         <div v-if="gone" class="flex flex-1 items-center justify-center p-6 text-xs text-muted" role="status">{{ t(`visitors.deleted`) }}</div>
         <template v-else>
             <!-- In the column the messages' words stand in, under the name on the Contacts page's bar. -->
@@ -177,63 +215,45 @@ const presses = computed(() => ({
                         <template #fallback><SkeletonRows :rows="3" density="dense" lead="face" description /></template>
                         <template v-for="message in messages" :key="message.seq">
                             <h3 v-if="message.day" class="pt-6 pb-1 text-center text-2xs font-medium text-subtle">{{ formatDateLong(message.at) }}</h3>
-                            <article v-if="message.from === `visitor`" class="flex min-w-0 gap-x-3" :class="message.opens ? `mt-5` : `mt-2`" :data-from="message.from">
-                                <div class="w-7 shrink-0"><Avatar v-if="message.opens" :size="28" :name="name" aria-hidden="true" /></div>
-                                <div class="flex min-w-0 flex-1 flex-col gap-2">
-                                    <p v-if="message.opens" class="flex min-w-0 items-baseline gap-2 text-2xs text-subtle">
-                                        <span class="truncate text-xs font-semibold text-content">{{ name }}</span>
-                                        <time class="shrink-0 tabular-nums" :title="formatDateTime(message.at)">{{ formatClock(message.at) }}</time>
-                                    </p>
-                                    <p class="text-xs leading-relaxed break-words whitespace-pre-wrap text-content">{{ message.text }}</p>
-                                </div>
-                            </article>
-                            <article v-else class="flex min-w-0 flex-col items-end gap-1 pl-10" :class="message.opens ? `mt-5` : `mt-1`" :data-from="message.from">
-                                <p v-if="message.opens" class="flex max-w-full items-baseline gap-2 px-1 text-2xs text-subtle">
-                                    <span class="truncate">{{ message.from === `agent` ? t(`visitors.agent`) : (message.by ?? t(`visitors.team`)) }}</span>
-                                    <time class="shrink-0 tabular-nums" :title="formatDateTime(message.at)">{{ formatClock(message.at) }}</time>
-                                </p>
-                                <p class="chat-surface max-w-full px-4 py-2.5 text-xs leading-relaxed break-words whitespace-pre-wrap text-content">{{ message.text }}</p>
-                            </article>
+                            <VisitorMessage
+                                :chat="id"
+                                :name="name"
+                                :message="message"
+                                :answered="answeredBy(message)"
+                                @react="(emoji, on) => act({ verb: `react`, seq: message.seq, emoji, on })"
+                                @reply="composer?.take({ kind: `reply`, message })"
+                                @edit="composer?.take({ kind: `edit`, message })"
+                                @find="find"
+                            />
                         </template>
+                        <div v-if="theyWrite" class="mt-5 flex items-center gap-x-3" role="status" :aria-label="t(`visitors.writes`, { name })" data-writing>
+                            <Avatar :size="28" :name="name" class="shrink-0" />
+                            <span class="flex h-7 items-center gap-1" aria-hidden="true"><span v-for="dot in 3" :key="dot" :class="ui.dot({ tone: `neutral`, live: true })" :style="{ animationDelay: `${(dot - 1) * 220}ms` }" /></span>
+                        </div>
                     </Await>
                 </div>
             </div>
             <div v-if="chat && standing" class="shrink-0 px-(--ui-page-padding) pt-1 pb-(--ui-page-padding)">
                 <div class="mx-auto flex w-full flex-col gap-2" :style="COLUMN">
                     <Notice v-if="problem" :of="noticeOf(problem)" />
-                    <form class="ui-field-shell composer-frame flex flex-col rounded-2xl border-line-strong bg-overlay shadow-sm" data-reply @submit.prevent="send">
-                        <textarea
-                            ref="field"
-                            v-model="text"
-                            rows="1"
-                            :maxlength="VISITOR_TEXT_MAX"
-                            :placeholder="t(`visitors.writeTo`, { name })"
-                            :aria-label="t(`visitors.writeTo`, { name })"
-                            class="field-bare block max-h-40 w-full resize-none px-4 pt-3 pb-2 leading-relaxed md:text-xs"
-                            @keydown.enter="onEnter"
-                        />
-                        <div class="flex items-center gap-3 pr-2 pb-2 pl-4 text-2xs" :data-standing="standing">
-                            <!-- In a narrow pane the press goes under the words, beside a Send about as tall as the two. -->
-                            <div class="flex min-w-0 flex-wrap items-baseline gap-x-3">
-                                <p class="flex min-w-0 items-baseline gap-2" :class="standing === `failed` ? `text-danger` : `text-muted`">
-                                    <Icon v-if="standing === `writing`" name="spinner" spin class="shrink-0 text-info" aria-hidden="true" />
-                                    <span class="min-w-0 tabular-nums">{{ words[standing] }}</span>
-                                </p>
-                                <button
-                                    type="button"
-                                    :class="ui.textButton({ size: `xs` }, `touch-target font-medium`)"
-                                    :disabled="busy === `take` || busy === `hand`"
-                                    :data-hands-over="pressFor[standing]"
-                                    @click="act({ verb: pressFor[standing] })"
-                                >
-                                    {{ presses[standing] }}
-                                </button>
-                            </div>
-                            <Button type="submit" tier="accent" class="composer-send ml-auto shrink-0 self-end" :disabled="!ready" :aria-label="t(`visitors.send`)" v-tooltip.top="t(`visitors.send`)" data-send>
-                                <Icon :name="busy === `reply` ? `spinner` : `send`" :spin="busy === `reply`" class="text-sm" />
-                            </Button>
+                    <VisitorComposer ref="composer" :chat="id" :name="name" :sending="busy === `reply` || busy === `edit`" :send="send" @writes="onWrites">
+                        <!-- In a narrow pane the press goes under the words, beside a Send about as tall as the two. -->
+                        <div class="flex min-w-0 flex-wrap items-baseline gap-x-3 pl-1" :data-standing="standing">
+                            <p class="flex min-w-0 items-baseline gap-2" :class="standing === `failed` ? `text-danger` : `text-muted`">
+                                <Icon v-if="standing === `writing`" name="spinner" spin class="shrink-0 text-info" aria-hidden="true" />
+                                <span class="min-w-0 tabular-nums">{{ words[standing] }}</span>
+                            </p>
+                            <button
+                                type="button"
+                                :class="ui.textButton({ size: `xs` }, `touch-target font-medium`)"
+                                :disabled="busy === `take` || busy === `hand`"
+                                :data-hands-over="pressFor[standing]"
+                                @click="act({ verb: pressFor[standing] })"
+                            >
+                                {{ presses[standing] }}
+                            </button>
                         </div>
-                    </form>
+                    </VisitorComposer>
                 </div>
             </div>
         </template>

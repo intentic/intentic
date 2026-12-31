@@ -50,6 +50,8 @@
 
     /* ── The picture: hills in the mist after sundown, dark enough at the top for cream type to stand on it as it is ── */
     --role-plate-art: url("/assets/plate/sunset-wide.avif");
+    /* The portrait cut: a phone's first screen, and the sky the visitor chat opens on. */
+    --role-plate-tall: url("/assets/plate/sunset-phone.avif");
     --role-plate-ratio: 16 / 9;
     --role-plate-dim: 1;
     --role-plate-hero-dim: 1;
@@ -98,7 +100,7 @@
 @media (max-width: 48rem) {
     :root {
         /* A portrait cut, so a phone's first screen is the picture and not a strip of it. */
-        --role-plate-art: url("/assets/plate/sunset-phone.avif");
+        --role-plate-art: var(--role-plate-tall);
         --role-plate-ratio: 4 / 5;
         --role-plate-reach: 125vw;
         --role-plate-well-veil: 0.6;

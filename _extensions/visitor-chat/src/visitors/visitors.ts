@@ -1,8 +1,9 @@
-import type { ContactEntry, ContactSource, HostQuery } from "@intentic/extension-api";
+import type { ContactEntry, ContactSource, HostQuery, SandboxQuerySpec } from "@intentic/extension-api";
 import { sandboxPoll } from "@intentic/extension-api";
 import { host } from "../host";
 import { t } from "../i18n.js";
-import { type VisitorChat, VisitorChatSchema, type VisitorSummary, VISITORS_ROUTE, VisitorsSchema } from "../wire";
+import { type VisitorChat, VisitorChatSchema, VisitorLiveSchema, type VisitorSummary, VISITORS_ROUTE, VisitorsSchema } from "../wire";
+import { lineOf as wordsOf } from "./standing";
 
 /* THE WEBSITE'S VISITORS AS THE CONTACTS PAGE LISTS THEM (2026-12-31): the backend's own list of them, kept in hand from
    activation so the page and its tile know who waits while both are closed. Every message rewrites its conversation's file,
@@ -39,13 +40,18 @@ const lineOf = ({ failed, waiting, writing, last }: VisitorSummary): Pick<Contac
     if (failed && waiting) {
         return { line: t(`visitors.agentFailed`), tone: `danger` };
     }
-    switch (last?.from) {
+    if (last === undefined) {
+        return { line: undefined };
+    }
+    // Files alone say how many; a message with words of its own is known by them.
+    const text = wordsOf({ text: last.text }) || t(`visitors.sentFiles`, { count: last.files ?? 1 }, last.files ?? 1);
+    switch (last.from) {
         case `agent`:
-            return { line: t(`visitors.agentSaid`, { text: last.text }) };
+            return { line: t(`visitors.agentSaid`, { text }) };
         case `person`:
-            return { line: t(`visitors.youSaid`, { text: last.text }) };
+            return { line: t(`visitors.youSaid`, { text }) };
         default:
-            return { line: last?.text };
+            return { line: text };
     }
 };
 
@@ -67,7 +73,7 @@ export const visitorSource = (view: string): ContactSource => ({
 
 /* ONE VISITOR'S CONVERSATION AND WHAT CAN BE DONE WITH IT. */
 
-const routeOf = (id: string, verb?: string): string => `${VISITORS_ROUTE}/${encodeURIComponent(id)}${verb === undefined ? `` : `/${verb}`}`;
+export const routeOf = (id: string, verb?: string): string => `${VISITORS_ROUTE}/${encodeURIComponent(id)}${verb === undefined ? `` : `/${verb}`}`;
 
 export const chatQuery = (id: string): HostQuery<VisitorChat> => ({
     queryKey: host().sandbox.key(`visitor-chats`, `chat`, id),
@@ -77,19 +83,35 @@ export const chatQuery = (id: string): HostQuery<VisitorChat> => ({
     staleTime: 0,
 });
 
-/** A press on one: read it, take it from the agent, hand it back, or answer. Answers the chat as it then stands. */
-export type VisitorPress = { readonly verb: `read` | `take` | `hand` } | { readonly verb: `reply`; readonly text: string };
-export const pressOn = async (id: string, press: VisitorPress): Promise<VisitorChat> => {
-    const body = press.verb === `reply` ? { text: press.text } : {};
-    const chat = VisitorChatSchema.parse(
-        await host().backend.json(routeOf(id, press.verb), { method: `POST`, headers: { "content-type": `application/json` }, body: JSON.stringify(body) }),
-    );
+/** A press on one. Answers the chat as it then stands. */
+export type VisitorPress =
+    | { readonly verb: `read` | `take` | `hand` }
+    | { readonly verb: `reply`; readonly text: string; readonly files?: readonly string[] | undefined; readonly answers?: number | undefined }
+    | { readonly verb: `react`; readonly seq: number; readonly emoji: string; readonly on: boolean }
+    | { readonly verb: `edit`; readonly seq: number; readonly text: string };
+const post = (path: string, body: unknown): Promise<unknown> => host().backend.json(path, { method: `POST`, headers: { "content-type": `application/json` }, body: JSON.stringify(body) });
+export const pressOn = async (id: string, { verb, ...body }: VisitorPress): Promise<VisitorChat> => {
+    const chat = VisitorChatSchema.parse(await post(routeOf(id, verb), body));
     // Its row says so with the press. The next read of the list waits its turn behind every other extension's, and one slow
     // one there left a chat counted unread for seconds beside itself, open (2026-12-31).
     visitors.value = visitors.value?.map((visitor) => (visitor.id === id ? chat : visitor));
     refreshVisitors();
     return chat;
 };
+
+// How often a visitor is asked about while their chat is on screen, and how long after the last word of it.
+const LIVE_MS = 4_000;
+const LIVE_FOR_MS = 15 * 60_000;
+/** Whether the visitor is writing right now, which no file of theirs says. `lastAt`: when the chat was last written in. */
+export const liveQuery = (id: string, lastAt: () => number): SandboxQuerySpec<boolean> => ({
+    queryKey: host().sandbox.key(`visitor-chats`, `live`, id),
+    queryFn: async () => VisitorLiveSchema.parse(await host().backend.json(routeOf(id, `live`))).writing,
+    staleTime: 0,
+    // allow(product-polling): a visitor's keystrokes are in the backend's memory and nowhere a push could come from.
+    refetchInterval: () => (Date.now() - lastAt() < LIVE_FOR_MS ? LIVE_MS : false),
+});
+/** Said while an answer is being typed. Answers whether the visitor is at it too. */
+export const sayWriting = async (id: string): Promise<boolean> => VisitorLiveSchema.parse(await post(routeOf(id, `writing`), {})).writing;
 
 export const forget = async (id: string): Promise<void> => {
     await host().backend.json(routeOf(id), { method: `DELETE` });

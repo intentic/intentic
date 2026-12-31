@@ -1,10 +1,11 @@
 import type { ListenerMessage } from "@intentic/sandbox-contract/protocol/doors/listener-protocol";
 import type { WebchatConfig } from "@intentic/sandbox-contract/schemas/automations";
 import type { Disposable } from "@intentic/extension-api";
+import { type FilesStore, pathOf } from "../files/files.js";
 import type { Outbox } from "../outbox.js";
-import { type AnswerSink, listenerMessageOf, readAnswer } from "../wake.js";
+import { type AnswerSink, type AttachedFile, listenerMessageOf, readAnswer } from "../wake.js";
 import type { VisitorsStore } from "./store.js";
-import { agentDone, said, tell, type VisitorThread, unanswered } from "./thread.js";
+import { agentDone, asText, type Said, said, tell, type VisitorThread, unanswered } from "./thread.js";
 
 /* WHO ANSWERS A VISITOR, AND WHEN (2026-12-31). A chat its agent answers starts a turn on each message; one a person answers
    starts none, and where its owner set a time, the agent takes the chat over once a message has waited that long with nobody
@@ -12,8 +13,14 @@ import { agentDone, said, tell, type VisitorThread, unanswered } from "./thread.
    countdown: that one starts only while no agent in the whole sandbox is at work, and a person's answer did not end it. A
    person who writes in a chat has it from then on, and the agent stays out until they hand it back. */
 
+// How much of a visitor's files of text the agent reads with the message itself, each and together: it may not be let
+// into the folder they are kept in, and a log's end is most of what anybody asks about.
+const EXCERPT_MAX = 8_000;
+const EXCERPTS_MAX = 24_000;
+
 export interface AnsweringDeps {
     readonly store: VisitorsStore;
+    readonly files: Pick<FilesStore, `excerpt`>;
     readonly outbox: Outbox;
     // The listener door, streamed: POST /listeners/webchat/dispatch?stream=1 with the message.
     readonly dispatch: (message: ListenerMessage) => Promise<Response>;
@@ -37,7 +44,9 @@ export interface Answering {
     /** The agent answers this thread at `dueAt` unless somebody has by then. */
     readonly promise: (id: string, dueAt: number) => void;
     /** One of the owner's people writes to the visitor, and has the chat. */
-    readonly reply: (id: string, text: string, by: string | undefined) => Promise<VisitorThread | undefined>;
+    readonly reply: (id: string, message: Pick<Said, `text` | `files` | `answers`>, by: string | undefined) => Promise<VisitorThread | undefined>;
+    /** How many visitors it is answering at this moment. */
+    readonly running: () => number;
     /** One of them takes it without writing yet: the agent's clock stops, and so does a turn it is in. */
     readonly take: (id: string) => Promise<VisitorThread | undefined>;
     /** The chat is the agent's from here, which answers what waits. */
@@ -69,6 +78,18 @@ export const createAnswering = (deps: AnsweringDeps): Answering => {
         return left;
     };
 
+    const attachedTo = async (id: string, told: NonNullable<ReturnType<typeof tell>>[`told`]): Promise<readonly AttachedFile[]> => {
+        const attached: AttachedFile[] = [];
+        let left = EXCERPTS_MAX;
+        for (const file of told.asked.flatMap((message) => message.files ?? [])) {
+            const text = left < 500 ? undefined : await deps.files.excerpt(id, file, Math.min(left, EXCERPT_MAX));
+            left -= text?.length ?? 0;
+            const { name, type, size } = file;
+            attached.push({ name, type, size, path: pathOf(id, file), ...(text === undefined ? {} : { text }) });
+        }
+        return attached;
+    };
+
     const answer: Answering[`answer`] = async (id, sink = {}) => {
         drop(id);
         let told: ReturnType<typeof tell>;
@@ -93,6 +114,9 @@ export const createAnswering = (deps: AnsweringDeps): Answering => {
             return { seq, outcome: !failed ? `answered` : done?.holder === `person` ? `taken` : `failed` };
         };
         const { displayName, verified, member, name } = thread;
+        const { asked, recap } = told.told;
+        const quoted = thread.messages.find((message) => message.seq === asked.at(-1)?.answers);
+        const attachments = await attachedTo(id, told.told);
         const dispatched = await deps
             .dispatch(
                 listenerMessageOf({
@@ -101,8 +125,10 @@ export const createAnswering = (deps: AnsweringDeps): Answering => {
                     generation: thread.generation,
                     visitor: { author: name ?? `visitor`, displayName, verified, member },
                     network: thread.network,
-                    content: told.told.content,
-                    recap: told.told.recap,
+                    content: asked.map(asText).join(`\n\n`),
+                    recap,
+                    attachments,
+                    replyTo: quoted === undefined ? undefined : { from: quoted.from, text: asText(quoted).slice(0, 1_000) },
                     now: now(),
                 }),
             )
@@ -189,9 +215,10 @@ export const createAnswering = (deps: AnsweringDeps): Answering => {
         answer,
         promise,
         take: (id) => taken(id, (thread) => thread),
-        reply: (id, text, by) =>
+        running: () => out.size,
+        reply: (id, message, by) =>
             taken(id, (thread) => {
-                const replied = said(thread, { from: `person`, text, by }, now());
+                const replied = said(thread, { ...message, from: `person`, by }, now());
                 return { ...replied, readSeq: replied.nextSeq - 1 };
             }),
         hand: async (id) => {

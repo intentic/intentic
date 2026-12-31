@@ -5,6 +5,8 @@ import { z } from "zod";
 import type { VisitorMessage } from "../wire.js";
 import { WEBCHAT_PROVIDER } from "./chats.js";
 import type { VisitorIdentity } from "./identity.js";
+import { asText } from "./visitors/thread.js";
+import type { NoticeCode } from "../widget-wire.js";
 
 // WAKING THE CHAT'S AGENT ON A VISITOR'S MESSAGE (2026-11-26): through this extension's own listener source, as any chat
 // extension's gateway wakes its automations, so the sandbox's scheduler decides, not this backend. The daemon's listener
@@ -22,21 +24,32 @@ import type { VisitorIdentity } from "./identity.js";
 export const WEBCHAT_EVENT = { seq: `seq`, delta: `delta`, pending: `pending`, error: `error`, done: `done` } as const;
 
 // One sentence for every failure: the real reasons are the owner's own facts, recorded on the run, not the visitor's.
-export const VISITOR_FAILURE = `Sorry: I couldn't answer that just now. Please try again in a moment.`;
+const VISITOR_FAILURE = `Sorry: I couldn't answer that just now. Please try again in a moment.`;
 // What a visitor is told whose message waits: for the owner to let the agent answer it, for a person's own answer, or for
 // whichever comes first.
-export const PENDING_NOTICE = {
+const PENDING_NOTICE = {
     approval: `Thanks, your request was received and a human will review it shortly.`,
     person: `Thanks! A person will answer you here.`,
     either: `Thanks! We'll answer you here shortly.`,
 } as const;
+/** A notice as this widget reads it: its code where the widget has words of its own for one, else the sentence. */
+export const noticeTo = (code: NoticeCode, speaks: 2 | undefined): string => (speaks === 2 ? code : code === `failed` ? VISITOR_FAILURE : PENDING_NOTICE[code]);
 
 /** The listener message's `thread` for a chat's generation, and back. */
-export const threadOf = (automationId: string, generation: number): string => `${automationId}.${generation}`;
+const threadOf = (automationId: string, generation: number): string => `${automationId}.${generation}`;
 export const automationOfThread = (thread: string | undefined): string | undefined => {
     const dot = thread?.lastIndexOf(`.`) ?? -1;
     return thread === undefined || dot <= 0 ? undefined : thread.slice(0, dot);
 };
+
+/** A file of the visitor's as the agent is told of it: where it is kept, and for one of text how it reads. */
+export interface AttachedFile {
+    readonly name: string;
+    readonly type: string;
+    readonly size: number;
+    readonly path: string;
+    readonly text?: string;
+}
 
 export interface Wake {
     readonly automationId: string;
@@ -48,6 +61,9 @@ export interface Wake {
     readonly content: string;
     // What was said before it that the agent has not heard (visitors/thread.ts `tell`).
     readonly recap?: readonly VisitorMessage[] | undefined;
+    readonly attachments?: readonly AttachedFile[] | undefined;
+    // The message theirs answers, when they picked one.
+    readonly replyTo?: Pick<VisitorMessage, `from` | `text`> | undefined;
     readonly now: number;
 }
 
@@ -55,9 +71,9 @@ export interface Wake {
 // name, its own as its own, and a person's as one of the owner's people, never by name: the agent may repeat what it reads.
 const historyOf = (recap: readonly VisitorMessage[], visitor: string): ListenerHistoryEntry[] => {
     const names = { agent: `agent`, person: `a person from the team`, visitor } satisfies Record<VisitorMessage[`from`], string>;
-    return recap.map(({ from, text, at }) => ({
+    return recap.map(({ from, at, ...message }) => ({
         author: { id: from, name: names[from] },
-        content: text,
+        content: asText(message),
         timestamp: new Date(at).toISOString(),
         self: from === `agent` ? true : undefined,
     }));
@@ -75,8 +91,10 @@ const cameInAs = ({ visitor, conversationId, network }: Wake): InputParameter[] 
     ];
 };
 
-// The message's `extra`: the visitor's identity in fields of its own, the agent's prompt naming each.
+// The message's `extra`: the visitor's identity in fields of its own, the agent's prompt naming each, and what came with it.
 interface VisitorClaims {
+    attachments?: readonly AttachedFile[];
+    replyTo?: NonNullable<Wake[`replyTo`]>;
     verified?: NonNullable<VisitorIdentity[`verified`]>;
     unverifiedDisplayName?: string;
     member?: true;
@@ -97,6 +115,12 @@ export const listenerMessageOf = (wake: Wake): ListenerMessage => {
     }
     if (visitor.member === true) {
         extra.member = true;
+    }
+    if (wake.attachments !== undefined && wake.attachments.length > 0) {
+        extra.attachments = wake.attachments;
+    }
+    if (wake.replyTo !== undefined) {
+        extra.replyTo = wake.replyTo;
     }
     const message: ListenerMessage = {
         provider: WEBCHAT_PROVIDER,

@@ -31,6 +31,8 @@
 
     /* ── The picture: a photographed temple wall, dimmed until cream type sits on it ──── */
     --role-plate-art: url("/assets/plate/sanctum-wide.avif");
+    /* The portrait cut: a phone's first screen, and the sky the visitor chat opens on. */
+    --role-plate-tall: url("/assets/plate/sanctum-phone.avif");
     --role-plate-ratio: 16 / 9;
     --role-plate-dim: 1;
     --role-plate-hero-dim: 0.7;
@@ -64,7 +66,7 @@
 }
 @media (max-width: 48rem) {
     :root {
-        --role-plate-art: url("/assets/plate/sanctum-phone.avif");
+        --role-plate-art: var(--role-plate-tall);
         --role-plate-dissolve: 65%;
         --role-plate-dim: 0.85;
         --role-plate-well-veil: 0.6;

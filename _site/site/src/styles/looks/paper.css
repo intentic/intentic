@@ -180,6 +180,8 @@
        Because it arrives pale it needs none of the dimming the photograph needed — only enough veil to keep the
        ornament from competing with the words over it. */
     --role-plate-art: url("/assets/plate/paper-wide.avif");
+    /* The portrait cut: a phone's first screen, and the sky the visitor chat opens on. */
+    --role-plate-tall: url("/assets/plate/paper-phone.avif");
     --role-plate-ratio: 16 / 9;
     --role-plate-dim: 1;
     --role-plate-hero-dim: 0.55;
@@ -271,7 +273,7 @@
 }
 @media (max-width: 48rem) {
     :root {
-        --role-plate-art: url("/assets/plate/paper-phone.avif");
+        --role-plate-art: var(--role-plate-tall);
         --role-plate-dissolve: 65%;
         --role-plate-well-veil: 0.6;
     }

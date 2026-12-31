@@ -77,7 +77,7 @@ test.each([
         `fetch`,
         jest.fn(async () => new Response(body, { status })),
     );
-    for (const call of [sendMessage(ENDPOINT, MESSAGE, SILENT), fetchPending(ENDPOINT, VISITOR, 0)]) {
+    for (const call of [sendMessage(ENDPOINT, MESSAGE, SILENT), fetchPending(ENDPOINT, VISITOR, 0, 0)]) {
         const error = await call.catch((caught: unknown) => caught);
         expect(error).toBeInstanceOf(EmbedError);
         expect(error).toMatchObject({ status, message });
@@ -90,14 +90,14 @@ test(`the poll names the visitor's thread and its cursor, so one browser never c
         `fetch`,
         jest.fn(async (url: string) => {
             urls.push(url);
-            return new Response(JSON.stringify({ replies: [{ seq: 3, at: 1, text: `a person wrote back` }], cursor: 3 }), { status: 200 });
+            return new Response(JSON.stringify({ replies: [{ seq: 3, at: 1, text: `a person wrote back`, from: `person` }], cursor: 3 }), { status: 200 });
         }),
     );
-    const pending = await fetchPending(ENDPOINT, VISITOR, 2);
-    expect(pending.replies).toEqual([{ seq: 3, at: 1, text: `a person wrote back` }]);
+    const pending = await fetchPending(ENDPOINT, VISITOR, 2, 5);
+    expect(pending.replies).toEqual([{ seq: 3, at: 1, text: `a person wrote back`, from: `person` }]);
     expect(pending.cursor).toBe(3);
     // The conversation id is a stored value, not a literal: an unescaped one would address a different thread.
-    expect(urls).toEqual([`https://sandbox-abc.example/door/intentic.visitor-chat/support/messages?conversation=v%201%2F2&after=2&visitor=browser-secret-0001`]);
+    expect(urls).toEqual([`https://sandbox-abc.example/door/intentic.visitor-chat/support/messages?conversation=v%201%2F2&visitor=browser-secret-0001&after=2&rev=5`]);
 });
 
 test(`a message goes to the chat's door, and one carrying a proof of work to the route that checks it, in its headers`, async () => {

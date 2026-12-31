@@ -29,6 +29,27 @@ export const storeCursor = (automationId: string, cursor: number): void => write
 export const storedSpoke = (automationId: string): boolean => readStored(key(automationId, "spoke")) === "1";
 export const storeSpoke = (automationId: string): void => writeStored(key(automationId, "spoke"), "1");
 
+/** What was being written, and what was sent while nobody was there to take it: both outlive a page the visitor leaves. */
+export const storedDraft = (automationId: string): string => readStored(key(automationId, "draft")) ?? "";
+export const storeDraft = (automationId: string, text: string): void => writeStored(key(automationId, "draft"), text);
+export interface Unsent {
+    readonly nonce: string;
+    readonly text: string;
+    readonly at: number;
+    readonly answers?: number | undefined;
+}
+export const storedUnsent = (automationId: string): readonly Unsent[] => {
+    try {
+        const held: unknown = JSON.parse(readStored(key(automationId, "unsent")) ?? "[]");
+        // SAFETY: written below by this widget alone; one that is not a list is nothing held.
+        return Array.isArray(held) ? (held as Unsent[]) : [];
+    } catch {
+        // cut short as it was written: nothing of it can be sent
+        return [];
+    }
+};
+export const storeUnsent = (automationId: string, unsent: readonly Unsent[]): void => writeStored(key(automationId, "unsent"), JSON.stringify(unsent));
+
 // New chat: drops the thread and everything measured against it. A typed name and Google session belong to the person,
 // not the thread.
 export const resetConversation = (automationId: string): string => {
@@ -37,6 +58,7 @@ export const resetConversation = (automationId: string): string => {
     writeStored(key(automationId, "key"), "");
     writeStored(key(automationId, "cursor"), "0");
     writeStored(key(automationId, "spoke"), "0");
+    writeStored(key(automationId, "unsent"), "[]");
     return minted;
 };
 

@@ -801,7 +801,8 @@
             "name": "Chat apps",
             "oneLiner": "Slack, Discord, Telegram, WhatsApp and your website, answered by agents.",
             "tasks": [
-                "visitor-chat"
+                "visitor-chat",
+                "visitor-chat-look"
             ],
             "packages": [
                 "_extensions/slack",

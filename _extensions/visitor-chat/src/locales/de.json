@@ -16,6 +16,15 @@
         "pasteIntoSiteBefore": "Fügen Sie das in Ihre Website ein, vor"
     },
     "visitors": {
+        "act": {
+            "what": "Was du damit tun kannst",
+            "react": "Mit {emoji} reagieren",
+            "more": "Weitere Reaktionen",
+            "reply": "Antworten",
+            "copy": "Kopieren",
+            "edit": "Bearbeiten",
+            "drop": "Abbrechen"
+        },
         "agent": "Agent",
         "agentFailed": "Der Agent konnte nicht antworten",
         "agentSaid": "Agent: {text}",
@@ -24,7 +33,17 @@
         "deleteAsk": "Chat mit {name} löschen?",
         "deleteWhat": "Die Nachrichten verschwinden auch beim Besucher. Das lässt sich nicht rückgängig machen.",
         "deleted": "Dieser Chat wurde gelöscht.",
+        "edited": "bearbeitet",
         "failed": "Das hat nicht geklappt. Versuch es noch einmal.",
+        "files": {
+            "attach": "Dateien anhängen",
+            "drop": "Dateien hier ablegen",
+            "gone": "Nicht mehr gespeichert",
+            "large": "Über 50 MB",
+            "many": "Pro Nachricht gehen {most} Dateien mit.",
+            "remove": "{name} entfernen",
+            "save": "{name} speichern"
+        },
         "label": "Besucher",
         "openAgent": "Chat des Agenten öffnen",
         "press": {
@@ -34,6 +53,7 @@
             "letAgent": "Agent antworten lassen"
         },
         "send": "Senden",
+        "sentFiles": "Datei gesendet | {count} Dateien gesendet",
         "standing": {
             "writing": "Der Agent antwortet…",
             "failed": "Der Agent konnte nicht antworten.",
@@ -44,6 +64,7 @@
         "team": "Dein Team",
         "unnamed": "Besucher {mark}",
         "writeTo": "An {name} schreiben",
+        "writes": "{name} schreibt",
         "youSaid": "Du: {text}"
     }
 }

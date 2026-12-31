@@ -16,6 +16,15 @@
         "pasteIntoSiteBefore": "Pega esto en tu sitio, antes de"
     },
     "visitors": {
+        "act": {
+            "what": "Qué hacer con el mensaje",
+            "react": "Reaccionar con {emoji}",
+            "more": "Más reacciones",
+            "reply": "Responder",
+            "copy": "Copiar",
+            "edit": "Editar",
+            "drop": "Cancelar"
+        },
         "agent": "Agente",
         "agentFailed": "El agente no pudo responder",
         "agentSaid": "Agente: {text}",
@@ -24,7 +33,17 @@
         "deleteAsk": "¿Eliminar el chat con {name}?",
         "deleteWhat": "Sus mensajes también desaparecen para el visitante. No se puede deshacer.",
         "deleted": "Este chat se eliminó.",
+        "edited": "editado",
         "failed": "No se pudo hacer. Inténtalo de nuevo.",
+        "files": {
+            "attach": "Adjuntar archivos",
+            "drop": "Suelta los archivos aquí",
+            "gone": "Ya no se conserva",
+            "large": "Más de 50 MB",
+            "many": "Un mensaje admite {most} archivos.",
+            "remove": "Quitar {name}",
+            "save": "Guardar {name}"
+        },
         "label": "Visitantes",
         "openAgent": "Abrir el chat del agente",
         "press": {
@@ -34,6 +53,7 @@
             "letAgent": "Que responda el agente"
         },
         "send": "Enviar",
+        "sentFiles": "Archivo enviado | {count} archivos enviados",
         "standing": {
             "writing": "El agente está respondiendo…",
             "failed": "El agente no pudo responder.",
@@ -44,6 +64,7 @@
         "team": "Tu equipo",
         "unnamed": "Visitante {mark}",
         "writeTo": "Escribir a {name}",
+        "writes": "{name} está escribiendo",
         "youSaid": "Tú: {text}"
     }
 }
