@@ -211,10 +211,7 @@ test("a file to print keeps its own name past the flags, and only what was chose
     expect(icOsPrintersPrintArgs("-draft.pdf", {})).toEqual(["os", "printers", "print", "--json", "--", "-draft.pdf"]);
     expect(
         icOsPrintersPrintArgs("/tmp/a.pdf", { printer: "brother-hl-2030", copies: 2, pages: "1-3,5", color: false, sides: "long", paper: "iso_a4_210x297mm", title: "-A" }),
-    ).toEqual([
-        ...["os", "printers", "print", "--json", "--printer", "brother-hl-2030", "--copies", "2", "--pages", "1-3,5", "--color", "off"],
-        ...["--sides", "long", "--paper", "iso_a4_210x297mm", "--title=-A", "--", "/tmp/a.pdf"],
-    ]);
+    ).toEqual(['os', 'printers', 'print', '--json', '--printer', 'brother-hl-2030', '--copies', '2', '--pages', '1-3,5', '--color', 'off', '--sides', 'long', '--paper', 'iso_a4_210x297mm', '--title=-A', '--', '/tmp/a.pdf']);
 });
 
 test("numbers reach ic as it takes them: a whole volume, a refresh rate to three places and no trailing zeros", () => {
