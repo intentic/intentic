@@ -140,6 +140,7 @@ The base counts what each part of the system takes: processor, memory, disk, net
 - Never written down: titles and addresses of tabs, command lines, names of files, networks and sandboxes. A program goes by its name only if it is the image's.
 - The telemetry never opens an NVIDIA card that is asleep, and is a part itself.
 - [test/limits.json](test/limits.json) has what each part takes of a machine nobody uses. The `limits` test stops a release that takes 1.6 times as much. Where more is meant, record it anew: `LIMITS=write` and then `LIMITS=more` for a second run, since no two are the same.
+- [test/measured.md](test/measured.md) is how the figures on intentic.dev/os were taken.
 
 It starts in [base/telemetry/service.blood](base/telemetry/service.blood).
 
@@ -179,7 +180,7 @@ Each command changes only the named settings. Use a connector from `status`. Eac
 
 The owner can grant a sandbox access to gamepads and joysticks with `ic os devices allow box --controllers`. Replace `box` with the sandbox name and recreate the sandbox once. [The controller service](../ic/src/os/devices/mirror.blood) tracks hotplug and removes the nodes on `ic os devices deny box --controllers`. A filter on the parent cgroup restricts input devices to the granted controllers. Privileged containers can access those controllers while a grant is active. MicroVMs cannot. The grant does not include `/dev/uinput` for virtual controllers. Sandboxes with screen access already get `/dev/ntsync` for Wine.
 
-Until 2026-12-28 a full-screen game could freeze for good while every core was busy, then draw a picture every 5 seconds. The kernel had refused its last few pictures (`Atomic commit failed: Device or resource busy` in `/var/log/os/session.log`), and sway neither gave them back to the game nor drew again. [nix/wlroots-busy.patch](nix/wlroots-busy.patch) takes away why it refused them and gives back one refused all the same. [nix/sway-again.patch](nix/sway-again.patch) draws again. When sway or wlroots is updated, play a game beside twelve busy processes and look for that line: there should be none.
+A full-screen game can freeze for good while every core is busy, then draw a picture every 5 seconds. Two patches of 2026-12-28 remove one cause, and on 2026-12-31 it [still happened](test/measured.md) with them in. The cause they remove: the kernel had refused its last few pictures (`Atomic commit failed: Device or resource busy` in `/var/log/os/session.log`), and sway neither gave them back to the game nor drew again. [nix/wlroots-busy.patch](nix/wlroots-busy.patch) takes away why it refused them and gives back one refused all the same. [nix/sway-again.patch](nix/sway-again.patch) draws again. When sway or wlroots is updated, play a game beside twelve busy processes and look for that line: there should be none.
 
 The `controllers` VM test uses a virtual gamepad. No physical controller has been tried, nor VRR and Dynamic Boost: the test laptop's screen and card do not offer them.
 

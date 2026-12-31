@@ -212,7 +212,22 @@ export const specialDrawings: readonly { name: string; where: string; why: strin
         where: "PROVIDER_BRAND_PATHS, desktop-downloads.ts, download/glyphs.ts, CreatorLinks, the hero's system marks",
         why: "Owners' marks, kept intact. Each names a provider or a system.",
     },
-    { name: "Charts", where: "benchmarks, ResultPoster", why: "Drawn from measured values, units and series, in HTML." },
+    {
+        name: "Intentic OS's screen",
+        where: "OsScreen, on /os/",
+        why: "The system's own strip of tabs, live, over photographs of what each tab holds: the reader turns the page with the product's control.",
+    },
+    {
+        name: "App tiles",
+        where: "AppShelves, on /os/",
+        why: "The system's home screen: owners' marks on owners' colours, which is how an app is found.",
+    },
+    {
+        name: "The laptop and its day",
+        where: "PcDay, on /os/",
+        why: "One machine at three times over one lane of work, where the lane's thickness is what the work gets.",
+    },
+    { name: "Charts", where: "benchmarks, ResultPoster, OsSpeed", why: "Drawn from measured values, units and series, in HTML." },
     {
         name: "Bent lines",
         where: "AccessMapFigure, SameSandbox",
@@ -224,4 +239,3 @@ export const specialDrawings: readonly { name: string; where: string; why: strin
         why: "Single strokes tied to their own control's motion. No subject to name.",
     },
 ];
-

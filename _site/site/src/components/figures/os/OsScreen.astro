@@ -1,0 +1,259 @@
+---
+/* THE SCREEN (/os/'s first one): Intentic OS with six things open, and the reader turns to any of them. The strip along the
+   top is the system's own, which is why it is also the control: a tab here is a tab there. Under it stands a photograph of
+   what the tab holds (scripts/shots/os.mjs), so nothing on the screen is a drawing of a product.
+
+   The tabs are radio buttons, so the screen turns with a keyboard, a finger and without a script; the script adds the race
+   that goes on for four seconds once its tab is opened, from the very frame the photograph shows. */
+import { osScenes } from "@intentic/site-content/machines/os";
+import { APP_MARKS } from "@intentic/site-content/machines/os-marks";
+import race from "../../../assets/os/kart.mp4?url";
+import { held } from "../../../lib/design/copy-budgets";
+import { glyphSvg, type DiagramGlyphName } from "../../../lib/diagram-glyphs";
+import ProductShot from "../../ProductShot.astro";
+
+const SIZES = "(min-width: 80rem) 1280px, calc(100vw - 2rem)";
+const icon = (id: (typeof osScenes)[number]["id"]): string => {
+    const line = { home: "home", agents: "agents", site: "globe", game: "gamepad" } as const satisfies Record<string, DiagramGlyphName>;
+    return id === "linux" || id === "windows"
+        ? `<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path fill="currentColor" d="${APP_MARKS[id === "linux" ? "blender" : "notepad"]}"/></svg>`
+        : glyphSvg(line[id], "", 16);
+};
+for (const scene of osScenes) {
+    held("label", scene.tab, "OsScreen");
+    held("title", scene.title, "OsScreen");
+    held("line", scene.line, "OsScreen");
+}
+---
+
+<figure class="os-screen" data-os-screen>
+    <div class="os-bezel">
+        <div class="os-strip">
+            <fieldset class="os-tabs">
+                <legend class="sr-only">What is open on this screen</legend>
+                {
+                    osScenes.map((scene, at) => (
+                        <label class="os-tab" data-id={scene.id}>
+                            <input type="radio" name="os-screen" value={scene.id} checked={at === 0} class="sr-only" />
+                            <span class="os-tab-icon" set:html={icon(scene.id)} />
+                            <span>{scene.tab}</span>
+                        </label>
+                    ))
+                }
+            </fieldset>
+            <span class="os-status" aria-hidden="true">
+                <span set:html={glyphSvg("wifi", "", 15)} />
+                <span set:html={glyphSvg("volume", "", 15)} />
+                <span>14:20</span>
+            </span>
+        </div>
+        <div class="os-panes">
+            {
+                osScenes.map((scene, at) => (
+                    <div class="os-pane" data-id={scene.id}>
+                        <ProductShot name={scene.shot} alt={scene.alt} sizes={SIZES} priority={at === 0} class="os-picture" />
+                        {scene.id === "game" && <video class="os-race" data-os-race src={race} width="1280" height="688" muted playsinline preload="none" aria-hidden="true" tabindex="-1" />}
+                    </div>
+                ))
+            }
+        </div>
+    </div>
+    <figcaption class="os-captions">
+        {
+            osScenes.map((scene) => (
+                <p class="os-caption" data-id={scene.id}>
+                    <strong>{scene.title}</strong>
+                    <span>{scene.line}</span>
+                </p>
+            ))
+        }
+    </figcaption>
+</figure>
+
+<script>
+    // The race: from the frame the photograph shows to the end of its four seconds, once each time its tab is opened.
+    for (const screen of document.querySelectorAll<HTMLElement>("[data-os-screen]")) {
+        const video = screen.querySelector<HTMLVideoElement>("[data-os-race]");
+        const still = window.matchMedia("(prefers-reduced-motion: reduce)");
+        screen.addEventListener("change", ({ target }) => {
+            if (!(target instanceof HTMLInputElement)) {
+                return;
+            }
+            target.closest("label")?.scrollIntoView({ block: "nearest", inline: "center", behavior: still.matches ? "auto" : "smooth" });
+            if (video === null) {
+                return;
+            }
+            if (target.value === "game" && !still.matches) {
+                video.currentTime = 0;
+                // A browser that will not play it keeps the photograph.
+                video.play().catch(() => undefined);
+            } else {
+                video.pause();
+            }
+        });
+        video?.addEventListener("playing", () => video.setAttribute("data-shown", ""), { once: true });
+    }
+</script>
+
+<style>
+    .os-screen {
+        margin: 0;
+    }
+    /* A screen's edge: dark in every look, as the glass of a switched-on one is. */
+    .os-bezel {
+        overflow: hidden;
+        padding: clamp(0.3rem, 0.7vw, 0.6rem);
+        background: var(--role-window-fill);
+        border: 1px solid var(--color-line-strong);
+        border-radius: clamp(0.9rem, 1.6vw, 1.4rem);
+        box-shadow: var(--role-stage-shadow);
+    }
+    .os-strip {
+        display: flex;
+        align-items: center;
+        gap: 1rem;
+        padding: 0 0.4rem clamp(0.25rem, 0.5vw, 0.4rem);
+    }
+    .os-tabs {
+        display: flex;
+        flex: 1;
+        gap: 0.15rem;
+        min-width: 0;
+        margin: 0;
+        padding: 0.15rem 0.1rem;
+        overflow-x: auto;
+        border: 0;
+        scrollbar-width: none;
+    }
+    .os-tab {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+        gap: 0.55rem;
+        flex: none;
+        min-height: 2.5rem;
+        padding: 0 0.95rem;
+        font-size: 0.9375rem;
+        color: var(--color-muted);
+        white-space: nowrap;
+        border-radius: 0.75rem;
+        cursor: pointer;
+        transition:
+            color var(--motion-quick) var(--ease-smooth),
+            background-color var(--motion-quick) var(--ease-smooth);
+    }
+    .os-tab:hover {
+        color: var(--color-content);
+        background: var(--ui-hover-wash);
+    }
+    .os-tab:has(:checked) {
+        color: var(--color-content);
+        background: var(--color-overlay);
+        box-shadow: var(--ui-edge);
+    }
+    .os-tab:has(:focus-visible) {
+        outline: 2px solid var(--color-gold-bright);
+        outline-offset: -2px;
+    }
+    .os-tab-icon {
+        display: inline-flex;
+        color: var(--color-gold);
+    }
+    .os-status {
+        display: none;
+        align-items: center;
+        gap: 0.9rem;
+        padding-right: 0.6rem;
+        font-size: 0.875rem;
+        font-variant-numeric: tabular-nums;
+        color: var(--color-muted);
+    }
+    .os-status > span {
+        display: inline-flex;
+    }
+
+    .os-panes {
+        display: grid;
+        overflow: hidden;
+        aspect-ratio: 1600 / 860;
+        border-radius: clamp(0.5rem, 1vw, 0.85rem);
+        background: var(--color-canvas);
+    }
+    .os-pane {
+        position: relative;
+        grid-area: 1 / 1;
+        min-height: 0;
+        visibility: hidden;
+    }
+    .os-pane :global(.os-picture),
+    .os-race {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+    }
+    .os-race {
+        visibility: hidden;
+        pointer-events: none;
+    }
+
+    .os-captions {
+        display: grid;
+        margin-top: 1.25rem;
+    }
+    .os-caption {
+        grid-area: 1 / 1;
+        display: flex;
+        flex-wrap: wrap;
+        align-self: start;
+        justify-content: center;
+        gap: 0 0.75rem;
+        margin: 0;
+        font-size: var(--text-lede);
+        text-align: center;
+        color: var(--color-muted);
+        visibility: hidden;
+    }
+    .os-caption strong {
+        font-weight: var(--font-weight-semibold);
+        color: var(--color-content);
+    }
+
+    /* The open tab's pane and words. A new tab is a cut, as it is on the screen this shows. */
+    .os-screen:has([value="home"]:checked) [data-id="home"],
+    .os-screen:has([value="agents"]:checked) [data-id="agents"],
+    .os-screen:has([value="site"]:checked) [data-id="site"],
+    .os-screen:has([value="linux"]:checked) [data-id="linux"],
+    .os-screen:has([value="windows"]:checked) [data-id="windows"],
+    .os-screen:has([value="game"]:checked) [data-id="game"] {
+        visibility: visible;
+    }
+    .os-screen:has([value="game"]:checked) .os-race[data-shown] {
+        visibility: visible;
+    }
+
+    @media (min-width: 64rem) {
+        .os-status {
+            display: flex;
+        }
+    }
+    /* A phone's column shows a part of the screen at a size that can be read, not all of it at one that cannot. */
+    @media (max-width: 47.999rem) {
+        .os-panes {
+            aspect-ratio: 1 / 1;
+        }
+        .os-pane[data-id="agents"] :global(.os-picture) {
+            object-position: 36% 0;
+        }
+        .os-pane[data-id="site"] :global(.os-picture) {
+            object-position: 34% 0;
+        }
+        .os-pane[data-id="linux"] :global(.os-picture) {
+            object-position: 34% 0;
+        }
+        .os-pane[data-id="windows"] :global(.os-picture) {
+            object-position: 0 0;
+        }
+    }
+</style>

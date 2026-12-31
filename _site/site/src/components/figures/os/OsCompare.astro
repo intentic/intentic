@@ -1,0 +1,172 @@
+---
+/* BESIDE THE SYSTEMS PEOPLE KNOW (/os/): one row a thing they ask about, a mark that can be read without its words, and the
+   rows this system loses among those it wins. On a phone each system is asked in turn, since four columns do not fit one. */
+import { osChoose, osCompare, osSystems } from "@intentic/site-content/machines/os";
+import { held } from "../../../lib/design/copy-budgets";
+import { glyphSvg } from "../../../lib/diagram-glyphs";
+
+const glyph = { yes: "check", partly: "minus", no: "times" } as const;
+for (const row of osCompare) {
+    for (const [, words] of row.cells) {
+        held("label", words, "OsCompare");
+    }
+}
+---
+
+{/* The roles are the table's own, said again: a phone lays the rows out as blocks, which would take them away. */}
+<div class="beside">
+    <table role="table" aria-label="Intentic OS beside other systems">
+        <thead role="rowgroup">
+            <tr role="row">
+                <th role="columnheader" scope="col"><span class="sr-only">What you get</span></th>
+                {osSystems.map((system) => <th role="columnheader" scope="col">{system}</th>)}
+            </tr>
+        </thead>
+        <tbody role="rowgroup">
+            {
+                osCompare.map((row) => (
+                    <tr role="row">
+                        <th role="rowheader" scope="row">{row.what}</th>
+                        {row.cells.map(([is, words], at) => (
+                            <td role="cell" data-is={is} data-system={osSystems[at]}>
+                                <span class="point">
+                                    <span class="mark"><span class="sign" set:html={glyphSvg(glyph[is], "", 15)} /></span>
+                                    <span>{words}</span>
+                                </span>
+                            </td>
+                        ))}
+                    </tr>
+                ))
+            }
+            <tr role="row" class="choose">
+                <th role="rowheader" scope="row">Take it when</th>
+                {osChoose.map((words, at) => <td role="cell" data-system={osSystems[at]}>{words}</td>)}
+            </tr>
+        </tbody>
+    </table>
+</div>
+
+<style>
+    table {
+        width: 100%;
+        border-collapse: separate;
+        border-spacing: 0;
+        text-align: left;
+    }
+    th,
+    td {
+        padding: 1.05rem 1.1rem;
+        vertical-align: top;
+        border-bottom: 1px solid var(--color-line);
+    }
+    thead th {
+        padding-block: 1.25rem;
+        font-size: var(--text-title);
+        font-weight: var(--font-weight-semibold);
+        color: var(--color-content);
+    }
+    tbody th {
+        width: 24%;
+        padding-left: 0;
+        font-weight: var(--font-weight-medium);
+        color: var(--color-content);
+    }
+    td {
+        color: var(--color-muted);
+    }
+    /* This system's column is one plate from its name to its last row. */
+    tr > :nth-child(2) {
+        color: var(--color-content);
+        background: var(--role-picked-fill);
+        border-inline: 1px solid var(--color-gold);
+    }
+    thead tr > :nth-child(2) {
+        color: var(--color-gold-bright);
+        border-top: 1px solid var(--color-gold);
+        border-radius: 1rem 1rem 0 0;
+    }
+    tbody tr:last-child > :nth-child(2) {
+        border-bottom: 1px solid var(--color-gold);
+        border-radius: 0 0 1rem 1rem;
+    }
+    .sign {
+        display: grid;
+        place-items: center;
+        width: 1.5rem;
+        height: 1.5rem;
+        color: var(--color-subtle);
+        border: 1px solid var(--color-line-strong);
+        border-radius: 999px;
+    }
+    [data-is="yes"] .sign {
+        color: var(--role-on-accent);
+        background: var(--color-success);
+        border-color: transparent;
+    }
+    [data-is="partly"] .sign {
+        color: var(--color-gold-bright);
+        border-color: var(--color-gold);
+    }
+    .choose > * {
+        border-bottom: 0;
+    }
+    .choose td {
+        color: var(--color-content);
+    }
+
+    /* Two by two under each question, every answer under the name of its system. */
+    @media (max-width: 63.999rem) {
+        table,
+        tbody {
+            display: block;
+        }
+        thead {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            overflow: hidden;
+            clip-path: inset(50%);
+        }
+        tbody tr {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 0.6rem;
+            padding-block: 1.5rem;
+            border-top: 1px solid var(--color-line);
+        }
+        tbody th {
+            grid-column: 1 / -1;
+            width: auto;
+            padding: 0 0 0.2rem;
+            font-size: var(--text-title);
+            font-weight: var(--font-weight-semibold);
+            border: 0;
+        }
+        td,
+        tbody tr > :nth-child(2),
+        tbody tr:last-child > :nth-child(2) {
+            padding: 0.75rem 0.9rem;
+            border: 1px solid var(--color-line);
+            border-radius: 0.8rem;
+        }
+        tbody tr > :nth-child(2),
+        tbody tr:last-child > :nth-child(2) {
+            border-color: var(--color-gold);
+        }
+        td::before {
+            content: attr(data-system);
+            display: block;
+            margin-bottom: 0.15rem;
+            font-size: var(--text-note);
+            color: var(--color-muted);
+        }
+        tr > :nth-child(2)::before {
+            color: var(--color-gold-bright);
+        }
+    }
+    @media (min-width: 48rem) and (max-width: 63.999rem) {
+        tbody tr {
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+        }
+    }
+</style>

@@ -1,29 +1,44 @@
 ---
-import { docsHref } from "@intentic/site-content/docs";
 import { WHERE_IT_RUNS_PATH } from "@intentic/site-content/product";
+import { osContent as words, osCredits, osNeeds, osNotYet, osUpkeep } from "@intentic/site-content/machines/os";
+import { docsHref } from "@intentic/site-content/docs";
 import { githubUrl } from "@intentic/site-content/site";
 import BaseLayout from "../layouts/BaseLayout.astro";
-import Nav from "../components/Nav.astro";
 import Footer from "../components/Footer.astro";
+import Nav from "../components/Nav.astro";
+import FaqList from "../components/content/FaqList.astro";
+import OtherMachines from "../components/content/OtherMachines.astro";
 import PageHero from "../components/content/PageHero.astro";
+import AppShelves from "../components/figures/os/AppShelves.astro";
+import OsCompare from "../components/figures/os/OsCompare.astro";
+import OsScreen from "../components/figures/os/OsScreen.astro";
+import OsSpeed from "../components/figures/os/OsSpeed.astro";
+import OsUpdate from "../components/figures/os/OsUpdate.astro";
+import OsWalls from "../components/figures/os/OsWalls.astro";
+import PcDay from "../components/figures/os/PcDay.astro";
 import Band from "../components/kit/Band.astro";
 import Flow from "../components/kit/Flow.astro";
 import type { FlowNode } from "../components/kit/kit";
 import SectionHead from "../components/kit/SectionHead.astro";
+import Tip from "../components/kit/Tip.astro";
+import ProductShot from "../components/ProductShot.astro";
+import { held } from "../lib/design/copy-budgets";
+import { glyphSvg } from "../lib/diagram-glyphs";
 import { formatReleaseDate } from "../lib/release";
 import { newestOsRelease, STICK_PATH } from "../lib/worker/os-releases";
 
-/* INTENTIC OS: a spare PC given over to sandboxes. One of the four machines on /where-it-runs/, and this page is its one
-   home. Read top to bottom: the download and how it gets onto a PC, what the machine is, how it differs from your computer,
-   and what is missing. Every line here is what the system does by default, from _hosts/os/README.md. */
+/* INTENTIC OS: a PC that is a computer to its person and a host to their agents. The page shows it before it says anything:
+   its screen, with six things open to turn to; then what runs on it, a day of it, how quick it is, who gets into what, how
+   it keeps itself, where another system is the better one, and how it gets onto a PC. Copy and its sources are
+   @intentic/site-content/machines/os, the measured figures machines/os-measured, the photographs scripts/shots/os.mjs. */
 
 // Asked when the page is built, like the app's version on /download/. Without a release there is no button that leads nowhere.
 const release = await newestOsRelease();
 // A version is the moment it was built: 2026.12.27.130 is from 27 December 2026.
 const day = release?.version.split(".").slice(0, 3).map((part) => part.padStart(2, "0")).join("-") ?? "";
-
 // Images from before 31 December 2026 start with Secure Boot off alone. Once none of them is offered, `true` for good.
 const startsSecurely = day >= "2026-12-31";
+const start = release === undefined ? { label: "See where intentic runs", href: WHERE_IT_RUNS_PATH } : { label: words.start, href: STICK_PATH };
 
 const install: FlowNode[] = [
     { glyph: "download", title: "Get the image", label: "One file" },
@@ -31,143 +46,335 @@ const install: FlowNode[] = [
     { glyph: "restart", title: "Start from it", label: startsSecurely ? "Even with Secure Boot" : "Secure Boot off" },
     { glyph: "key", title: "Erase and install", label: "Keep the recovery key" },
 ];
+const notYet = [...(release === undefined ? ["Signed releases"] : []), ...(startsSecurely ? [] : ["Secure Boot"]), ...osNotYet];
+const faq = words.faq.map((item) => ({ question: item.question, answer: item.answer.join(" ") }));
 
-// THE SPEC SHEET: what the machine is, one short line each. The docs page (/docs/intentic-os/) holds the how.
-const spec: { label: string; value: string }[] = [
-    { label: "Built from", value: "The Linux kernel, one small program of ours, and Docker." },
-    { label: "Runs", value: "Docker and several intentic sandboxes." },
-    { label: "NVIDIA cards", value: "GTX 16, RTX 20 and newer, for the sandboxes you give them to." },
-    { label: "Isolation", value: "Containers; a Kata microVM for privileged ones, or for all." },
-    { label: "Disk", value: "Encrypted when the PC has a TPM 2.0 chip, or with your passphrase." },
-    { label: "Updates", value: "Fetched daily; they start only when you restart it." },
-    { label: "Rollback", value: "An update whose sandboxes do not come up is left again by itself." },
-    { label: "With nobody there", value: "The screen locks and goes dark; the sandboxes work on." },
-    { label: "Sleep", value: "Only when you choose it. The PC wakes itself for what a sandbox has planned." },
-    { label: "Needs", value: "A 64-bit Intel or AMD PC that starts with UEFI." },
-];
-
-// ON YOUR COMPUTER OR ON INTENTIC OS: the sandbox is the same (the lede says so), the machine under it is not.
-const differs: { what: string; computer: string; os: string }[] = [
-    { what: "What runs it", computer: "Docker Desktop, or a WSL engine on Windows", os: "Docker on the metal, no layers between" },
-    { what: "Its other jobs", computer: "Everything else you use it for", os: "None" },
-    { what: "System updates", computer: "Yours to look after", os: "One read-only image, rolled back if it fails" },
-    { what: "Privileged sandboxes", computer: "A container", os: "A Kata microVM" },
-];
-
-// Printers and the rest of an office are left for later on purpose.
-const notYet = [...(release === undefined ? ["Signed releases"] : []), ...(startsSecurely ? [] : ["Secure Boot"]), "Printers", "ARM machines"];
+for (const item of [...osUpkeep, ...osNeeds]) {
+    held("title", item.title, "/os/");
+    held("line", item.line, "/os/");
+}
 ---
 
-<BaseLayout breadcrumbs={[{ name: "Where it runs", path: WHERE_IT_RUNS_PATH }, { name: "Intentic OS", path: "/os/" }]}>
+<BaseLayout
+    breadcrumbs={[
+        { name: "Where it runs", path: WHERE_IT_RUNS_PATH },
+        { name: words.eyebrow, path: "/os/" },
+    ]}
+    faq={faq}
+>
     <Nav />
     <main class="flex-1">
-        <PageHero
-            eyebrow="Intentic OS"
-            heading="A spare PC, given over to your agents"
-            sub={release === undefined ? "An operating system that only hosts sandboxes; there is no download yet." : "An operating system that only hosts sandboxes."}
-        >
-            <div class="mt-8 flex flex-wrap items-center gap-4">
-                {release === undefined ? <a href={WHERE_IT_RUNS_PATH} class="btn btn-primary">See where intentic runs today</a> : <a href={STICK_PATH} class="btn btn-primary">Download the stick image</a>}
-                <a href={`${githubUrl}/tree/main/_hosts/os`} class="btn btn-secondary">Read the source</a>
-            </div>
-            {
-                release !== undefined && (
-                    <p class="mt-5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-subtle">
-                        {release.channel === "beta" && <strong class="font-medium text-muted">Test release</strong>}
-                        <span>{formatReleaseDate(day)}</span>
-                        <a href={`${githubUrl}/releases/tag/os-${release.version}`} class="text-link hover:underline">
-                            Checksums and sources
-                        </a>
-                    </p>
-                )
-            }
-        </PageHero>
-
-        {
-            release !== undefined && (
-                <Band ground="wall" labelledby="install-heading">
-                    <SectionHead slot="head" id="install-heading" heading="Onto a PC in four steps" lede="Installing erases the PC's disk." />
-                    <Flow nodes={install} caption="The PC then starts from its own disk, and you sign in." />
-                    <p class="mt-6 text-sm">
-                        <a href="/docs/intentic-os/" class="text-link hover:underline">
-                            Every step, and what to expect
-                        </a>
-                    </p>
-                </Band>
-            )
-        }
-
-        <Band ground="plain" labelledby="spec-heading" reveal={false}>
-            <SectionHead slot="head" id="spec-heading" heading="What the machine is" />
-            {/* A spec sheet: quiet labels, plain values, one hairline per row. */}
-            <dl class="max-w-4xl divide-y divide-line border-y border-line">
+        <PageHero eyebrow={words.eyebrow} heading={words.heading} sub={words.sub} split="even" class="pb-8 lg:pb-10">
+            <div slot="aside" class="os-start">
+                <a href={start.href} class="btn btn-primary">{start.label}</a>
+                <a href={`${githubUrl}/tree/main/_hosts/os`} class="btn btn-secondary">{words.source}</a>
                 {
-                    spec.map((row) => (
-                        <div class="grid items-baseline gap-1 py-3.5 sm:grid-cols-[11rem_minmax(0,1fr)] sm:gap-6">
-                            <dt class="text-sm text-subtle">{row.label}</dt>
-                            <dd class="text-base text-content">{row.value}</dd>
-                        </div>
-                    ))
+                    release !== undefined && (
+                        <p>
+                            {release.channel === "beta" && <strong>Test release, </strong>}
+                            {formatReleaseDate(day)}.{" "}
+                            <a href={`${githubUrl}/releases/tag/os-${release.version}`}>Checksums and sources</a>
+                        </p>
+                    )
                 }
-            </dl>
-            <p class="mt-6 text-sm">
-                <a href={docsHref("intentic-os-parts")} class="text-link hover:underline">
-                    See inside: every part, and what each does
-                </a>
+            </div>
+        </PageHero>
+        <div class="os-stage">
+            <OsScreen />
+        </div>
+
+        <Band ground="plain" labelledby="runs-heading">
+            <SectionHead slot="head" id="runs-heading" heading={words.runs.heading} lede={words.runs.lede} />
+            <AppShelves />
+            <p class="os-not">
+                <span set:html={glyphSvg("times", "", 16)} />
+                <span>{words.runs.not} <Tip {...words.runs.tip} where="/os/ runs" /></span>
             </p>
         </Band>
 
-        <Band ground="wall" labelledby="differs-heading">
-            <SectionHead
-                slot="head"
-                id="differs-heading"
-                heading="Your computer, or a machine of its own"
-                lede="The sandbox is the same; the machine under it is not."
-            />
-            <div class="max-w-4xl overflow-x-auto">
-                <table class="w-full text-left text-sm sm:text-base">
-                    <thead>
-                        <tr class="border-b border-line-strong">
-                            <th class="py-2.5 pr-4 font-normal text-subtle sm:pr-6"><span class="sr-only">Part</span></th>
-                            <th class="py-2.5 pr-4 text-sm font-semibold text-content sm:pr-6">On your computer</th>
-                            <th class="py-2.5 text-sm font-semibold text-gold-bright">On Intentic OS</th>
-                        </tr>
-                    </thead>
-                    <tbody class="divide-y divide-line">
-                        {
-                            differs.map((row) => (
-                                <tr>
-                                    <th scope="row" class="py-3 pr-4 text-sm font-normal text-subtle sm:pr-6">
-                                        {row.what}
-                                    </th>
-                                    <td class="py-3 pr-4 text-muted sm:pr-6">{row.computer}</td>
-                                    <td class="py-3 text-content">{row.os}</td>
-                                </tr>
-                            ))
-                        }
-                    </tbody>
-                </table>
+        <Band ground="lamp" labelledby="day-heading">
+            <SectionHead slot="head" id="day-heading" heading={words.day.heading} lede={words.day.lede} />
+            <PcDay />
+        </Band>
+
+        <Band ground="plain" labelledby="speed-heading">
+            <SectionHead slot="head" id="speed-heading" heading={words.speed.heading} />
+            <OsSpeed />
+        </Band>
+
+        <Band ground="wall" labelledby="walls-heading">
+            <SectionHead slot="head" id="walls-heading" heading={words.walls.heading} lede={words.walls.lede} />
+            <div class="os-walls">
+                <div class="os-walls-plan"><OsWalls /></div>
+                <figure>
+                    <ProductShot
+                        name="os-agent-access"
+                        alt="The system's panel for agents: Wikipedia is off to them, GitHub may be read and acted on, a local site may be read."
+                        sizes="(min-width: 26rem) 354px, calc(100vw - 3rem)"
+                        widths={[354, 708]}
+                        class="os-panel"
+                    />
+                    <figcaption>You decide it site by site.</figcaption>
+                </figure>
             </div>
         </Band>
 
-        <Band ground="plain" labelledby="missing-heading">
-            <SectionHead slot="head" id="missing-heading" heading="Not there yet" />
-            <ul class="flex flex-wrap gap-2">
-                {notYet.map((item) => <li class="chip">{item}</li>)}
-            </ul>
+        <Band ground="plain" labelledby="keeps-heading">
+            <SectionHead slot="head" id="keeps-heading" heading={words.keeps.heading} />
+            <div class="os-keeps">
+                <OsUpdate />
+                <dl>
+                    {
+                        osUpkeep.map((item) => (
+                            <div>
+                                <dt>
+                                    <span set:html={glyphSvg(item.glyph, "", 19)} />
+                                    {item.title}
+                                </dt>
+                                <dd>{item.line}</dd>
+                            </div>
+                        ))
+                    }
+                </dl>
+            </div>
         </Band>
+
+        <Band ground="plain" labelledby="compare-heading">
+            <SectionHead slot="head" id="compare-heading" heading={words.compare.heading} />
+            <OsCompare />
+        </Band>
+
+        <Band ground="wall" labelledby="install-heading">
+            <SectionHead slot="head" id="install-heading" heading={words.install.heading} lede={words.install.lede} />
+            <Flow nodes={install} caption="Three installs on our test laptop were each online within a minute." />
+            <div class="os-asks">
+                <ul class="os-needs">
+                    {
+                        osNeeds.map((item) => (
+                            <li>
+                                <span set:html={glyphSvg(item.glyph, "", 22)} />
+                                <span>
+                                    <strong>{item.title}</strong>
+                                    {item.line}
+                                </span>
+                            </li>
+                        ))
+                    }
+                </ul>
+                <div>
+                    <h3>Not there yet</h3>
+                    <ul class="os-missing">
+                        {notYet.map((item) => <li>{item}</li>)}
+                    </ul>
+                </div>
+            </div>
+            <p class="os-install-go">
+                <a href={start.href} class="btn btn-primary">{start.label}</a>
+                <a href={docsHref("intentic-os")} class="btn btn-secondary">Read every step</a>
+            </p>
+        </Band>
+
+        <Band ground="plain" labelledby="faq-heading">
+            <SectionHead slot="head" id="faq-heading" heading="Before you erase a disk" />
+            <FaqList items={words.faq} groupId="os-faq" />
+            <p class="os-credits">
+                On the screens above:{" "}
+                {osCredits.map((credit, at) => (
+                    <Fragment>
+                        {at > 0 && ", "}
+                        <a href={credit.href} target="_blank" rel="noopener">{credit.name}</a>
+                    </Fragment>
+                ))}. Names and marks belong to their owners.
+            </p>
+        </Band>
+
+        <OtherMachines current="os" heading="No PC to give it?" />
     </main>
     <Footer />
 </BaseLayout>
 
 <style>
-    /* A name of a thing it cannot do yet: the app's chip, words only. */
-    .chip {
-        padding: 0.2rem 0.7rem;
-        font-size: var(--text-sm);
-        line-height: 1.5rem;
+    .os-start {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.9rem;
+    }
+    .os-start p {
+        width: 100%;
+        margin: 0.25rem 0 0;
+        font-size: var(--text-note);
         color: var(--color-muted);
-        border-radius: 999px;
+    }
+    .os-start strong {
+        font-weight: var(--font-weight-medium);
+        color: var(--color-content);
+    }
+    .os-start p a {
+        color: var(--color-link);
+        text-decoration: underline;
+        text-underline-offset: 0.2em;
+        white-space: nowrap;
+    }
+    @media (min-width: 64rem) {
+        /* On the screen's right edge, as the words are on its left. */
+        .os-start {
+            align-self: end;
+            justify-content: flex-end;
+            text-align: right;
+        }
+    }
+    /* The screen stands wider than the words: a phone gives it the gutter too. */
+    .os-stage {
+        max-width: 84rem;
+        margin-inline: auto;
+        padding-inline: clamp(0.75rem, 1.7vw, 1.5rem);
+    }
+
+    .os-not {
+        display: flex;
+        align-items: baseline;
+        gap: 0.7rem;
+        margin: 1.5rem 0 0;
+        color: var(--color-muted);
+    }
+    .os-not > span:first-child {
+        display: inline-flex;
+        align-self: center;
+        color: var(--color-subtle);
+    }
+
+    .os-walls {
+        display: grid;
+        gap: 3rem;
+    }
+    .os-walls-plan {
+        container-type: inline-size;
+    }
+    .os-walls figure:not(.walls) {
+        justify-self: center;
+        margin: 0;
+        text-align: center;
+    }
+    .os-walls :global(.os-panel) {
+        width: 354px;
+        max-width: 100%;
+        height: auto;
+        border-radius: 0.9rem;
+        box-shadow: var(--ui-drop-lg);
+    }
+    .os-walls figcaption {
+        margin-top: 1rem;
+        color: var(--color-muted);
+    }
+
+    .os-keeps {
+        display: grid;
+        gap: 3rem;
+    }
+    .os-keeps dl {
+        display: grid;
+        align-content: center;
+        gap: 1.75rem;
+        margin: 0;
+    }
+    .os-keeps dt {
+        display: flex;
+        align-items: center;
+        gap: 0.8rem;
+        font-size: var(--text-title);
+        font-weight: var(--font-weight-semibold);
+        color: var(--color-content);
+    }
+    .os-keeps dt span {
+        display: inline-flex;
+        color: var(--color-gold);
+    }
+    .os-keeps dd {
+        margin: 0.25rem 0 0 2rem;
+        color: var(--color-muted);
+    }
+
+    .os-asks {
+        display: grid;
+        gap: 2.5rem;
+        margin-top: 3.5rem;
+    }
+    .os-needs {
+        display: grid;
+        gap: 1.5rem 2rem;
+    }
+    .os-needs li {
+        display: flex;
+        gap: 0.9rem;
+        color: var(--color-muted);
+    }
+    .os-needs li > span:first-child {
+        display: inline-flex;
+        flex: none;
+        padding-top: 0.15rem;
+        color: var(--color-gold);
+    }
+    .os-needs strong {
+        display: block;
+        font-weight: var(--font-weight-semibold);
+        color: var(--color-content);
+    }
+    .os-asks h3 {
+        margin: 0;
+        font-size: var(--text-title);
+        font-weight: var(--font-weight-semibold);
+        color: var(--color-content);
+    }
+    .os-missing {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        margin-top: 0.7rem;
+    }
+    .os-missing li {
+        padding: 0.2rem 0.8rem;
+        color: var(--color-muted);
         background: var(--role-chip-fill);
+        border-radius: 999px;
+    }
+    .os-credits {
+        max-width: 60rem;
+        margin: 2.5rem 0 0;
+        font-size: var(--text-note);
+        color: var(--color-subtle);
+    }
+    .os-credits a {
+        color: var(--color-muted);
+        text-decoration: underline;
+        text-underline-offset: 0.2em;
+    }
+    .os-install-go {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.9rem;
+        margin: 3rem 0 0;
+    }
+
+    @media (min-width: 48rem) {
+        .os-needs {
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+        }
+    }
+    @media (min-width: 75rem) {
+        .os-walls {
+            grid-template-columns: minmax(0, 1fr) 354px;
+            align-items: center;
+            gap: 4rem;
+        }
+    }
+    @media (min-width: 64rem) {
+        .os-keeps {
+            grid-template-columns: minmax(0, 6fr) minmax(0, 5fr);
+            gap: 5rem;
+        }
+        .os-asks {
+            grid-template-columns: minmax(0, 3fr) minmax(0, 1fr);
+            gap: 4rem;
+        }
     }
 </style>

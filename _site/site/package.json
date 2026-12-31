@@ -13,7 +13,8 @@
         "test": "node scripts/check-looks.mjs && bun test src/lib scripts/shots",
         "astro": "astro",
         "sync:registry": "node scripts/sync-registry.mjs",
-        "shots": "node scripts/shots/shots.mjs"
+        "shots": "node scripts/shots/shots.mjs",
+        "shots:os": "node scripts/shots/os.mjs"
     },
     "dependencies": {
         "@astrojs/sitemap": "catalog:",

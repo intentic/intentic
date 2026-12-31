@@ -13,7 +13,7 @@ The words come from [site-content](../site-content), the build integrations from
 - When Cloudflare's monthly build minutes run out, its build of a site change fails at once. `site-behind.yml` sees that result and starts `site-publish.yml`, which builds main's site on GitHub and uploads it. To publish by hand, run **site-publish** in Apps, or `gh workflow run site-publish.yml`. It needs the Actions secret `CLOUDFLARE_API_TOKEN`, a token that can edit Workers.
 - `/<verb>/<arg>` install links run a script with the argument written into it. The verbs and their patterns are in `@intentic/constants` (`one-liner.ts`), shared with the app that hands them out.
 - The page counter and the AI-reader counter need `POSTHOG_KEY` (and `WIRE_SALT` for pages). Without the key nothing is counted.
-- `scripts/shots/` takes every picture of the app, here and on the repository's front page. The nightly pipeline runs it and commits what changed, so nobody retakes one by hand. `catalogue.mjs` is the list.
+- `scripts/shots/` takes every picture of the app, here and on the repository's front page. The nightly pipeline runs it and commits what changed, so nobody retakes one by hand. `catalogue.mjs` is the list. The screen of Intentic OS on `/os/` is the exception: `pnpm shots:os`, by hand.
 
 ## Key files
 

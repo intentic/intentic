@@ -95,10 +95,10 @@ export const runOptions: readonly RunOption[] = [
     {
         id: "os",
         label: "Intentic OS",
-        blurb: "A spare PC",
+        blurb: "A PC of its own",
         icon: "os",
         href: "/os/",
-        whose: "A spare PC",
+        whose: "A PC you give it",
         price: "Free",
         hours: "None",
         asks: "A PC you can erase",

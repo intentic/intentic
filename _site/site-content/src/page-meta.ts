@@ -101,9 +101,9 @@ export const pageMeta: Record<string, PageMeta> = {
     },
     // The dedicated OS page. Claims match _hosts/os/README.md: what holds by default, not at best.
     "/os/": {
-        title: "Intentic OS · A spare PC as a machine for your AI agents",
+        title: "Intentic OS · An operating system for you and your agents",
         description:
-            "Intentic OS turns a spare x86-64 PC into a dedicated machine for intentic sandboxes: one read-only system with Docker, an encrypted disk and updates that roll back.",
+            "A free, open-source system for a 64-bit PC: websites, Linux and Windows apps, games and AI agents in tabs, or a headless host. Encrypted, with updates that roll back.",
         datePublished: "2026-11-21",
     },
     // Entries come from GitHub Releases at build; description says what changed, not version numbers.

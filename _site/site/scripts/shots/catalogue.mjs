@@ -2,6 +2,8 @@
 // shots.mjs takes them. To add one to the site: an entry in SITE_SHOTS, `pnpm -C _site/site shots <name>`, and a ProductShot
 // on the page. To the README: an entry in README_SHOTS and a scene in compose.mjs. From then on the nightly keeps it current.
 //
+// Intentic OS's screen, on /os/, is not here: it needs the desktop app's window too, and programs of others (os.mjs).
+//
 // All are of the demo (`_site/demo`), the real app over a recording served quiet, so no busy moment's marks reach a page:
 // a cooling cache, a teammate's reactions, a failing pipeline.
 

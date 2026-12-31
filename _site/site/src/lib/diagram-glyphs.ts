@@ -56,6 +56,9 @@ type SetupGlyphName = "download" | "sign-in" | "play" | "check" | "clock" | "dis
     capabilities. A result, a missing thing and an addition are the editor's plus, minus and check. */
 type ProductGlyphName = "discord" | "bell" | "plus" | "minus";
 
+/** Intentic OS's screen (/os/): a game's tab, and the sound beside the clock. */
+type ScreenGlyphName = "gamepad" | "volume";
+
 /** Diagram content names a subject; the editor owns its drawing. Provider artwork stays outside this map. */
 export type DiagramGlyphName =
     | GlyphName
@@ -66,7 +69,8 @@ export type DiagramGlyphName =
     | PlaceGlyphName
     | SetupGlyphName
     | DocsGlyphName
-    | ProductGlyphName;
+    | ProductGlyphName
+    | ScreenGlyphName;
 
 const DIAGRAM_ICONS = {
     agents: "robot",
@@ -167,6 +171,8 @@ const DIAGRAM_ICONS = {
     bell: "bell",
     plus: "plus",
     minus: "minus",
+    gamepad: "gamepad",
+    volume: "volume-up",
 } as const satisfies Record<DiagramGlyphName, IconName>;
 
 export const diagramGlyph = (name: DiagramGlyphName): Glyph => ICONS[DIAGRAM_ICONS[name]];

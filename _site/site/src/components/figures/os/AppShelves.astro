@@ -1,0 +1,130 @@
+---
+/* WHAT RUNS ON IT, as the system's own home screen has it: an app is its tile, and a kind of app is a shelf. A reader finds
+   the tile they know before they have read a word, which is all this band is for. */
+import { type OsApp, osShelves } from "@intentic/site-content/machines/os";
+import { APP_MARKS } from "@intentic/site-content/machines/os-marks";
+import { held } from "../../../lib/design/copy-budgets";
+
+for (const shelf of osShelves) {
+    held("title", shelf.title, "AppShelves");
+    held("line", shelf.line, "AppShelves");
+}
+const markOf = (app: OsApp): string | undefined => (app.mark === undefined ? undefined : APP_MARKS[app.mark]);
+---
+
+<div class="shelves">
+    {
+        osShelves.map((shelf) => (
+            <section class="shelf" aria-labelledby={`shelf-${shelf.id}`}>
+                <div class="shelf-head">
+                    <h3 id={`shelf-${shelf.id}`}>{shelf.title}</h3>
+                    <p>{shelf.line}</p>
+                </div>
+                <ul>
+                    {shelf.apps.map((app) => (
+                        <li>
+                            <span class:list={["tile", app.dark && "tile-dark"]} style={`--tile: ${app.tile}`} aria-hidden="true">
+                                {markOf(app) === undefined ? (
+                                    <span class="tile-letters">{app.letters}</span>
+                                ) : (
+                                    <svg viewBox="0 0 24 24" focusable="false">
+                                        <path d={markOf(app)} />
+                                    </svg>
+                                )}
+                            </span>
+                            <span class="tile-name">{app.name}</span>
+                        </li>
+                    ))}
+                </ul>
+            </section>
+        ))
+    }
+</div>
+
+<style>
+    .shelf {
+        display: grid;
+        gap: 1.25rem;
+        padding-block: 1.75rem;
+        border-top: 1px solid var(--color-line);
+    }
+    .shelf:last-child {
+        border-bottom: 1px solid var(--color-line);
+    }
+    .shelf-head h3 {
+        margin: 0;
+        font-size: var(--text-display-3);
+        line-height: var(--text-display-3--line-height);
+        font-weight: var(--font-weight-semibold);
+        color: var(--color-content);
+    }
+    .shelf-head p {
+        margin: 0.35rem 0 0;
+        color: var(--color-muted);
+    }
+    .shelf ul {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 1.1rem 0.4rem;
+    }
+    .shelf li {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 0.55rem;
+        text-align: center;
+    }
+    /* The home screen's tile: the app's colour, its mark in white or in ink, a light along the top. */
+    .tile {
+        display: grid;
+        place-items: center;
+        width: 3.5rem;
+        height: 3.5rem;
+        color: white;
+        background: var(--tile);
+        border-radius: 1.05rem;
+        box-shadow: var(--ui-edge), var(--ui-drop-sm, none);
+    }
+    .tile-dark {
+        color: black;
+    }
+    .tile svg {
+        width: 1.75rem;
+        height: 1.75rem;
+        fill: currentColor;
+    }
+    .tile-letters {
+        font-size: 1.25rem;
+        font-weight: var(--font-weight-semibold);
+        letter-spacing: -0.02em;
+    }
+    .tile-name {
+        font-size: var(--text-note);
+        line-height: 1.25;
+        color: var(--color-muted);
+    }
+    /* Whole rows at every width: three threes, two fours, one eight, one nine. */
+    @media (min-width: 23rem) and (max-width: 74.999rem) {
+        .shelf ul {
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+        }
+        .shelf li:nth-child(9) {
+            display: none;
+        }
+    }
+    @media (min-width: 40rem) and (max-width: 74.999rem) {
+        .shelf ul {
+            grid-template-columns: repeat(8, minmax(0, 1fr));
+        }
+    }
+    @media (min-width: 75rem) {
+        .shelf {
+            grid-template-columns: 17rem minmax(0, 1fr);
+            align-items: center;
+            gap: 2.5rem;
+        }
+        .shelf ul {
+            grid-template-columns: repeat(auto-fit, minmax(4.9rem, 1fr));
+        }
+    }
+</style>

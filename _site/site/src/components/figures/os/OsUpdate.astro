@@ -1,0 +1,137 @@
+---
+/* TWO COPIES OF THE SYSTEM (/os/): one runs, the other takes the update, and a start decides. Drawn as the disk holds them,
+   side by side, with both endings in the picture: the one everybody hopes for and the one this band is about. */
+import { glyphSvg } from "../../../lib/diagram-glyphs";
+---
+
+<figure class="slots">
+    <div class="slot slot-old">
+        <span class="slot-name">The version you run</span>
+        <span class="slot-state">
+            <span set:html={glyphSvg("lock", "", 16)} />
+            Untouched
+        </span>
+    </div>
+    <div class="slot slot-new">
+        <span class="slot-name">The update</span>
+        <span class="slot-state">
+            <span set:html={glyphSvg("download", "", 16)} />
+            Fetched to a spare copy
+        </span>
+    </div>
+    <div class="try">
+        <span class="try-line" aria-hidden="true"></span>
+        <span class="try-name">
+            <span set:html={glyphSvg("restart", "", 16)} />
+            You restart, and it is tried once
+        </span>
+        <span class="try-line" aria-hidden="true"></span>
+    </div>
+    <ul class="ends">
+        <li class="end end-good">
+            <span class="end-glyph" set:html={glyphSvg("check", "", 20)} />
+            <span>
+                <strong>Everything answers</strong>
+                The update stays.
+            </span>
+        </li>
+        <li class="end end-bad">
+            <span class="end-glyph" set:html={glyphSvg("restart", "", 20)} />
+            <span>
+                <strong>Something does not</strong>
+                The old version is back by itself.
+            </span>
+        </li>
+    </ul>
+    <figcaption class="sr-only">An update goes to a spare copy of the system, is tried once at your restart, and is undone if it fails.</figcaption>
+</figure>
+
+<style>
+    .slots {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.9rem;
+        margin: 0;
+    }
+    .slot,
+    .end {
+        display: grid;
+        align-content: start;
+        gap: 0.4rem;
+        padding: 1.1rem 1.2rem;
+        color: var(--color-muted);
+        background: var(--role-node-fill);
+        border: 1px solid var(--color-line-strong);
+        border-radius: 1rem;
+    }
+    .slot-new {
+        border-style: dashed;
+        border-color: var(--color-gold);
+    }
+    .slot-name,
+    .end strong {
+        display: block;
+        font-weight: var(--font-weight-semibold);
+        color: var(--color-content);
+    }
+    .slot-state {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+    }
+    .slot-state span,
+    .try-name span,
+    .end-glyph {
+        display: inline-flex;
+        flex: none;
+        color: var(--color-gold-bright);
+    }
+    .try {
+        grid-column: 1 / -1;
+        display: grid;
+        justify-items: center;
+    }
+    .try-line {
+        width: var(--role-edge-weight-lit);
+        height: 1.4rem;
+        background: var(--role-edge-lit);
+    }
+    .try-name {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.6rem;
+        padding: 0.55rem 1.1rem;
+        text-align: center;
+        color: var(--color-content);
+        background: var(--role-node-active-fill);
+        border: 1px solid var(--color-gold);
+        border-radius: 999px;
+    }
+    .ends {
+        grid-column: 1 / -1;
+        display: grid;
+        grid-template-columns: subgrid;
+        gap: 0.9rem;
+    }
+    .end {
+        grid-template-columns: auto minmax(0, 1fr);
+        gap: 0.8rem;
+    }
+    .end-good {
+        background: var(--role-node-success-fill);
+        border-color: var(--role-node-success-line);
+    }
+    .end-good .end-glyph {
+        color: var(--color-success);
+    }
+    @media (min-width: 30rem) {
+        .ends {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+    }
+    @media (max-width: 29.999rem) {
+        .ends {
+            grid-template-columns: minmax(0, 1fr);
+        }
+    }
+</style>

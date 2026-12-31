@@ -1,0 +1,170 @@
+---
+/* WHO GETS INTO WHAT (/os/): your side, the agents' side, and the one door between them, which is a question. Beside it on
+   the page stands the system's own panel for the websites, so the drawing says how it is built and the photograph says how
+   it is used. */
+import { osWalls } from "@intentic/site-content/machines/os";
+import { held } from "../../../lib/design/copy-budgets";
+import { glyphSvg } from "../../../lib/diagram-glyphs";
+
+for (const each of [...osWalls.yours, ...osWalls.theirs]) {
+    held("line", each.title, "OsWalls");
+}
+---
+
+<figure class="walls">
+    <section class="side side-yours">
+        <h3>Yours alone</h3>
+        <ul>
+            {
+                osWalls.yours.map((each) => (
+                    <li>
+                        <span class="side-glyph" set:html={glyphSvg(each.glyph, "", 20)} />
+                        {each.title}
+                    </li>
+                ))
+            }
+        </ul>
+    </section>
+    <section class="door">
+        <h3>
+            <span set:html={glyphSvg("shield", "", 18)} />
+            Asks you
+        </h3>
+        <ul>
+            {osWalls.asks.map((each) => <li>{each}</li>)}
+        </ul>
+    </section>
+    <section class="side side-theirs">
+        <h3>Sandboxes</h3>
+        <ul>
+            {
+                osWalls.theirs.map((each) => (
+                    <li class="room">
+                        <span class="side-glyph" set:html={glyphSvg(each.glyph, "", 20)} />
+                        <span>
+                            {each.title}
+                            <span class="room-who">{each.label}</span>
+                        </span>
+                    </li>
+                ))
+            }
+        </ul>
+    </section>
+</figure>
+
+<style>
+    .walls {
+        display: grid;
+        margin: 0;
+    }
+    .walls h3 {
+        margin: 0;
+        font-size: var(--text-title);
+        font-weight: var(--font-weight-semibold);
+        color: var(--color-content);
+    }
+    .side {
+        padding: 1.4rem;
+        background: var(--color-card);
+        border: 1px solid var(--color-line);
+        border-radius: 1rem;
+    }
+    .side {
+        display: flex;
+        flex-direction: column;
+    }
+    .side ul {
+        display: grid;
+        flex: 1;
+        grid-auto-rows: 1fr;
+        gap: 0.6rem;
+        margin-top: 1rem;
+    }
+    .side li {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        min-height: 3.25rem;
+        padding: 0.6rem 0.9rem;
+        color: var(--color-content);
+        background: var(--color-canvas);
+        border: 1px solid var(--color-line);
+        border-radius: 0.75rem;
+    }
+    /* A sandbox is a room: a wall of its own, inside a side that is not yours. */
+    .side-theirs {
+        background: transparent;
+        border-style: dashed;
+        border-color: var(--color-line-strong);
+    }
+    .room {
+        border-color: var(--color-line-strong);
+    }
+    .room-who {
+        display: block;
+        font-size: var(--text-note);
+        color: var(--color-muted);
+    }
+    .side-glyph {
+        display: inline-flex;
+        flex: none;
+        color: var(--color-gold-bright);
+    }
+    .door {
+        display: grid;
+        justify-items: center;
+        gap: 0.75rem;
+        padding: 1.4rem 1rem;
+        text-align: center;
+    }
+    .door h3 {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.5rem;
+        padding: 0.45rem 0.95rem;
+        color: var(--role-on-accent);
+        background: var(--color-gold-bright);
+        border-radius: 999px;
+        white-space: nowrap;
+    }
+    .door h3 span {
+        display: inline-flex;
+    }
+    .door ul {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 0.25rem 1.1rem;
+        color: var(--color-muted);
+    }
+    @container (min-width: 40rem) {
+        .walls {
+            grid-template-columns: minmax(0, 1fr) 11.5rem minmax(0, 1fr);
+            align-items: stretch;
+        }
+        .door {
+            position: relative;
+            align-content: center;
+        }
+        /* The wall, which the question stands in. */
+        .door::before {
+            content: "";
+            position: absolute;
+            inset: 0 auto;
+            left: 50%;
+            width: 1px;
+            z-index: -1;
+            background: var(--color-line-strong);
+        }
+        .door h3,
+        .door li {
+            position: relative;
+        }
+        .door ul {
+            display: grid;
+            gap: 0.35rem;
+            padding: 0.4rem 0;
+            background: var(--color-canvas);
+        }
+    }
+</style>
