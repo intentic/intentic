@@ -229,7 +229,7 @@ test "a head keeps what was opened in the rows it replaces" {
 }
 
 priv fn landed() -> mobile.wire.TranscriptRow {
-    let row: mobile.wire.TranscriptRow = of_run(.Notice, "Applied in your workspace.")
+    let row: mobile.wire.TranscriptRow = of_run(.Notice, "Applied to your workspace.")
     row.notice_code = .Some(jsonx.object([("code", .Str("landed"))]))
     row
 }

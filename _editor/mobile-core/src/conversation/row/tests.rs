@@ -504,7 +504,7 @@ fn counts_a_turns_machinery_on_its_receipt() {
         ),
         notice(
             serde_json::json!({"code": "landed"}),
-            "Applied in your workspace.",
+            "Applied to your workspace.",
         ),
     ];
     assert_eq!(drawn(&rows, 1, 0).0, KIND_HIDDEN);
@@ -514,7 +514,7 @@ fn counts_a_turns_machinery_on_its_receipt() {
     assert_eq!(shown(&receipt), "◇ Done in 12m 8s · Applied\t2 events ◇");
     let opened = shown(&drawn(&rows, 3, 1 << PART_RECEIPT).1);
     assert!(
-        opened.ends_with("\n◇ Context compacted to free up space.\n◇ Applied in your workspace."),
+        opened.ends_with("\n◇ Context compacted to free up space.\n◇ Applied to your workspace."),
         "{opened}"
     );
     // The answer keeps its words alone.
@@ -1100,7 +1100,7 @@ fn says_whether_a_card_purchases_card_was_made_and_draws_a_kind_it_does_not_know
     };
     assert_eq!(
         purchase("pending", serde_json::Value::Null),
-        "◇ Pay 23.40 EUR by card?\n\nMerchant  shop.example\nPage  https://shop.example/cart\nCard limit  24.57 EUR, buffer included\nCard  Virtual card for this buy"
+        "◇ Pay 23.40 EUR by card?\n\nMerchant  shop.example\nPage  https://shop.example/cart\nCard limit  24.57 EUR, buffer included\nCard  Virtual card for this purchase"
     );
     assert_eq!(
         purchase(

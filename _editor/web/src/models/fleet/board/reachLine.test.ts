@@ -18,7 +18,7 @@ it(`leads with the worst of several, counts the rest, and lists every one with i
         installed,
         `Wrote 2 files outside its branch: live now, not reviewed`,
         `  /mnt/a.ts`,
-        `1 uncommitted change in fork, a clone of its own: it won't apply`,
+        `1 uncommitted change in fork, a clone of its own: it won't be applied`,
         `Pushed to its upstream`,
         `2 more pushes`,
     ]);
@@ -26,7 +26,7 @@ it(`leads with the worst of several, counts the rest, and lists every one with i
 
 it(`warns of a clone's work that will not land, and only states a push`, () => {
     expect(reachLine({ at, stranded: [{ dir: `fork`, uncommitted: 2, unpushed: 4 }] })).toMatchObject({
-        text: `2 uncommitted changes and 4 commits not pushed in fork, a clone of its own: they won't apply`,
+        text: `2 uncommitted changes and 4 commits not pushed in fork, a clone of its own: they won't be applied`,
         tone: `warning`,
     });
     expect(reachLine({ at, published: [{ dir: `widgets`, remote: `origin`, branch: `main`, command: `git push origin main` }] })).toMatchObject({

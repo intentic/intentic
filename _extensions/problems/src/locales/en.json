@@ -76,7 +76,7 @@
         "clearsBy": "should clear by {when}",
         "markFixed": "mark it fixed once it is live",
         "stillFound": "Still happening",
-        "stillFoundHint": "Its fix applied {when} and this is still reported. Ship the fix if it is not live yet, or look into it again.",
+        "stillFoundHint": "Its fix was applied {when} and this is still reported. Ship the fix if it is not live yet, or look into it again.",
         "didNotClear": "An agent said {when} that this would clear by itself, and it is still reported.",
         "nothingToDo": "Nothing to do",
         "lastTime": "Last time",

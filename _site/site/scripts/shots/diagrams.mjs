@@ -81,7 +81,7 @@ const flow = {
                       `<div class="step"><div class="medal"><span class="ico">${ICONS[key]}</span><span class="num">${index + 1}</span></div><div class="t">${title}</div><div class="d">${text}</div></div>`,
               )
               .join("")}</div>
-          <div class="foot"><span><i class="dot"></i>Your machine</span><span><i class="dot"></i>Your AI subscriptions</span><span><i class="dot"></i>Your review before anything applies</span></div>
+          <div class="foot"><span><i class="dot"></i>Your machine</span><span><i class="dot"></i>Your AI subscriptions</span><span><i class="dot"></i>Your review before anything is applied</span></div>
         </div></div>`;
     },
 };

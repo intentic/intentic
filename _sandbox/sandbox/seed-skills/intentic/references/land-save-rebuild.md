@@ -25,7 +25,7 @@ hands-off one, for everyone on it.
    turn ends cleanly its card reads **Ready to apply**, and pressing it opens **Review & apply**: the changes, to read.
 2. **Apply / Accept** applies the work to the workspace as uncommitted changes. HEAD does not move. It is all or
    nothing: one conflict and nothing is written, and a card names the files. The button is on the agent's card on
-   `/agents`, on its review page and over the composer of its chat. A **Collaborator** gets **Request apply** instead. With **Apply
+   `/agents`, on its review page and over the composer of its chat. A **Collaborator** gets **Ask to apply** instead. With **Apply
    finished work automatically** on (Agent ▸ Finishing, off by default, or one agent's More ▸ **Apply when done**), a
    clean turn applies by itself, also while its agent still watches something outside (a release, a CI run, a timer); while
    a command of its own runs, it applies once that is done. A failed or stopped one never does. An apply that conflicts with what the main line

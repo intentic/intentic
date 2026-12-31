@@ -62,7 +62,7 @@ const ATTENTION: readonly { readonly flag: keyof AgentSummary["attention"]; read
     { flag: "capability", said: "setup", label: "Setup needed", why: "it needs something connected that is not connected yet" },
     { flag: "question", said: "question", label: "Question for you", why: "it has asked you something" },
     { flag: "permission", said: "permission", label: "Permission needed", why: "it wants to use a tool it needs permission for" },
-    { flag: "conflict", said: "conflict", label: "Apply conflict", why: "its work cannot be merged until somebody resolves a conflict" },
+    { flag: "conflict", said: "conflict", label: "Merge conflict", why: "its work cannot be merged until somebody resolves a conflict" },
 ];
 
 // Live turn: running, unwinding a Stop, or waiting on a daemon repair; `awaiting` is handled above.
@@ -102,7 +102,7 @@ const WAITING: FixStance = {
     ongoing: true,
     retry: false,
     label: "Waiting",
-    hint: "The fix agent's limit is spent. Nothing is owed: the turn goes again when the provider's window reopens.",
+    hint: "The fix agent's limit is used up. Nothing is owed: the turn goes again when the provider's window reopens.",
 };
 
 const SCHEDULED: FixStance = {

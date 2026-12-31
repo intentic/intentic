@@ -148,7 +148,7 @@
             "landed": "Commit and push it to check",
             "needs-you": "Open to answer",
             "ready": "Review, then apply",
-            "waiting": "Limit spent",
+            "waiting": "Limit used up",
             "working": "Open to watch",
             "landedRelease": "Release again to check it",
             "pushed": "The run it starts checks it"

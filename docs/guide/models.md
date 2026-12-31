@@ -35,7 +35,7 @@ An image model on such a connection draws for your agents once it is on the **Im
 
 ## Good to know
 
-- A turn spends your provider's limit. [When it runs out](chat-resources.md), the conversation waits for you unless you set it to go on. **Sandbox ▸ Records ▸ Usage** shows what each account, model and job spent.
+- A turn uses part of your provider's limit. [When it runs out](chat-resources.md), the conversation waits for you unless you set it to go on. **Sandbox ▸ Records ▸ Usage** shows what each account, model and job spent.
 - Some routes are against a vendor's terms, such as Google sign-in under OpenCode, and can get an account suspended. The picker marks them.
 - A small or local model gets a shorter prompt and fewer tools. Below 32,000 tokens of context it is refused.
 - **Low**, **Medium** and **High** follow your connected accounts until you edit them.

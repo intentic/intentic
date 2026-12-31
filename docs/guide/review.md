@@ -10,9 +10,9 @@ Read what an agent changed, then bring it into your files or throw it away.
 
 To apply without pressing, switch **Sandbox ▸ Agent** to **Advanced** and turn on **Finishing ▸ Apply finished work automatically**. One conversation can override it with **Holds on branch** or **Applies when done**. **Holds on branch** keeps the work on the agent's copy.
 
-## When it cannot apply
+## When it cannot be applied
 
-If one file cannot apply, nothing applies. The card moves to **Attention** with **Couldn't apply**.
+If one file cannot be applied, nothing is applied. The card moves to **Attention** with **Couldn't apply**.
 
 - **Have the agent resolve it** asks the agent to fit its work onto your files again.
 - If you have uncommitted edits in the file, commit or discard them and apply again.
@@ -22,9 +22,9 @@ If one file cannot apply, nothing applies. The card moves to **Attention** with 
 ## Good to know
 
 - Applying does not commit, and it leaves your place in the file history. Your commit is what records the work.
-- Checks and reviews report on the work. They never block an apply.
+- Checks and reviews report on the work. They never block applying it.
 - A hands-off sandbox (**Intentic does**) accepts, saves and backs up clean work by itself. Its button says **Accept**, and that applies the work. **What changed** appears in the workspace only when something did not save by itself.
 - To keep one conversation out of that, turn on **Keep changes out of your files** under **More options** beside the message box. That button and its card then say **Kept separate**, and **Accept** still brings the work in. An [automation](schedule-work.md) has the same choice under **Finished work**.
-- Someone who is not a maintainer sees **Request apply** and waits for a maintainer. Full access is what makes someone a maintainer.
+- Someone who is not a maintainer sees **Ask to apply** and waits for a maintainer. Full access is what makes someone a maintainer.
 - Finished agents are archived after 3 days. Nothing is deleted, and a new message brings one back. Change the time under **Sandbox ▸ Privacy & safety ▸ Keeping**.
 - **Discard** removes the agent's copy and its work permanently.

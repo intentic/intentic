@@ -93,7 +93,7 @@ The filter is in and the tests pass.
 [check-circle] Done in 12m 8s · Applied	3 events [chevron-up]
 [info-circle] Context compacted to free up space.
 [info-circle] Rebased onto your latest 3 commits while this agent waited.
-[info-circle] Applied in your workspace.
+[info-circle] Applied to your workspace.
 ── 7 · box
 [users] Subagent reports  Soft deletes  1 finished  1 failed	10:59–11:01
 [check] admin page	10:59 [chevron-down]

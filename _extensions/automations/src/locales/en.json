@@ -121,10 +121,10 @@
         "whatWakesAgent": "What wakes the agent.",
         "when": "When",
         "whoChat": "Who can chat",
-        "workLands": "Work applies",
+        "workLands": "Work applied",
         "workspace": "Workspace",
         "retired": "retired",
-        "retiredNeverFires": "Nothing sends this any more: the check that ran after every apply is gone, so this automation never fires. Pick one of the moments above, or wake on a failed CI pipeline instead.",
+        "retiredNeverFires": "Nothing sends this any more: the check that ran each time work was applied is gone, so this automation never fires. Pick one of the moments above, or wake on a failed CI pipeline instead.",
         "othersCaption": {
             "allow": "Anyone not named is answered as the role above, which is what this automation did before it had rules.",
             "hold": "Anyone not named waits in Approvals for you, and runs as the role above once you say so.",

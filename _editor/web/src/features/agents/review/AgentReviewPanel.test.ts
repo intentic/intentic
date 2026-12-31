@@ -198,8 +198,8 @@ it(`says which work no land carries, and nothing about copies that were carried`
         elsewhere: [{ repo: `registry`, branch: `ci/extension` }, { repo: `intent` }, { repo: `site`, branch: `docs/tidy`, carried: true }],
         outside: [{ repo: `office`, reason: `unborn`, files: 118 }],
     });
-    expect(el.textContent).toContain(`Work in registry, intent isn't on the agent's branch, so it won't apply.`);
-    expect(el.textContent).toContain(`118 files in office are outside this conversation's checkout, so they won't apply.`);
+    expect(el.textContent).toContain(`Work in registry, intent isn't on the agent's branch, so it won't be applied.`);
+    expect(el.textContent).toContain(`118 files in office are outside this conversation's checkout, so they won't be applied.`);
 });
 
 // The header says the board card's number (change-modules.ts), so a rebuilt bundle is in the list and not in the total.

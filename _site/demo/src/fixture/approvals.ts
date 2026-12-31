@@ -205,7 +205,7 @@ const FAILURES = (now: number): ApprovalSummary[] => [
 const MENDING = { conversationId: FEATURED_AGENT_ID, ongoing: true, stance: `working`, said: `working`, label: `Agent working`, hint: `An agent is already working on this failure. Open the conversation to watch it.` } as const satisfies ApprovalFix;
 const fixes = new Map<string, ApprovalFix>([
     [`appr-release-ended`, { conversationId: FEATURED_AGENT_ID, ongoing: false, stance: `ended`, said: `unchanged`, label: `Nothing changed`, hint: `The fix agent finished without changing any files.` }],
-    [`appr-release-mended`, { conversationId: FEATURED_AGENT_ID, ongoing: false, stance: `landed`, said: `landed`, label: `Fix landed`, hint: `The fix is in your workspace.` }],
+    [`appr-release-mended`, { conversationId: FEATURED_AGENT_ID, ongoing: false, stance: `landed`, said: `landed`, label: `Fix applied`, hint: `The fix is in your workspace.` }],
     [`appr-release-mending`, MENDING],
 ]);
 export const demoApprovalFixes = () => Object.fromEntries(fixes);

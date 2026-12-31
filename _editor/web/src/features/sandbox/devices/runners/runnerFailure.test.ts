@@ -35,7 +35,7 @@ it(`says a dropped stream is lost contact with a machine that may still be worki
         notice: {
             tone: `warning`,
             title: `Lost contact with omen while adding runner "omen".`,
-            detail: `It may still be running there: the runner joins this list once it enrolls, and omen keeps a full log of the try in ~/.intentic/logs. The browser said: "BodyStreamBuffer was aborted".`,
+            detail: `It may still be running there: the runner joins this list once it enrolls, and omen keeps a full log of the attempt in ~/.intentic/logs. The browser said: "BodyStreamBuffer was aborted".`,
         },
     });
 });

@@ -305,7 +305,7 @@ fn a_row_arriving_redraws_the_rows_of_its_turn_that_read_it() {
             row(Role::Assistant, "Done.", Some("r")),
         ],
     );
-    let mut landed = row(Role::Notice, "Applied in your workspace.", Some("r"));
+    let mut landed = row(Role::Notice, "Applied to your workspace.", Some("r"));
     landed.notice_code = Some(serde_json::json!({"code": "landed"}));
     let changes = conversation.apply(TranscriptPatch::Append {
         row: Box::new(landed),

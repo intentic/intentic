@@ -66,7 +66,7 @@ export const syncLine = (sync: SyncFacts, base?: string): string => {
             : sync.cause === `between-tools`
               ? `Rebased mid-turn onto ${sync.commits} new commit${plural}, none of its files touched${onto}.`
               : `Rebased onto your latest ${sync.commits} commit${plural} while this agent waited.`;
-    const blocked = sync.blocked.length > 0 ? `Couldn't rebase in ${sync.blocked.join(`, `)}; its land may need a resolve.` : undefined;
+    const blocked = sync.blocked.length > 0 ? `Couldn't rebase in ${sync.blocked.join(`, `)}; applying it may hit a conflict.` : undefined;
     return [moved, blocked].filter((line) => line !== undefined).join(` `);
 };
 
@@ -75,7 +75,7 @@ const intoParentRow = (event: Extract<AgentEvent, { kind: "landed" }>): Transcri
     if (event.landed) {
         return {
             role: "notice",
-            text: `Changes went into the parent agent's checkout; they apply with it.`,
+            text: `Changes went into the parent agent's checkout; they are applied with it.`,
             noticeCode: noticeCode({ code: "intoParent" }),
         };
     }
@@ -103,7 +103,7 @@ export const landedRow = (event: Extract<AgentEvent, { kind: "landed" }>): Trans
         const repos = conflicts.map((conflict) => conflict.repo).join(`, `);
         return {
             role: "notice",
-            text: `${files} ${files === 1 ? `file` : `files`} couldn't apply in ${repos}: resolve in the agent's review.`,
+            text: `${files} ${files === 1 ? `file` : `files`} couldn't be applied in ${repos}: resolve in the agent's review.`,
             noticeCode: noticeCode({ code: "landConflict", params: { files, repos } }),
         };
     }
@@ -112,7 +112,7 @@ export const landedRow = (event: Extract<AgentEvent, { kind: "landed" }>): Trans
     const row: TranscriptRow = {
         role: "notice",
         // A home's land (the only one named) is committed too, by nobody pressing anything: said, not left to the Changes panel.
-        text: `${event.land === undefined ? "Applied in your workspace." : "Applied and committed."}${dependencyLine(event.deps)}`,
+        text: `${event.land === undefined ? "Applied to your workspace." : "Applied and committed."}${dependencyLine(event.deps)}`,
         noticeCode: noticeCode({
             code: "landed",
             params: deps === undefined && event.land === undefined ? undefined : { deps: deps?.missing, queued: deps?.deferred || undefined, land: event.land },

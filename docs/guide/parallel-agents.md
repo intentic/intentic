@@ -28,7 +28,7 @@ A subagent's finished work comes back into the copy of the agent that started it
 
 ## Good to know
 
-- If two agents change the same lines, the second one [cannot apply](review.md) until the conflict is resolved.
+- If two agents change the same lines, the second [cannot be applied](review.md) until the conflict is resolved.
 - Before each turn the agent's copy is brought up to date with your files. If that would conflict, the copy stays as it was.
 - A git submodule you have fetched is in each copy too. Commits in it land, and so does adding or removing one. Uncommitted edits in it do not.
 - A subagent sees none of the conversation that started it. Put everything it needs in the task.

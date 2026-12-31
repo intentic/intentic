@@ -89,7 +89,7 @@
     <string name="chat_chat_message_view_open_browser">Open the browser</string>
     <string name="chat_chat_message_view_open_setup">Open setup</string>
     <string name="chat_chat_message_view_payment_owner_only">Only this sandbox\'s owner can approve a payment: the wallet that pays is theirs.</string>
-    <string name="chat_card_offer_owner_only">Only this sandbox\'s owner can approve a card buy: the account that pays is theirs.</string>
+    <string name="chat_card_offer_owner_only">Only this sandbox\'s owner can approve a card purchase: the account that pays is theirs.</string>
     <string name="chat_words_cant_help_now">Can\'t help now</string>
     <string name="views_vocabulary_accept">Accept</string>
     <string name="shared_workspace">Workspace</string>
@@ -112,7 +112,7 @@
     <string name="agents_agent_status_release_needed">Release needed</string>
     <string name="agents_agent_status_question">Question</string>
     <string name="agents_agent_status_permission">Permission</string>
-    <string name="agents_agent_status_land_conflict">Apply conflict</string>
+    <string name="agents_agent_status_land_conflict">Merge conflict</string>
     <string name="agents_agent_status_edits">Your edits</string>
     <string name="agents_agent_status_needs_input">Needs input</string>
     <string name="agents_agent_status_no_access">No access</string>
@@ -151,7 +151,7 @@
         <item quantity="one">%1$s more file</item>
         <item quantity="other">%1$s more files</item>
     </plurals>
-    <string name="agents_land_press_yours_in_the_way">Your own uncommitted edits to %1$s are blocking, so nothing was applied. Commit them, then try again.</string>
+    <string name="agents_land_press_yours_in_the_way">Your own uncommitted edits to %1$s are blocking it, so nothing was applied. Commit them, then try again.</string>
     <string name="agents_agent_status_lost_link">this agent\'s copy lost its link to your workspace\'s history</string>
     <string name="agents_agent_status_git_refused">git refused to carry its work into your files</string>
     <string name="agents_agent_status_land_process_stopped">The workspace\'s Git process stopped. Retry to apply this agent\'s work.</string>
@@ -161,7 +161,7 @@
     <string name="agents_agent_status_updated">Updated</string>
     <string name="chat_chat_held_scheduled">Scheduled</string>
     <string name="chat_chat_held_sends_shortly">sends in a moment</string>
-    <string name="chat_chat_held_sends_after">sends after %1$s applies</string>
+    <string name="chat_chat_held_sends_after">sends after %1$s is applied</string>
     <string name="chat_chat_held_sends_after_turn">sends after %1$s\'s turn ends</string>
     <string name="chat_send_later_another_agent">another agent</string>
     <string name="chat_chat_queue_send_now">Send now</string>
@@ -209,8 +209,8 @@
     <string name="chat_composer_intent_continue_at">Continue at %1$s</string>
     <string name="chat_turn_break_limit_ending">Usage limit spent</string>
     <string name="chat_send_later_sends_when">Sends %1$s</string>
-    <string name="chat_send_later_lands_by_itself">applies by itself</string>
-    <string name="chat_send_later_waits_for_you">waits for your apply</string>
+    <string name="chat_send_later_lands_by_itself">applied automatically</string>
+    <string name="chat_send_later_waits_for_you">you apply it</string>
     <string name="chat_send_later_in_workspace">works in your workspace</string>
     <string name="chat_next_message_title">Next message starts from</string>
     <string name="chat_next_message_carry_note">Old tool output included</string>
@@ -394,8 +394,8 @@
     <string name="views_vocabulary_land_while_agent_working">Apply while the agent is working?</string>
     <string name="views_vocabulary_agent_still_writing_landing">The agent is still writing. Applying now takes its work exactly as it stands, which can mean half-finished changes: one side of a rename, a call to a function that does not exist yet.</string>
     <string name="views_vocabulary_land_anyway">Apply anyway</string>
-    <string name="views_vocabulary_request_land">Request apply</string>
-    <string name="views_vocabulary_land_requested">Apply requested</string>
+    <string name="views_vocabulary_request_land">Ask to apply</string>
+    <string name="views_vocabulary_land_requested">Asked to apply</string>
     <string name="agents_agent_session_menu_try_land_again">Try applying again</string>
     <string name="agents_agent_session_menu_lands_if_conflicts_gone">Applies if the conflicts are gone</string>
     <string name="agents_agent_session_menu_proceed_without_asking">Continue without asking</string>
@@ -628,7 +628,7 @@
     <string name="chat_send_later_passed">That time has passed. Pick a later one.</string>
     <string name="chat_send_later_out_of_range">Pick a time from a minute to 30 days from now.</string>
     <string name="chat_send_later_pick_time">Another day or time</string>
-    <string name="chat_send_later_after_agent">After an agent\'s work applies</string>
+    <string name="chat_send_later_after_agent">After an agent\'s work is applied</string>
     <string name="chat_send_later_after_agent_note">For work that builds on it.</string>
     <string name="chat_send_later_no_agents">No agent has work still to apply.</string>
     <string name="chat_send_later_caret_note">Pick an hour, a day, or wait for another agent</string>
@@ -671,7 +671,7 @@
     <string name="chat_composer_quick_pick_send_later">Send</string>
     <string name="chat_composer_quick_pick_now">Now</string>
     <string name="chat_composer_quick_pick_here">Here</string>
-    <string name="chat_composer_quick_pick_land_on">Applies by itself</string>
+    <string name="chat_composer_quick_pick_land_on">Applied automatically</string>
     <string name="chat_composer_quick_pick_land_off">Holds on branch</string>
     <string name="chat_composer_quick_pick_plain_goes_in_itself">Goes in by itself</string>
     <string name="chat_chat_capacity_rail_accounts">Accounts</string>
@@ -752,7 +752,7 @@
     <string name="chat_card_status_allowed">Allowed</string>
     <string name="chat_card_status_denied">Denied</string>
     <string name="chat_seal_asks_failed">Couldn\'t send your answer.</string>
-    <string name="agents_agent_card_couldnt_send_land_request">Couldn\'t send the apply request.</string>
+    <string name="agents_agent_card_couldnt_send_land_request">Couldn\'t send the request to apply.</string>
     <string name="sandbox_contacts_composer_failed">Couldn\'t send</string>
     <string name="needs_card_switch_off">Blocked</string>
     <string name="chat_chat_quick_bar_agent_waiting_for_you">Your agent is waiting for you</string>
@@ -962,9 +962,9 @@
     <string name="calls_open">Open call</string>
     <string name="calls_hang_up">Hang up</string>
     <string name="sandbox_sandbox_switcher_asleep_computer_off">asleep: computer offline</string>
-    <string name="home_held_your_edits">Nothing applied yet: your own uncommitted edits are blocking. Commit or stash them, and it applies when your assistant\'s next turn ends.</string>
+    <string name="home_held_your_edits">Nothing applied yet: your own uncommitted edits are blocking it. Commit or stash them, and it\'s applied when your assistant\'s next turn ends.</string>
     <string name="home_held_conflict">Nothing applied yet: it conflicted with the workspace. Your assistant resolves it and applies it again.</string>
-    <string name="home_held_next_turn">Nothing applied yet. It applies when your assistant\'s next turn ends.</string>
+    <string name="home_held_next_turn">Nothing applied yet. It\'s applied when your assistant\'s next turn ends.</string>
     <string name="home_held_for_maintainer">Its work is held until a maintainer applies it.</string>
     <string name="sandbox_device_backups_trouble_damaged">A backup on %1$s is damaged. Take a new one into another folder</string>
     <string name="sandbox_device_backups_trouble_damaged_outside">The copy outside %1$s is damaged. Choose another place for it</string>

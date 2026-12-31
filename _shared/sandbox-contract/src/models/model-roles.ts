@@ -46,7 +46,7 @@ export const CORE_MODEL_ROLES = [
     {
         id: "commit-message",
         label: "Commit messages",
-        blurb: "The subject written when an agent's work applies, and the release note under it.",
+        blurb: "The subject written when an agent's work is applied, and the release note under it.",
         kind: "helper",
         icon: "file-edit",
         setup: "low",

@@ -207,7 +207,7 @@
   },
   {
     "role": "notice",
-    "text": "Applied in your workspace.",
+    "text": "Applied to your workspace.",
     "run": "r1",
     "openedAt": 1760871420000,
     "noticeCode": {

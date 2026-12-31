@@ -379,7 +379,7 @@ describe("foldTurn", () => {
         expect(foldOf("go", [blocked]).slice(1)).toEqual([
             {
                 role: "notice",
-                text: "Couldn't rebase in intentic; its land may need a resolve.",
+                text: "Couldn't rebase in intentic; applying it may hit a conflict.",
                 noticeCode: { code: "synced", params: { commits: 0, blocked: "intentic" } },
             },
         ]);

@@ -106,7 +106,7 @@ it(`says a turn a person stopped is stopping, with no clock and nothing claimed 
 
 // The owner's pick (2026-12-29): the line that says it is working is the one that then says how it went.
 it(`carries the turn's events while it works, and says how it went in the same row once it is done`, async () => {
-    const landed = { id: 5, role: `notice`, text: `Applied in your workspace.`, noticeCode: { code: `landed` } } as const;
+    const landed = { id: 5, role: `notice`, text: `Applied to your workspace.`, noticeCode: { code: `landed` } } as const;
     const { element, props, said } = live({}, { receipt: { ...NO_EVENTS, rows: [landed], land: landed, durationMs: 92_000 } });
     const row = element.querySelector(`[data-turn-status]`)!.parentElement;
     expect(said()).toBe(`Thinking 35s 1 event`);

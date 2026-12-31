@@ -20,7 +20,7 @@ it.each<[string, Why, string]>([
             { kind: `conversation`, handle: `mirror-ja45` },
             { kind: `source`, words: `shell-fetch` },
         ]),
-        `Fetched in the shell, using 1 chat`,
+        `Fetched in the shell, through 1 chat`,
     ],
     [`a subagent's report`, outside([{ kind: `runtime`, runtime: `pi` }]), `A subagent on pi`],
     [`a source it could not read`, outside(), `Outside content`],
