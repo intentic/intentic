@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { asksIn, osAsksIn } from "./i18n-keys.mjs";
 
-test("a literal key, a keypath and both sides of a choice are asks; a value handed to the message is not", () => {
+test("a literal key, a keypath and every branch of a choice are asks; a value handed to the message is not", () => {
     for (const [code, keys] of [
         ["t(`a.one`)", ["a.one"]],
         ["t('a.one', { count }, count)", ["a.one"]],
@@ -11,7 +11,14 @@ test("a literal key, a keypath and both sides of a choice are asks; a value hand
         // AlertMedia.vue, whose two messages the check asked to delete.
         ["t(item.kind === `video` ? `a.video` : `a.picture`)", ["a.video", "a.picture"]],
         ["t(open ? 'a.one' : 'a.two', { count })", ["a.one", "a.two"]],
+        // PushReachHint.vue, whose first message of three the check asked to delete.
+        ["t(\n    reach === `all`\n        ? `a.all`\n        : reach === `smart`\n          ? `a.smart`\n          : `a.asks`,\n)", ["a.all", "a.smart", "a.asks"]],
+        ["t(a ? 'k.one' : b ? 'k.two' : c ? 'k.three' : 'k.four', { count })", ["k.one", "k.two", "k.three", "k.four"]],
+        ["t(a ? b ? `k.one` : `k.two` : `k.three`)", ["k.one", "k.two", "k.three"]],
         ["t(`a.one`, { name: which === `h` ? `Hermes` : `OpenClaw` })", ["a.one"]],
+        // accessWords.ts: a choice of a key's last word is no ask for that word.
+        ["t(`a.line.${kind === `org` ? `one` : `two`}`)", []],
+        ["t(`a.line.${kind === `org` ? `one` : two ? `three` : `four`}`, { count })", []],
         ["t(KEYS[kind])", []],
         ["format(`a.one`)", []],
     ]) {

@@ -18,8 +18,11 @@ const isCallSite = (path) => /\.(?:ts|vue)$/.test(path) && !path.endsWith(".d.ts
 // spelled as markup. A key built from a variable cannot be resolved by anything static: the prefix before `${` is
 // kept instead, so the messages under it are not then reported as dead.
 const CALL = /(?<![.\w])t\(\s*(?:`([^`$]*)`|"([^"]*)"|'([^']*)')/g;
-// `t(one ? `a.b` : `c.d`)` asks for both.
-const EITHER = /(?<![.\w])t\([^(),]*?\?\s*([`"'])([\w.]+)\1\s*:\s*([`"'])([\w.]+)\3\s*[,)]/g;
+// `t(one ? `a.b` : two ? `c.d` : `e.f`)` asks for all three: a choice as the first argument, and in it every branch that is
+// a literal. What a condition compares with (`=== `video``) follows neither a `?` nor a `:`. One inside a `${` picks a piece
+// of a key, not a key (DYNAMIC).
+const CHOICE = /(?<![.\w])t\(((?:(?!\$\{)[^(),])*\?(?:(?!\$\{)[^(),])*)[,)]/g;
+const BRANCH = /[?:]\s*([`"'])([\w.]+)\1(?=\s*(?::|$))/g;
 const KEYPATH = /keypath="([^"]*)"/g;
 const DYNAMIC = /(?<![.\w])t\(\s*`([^`]*?)\$\{/g;
 
@@ -27,7 +30,7 @@ const DYNAMIC = /(?<![.\w])t\(\s*`([^`]*?)\$\{/g;
 export const asksIn = (code) =>
     [
         ...[...code.matchAll(CALL), ...code.matchAll(KEYPATH)].map((match) => ({ index: match.index, key: match[1] ?? match[2] ?? match[3] })),
-        ...[...code.matchAll(EITHER)].flatMap((match) => [match[2], match[4]].map((key) => ({ index: match.index, key }))),
+        ...[...code.matchAll(CHOICE)].flatMap(({ index, 1: choice }) => [...choice.matchAll(BRANCH)].map((branch) => ({ index, key: branch[2] }))),
     ].filter(({ key }) => key !== undefined && key !== "");
 
 const missingIn = (path, code, tree) => {
