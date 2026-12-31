@@ -6,7 +6,7 @@ import type { VoicePicks, VoiceSettings } from "@intentic/sandbox-contract/schem
 import { IconStub } from "@intentic/ui/testing";
 import PrimeVue from "primevue/config";
 import { type App, createApp, defineComponent, h, nextTick, ref } from "vue";
-import type { Speaking } from "../../agent-settings/behaviour/agentVoice";
+import type { Speaking } from "../../agent-settings/behaviour/voice/voiceChoices";
 
 const roles = ref<Role[]>([]);
 jest.doMock(`../../../../models/sandbox/roles/useRoles`, () => ({ useRoles: () => ({ roles }) }));
@@ -15,17 +15,17 @@ jest.doMock(`../../../../models/sandbox/useSandboxSettings`, () => ({ useSandbox
 const daemonVersion = ref<string>();
 jest.doMock(`../../../../client/sandbox/daemon/useDaemonVersion`, () => ({ daemonVersion }));
 
-// The row that picks a voice is the sandbox's too, and tested by what it is given and what it sends back.
-let row: { readonly speaking: Speaking; readonly pick: (voices: VoicePicks) => void } | undefined;
-const VoiceRow = defineComponent({
+// The list that picks the voices is the sandbox's too, and tested by what it is given and what it sends back.
+let list: { readonly speaking: Speaking; readonly pick: (voices: VoicePicks) => void } | undefined;
+const VoiceList = defineComponent({
     props: { speaking: { type: Object, required: true }, disabled: Boolean },
     emits: [`pick`],
     setup: (props, { emit }) => () => {
-        row = { speaking: props.speaking as Speaking, pick: (voices) => emit(`pick`, voices) };
+        list = { speaking: props.speaking as Speaking, pick: (voices) => emit(`pick`, voices) };
         return null;
     },
 });
-jest.doMock(`../../agent-settings/behaviour/VoiceRow.vue`, () => ({ default: VoiceRow }));
+jest.doMock(`../../agent-settings/behaviour/voice/VoiceList.vue`, () => ({ default: VoiceList }));
 
 const { default: RoleByVoice } = await import(`./RoleByVoice.vue`);
 
@@ -62,7 +62,7 @@ const mount = (name: string) => {
 
 beforeEach(() => {
     daemonVersion.value = undefined;
-    row = undefined;
+    list = undefined;
     roles.value = [
         { id: `teni`, capabilities: [], wakeWord: `Teni` },
         { id: `max`, capabilities: [], wakeWord: `Max` },
@@ -90,11 +90,11 @@ test(`one that sounds like another role's stays in the field, marked, with whose
 
 test(`a voice picked is the role's, over what the sandbox speaks the other languages with`, async () => {
     const { held } = mount(`Teni`);
-    expect(row?.speaking).toMatchObject({ voices: {}, under: { pl: `piper/pl_PL-gosia-medium` } });
-    row?.pick({ en: `kokoro/am_michael` });
+    expect(list?.speaking).toMatchObject({ voices: {}, under: { pl: `piper/pl_PL-gosia-medium` } });
+    list?.pick({ en: `kokoro/am_michael` });
     await nextTick();
     expect(held.voices.value).toEqual({ en: `kokoro/am_michael` });
-    expect(row?.speaking.voices).toEqual({ en: `kokoro/am_michael` });
+    expect(list?.speaking.voices).toEqual({ en: `kokoro/am_michael` });
 });
 
 // compat(daemon<1.497.0)

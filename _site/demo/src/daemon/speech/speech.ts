@@ -10,7 +10,7 @@ import {
     type SpeechWakeGrant,
 } from "@intentic/sandbox-contract/schemas/speech";
 import type { RawJsonOutput } from "@intentic/sandbox-contract/protocol/raw/raw-json-routes";
-import type { VoicesView } from "@intentic/sandbox-contract/schemas/voice";
+import type { VoiceInfo, VoicesView } from "@intentic/sandbox-contract/schemas/voice";
 import { endpointIdOf } from "@intentic/sandbox-contract/models/agent-catalog";
 import type { DemoSession, DemoSocket } from "../../transport";
 import { currentSettings } from "../account/preferences";
@@ -34,20 +34,57 @@ export const prepareSpeech = (lang: string | undefined): SpeechStatus => {
     return speechStatus(lang);
 };
 
-// The voices a sandbox speaks with, as the Voice settings list them: a few of Kokoro's and Piper's, none of them
-// installed yet, which is how a fresh sandbox reads. Speaking itself is voiceSay.ts.
-const LOCAL_VOICES: VoicesView = {
-    voices: [
-        { id: `kokoro/af_heart`, label: `Heart`, languages: [`en`], accent: `US`, gender: `female`, model: `kokoro-multi-lang-v1_0`, bytes: 349_894_751, installed: false },
-        { id: `kokoro/am_michael`, label: `Michael`, languages: [`en`], accent: `US`, gender: `male`, model: `kokoro-multi-lang-v1_0`, bytes: 349_894_751, installed: false },
-        { id: `kokoro/bf_emma`, label: `Emma`, languages: [`en`], accent: `GB`, gender: `female`, model: `kokoro-multi-lang-v1_0`, bytes: 349_894_751, installed: false },
-        { id: `kokoro/ef_dora`, label: `Dora`, languages: [`es`], gender: `female`, model: `kokoro-multi-lang-v1_0`, bytes: 349_894_751, installed: false },
-        { id: `piper/pl_PL-gosia-medium`, label: `Gosia`, languages: [`pl`], accent: `PL`, gender: `female`, model: `vits-piper-pl_PL-gosia-medium`, bytes: 67_211_182, installed: false },
-        { id: `piper/pl_PL-darkman-medium`, label: `Darkman`, languages: [`pl`], accent: `PL`, gender: `male`, model: `vits-piper-pl_PL-darkman-medium`, bytes: 67_215_635, installed: false },
-        { id: `piper/de_DE-thorsten-medium`, label: `Thorsten`, languages: [`de`], accent: `DE`, gender: `male`, model: `vits-piper-de_DE-thorsten-medium`, bytes: 67_214_254, installed: false },
-    ],
-    defaults: { en: `kokoro/af_heart`, es: `kokoro/ef_dora`, pl: `piper/pl_PL-gosia-medium`, de: `piper/de_DE-thorsten-medium` },
-    provisioned: true,
+// The voices a sandbox speaks with, as the Voice settings list them: Kokoro's English and Spanish, some of Piper's one
+// voice a model, none of them installed yet, which is how a fresh sandbox reads. Speaking itself is voiceSay.ts.
+const KOKORO = { model: `kokoro-multi-lang-v1_0`, bytes: 349_894_751 };
+type Told = Pick<VoiceInfo, `accent` | `gender`>;
+const kokoro = (language: string, told: Told, names: readonly string[]): VoiceInfo[] =>
+    names.map((name) => ({ id: `kokoro/${name}`, label: name.charAt(3).toUpperCase() + name.slice(4), languages: [language], ...told, ...KOKORO }));
+const piper = (name: string, label: string, gender: NonNullable<VoiceInfo[`gender`]>, bytes: number): VoiceInfo => ({
+    id: `piper/${name}`,
+    label,
+    languages: [name.slice(0, 2)],
+    accent: name.slice(3, 5),
+    gender,
+    model: `vits-piper-${name}`,
+    bytes,
+});
+const LOCAL_VOICES: readonly VoiceInfo[] = [
+    ...kokoro(`en`, { accent: `US`, gender: `female` }, [`af_alloy`, `af_aoede`, `af_bella`, `af_heart`, `af_jessica`, `af_nicole`, `af_nova`, `af_sarah`]),
+    ...kokoro(`en`, { accent: `US`, gender: `male` }, [`am_adam`, `am_echo`, `am_eric`, `am_fenrir`, `am_liam`, `am_michael`, `am_onyx`, `am_puck`]),
+    ...kokoro(`en`, { accent: `GB`, gender: `female` }, [`bf_alice`, `bf_emma`, `bf_isabella`, `bf_lily`]),
+    ...kokoro(`en`, { accent: `GB`, gender: `male` }, [`bm_daniel`, `bm_fable`, `bm_george`, `bm_lewis`]),
+    ...kokoro(`es`, { gender: `female` }, [`ef_dora`]),
+    ...kokoro(`es`, { gender: `male` }, [`em_alex`]),
+    ...kokoro(`fr`, { gender: `female` }, [`ff_siwis`]),
+    piper(`pl_PL-gosia-medium`, `Gosia`, `female`, 67_211_182),
+    piper(`pl_PL-darkman-medium`, `Darkman`, `male`, 67_215_635),
+    piper(`de_DE-thorsten-medium`, `Thorsten`, `male`, 67_214_254),
+    piper(`de_DE-kerstin-low`, `Kerstin`, `female`, 67_107_768),
+    piper(`cs_CZ-jirka-medium`, `Jirka`, `male`, 67_212_775),
+    piper(`uk_UA-ukrainian_tts-medium`, `Ukrainian TTS`, `female`, 80_355_083),
+    piper(`sv_SE-lisa-medium`, `Lisa`, `female`, 67_223_955),
+    piper(`tr_TR-dfki-medium`, `DFKI`, `male`, 67_201_221),
+];
+const DEFAULTS = {
+    en: `kokoro/af_heart`,
+    es: `kokoro/ef_dora`,
+    fr: `kokoro/ff_siwis`,
+    pl: `piper/pl_PL-gosia-medium`,
+    de: `piper/de_DE-thorsten-medium`,
+    cs: `piper/cs_CZ-jirka-medium`,
+    uk: `piper/uk_UA-ukrainian_tts-medium`,
+    sv: `piper/sv_SE-lisa-medium`,
+    tr: `piper/tr_TR-dfki-medium`,
+};
+
+// The voice models fetched on this visit, by the first word asked of a voice in them.
+const fetched = new Set<string>();
+
+/** The download a voice still waits on, and what to call once it is here; undefined for one that can speak now. */
+export const voiceDownload = (id: string | undefined): { readonly bytes: number; readonly done: () => void } | undefined => {
+    const { model, bytes } = LOCAL_VOICES.find((voice) => voice.id === id) ?? {};
+    return model === undefined || bytes === undefined || fetched.has(model) ? undefined : { bytes, done: () => void fetched.add(model) };
 };
 
 // What the Voice settings read: the voices here, and where a model of a connection stands once one was chosen to speak or
@@ -55,7 +92,9 @@ const LOCAL_VOICES: VoicesView = {
 export const voicesView = (): VoicesView => {
     const { connection, dictation } = currentSettings().voice ?? {};
     return {
-        ...LOCAL_VOICES,
+        voices: LOCAL_VOICES.map((voice) => ({ ...voice, installed: voice.model !== undefined && fetched.has(voice.model) })),
+        defaults: DEFAULTS,
+        provisioned: true,
         ...(connection === undefined ? {} : { connection: { ...connection, label: endpointIdOf(connection.provider) ?? connection.provider, ready: true, voices: [`af_heart`, `am_michael`, `ef_dora`] } }),
         ...(dictation === undefined ? {} : { dictation: { ...dictation, label: endpointIdOf(dictation.provider) ?? dictation.provider, state: `ready` } }),
     };

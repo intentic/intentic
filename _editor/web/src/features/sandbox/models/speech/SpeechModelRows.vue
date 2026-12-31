@@ -20,7 +20,7 @@ import { speechModelLine, speechModelRemovable, speechModelStatus, USE_ICON } fr
 
 // The models this sandbox hears and speaks with, as rows of the Local models panel's Advanced half (local/LocalStorage.vue).
 // Each is fetched by whatever first needs it and set up nowhere, so a row says where the download stands and gives it back;
-// which voice speaks, and whether a connection does the hearing or the speaking instead, is chosen in Agent ▸ Tools ▸ Voice.
+// which voice speaks, and whether a connection does the hearing or the speaking instead, is chosen in Agent ▸ Tools ▸ Voices and Speech providers.
 
 const t = useT();
 const router = useRouter();
@@ -30,7 +30,7 @@ const { query, loaded } = useSandboxQuery({ ...rpcQuery(`speech.models`), enable
 // Nothing is listed on a machine with no speech runtime: there is nothing to draw then.
 const shown = computed(() => supportsRoute(`speech.models`) && query.data.value?.models.length !== 0);
 
-const voiceSettings = computed(() => here(page.sandboxSettings(`agent`, { query: { section: `tools` }, hash: `setting-agent-voice` })));
+const voiceSettings = computed(() => here(page.sandboxSettings(`agent`, { query: { section: `tools` }, hash: `setting-agent-voices` })));
 
 // Kept in the operations ledger like the lane's own removals, tagged by model, so a refusal is said under its row.
 const removing = useOperation<void>(`models/speech/remove`);

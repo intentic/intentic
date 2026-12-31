@@ -119,7 +119,7 @@ jest.doMock(`../../../client/sandbox/access/useAccess`, () => ({
 }));
 
 // The voices a language can be given are the sandbox's to list, and have a suite of their own (speaks/RoleByVoice.test.ts).
-jest.doMock(`../agent-settings/behaviour/VoiceRow.vue`, () => ({ default: { render: () => null } }));
+jest.doMock(`../agent-settings/behaviour/voice/VoiceList.vue`, () => ({ default: { render: () => null } }));
 
 const { default: SandboxRoles } = await import("./SandboxRoles.vue");
 const { flushAutosave, forgetAutosaves } = await import("../../../workbench/autosave/autosave");

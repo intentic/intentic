@@ -21,7 +21,7 @@ import {
     withDictation,
     withSpeaker,
 } from "./agentVoice";
-import VoiceRow from "./VoiceRow.vue";
+import VoiceList from "./voice/VoiceList.vue";
 import DetailSwitch from "../../../../parts/sandbox/DetailSwitch.vue";
 import { useDetailLevel } from "../../../../parts/sandbox/detailLevel";
 import HintLanes from "../../../../components/hint/HintLanes.vue";
@@ -224,12 +224,10 @@ const keyFound = computed(() => {
                 </template>
             </Row>
 
-            <VoiceRow :speaking="voice" :disabled="!ready" @pick="(voices) => saveVoice({ ...voice, voices })" />
-            <RowNote v-if="view?.provisioned === false" icon="exclamation-triangle" tone="warning">{{
-                t(`sandbox.agentVoice.unprovisioned`)
-            }}</RowNote>
             <RowNote v-if="refusal !== undefined" variant="block"><Notice :of="refusal" /></RowNote>
         </RowGroup>
+
+        <VoiceList data-setting="agent-voices" :speaking="voice" :disabled="!ready" @pick="(voices) => saveVoice({ ...voice, voices })" />
 
         <!-- Speech off this sandbox: a model on one of its connections, or a service with a key of its own. -->
         <RowGroup v-if="advanced || away" data-setting="agent-speech-provider" :label="t(`sandbox.agentVoice.providerGroup`)">

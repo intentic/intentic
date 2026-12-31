@@ -27,7 +27,7 @@ It lives in two places, tracked under `.intentic/config/` (its level is neither:
 
 The owner edits both on **Sandbox ▸ Roles** (`/sandbox/roles`, **Add a role**), in four tabs:
 
-- **Speaks as**: name, **What it's for**, **Speaks through**, and **By voice**: **Answers to** and its voice.
+- **Speaks as**: name, **What it's for**, **Speaks through**, **By voice** (**Answers to**), and **Voices**: one per language, heard before it is picked.
 - **Access**: **Starts in**, and **What it may reach**, the access that holds it with its folders, connections and
   secrets, AI accounts and tools edited in place. Whoever else holds that access is named first, since the change
   reaches them too.

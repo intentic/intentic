@@ -104,18 +104,14 @@ const SETUP_NAMES = [`w-10`, `w-16`, `w-12`];
 
         <template v-else-if="section === `tools`">
             <RowGroup :label="t(`sandbox.agentChatPages.group`)"><SkeletonRows :rows="1" control /></RowGroup>
-            <RowGroup :label="t(`sandbox.agentVoice.group`)">
-                <SkeletonRows :rows="4" control />
-                <!-- The language and its voice, too wide for the row's end: on a line of their own. -->
-                <Row icon="globe" :title="t(`sandbox.agentVoice.voiceFor`)" wide-control indent aria-hidden="true">
-                    <template #control>
-                        <div class="flex flex-wrap items-center gap-2">
-                            <span class="skeleton block h-6.5 w-36 rounded-md" /><span class="skeleton block h-6.5 w-60 rounded-md" /><span
-                                class="skeleton block h-2.5 w-10"
-                            />
-                        </div>
-                    </template>
-                </Row>
+            <RowGroup :label="t(`sandbox.agentVoice.group`)"><SkeletonRows :rows="3" control /></RowGroup>
+            <RowGroup :label="t(`sandbox.agentVoice.voices`)">
+                <template #actions>
+                    <Button size="small" tier="boring" :label="t(`sandbox.agentVoice.addLanguage`)" disabled>
+                        <template #icon><Icon name="plus" /></template>
+                    </Button>
+                </template>
+                <SkeletonRows :rows="1" lead="face" control />
             </RowGroup>
             <RowGroup :label="t(`sandbox.agentVoice.providerGroup`)"><SkeletonRows :rows="1" control /></RowGroup>
             <RowGroup :label="t(`sandbox.agentDocumentSearch.group`)"><SkeletonRows :rows="1" control /></RowGroup>

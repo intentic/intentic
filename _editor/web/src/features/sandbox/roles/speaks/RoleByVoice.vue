@@ -1,4 +1,4 @@
-<!-- A role from across the room: the name it is called by, and the voice it answers in. Whether a device listens at all is its
+<!-- A role from across the room: the name it is called by, and the voices it answers in. Whether a device listens at all is its
      reader's own switch (Settings ▸ Voice). -->
 <script setup lang="ts">
 import { type VoicePicks, VoiceSettingsSchema } from "@intentic/sandbox-contract/schemas/voice";
@@ -10,8 +10,8 @@ import { daemonVersion } from "../../../../client/sandbox/daemon/useDaemonVersio
 import HintLanes from "../../../../components/hint/HintLanes.vue";
 import { useRoles } from "../../../../models/sandbox/roles/useRoles";
 import { useSandboxSettings } from "../../../../models/sandbox/useSandboxSettings";
-import type { Speaking } from "../../agent-settings/behaviour/agentVoice";
-import VoiceRow from "../../agent-settings/behaviour/VoiceRow.vue";
+import type { Speaking } from "../../agent-settings/behaviour/voice/voiceChoices";
+import VoiceList from "../../agent-settings/behaviour/voice/VoiceList.vue";
 import { keepsName, type NameTrouble, nameTrouble } from "./roleName";
 
 const t = useT();
@@ -99,6 +99,6 @@ const speaking = computed((): Speaking => {
             </template>
         </Row>
         <RowNote v-if="wrong !== undefined" icon="exclamation-triangle" tone="warning">{{ wrong }}</RowNote>
-        <VoiceRow :speaking="speaking" :disabled="settings === undefined" @pick="(picked) => (voices = picked)" />
     </RowGroup>
+    <VoiceList v-if="kept" :key="roleId" data-setting="role-voices" :speaking="speaking" :disabled="settings === undefined" @pick="(picked) => (voices = picked)" />
 </template>

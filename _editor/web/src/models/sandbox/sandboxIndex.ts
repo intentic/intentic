@@ -171,9 +171,14 @@ export const SANDBOX_CARDS: readonly SettingEntry[] = [
             t(`sandbox.agentVoice.replies`),
             t(`sandbox.agentVoice.interrupt`),
             t(`sandbox.agentVoice.speed`),
-            t(`sandbox.agentVoice.voiceFor`),
             t(`sandbox.search.agentVoice`),
         ],
+    },
+    {
+        id: `agent-voices`,
+        ...TOOLS,
+        title: () => t(`sandbox.agentVoice.voices`),
+        terms: () => [t(`sandbox.agentVoice.addLanguage`), t(`sandbox.search.agentVoice`)],
     },
     {
         id: `agent-speech-provider`,
@@ -413,6 +418,12 @@ export const SANDBOX_CARDS: readonly SettingEntry[] = [
         slug: `roles`,
         title: () => t(`sandbox.roleByVoice.group`),
         terms: () => [t(`sandbox.roleByVoice.answersTo`), t(`sandbox.search.roleByVoice`)],
+    },
+    {
+        id: `role-voices`,
+        slug: `roles`,
+        title: () => t(`sandbox.agentVoice.voices`),
+        terms: () => [t(`sandbox.agentVoice.addLanguage`), t(`sandbox.search.roleByVoice`)],
     },
     {
         id: `roles-new-chats`,

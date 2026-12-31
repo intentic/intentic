@@ -1,6 +1,7 @@
 import { VoiceClientMessageSchema, type VoiceServerMessage } from "@intentic/sandbox-contract/schemas/voice";
 import type { DemoSession, DemoSocket } from "../../transport";
 import { frameJson } from "../machine/machineKit";
+import { voiceDownload } from "./speech";
 
 // THE VOICE (GET /speech/say): text in, the sandbox's speech out, one utterance at a time. The demo synthesises nothing
 // on a sandbox, so each utterance is the length its words would take, sent as silence the editor's player schedules
@@ -44,7 +45,40 @@ const silence = (text: string): ArrayBuffer => {
     return new ArrayBuffer(samples * 2);
 };
 
+// How long a voice's model takes to arrive here, how often the daemon says how far it is, and how long loading it takes.
+const DOWNLOAD_MS = 4_500;
+const REPORT_MS = 90;
+const LOAD_MS = 1_800;
+
 export const speechSaySession: DemoSession = (socket: DemoSocket) => {
+    // The download the utterance being prepared waits on; a stop, or another utterance, leaves it.
+    let arriving: ReturnType<typeof setInterval> | undefined;
+    let loading: ReturnType<typeof setTimeout> | undefined;
+    const leave = (): void => {
+        clearInterval(arriving);
+        clearTimeout(loading);
+    };
+    // A preview of a voice that is not here yet fetches it first. A reply read aloud speaks at once: a visitor pressing it is
+    // shown the voice, not the wait.
+    const fetchFirst = (id: number, voiceId: string | undefined, then: () => void): void => {
+        const download = voiceDownload(voiceId);
+        if (download === undefined || voiceId === undefined) {
+            then();
+            return;
+        }
+        const total = download.bytes;
+        let received = 0;
+        arriving = setInterval(() => {
+            received = Math.min(total, received + Math.round((total * REPORT_MS) / DOWNLOAD_MS));
+            socket.emit(frame({ type: `status`, id, status: { voice: voiceId, model: `downloading`, received, total } }));
+            if (received === total) {
+                clearInterval(arriving);
+                download.done();
+                socket.emit(frame({ type: `status`, id, status: { voice: voiceId, model: `ready` } }));
+                loading = setTimeout(then, LOAD_MS);
+            }
+        }, REPORT_MS);
+    };
     socket.addEventListener(`client`, (event) => {
         if (!(event instanceof MessageEvent)) {
             return;
@@ -54,18 +88,24 @@ export const speechSaySession: DemoSession = (socket: DemoSocket) => {
             return;
         }
         const asked = message.data;
+        leave();
         if (asked.type === `stop`) {
             voice()?.cancel();
             return;
         }
         const text = spokenOf(asked.text, asked.as);
         const lang = asked.lang?.slice(0, 2).toLowerCase() ?? `en`;
-        socket.emit(frame({ type: `spoken`, id: asked.id, text, lang, voice: asked.voice ?? DEFAULT_VOICE }));
-        const audio = silence(text);
-        socket.emit(frame({ type: `audio`, id: asked.id, sampleRate: SAMPLE_RATE, samples: audio.byteLength / 2 }));
-        socket.emit(audio);
-        socket.emit(frame({ type: `done`, id: asked.id }));
-        speakAloud(text, lang);
+        fetchFirst(asked.id, asked.voice, () => {
+            socket.emit(frame({ type: `spoken`, id: asked.id, text, lang, voice: asked.voice ?? DEFAULT_VOICE }));
+            const audio = silence(text);
+            socket.emit(frame({ type: `audio`, id: asked.id, sampleRate: SAMPLE_RATE, samples: audio.byteLength / 2 }));
+            socket.emit(audio);
+            socket.emit(frame({ type: `done`, id: asked.id }));
+            speakAloud(text, lang);
+        });
     });
-    socket.addEventListener(`close`, () => voice()?.cancel());
+    socket.addEventListener(`close`, () => {
+        leave();
+        voice()?.cancel();
+    });
 };

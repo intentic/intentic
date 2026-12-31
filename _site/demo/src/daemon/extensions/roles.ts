@@ -10,7 +10,7 @@ import { deskEdition, freshEdition } from "../../mode";
 // answers: one homed in each of two folders, and one at the root that only an unfenced person reaches. Between them they
 // show the lines a card says in the lengths people write: a short one, one that fills the field and carries no
 // repository, and none. The role every sandbox starts with stands ahead of them; two of the three can be called by name,
-// one of them in a voice of its own.
+// one of them in voices of its own.
 const codeRoles: Role[] = [
     STARTING_ROLE,
     {
@@ -31,7 +31,7 @@ const codeRoles: Role[] = [
         context: { repos: [] },
         briefing: { omit: [`map`, `delegation`] },
         wakeWord: `Owen`,
-        voices: { en: `kokoro/am_michael` },
+        voices: { en: `kokoro/am_fenrir`, pl: `piper/pl_PL-darkman-medium` },
     },
     { id: `priya-ops`, label: `Priya · Operations`, capabilities: [`github-ops`, `stripe-ops`] },
 ];
