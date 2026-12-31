@@ -10,6 +10,7 @@ import { hostRunningSelf } from "../../hosts/self-host.js";
 import { repackDeb } from "../../native-apps/debian/repack.js";
 import { newerVersion, resolveProgram } from "../../native-apps/debian/system.js";
 import { debianSourceOf } from "../../native-apps/sources/debian-source.js";
+import { committingConfigWrites } from "../../seams/config-commits/config-write-commits.js";
 import type { CopyKind } from "../kind.js";
 import { appKind, packingRoom } from "./app-kind.js";
 import { type AppSteps, linuxApps, LinuxBeforeSchema } from "./apps/linux-apps.js";
@@ -82,8 +83,9 @@ export const appKinds = (services: Services): readonly CopyKind[] => {
                     declared: async () => await declaredAppNames(services),
                     steps: {
                         of: async (names) => await stepsOf(services, names),
-                        keep: async (steps, approved) => await keepSteps(services, steps, approved),
-                        drop: async (name) => await removeApp(services, name),
+                        keep: async (steps, approved) =>
+                            await committingConfigWrites(services, `${steps.name} added to the environment`, () => keepSteps(services, steps, approved)),
+                        drop: async (name) => await committingConfigWrites(services, `${name} removed from the environment`, () => removeApp(services, name)),
                     },
                     repack: repackDeb,
                     newer: newerVersion,

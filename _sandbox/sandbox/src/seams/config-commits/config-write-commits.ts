@@ -18,7 +18,9 @@ import { type SettingsVersionHost, withRepoCommit } from "./settings-versions.js
 //   agent opened, an automation its own run switched off) left the file dirty in the owner's checkout, where a land
 //   touching it was refused.
 // - A file's that no document describes (a skill, a role's kit, a Dockerfile, an extension's folder, the safety policy),
-//   by the route that writes it, listed below under what its commit is called.
+//   by the route that writes it, listed below under what its commit is called, or, where the write outlives its request,
+//   by the work that makes it (committingConfigWrites): an app installed from the Apps view was declared by a job after
+//   its press was answered, and left environment.custom.Dockerfile uncommitted for good (to 2026-12-31).
 // A request's writes are one commit, made before it is answered, so the Changes view the page refreshes next is already
 // clean; any other write is committed on its own. A file that already held uncommitted edits stays theirs, uncommitted.
 export const CONFIG_WRITES = new Map<string, string>([
@@ -175,6 +177,46 @@ export const commitDocumentWrites = (services: SettingsVersionHost, git: GitRunn
         }
     });
 
+// Runs `run` and commits what it wrote: the documents, and, given a subject and a `run` that went well, the tracked files
+// that started differing from HEAD meanwhile.
+const committing = async <T>(services: SettingsVersionHost, subject: string | undefined, git: GitRunner, run: () => Promise<T>, wentWell: () => boolean): Promise<T> => {
+    const dir = services.agentWorktrees.mainDir("root");
+    const before = subject === undefined ? undefined : await changedAmong(dir, git);
+    const request: RequestWrites = { answered: false, documents: new Set() };
+    try {
+        return await requests.run(request, run);
+    } finally {
+        request.answered = true;
+        const after = before === undefined || !wentWell() ? undefined : await changedAmong(dir, git);
+        // A document answers for itself, above.
+        const files = [...(after ?? [])].filter((path) => before?.has(path) === false && !heldTexts.has(join(dir, path)));
+        if (request.documents.size > 0 || files.length > 0) {
+            await commitWrites(services, [...request.documents], files, subject, git);
+        }
+    }
+};
+
+/**
+ * Runs `work` and commits the tracked config files it wrote as "Settings: <subject>", as a listed route's are: for a write
+ * to a file no document describes made where no request waits for it (an app's install, a copy from another sandbox). Kept
+ * to the write itself, since whatever else starts differing from HEAD while it runs is committed with it. Work that
+ * throws leaves its files uncommitted.
+ */
+export const committingConfigWrites = async <T>(services: SettingsVersionHost, subject: string, work: () => Promise<T>, git: GitRunner = defaultGit): Promise<T> => {
+    let done = false;
+    return await committing(
+        services,
+        subject,
+        git,
+        async () => {
+            const result = await work();
+            done = true;
+            return result;
+        },
+        () => done,
+    );
+};
+
 // The middleware: below authentication, so a refused request costs no git call. It commits the documents the request
 // wrote and, for a listed route that succeeded, the tracked files that started differing from HEAD while it ran.
 export const commitConfigWrites =
@@ -182,15 +224,5 @@ export const commitConfigWrites =
     async (c: Context<AppEnv>, next: Next): Promise<void> => {
         const route = sandboxRouteFor(c.req.method, c.req.path);
         const subject = route === undefined ? undefined : routes.get(route.name);
-        const dir = services.agentWorktrees.mainDir("root");
-        const before = subject === undefined ? undefined : await changedAmong(dir, git);
-        const request: RequestWrites = { answered: false, documents: new Set() };
-        await requests.run(request, next);
-        request.answered = true;
-        const after = before === undefined || c.res.status >= 400 ? undefined : await changedAmong(dir, git);
-        // A document answers for itself, above.
-        const files = [...(after ?? [])].filter((path) => before?.has(path) === false && !heldTexts.has(join(dir, path)));
-        if (request.documents.size > 0 || files.length > 0) {
-            await commitWrites(services, [...request.documents], files, subject, git);
-        }
+        await committing(services, subject, git, next, () => c.res.status < 400);
     };

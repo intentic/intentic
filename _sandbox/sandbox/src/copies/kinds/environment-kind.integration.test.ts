@@ -1,5 +1,7 @@
+import { execFileSync } from "node:child_process";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { VERSIONED_STATE_PATHS } from "@intentic/sandbox-contract/state/workspace-state";
 import { writeNixDeclaration } from "../../environment/nix/nix-declaration.js";
 import { NO_NIX_PACKAGES } from "../../environment/nix/nix-profile.js";
 import { approvedPath, customPath } from "../../environment/overlay.js";
@@ -45,6 +47,21 @@ const seams = (at: TestSandbox, asked: string[] = []): EnvironmentSeams => ({
 });
 const customOf = async (at: TestSandbox): Promise<string | undefined> => await at.services.files.read(customPath(at.services));
 const nixOf = async (at: TestSandbox, name = "packages.nix"): Promise<string> => await readFile(join(at.work, ".intentic/config/nix", name), "utf8");
+
+const git = (at: TestSandbox, ...args: string[]): string => execFileSync("git", args, { cwd: at.work, encoding: "utf8" }).trim();
+
+test("copied steps and their undo are each a commit, and leave the owner nothing to commit", async () => {
+    const [from, to] = [await sandbox(GO), await sandbox()];
+    const target = environmentKind(to.services, seams(to));
+    const { placed } = await carry(environmentKind(from.services), { kind: target, at: to }, ID);
+    expect(git(to, "status", "--porcelain", "--", ...VERSIONED_STATE_PATHS)).toBe("");
+    await takeBack(target, ID, placed);
+    expect(git(to, "status", "--porcelain", "--", ...VERSIONED_STATE_PATHS)).toBe("");
+    expect(git(to, "log", "--format=%s").split("\n")).toEqual([
+        "Settings: copied environment steps taken out",
+        "Settings: environment steps copied from another sandbox",
+    ]);
+});
 
 test("tools arrive approved in a sandbox with none, wait for a rebuild where nothing else can bring them, and go again", async () => {
     const [from, to] = [await sandbox(`${GO}\n\n${LFS}`, ["fd", "intentic.rust"]), await sandbox()];

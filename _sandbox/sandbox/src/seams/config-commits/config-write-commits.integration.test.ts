@@ -19,7 +19,7 @@ import type { Services } from "../../composition.js";
 import { commitOnly } from "../../git/changes/changes-index.js";
 import { fileRolesStore, rolesDocument } from "../../roles/roles-store.js";
 import { fileSandboxSettingsStore, settingsDocument } from "../../settings/settings-store.js";
-import { CONFIG_WRITES, commitConfigWrites, commitDocumentWrites } from "./config-write-commits.js";
+import { CONFIG_WRITES, commitConfigWrites, commitDocumentWrites, committingConfigWrites } from "./config-write-commits.js";
 
 // A real repository, the real stores, and a tiny app with the middleware in front of a few routes: what matters is what
 // git holds afterwards, a commit of exactly the files the app wrote, with the owner's own work around it left as it was.
@@ -246,6 +246,36 @@ test("work a request leaves running commits its own writes once the request is a
     await daemon.settled();
 
     expect(commits(root, 1)).toEqual(["Settings: nightly in automations.json|intentic", AUTOMATIONS]);
+});
+
+// Until 2026-12-31 only a request could commit a file no document describes, so an app installed by a job after its press
+// was answered left environment.custom.Dockerfile uncommitted.
+test("work no request waits for commits the files it names itself, and none when it throws", async () => {
+    const root = workspace();
+    const daemon = daemonOn(root);
+    put(root, "notes.md", "mine, edited\n");
+    const { promise: answered, resolve: release } = Promise.withResolvers<void>();
+    let left: Promise<unknown> = Promise.resolve();
+
+    await request(daemon, () => {
+        left = answered.then(() =>
+            committingConfigWrites(daemon.host, "gimp added to the environment", async () => {
+                put(root, DRAFT, "RUN true\n");
+                await daemon.automations.setEnabled("nightly", false);
+            }),
+        );
+    });
+    release();
+    await left;
+    expect(commits(root, 1)).toEqual(["Settings: gimp added to the environment|intentic", AUTOMATIONS, DRAFT]);
+
+    const refused = committingConfigWrites(daemon.host, "gimp added to the environment", async () => {
+        put(root, SKILL, "Half written.\n");
+        throw new Error("no room");
+    });
+    await expect(refused).rejects.toThrow("no room");
+    expect(commits(root, 1)).toEqual(["Settings: gimp added to the environment|intentic", AUTOMATIONS, DRAFT]);
+    expect(status(root).split("\n").map((line) => line.trim()).toSorted()).toEqual([`M ${SKILL}`, "M notes.md"]);
 });
 
 test("a document that already held uncommitted edits, unstaged or staged, is written but left uncommitted", async () => {

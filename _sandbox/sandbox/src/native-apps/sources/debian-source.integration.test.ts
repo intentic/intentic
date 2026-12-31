@@ -1,6 +1,8 @@
 // The Apps view's Install and Remove, as far as the environment goes, over real files in a throwaway workspace: the
-// steps `environment install` files, approved at once, the ledger's explicit mark, and taking them out again.
-import { mkdtempSync } from "node:fs";
+// steps `environment install` files, approved at once, the ledger's explicit mark, and taking them out again. The workspace
+// is a real repository: both run in a job after their request was answered, and leave nothing for the owner to commit.
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { repoRoot } from "@intentic/constants/node";
@@ -12,6 +14,7 @@ import { environmentSourcesOf } from "../../environment-composers.js";
 import { proposeDraft } from "../../environment/environment.js";
 import { customPath } from "../../environment/overlay.js";
 import { fileRuntimeInstallsStore } from "../../environment/runtime-installs.js";
+import { commitOnly } from "../../git/changes/changes-index.js";
 import { PROVIDER_MODULES } from "../../runtimes/runtime-table.js";
 import { readWorkspaceFile, removeWorkspacePath, writeWorkspaceFile } from "../../workspace/files/workspace-files.js";
 import { declareInEnvironment, undeclareFromEnvironment } from "./debian-source.js";
@@ -19,7 +22,19 @@ import { declareInEnvironment, undeclareFromEnvironment } from "./debian-source.
 process.env["INTENTIC_PACK_STAMPS_DIR"] = mkdtempSync(join(tmpdir(), "apps-stamps-"));
 process.env["INTENTIC_NIX_ROOT"] = mkdtempSync(join(tmpdir(), "apps-no-nix-"));
 
+const git = (root: string, ...args: string[]): string => execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
+
+const repository = (): string => {
+    const root = mkdtempSync(join(tmpdir(), "apps-"));
+    git(root, "init", "-q");
+    // As a workspace excludes it (workspace/layout/git-layout.ts): of the sandbox's own files, only its config is tracked.
+    writeFileSync(join(root, ".git", "info", "exclude"), "/.intentic/*\n!/.intentic/config/\n");
+    git(root, "-c", "user.name=owner", "-c", "user.email=owner@example.com", "commit", "-q", "--allow-empty", "-m", "Initialize workspace");
+    return root;
+};
+
 const world = () => {
+    const root = repository();
     const audited: { action: string; target?: string }[] = [];
     const ledger = fileRuntimeInstallsStore(join(mkdtempSync(join(tmpdir(), "apps-ledger-")), "runtime-installs.json"));
     const sandbox = unstubbed<Services["config"]["sandbox"]>("sandbox", { environmentHash: "", baseImage: "", image: "", devRoot: undefined, profile: "container" });
@@ -27,7 +42,9 @@ const world = () => {
         environmentSources: environmentSourcesOf(() => services),
         providerModules: PROVIDER_MODULES,
         config: unstubbed<Services["config"]>("config", { sandbox, extensionsDir: join(repoRoot(import.meta.url), "_extensions"), openaiApiKey: "" }),
-        workspace: unstubbed<Services["workspace"]>("workspace", { root: mkdtempSync(join(tmpdir(), "apps-")) }),
+        workspace: unstubbed<Services["workspace"]>("workspace", { root }),
+        agentWorktrees: unstubbed<Services["agentWorktrees"]>("agentWorktrees", { mainDir: () => root, withRepoLock: (_repo, run) => run() }),
+        git: unstubbed<Services["git"]>("git", { commitOnly }),
         files: unstubbed<Services["files"]>("files", { read: readWorkspaceFile, write: writeWorkspaceFile, remove: removeWorkspacePath }),
         runtimeInstalls: ledger,
         logger: unstubbed<Services["logger"]>("logger", { warn: () => undefined, info: () => undefined }),
@@ -42,7 +59,7 @@ const world = () => {
             },
         }),
     });
-    return { services, audited };
+    return { services, audited, root };
 };
 
 describe("the Apps view's declarations", () => {
@@ -64,6 +81,34 @@ describe("the Apps view's declarations", () => {
         await undeclareFromEnvironment(services, "inkscape");
         expect(await appDeclaration(services, "inkscape")).toBeUndefined();
         expect([...(await declaredAppNames(services))]).toEqual([]);
+    });
+
+    test("an Install and a Remove are each a commit of their own, and leave no change behind", async () => {
+        const { services, root } = world();
+        await declareInEnvironment(services, "gimp");
+        expect(git(root, "status", "--porcelain")).toBe("");
+        // Filed by an agent earlier, and committed with its card: the press that approves it takes the draft away too.
+        await proposeDraft(services, "inkscape", appSteps("apt", "inkscape"));
+        git(root, "add", "-A");
+        git(root, "-c", "user.name=owner", "-c", "user.email=owner@example.com", "commit", "-q", "-m", "Settings: environment proposal");
+        await declareInEnvironment(services, "inkscape");
+        await undeclareFromEnvironment(services, "gimp");
+        expect(git(root, "status", "--porcelain")).toBe("");
+        expect(git(root, "log", "--format=%s").split("\n")).toEqual([
+            "Settings: gimp removed from the environment",
+            "Settings: inkscape added to the environment",
+            "Settings: environment proposal",
+            "Settings: gimp added to the environment",
+            "Initialize workspace",
+        ]);
+    });
+
+    test("an Install over the owner's own uncommitted edit of the steps leaves both for them to commit", async () => {
+        const { services, root } = world();
+        await services.files.write(customPath(services), "# ---- jq ----\nRUN install jq\n");
+        await declareInEnvironment(services, "gimp");
+        expect(git(root, "status", "--porcelain", "--untracked-files=all")).toBe("?? .intentic/config/environment.custom.Dockerfile");
+        expect([...(await declaredAppNames(services))]).toEqual(["gimp"]);
     });
 
     test("leaves steps someone wrote by hand under the app's name to the Environment card", async () => {

@@ -10,6 +10,7 @@ import { appDeclaration, appSteps, declareApp, declaredAppNames, removeApp } fro
 import { clearDriftCache } from "../../environment/drift.js";
 import { approveDraft, proposeDraft } from "../../environment/environment.js";
 import { gpuHere } from "../../hosts/gpu/gpu-state.js";
+import { committingConfigWrites } from "../../seams/config-commits/config-write-commits.js";
 import { publishRuntimeChange } from "../../seams/runtime-feed.js";
 import { holdWork } from "../../seams/restart/work-holds.js";
 import { resolveRealWithin } from "../../workspace/files/workspace-files-paths.js";
@@ -34,8 +35,12 @@ const SCREEN_REFUSAL = { cannotDraw: "refused", unknown: "unknown", notBrowser: 
 
 // The owner's Install press is their yes: the steps `environment install` would file are filed and approved at once,
 // so a rebuild brings the app back, and the runtime-install ledger marks it asked for. A draft someone wrote by hand
-// under the same name is left for the Environment card.
-export const declareInEnvironment = async (services: Services, name: string): Promise<string | undefined> => {
+// under the same name is left for the Environment card. Committed here: this runs in the install's job, which no request
+// waits for.
+export const declareInEnvironment = (services: Services, name: string): Promise<string | undefined> =>
+    committingConfigWrites(services, `${name} added to the environment`, () => fileAndApprove(services, name));
+
+const fileAndApprove = async (services: Services, name: string): Promise<string | undefined> => {
     const standing = await appDeclaration(services, name);
     if (standing?.standing === "approved") {
         return undefined;
@@ -60,7 +65,7 @@ export const declareInEnvironment = async (services: Services, name: string): Pr
 
 export const undeclareFromEnvironment = async (services: Services, name: string): Promise<void> => {
     if ((await appDeclaration(services, name))?.app === true) {
-        await removeApp(services, name);
+        await committingConfigWrites(services, `${name} removed from the environment`, () => removeApp(services, name));
     }
 };
 

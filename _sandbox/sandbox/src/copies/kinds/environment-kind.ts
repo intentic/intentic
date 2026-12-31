@@ -13,6 +13,7 @@ import { composeEnvironment, customPath, overlayWaiting } from "../../environmen
 import { type OverlayBlock, splitBlocks, uniqueBlocks } from "../../environment/overlay-blocks.js";
 import { applyWithoutRestart } from "../../needs/rebuild-unasked.js";
 import { opt } from "../../opt.js";
+import { committingConfigWrites } from "../../seams/config-commits/config-write-commits.js";
 import { statePath } from "../../state-paths.js";
 import type { CopyKind, Placing } from "../kind.js";
 import { keptAs } from "./kept.js";
@@ -173,7 +174,7 @@ export const environmentKind = (services: Services, seams: Partial<EnvironmentSe
             if (own.length > 0) {
                 stays.push(`This sandbox keeps its own steps for ${named(own)}.`);
             }
-            await joinSteps(services, document.steps);
+            await committingConfigWrites(services, "environment steps copied from another sandbox", () => joinSteps(services, document.steps));
             await composeEnvironment(services);
             const waiting = await overlayWaiting(services);
             if (waiting !== undefined) {
@@ -203,7 +204,7 @@ export const environmentKind = (services: Services, seams: Partial<EnvironmentSe
         undo: async (id, undo) => {
             const { steps, packages, files } = UndoSchema.parse(undo);
             const was = await kept.open(id, undo);
-            await takeOutSteps(services, steps);
+            await committingConfigWrites(services, "copied environment steps taken out", () => takeOutSteps(services, steps));
             await composeEnvironment(services);
             // What the profile already holds beyond its declaration is harmless, and goes with its next build.
             const now = await nixHere();
