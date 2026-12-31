@@ -9,7 +9,7 @@ import { workspaceRoot } from "../lib/env.js";
 import { BadPages, describePages, parsePages } from "../lib/render/pages.js";
 import type { RenderResult } from "../lib/render/render.js";
 
-// Matches DEFAULT_SIZE in lib/render/render.ts so loading `app` does not pull `unpdf` eagerly.
+// Here and not in lib/render/render.ts, whose import would load `unpdf` with every command.
 const DEFAULT_SIZE = 1600;
 
 interface RenderFlags {

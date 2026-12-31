@@ -39,13 +39,5 @@ export const normalizeUrl = (raw: string | undefined, base?: string): string | u
     }
 };
 
-export const sameOrigin = (a: string, b: string): boolean => {
-    try {
-        return new URL(a).origin === new URL(b).origin;
-    } catch {
-        return false;
-    }
-};
-
 /** A pattern where only `*` is special, as a regular expression's source: robots.txt rules and the crawl's URL filters. */
 export const globSource = (pattern: string): string => pattern.split("*").map(escapeRegExp).join(".*");

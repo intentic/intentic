@@ -41,11 +41,18 @@ const EXTERNAL = new Set([
     "ws",
 ]);
 
-// Bundled modules that load something by a computed name, each read and found safe: an absolute file URL, a name that
+// Bundled modules that load something by a computed name, each read and found safe: an absolute path or file URL, a name that
 // resolves the same from dist/, or a require made from the module's own import.meta.url (which the rewrite keeps
 // pointing at its own file). Any other such module fails the bundle, since the name it computes would resolve from dist/
 // instead of from where the module was.
-const REVIEWED_DYNAMIC = [/\/dist\/engines\//, /\/dist\/runtimes\/cursor\//, /\/@puristic\/env\//, /\/@intentic\/speech\/dist\/transcribe\.js$/];
+const REVIEWED_DYNAMIC = [
+    /\/dist\/engines\//,
+    /\/dist\/runtimes\/cursor\//,
+    /\/@puristic\/env\//,
+    /\/@intentic\/speech\/dist\/transcribe\.js$/,
+    // The checked package's own compiler, by the absolute path project.ts found it at.
+    /\/@intentic\/lsp\/dist\/vue\/codegen\.js$/,
+];
 const DYNAMIC_LOAD = /\bimport\(\s*[^"'`\s)]|\brequire\(\s*[^"'`\s)]|\brequire\.resolve\(/;
 
 // Externals the image deliberately does not carry (prepare-image-trees.sh prunes @cursor/sdk, whose licence does not

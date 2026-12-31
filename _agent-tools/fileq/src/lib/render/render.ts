@@ -26,7 +26,6 @@ export const RENDERED_DIR = `${STATE_DIR}/local/cache/rendered`;
 // Without --pages, a long document renders its first pages only: each image costs a read, and the first ones answer
 // most "does it look right".
 export const DEFAULT_PAGE_CAP = 20;
-export const DEFAULT_SIZE = 1600;
 
 const VIA_OFFICE: ReadonlySet<Format> = new Set(["docx", "pptx", "xlsx", "odt", "ods", "odp", "rtf"]);
 const SLIDES: ReadonlySet<Format> = new Set(["pptx", "odp"]);
