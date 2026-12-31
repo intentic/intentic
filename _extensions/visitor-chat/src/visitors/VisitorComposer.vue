@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, formatBytes, Icon, ui } from "@intentic/extension-ui";
+import { Button, formatBytes, Icon, ui, useDevice } from "@intentic/extension-ui";
 import { computed, nextTick, ref, watch } from "vue";
 import { t } from "../i18n.js";
 import { FILES_MAX } from "../limits";
@@ -22,6 +22,7 @@ export interface Written {
 const props = defineProps<{ chat: string; name: string; sending: boolean; /** Puts it to the visitor. Whether it went. */ send: (written: Written) => Promise<boolean> }>();
 const emit = defineEmits<{ writes: [text: string] }>();
 
+const { mobile } = useDevice();
 const text = ref(``);
 const field = ref<HTMLTextAreaElement>();
 const picker = ref<HTMLInputElement>();
@@ -140,14 +141,15 @@ const onPicked = (): void => {
             :maxlength="VISITOR_TEXT_MAX"
             :placeholder="t(`visitors.writeTo`, { name })"
             :aria-label="t(`visitors.writeTo`, { name })"
-            class="field-bare block max-h-[45vh] w-full resize-none px-4 pb-2 leading-relaxed md:text-xs"
+            class="field-bare block w-full resize-none px-4 pb-2 leading-relaxed md:text-xs"
+            style="max-height: 45vh"
             :class="about ? `pt-1` : `pt-3`"
             @keydown.enter="onEnter"
             @keydown.esc="onEscape"
             @paste="onPaste"
         />
         <div class="flex items-center gap-2 px-2 pb-2 text-2xs">
-            <button type="button" class="composer-ghost size-8 shrink-0 max-md:size-11" :aria-label="t(`visitors.files.attach`)" v-tooltip.top="t(`visitors.files.attach`)" data-attach @click="picker?.click()"><Icon name="paperclip" /></button>
+            <button type="button" class="composer-ghost touch-target shrink-0" :class="mobile ? `size-11` : `size-8`" :aria-label="t(`visitors.files.attach`)" v-tooltip.top="t(`visitors.files.attach`)" data-attach @click="picker?.click()"><Icon name="paperclip" /></button>
             <input ref="picker" type="file" multiple hidden @change="onPicked" />
             <slot />
             <Button type="submit" tier="accent" class="composer-send ml-auto shrink-0 self-end" :disabled="!ready" :aria-label="t(`visitors.send`)" v-tooltip.top="t(`visitors.send`)" data-send>

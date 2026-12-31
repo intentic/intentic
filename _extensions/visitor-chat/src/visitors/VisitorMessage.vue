@@ -17,6 +17,9 @@ const { mobile } = useDevice();
 const isOut = computed(() => props.message.from !== `visitor`);
 const who = ({ from, by }: Pick<DrawnMessage, `from` | `by`>): string => (from === `visitor` ? props.name : from === `agent` ? t(`visitors.agent`) : (by ?? t(`visitors.team`)));
 
+// A line break typed in a paragraph stays one.
+const keepLines = (prose: DocumentFragment): void => prose.querySelectorAll(`p`).forEach((paragraph) => paragraph.classList.add(`whitespace-pre-wrap`));
+
 const ours = computed(() => new Set(props.message.reactions?.team));
 const theirs = computed(() => new Set(props.message.reactions?.visitor));
 const chips = computed(() => [...new Set([...theirs.value, ...ours.value])]);
@@ -83,7 +86,7 @@ const onMove = (event: PointerEvent): void => {
                 <span class="min-w-0 truncate text-subtle">{{ lineOf(answered) }}</span>
             </button>
             <div v-if="message.text !== ``" class="max-w-full min-w-0 text-xs leading-relaxed text-content" :class="isOut ? `chat-surface px-4 py-2.5` : ``" data-words>
-                <Markdown v-if="isOut" :source="message.text" class="chat-markdown break-words [&_p]:whitespace-pre-wrap" />
+                <Markdown v-if="isOut" :source="message.text" :decorate="keepLines" class="chat-markdown break-words" />
                 <p v-else class="break-words whitespace-pre-wrap">{{ message.text }}</p>
                 <span v-if="message.edited" class="text-3xs text-subtle" :title="formatDateTime(message.edited)" data-edited>{{ t(`visitors.edited`) }}</span>
             </div>

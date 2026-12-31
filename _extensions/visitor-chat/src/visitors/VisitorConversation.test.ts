@@ -213,3 +213,9 @@ test(`a visitor who is writing is seen at it`, async () => {
     const { find } = await mount(QUIET, true);
     await waitFor(() => expect(find(`[data-writing]`)?.getAttribute(`aria-label`)).toBe(`Ann is writing`));
 });
+
+test(`a line break typed in a reply is still one when it is drawn`, async () => {
+    const { find } = await mount({ ...CHAT, messages: [{ seq: 1, at: NOW, from: `person`, text: `Two ways:\nby post`, by: `Sam` }] });
+    const words = find(`[data-words] p`);
+    expect([words?.textContent, words?.classList.contains(`whitespace-pre-wrap`)]).toEqual([`Two ways:\nby post`, true]);
+});
