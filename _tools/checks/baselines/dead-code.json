@@ -35,7 +35,6 @@
     },
     "_devices/local-files/src/walk.ts": "standing when the check arrived (2026-10-16)",
     "_devices/local-files/src/watch.ts": "standing when the check arrived (2026-10-16)",
-    "_devices/machine/src/device/policy.ts": "standing when the check arrived (2026-10-16)",
     "_devices/machine/src/device/sandbox-rounds/sleep.ts": "standing when the check arrived (2026-10-16)",
     "_devices/machine/src/environments/machine-upgrade.ts": "standing when the check arrived (2026-10-16)",
     "_devices/machine/src/keyring/flags.ts": "standing when the check arrived (2026-10-16); came in with main's own changes",
@@ -48,10 +47,7 @@
     },
     "_editor/web/src/client/sandbox/pageWake.ts": "standing when the check arrived (2026-10-16)",
     "_editor/web/src/features/capabilities/capabilitySubmit.ts": "standing when the check arrived (2026-10-16)",
-    "_editor/web/src/features/chat/composer/later/laterCalendar.ts": {
-        "count": 2,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
+    "_editor/web/src/features/chat/composer/later/laterCalendar.ts": "standing when the check arrived (2026-10-16)",
     "_editor/web/src/features/chat/transcript/pages/pageTheme.ts": "standing when the check arrived (2026-10-16)",
     "_editor/web/src/features/chat/wake/wakeRoute.ts": "standing when the check arrived (2026-10-16)",
     "_editor/web/src/features/sandbox/diagnosis/probes.ts": "standing when the check arrived (2026-10-16)",
@@ -71,7 +67,6 @@
     "_editor/web/src/models/conversations/run/useChat-connect.ts": "standing when the check arrived (2026-10-16)",
     "_editor/web/src/models/fleet/useAgents-fleet.ts": "standing when the check arrived (2026-10-16)",
     "_editor/web/src/models/providers/pickerRunSettings.ts": "standing when the check arrived (2026-10-16)",
-    "_editor/web/src/models/sandbox/devices/useRunners.ts": "standing when the check arrived (2026-10-16)",
     "_editor/web/src/models/voice/useWakeListener.ts": "standing when the check arrived (2026-10-16)",
     "_editor/web/src/models/workspace/viewers/htmlDocument.ts": "standing when the check arrived (2026-10-16)",
     "_editor/web/src/workbench/browser-tab/tabSignal.ts": "standing when the check arrived (2026-10-16)",
@@ -81,10 +76,7 @@
     "_extensions/repo-apps/src/layerModel.ts": "standing when the check arrived (2026-10-16)",
     "_extensions/viewers/src/odf/xml-tree.ts": "standing when the check arrived (2026-10-16)",
     "_extensions/visitor-chat/src/server/public-config.ts": "standing when its source came back to this repository (2026-12-22)",
-    "_extensions/visitor-chat/src/server/wake.ts": {
-        "count": 2,
-        "why": "standing when its source came back to this repository (2026-12-22)"
-    },
+    "_extensions/visitor-chat/src/server/wake.ts": "standing when its source came back to this repository (2026-12-22)",
     "_extensions/visitor-chat/src/widget/transport.ts": "standing when its source came back to this repository (2026-12-22)",
     "_extensions/whatsapp/src/routes.ts": "standing when the check arrived (2026-10-16)",
     "_platform/api/src/repair/repair.routes.ts": "standing when the check arrived (2026-10-16)",
@@ -98,10 +90,7 @@
         "count": 2,
         "why": "standing when the check arrived (2026-10-16)"
     },
-    "_sandbox/sandbox/src/agent/providers/limit-handoff.ts": {
-        "count": 2,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
+    "_sandbox/sandbox/src/agent/providers/limit-handoff.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/agent/providers/routes/model-routes.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/agent/providers/translator.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/agent/routes/accounts.routes.ts": "standing when the check arrived (2026-10-16)",
@@ -157,7 +146,6 @@
         "why": "standing when the check arrived (2026-10-16)"
     },
     "_sandbox/sandbox/src/definition/definition.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/environment/apt-cache-rule.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/extensions/backend/backend-tools.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/extensions/extension-settings.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/git-identity.ts": "standing when the check arrived (2026-10-16)",
@@ -219,9 +207,7 @@
     },
     "_sandbox/sandbox/src/store/evolution/passthrough.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/store/evolution/state-journal.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/system/resources/process-scan.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/wallet/wallet-ledger.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/workflows/gate.routes.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/workload/domain/agent-domain-view.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/workload/heavy-commands.ts": {
         "count": 3,
