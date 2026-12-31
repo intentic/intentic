@@ -112,12 +112,13 @@ export interface SessionHandle {
     readonly current: () => Session | undefined;
 }
 
-export const sessionHandle = (logsDir: string | undefined, conversationId: string | undefined): SessionHandle => {
+// `loaded`: the servers a loader had added to the CLI this turn goes on with, one an earlier daemon started (run/held).
+export const sessionHandle = (logsDir: string | undefined, conversationId: string | undefined, loaded: readonly string[] = []): SessionHandle => {
     let held: Session | undefined;
     return {
         // A CLI a prune restarts is handed every server the one before had, added ones included, as its own.
         started: (running, servers) => {
-            held = { running, servers, added: [] };
+            held = { running, servers, added: held === undefined ? loaded : [] };
             // the record is a measurement (diagnostics tools); failing to write it costs the turn nothing.
             void recordSdkToolSchemas(logsDir, conversationId, servers).catch(() => undefined);
         },
@@ -312,7 +313,8 @@ export const startingServersOf = async (
     session: SessionHandle,
 ): Promise<{ readonly servers: Record<string, McpServerConfig>; readonly sdk: Record<string, McpServerConfig> }> => {
     const starting = heldServersOf(request.tools);
-    const note = { path: request.tools.devicesNote, resumed: request.spec.sessionId !== undefined };
+    // An agent taken over is in the session that listed them, whether or not its turn had one to resume.
+    const note = { path: request.tools.devicesNote, resumed: request.spec.sessionId !== undefined || request.spec.held?.takeover !== undefined };
     const servers = await devicesOnDemand(starting.remote, session, request.tools.hostDevices, request.policy.toolSearch === true, note, starting.held);
     return { servers, sdk: starting.sdk };
 };

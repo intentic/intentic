@@ -28,6 +28,7 @@ import type { OwnBrowserReach } from "../../webext/webext-peer.js";
 import type { OwnPhoneReach } from "../../phones/phone-peer.js";
 import type { DependencyIssue } from "../../workspace/deps/reconcile-deps.js";
 import type { SteeringQueue } from "../checkpoints/agent-steering.js";
+import type { HeldRun } from "../run/held/held-run.js";
 import type { PromptTrim } from "../prompt/system-prompt.js";
 import type { SecretAccess } from "../../secrets/secret-access.js";
 import type { DirtyFiles } from "../tools/agent-shell-edits.js";
@@ -121,6 +122,8 @@ export interface TurnSpec {
     readonly meterLine?: boolean;
     // Mid-turn steering queue; when present the turn streams input and pushed messages inject between tool calls.
     readonly steering?: SteeringQueue;
+    // The run whose agent outlives this daemon (agent/run/held); a runtime that knows nothing of it runs as it always did.
+    readonly held?: HeldRun;
 }
 
 // What may happen: the permission posture, which tools are allowed or withheld, the rules a command is held to, and

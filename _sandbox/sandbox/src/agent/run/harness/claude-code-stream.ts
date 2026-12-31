@@ -411,6 +411,10 @@ export interface StreamSdkArgs {
     readonly checklistSeed: ChecklistSeed | undefined;
     // What the resumed session already spent (carried-cost.ts), which its first result counts again; 0 when fresh.
     readonly carriedCostUsd: number;
+    // An answer that broke off is the CLI's to go on from: its half is taken back when it is asked for again (`unsaid`), and the
+    // CLI saying so beside a call it has in full fails nothing (`goesOnAnyway`). Only for a held agent, whose answers a daemon's
+    // end breaks off (run/held); any other turn reads both as it always has.
+    readonly unsays?: boolean;
     // The live permission posture, seeded with the turn's own mode; mutated here and read by the gate.
     readonly posture: TurnPosture;
     // Told every message, for the line a tool result carries (spend/meter-line.ts); absent on a turn outside that experiment's arm.
@@ -442,6 +446,10 @@ const spawnedAgent = (input: unknown): { readonly background: boolean; readonly 
         ...(typeof spec?.model === "string" ? { model: spec.model } : {}),
     };
 };
+
+// The CLI's own words over an answer whose connection broke after a tool call of it was whole: it keeps the call, runs it, and
+// asks the model for what comes next, so the turn is going on.
+const goesOnAnyway = (message: SDKAssistantMessage): boolean => message.message.stop_reason === "tool_use";
 
 // One turn's worth of fold state, everything the messages accumulate between the first frame and the last. A class
 // rather than closure variables so each message type's handler reads as its own unit.
@@ -480,6 +488,8 @@ class TurnFold {
     private fingerprint: PromptFingerprint | undefined;
     // A block's stop always precedes its assistant frame, so introduced tool calls render after it, not before.
     private readonly textBlocks = new Map<string, number>();
+    // How much the answer under way said in each of its blocks, for one that breaks off (`takenBack`).
+    private saying: { text: number; thinking: number }[] = [];
     // Fast-mode speed, de-duplicated on the (state, reason) pair, since a changing reason alone is informative.
     private fastReported: string | undefined;
     // What the stream spent, by its messages and its results: the meter's feed and the ledger's (spend/message-tally.ts).
@@ -575,6 +585,9 @@ class TurnFold {
             delta?: { type: string; text?: string; thinking?: string; partial_json?: string };
             message?: { model?: string; usage?: RequestUsage };
         };
+        if (parent === undefined && this.args.unsays === true) {
+            yield* this.takenBack(event, message);
+        }
         // A page the main thread is writing streams to the chat as it is written (agent/pages/page-draft.ts).
         if (parent === undefined) {
             yield* streamedDraftFrames(this.pageDrafts, event);
@@ -607,6 +620,25 @@ class TurnFold {
         }
     }
 
+    // What the main thread's answer said so far, by block, taken back from the block the CLI names as abandoned: it says so
+    // on the end it makes up for an answer that broke off, just before it asks for the whole of it again.
+    private *takenBack(event: { type: string; index?: number; delta?: { text?: string; thinking?: string } }, message: object): Generator<AgentEvent> {
+        if (event.type === "message_start") {
+            this.saying = [];
+        } else if (event.type === "content_block_delta" && event.index !== undefined) {
+            const said = (this.saying[event.index] ??= { text: 0, thinking: 0 });
+            said.text += event.delta?.text?.length ?? 0;
+            said.thinking += event.delta?.thinking?.length ?? 0;
+        } else if (event.type === "message_stop") {
+            const from = (message as { readonly abandoned_blocks?: { readonly from_block_index?: number } }).abandoned_blocks?.from_block_index;
+            const gone = from === undefined ? [] : this.saying.slice(from).filter((block) => block !== undefined);
+            this.saying = [];
+            if (gone.length > 0) {
+                yield { kind: "unsaid", text: gone.reduce((sum, { text }) => sum + text, 0), thinking: gone.reduce((sum, { thinking }) => sum + thinking, 0) };
+            }
+        }
+    }
+
     // Only a main-thread request reads this conversation's queued completion notices.
     private noteRequest(parent: string | undefined): void {
         if (parent === undefined && this.args.subagents !== undefined) {
@@ -633,6 +665,9 @@ class TurnFold {
         }
         if (message.error !== undefined) {
             if (parent !== undefined) {
+                return false;
+            }
+            if (this.args.unsays === true && goesOnAnyway(message)) {
                 return false;
             }
             if (isSafeguardRefusal(message)) {

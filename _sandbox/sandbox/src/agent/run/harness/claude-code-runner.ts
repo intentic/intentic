@@ -55,6 +55,7 @@ import { sessionHandle, startingServersOf } from "./devices-on-demand.js";
 import { agentShellBusy, bashTmuxHooks, tmuxRunEnabled, withTerminalHandoff } from "../../tools/agent-terminals.js";
 import { sessionOfShell, terminalHelpServer } from "../../../terminal/terminal-help.js";
 import { EventQueue } from "../event-queue.js";
+import type { HeldRun, Reached } from "../held/held-run.js";
 import { insideRel } from "@intentic/base/contained";
 import { planApprovalContext, type PlanApprovalContext } from "./planning/approval.js";
 import { planApprovalDecision } from "./planning/plan-decision.js";
@@ -162,14 +163,14 @@ const cleanerEnv = (request: HarnessRequest): Record<string, string> => {
 // namespace to reach the shared server from; a fenced turn's sandbox names its own server, temp and log dirs; an agent
 // domain names the pane door its tmux-run asks instead (terminal/pane-door.ts), and no terminal log dir, since the
 // daemon's is not in its view.
-const anchorEnv = (anchor: IsolationAnchor | undefined) => {
+const anchorEnv = (anchor: IsolationAnchor | undefined, held: HeldRun | undefined) => {
     if (anchor === undefined) {
         return {};
     }
     if (anchor.domain !== undefined) {
         return { INTENTIC_PANES_SOCKET: PANE_DOOR_PATH, INTENTIC_TERMINAL_LOGS_DIR: "", TMPDIR: "/tmp" };
     }
-    return anchor.sandbox === undefined ? { [TMUX_NS_ENV]: daemonMountNs } : sandboxEnv(anchor.sandbox);
+    return anchor.sandbox === undefined ? { [TMUX_NS_ENV]: held?.mountNs ?? daemonMountNs } : sandboxEnv(anchor.sandbox);
 };
 
 // The env a turn's CLI runs with; also what the flag layer pins its routing keys to (turnSettings).
@@ -197,7 +198,7 @@ const turnEnv = (request: HarnessRequest) => ({
     ...unwatchedEnv(request.spec.spawnDepth, request.policy.unattended === true),
     // Where tmux-run talks to tmux: the daemon's namespace, not the turn's, so it starts a server there if
     // needed. A fenced turn's sandbox has a tmux server of its own instead, and its own temp and log dirs.
-    ...anchorEnv(request.spec.isolation?.anchor),
+    ...anchorEnv(request.spec.isolation?.anchor, request.spec.held),
     // Whose work this is, for the leftovers sweep; unstamped with no conversation rather than a made-up owner.
     ...(request.spec.conversationId !== undefined ? workloadStamp(request.spec.conversationId) : {}),
 });
@@ -329,21 +330,23 @@ export const mcpConfigOffArgv = (args: readonly string[], tmp: string = tmpdir()
 // turn's CLI is exec'd into its isolation anchor via nsenter instead of spawned plainly, and a failure there fails the
 // turn rather than silently using the shared tree. The SDK still owns the child's stdio, exit and SIGTERM, but a custom
 // spawn skips its stderr reader, so this one feeds `onStderr` itself: an unread pipe would stall a chatty CLI.
+// A held run's CLI is started by a program that outlives the daemon instead, or is one an earlier daemon started (run/held).
 const runtimeSpawn =
-    (anchor: IsolationAnchor | undefined, spawnDepth: number, onStderr: (data: string) => void) =>
+    (anchor: IsolationAnchor | undefined, spawnDepth: number, onStderr: (data: string) => void, held: HeldRun | undefined) =>
     (options: SpawnOptions): SpawnedProcess => {
         const config = mcpConfigOffArgv(options.args, handoffDirOf(anchor));
         const { command, args } =
             anchor === undefined
                 ? { command: options.command, args: config.args }
                 : nsenterArgv(namespaceTargetOf(anchor), anchor.cwd, options.command, config.args);
-        const child = spawnAs({ class: "agentRuntime", spawnDepth }, command, args, {
-            ...(anchor === undefined ? opt("cwd", options.cwd) : {}),
-            env: options.env,
-            ...opt("signal", options.signal),
-            stdio: ["pipe", "pipe", "pipe"],
-            windowsHide: true,
-        });
+        const workload = { class: "agentRuntime", spawnDepth } as const;
+        const at = { ...(anchor === undefined ? opt("cwd", options.cwd) : {}), env: options.env, ...opt("signal", options.signal) };
+        const direct = () => spawnAs(workload, command, args, { ...at, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+        const process = held?.spawn({ ...at, workload, command, args, onStderr, dispose: config.dispose, direct });
+        if (process !== undefined) {
+            return process;
+        }
+        const child = direct();
         child.stderr.setEncoding("utf8");
         child.stderr.on("data", onStderr);
         // The CLI reads the file at startup; outliving the process would leave the document on disk for the tmp sweep.
@@ -447,7 +450,9 @@ const baseOptions = (
     approval: PlanApprovalContext,
 ): Options => {
     // This turn's outside-content bit, set once here; the wrap hook sets it, the gate reads it per command.
-    const taint = createTurnTaint(request.policy.outsideWake);
+    const { held } = request.spec;
+    const taint = createTurnTaint(request.policy.outsideWake ?? held?.takeover?.mark.tainted);
+    held?.tainting(taint);
     // The per-edit checks and the turn-end type check, placed by the turn's isolation, since an anchored turn's
     // dependencies exist only inside its own namespace. The checks they start are this conversation's work, counted on
     // its card.
@@ -830,8 +835,12 @@ export async function* runAgent(
     // Pins which installed Claude Code copy this turn uses, so the query fn, tool servers and CLI binary all match.
     await refreshClaudeSdk();
 
-    const queue = new EventQueue<AgentEvent>();
-    const push = (event: AgentEvent): void => queue.push(event);
+    const { held } = request.spec;
+    const queue = new EventQueue<AgentEvent | Reached>();
+    const push = (event: AgentEvent): void => {
+        held?.aside();
+        queue.push(event);
+    };
 
     const permissionMode: PermissionMode = request.policy.permissionMode ?? "bypassPermissions";
     // One posture for the turn, seeded with the mode it launched in: the stream writes every move the CLI makes onto
@@ -854,7 +863,7 @@ export async function* runAgent(
     // Writes seen but not yet settled, keyed by call id; a Write's content is known at call time but can still fail.
     const writing = new Map<string, RequestDocument>();
     const stderr = cliStderr();
-    const session = sessionHandle(request.tools.outputLogsDir, request.spec.conversationId);
+    const session = sessionHandle(request.tools.outputLogsDir, request.spec.conversationId, held?.takeover?.told.added);
     // The rarely used servers wait behind their loaders on `reach` (devices-on-demand.ts), `devices` among them.
     const onDemand = await startingServersOf(request, session);
     const prune = contextPruneOf(conversations, request);
@@ -878,7 +887,7 @@ export async function* runAgent(
         // Legalizes bypassPermissions without activating it; a plan approval can switch into bypass mid-turn.
         allowDangerouslySkipPermissions: true,
         // Every turn's CLI is spawned here, so it starts in its class and, anchored, inside its namespace.
-        spawnClaudeCodeProcess: runtimeSpawn(request.spec.isolation?.anchor, request.spec.spawnDepth ?? 0, stderr.append),
+        spawnClaudeCodeProcess: runtimeSpawn(request.spec.isolation?.anchor, request.spec.spawnDepth ?? 0, stderr.append, held),
         // The question card on every turn, standing in for the withheld AskUserQuestion (withheld-tools.ts): a question
         // an unattended turn asks waits for the owner's answer.
         mcpServers: serversIn(request.tools.schemaDialect, {
@@ -934,7 +943,10 @@ export async function* runAgent(
     // Swallowed-prompt recovery: pushes the turn's own prompt back through the steering queue once.
     const steering = request.spec.steering;
     let redelivered = false;
-    const { checklistSeed, carriedCostUsd } = await resumedStore(request.spec);
+    const { checklistSeed, carriedCostUsd: carried } = await resumedStore(request.spec);
+    // The store has since taken what an agent of an earlier daemon's spent, which its result would then not count.
+    const carriedCostUsd = held?.takeover?.record.carriedCostUsd ?? carried;
+    held?.watch({ posture, carriedCostUsd });
     const redeliver =
         steering === undefined
             ? undefined
@@ -955,7 +967,7 @@ export async function* runAgent(
             for await (const event of turnStream(
                 prune,
                 {
-                    queryFn,
+                    queryFn: held === undefined ? queryFn : held.following(queryFn, (mark) => queue.push(mark)),
                     session,
                     options,
                     cwd: request.spec.cwd,
@@ -967,6 +979,7 @@ export async function* runAgent(
                     subagents,
                     checklistSeed,
                     carriedCostUsd,
+                    unsays: held !== undefined,
                     posture,
                     meter: request.hooks.meterLine,
                 },
@@ -999,7 +1012,8 @@ export async function* runAgent(
                 } else if (event.kind === "tool_call_update") {
                     noteChildWork(conversations, event, undefined);
                 }
-                push(event);
+                held?.streamed(event);
+                queue.push(event);
             }
         } catch (error) {
             push({ kind: "error", message: errorMessage(error, stderr) });
@@ -1017,7 +1031,8 @@ export async function* runAgent(
     })();
 
     try {
-        yield* queue;
+        // SAFETY: only `following` puts marks between the frames, and only a held run is followed.
+        yield* held === undefined ? (queue as AsyncIterable<AgentEvent>) : held.paced(queue);
     } finally {
         await pump;
         unlink();

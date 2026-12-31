@@ -181,7 +181,7 @@ export const planTurn = async (services: Services, sent: ConversationTurn, conte
     // What the turn reaches and why not, for the doors its own CLIs call (needs/): recorded once it is let through.
     recordTurnStanding(services.conversations, conversationId, standingOf(decision, input));
     const move = decision.accountMove;
-    if (move !== undefined) {
+    if (move !== undefined && context.takenOver !== true) {
         await moveConversation(services, conversationId, move);
     }
     // Nothing is planned for the turn's end: no check runs there and nothing sends the model back. CI checks what the
@@ -202,7 +202,7 @@ export const planTurn = async (services: Services, sent: ConversationTurn, conte
         decision.context.settings ?? (await services.sandboxSettings.get()),
     );
     // Before the arm mounts anything for a loop that would only be refused: no request, no tools to release.
-    const door = await spentDoor(services, { ...decision.input, agent: decision.provider });
+    const door = context.takenOver === true ? undefined : await spentDoor(services, { ...decision.input, agent: decision.provider });
     if (door !== undefined) {
         // SAFETY of the credential: the held loop sends nothing, so the container's (which spends nothing) is what it carries.
         return {

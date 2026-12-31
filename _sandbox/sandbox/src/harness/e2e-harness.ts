@@ -36,8 +36,9 @@ const registryQualified = (image: string): boolean => {
 };
 
 // Builds this repo's image unless SANDBOX_E2E_IMAGE points at a prebuilt one, then starts it in loopback:
-// GOOGLE_CLIENT_ID/PLATFORM_URL stay unset, so auth and announce are off.
-export const startSandboxContainer = async (environment: Record<string, string>): Promise<StartedTestContainer> => {
+// GOOGLE_CLIENT_ID/PLATFORM_URL stay unset, so auth and announce are off. `namespaces`: with what a turn's own mount
+// namespace takes, as `ic` starts one; without, a turn asked to be isolated runs unisolated.
+export const startSandboxContainer = async (environment: Record<string, string>, { namespaces = false }: { readonly namespaces?: boolean } = {}): Promise<StartedTestContainer> => {
     const prebuilt = process.env["SANDBOX_E2E_IMAGE"];
     let image = prebuilt;
     if (image === undefined || image === "") {
@@ -48,7 +49,11 @@ export const startSandboxContainer = async (environment: Record<string, string>)
     const pullPolicy = registryQualified(image) ? PullPolicy.alwaysPull() : PullPolicy.defaultPolicy();
     // Unprivileged, like production; the baked Docker Engine stays dormant. SANDBOX_ALLOW_UNAUTHENTICATED lets these
     // suites drive the daemon with only a CONNECT_TOKEN; omitting it fails as an opaque 180s /health timeout.
-    return new GenericContainer(image)
+    const container = new GenericContainer(image);
+    if (namespaces) {
+        container.withAddedCapabilities("SYS_ADMIN", "SYS_PTRACE").withSecurityOpt("apparmor=unconfined");
+    }
+    return container
         .withPullPolicy(pullPolicy)
         .withEnvironment({ SANDBOX_ALLOW_UNAUTHENTICATED: "1", ...environment })
         .withExposedPorts(8787, 22)

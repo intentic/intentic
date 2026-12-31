@@ -23,12 +23,25 @@ const proofKey = randomBytes(32);
 /** The proof that goes with an owner stamp, for this daemon run. */
 export const turnProof = (owner: string): string => createHmac("sha256", proofKey).update(`turn-owner:${owner}`).digest("hex");
 
-/** Whether `proof` is this run's proof for `owner`. */
+// Proofs an earlier daemon run gave turns this one went on with (agent/run/held), by owner and as digests: their CLIs and
+// all they started keep the proof they were born with, for as long as any of them runs.
+const adoptedProofs = new Map<string, Set<string>>();
+const digestOfProof = (proof: string): string => createHmac("sha256", "turn-proof").update(proof).digest("hex");
+
+/** What the next daemon run knows this one's proof for `owner` by (adoptProof). */
+export const proofDigest = (owner: string): string => digestOfProof(turnProof(owner));
+
+/** Believes the proof an earlier daemon run gave `owner`, whose digest this is. */
+export const adoptProof = (owner: string, digest: string): void => {
+    adoptedProofs.set(owner, (adoptedProofs.get(owner) ?? new Set()).add(digest));
+};
+
+/** Whether `proof` is this run's proof for `owner`, or that of an earlier run whose turn this one went on with. */
 export const provesOwner = (owner: string, proof: string | undefined): boolean => {
     if (proof === undefined || proof.length !== 64) {
         return false;
     }
-    return timingSafeEqual(Buffer.from(turnProof(owner), "utf8"), Buffer.from(proof, "utf8"));
+    return timingSafeEqual(Buffer.from(turnProof(owner), "utf8"), Buffer.from(proof, "utf8")) || adoptedProofs.get(owner)?.has(digestOfProof(proof)) === true;
 };
 
 // The two headers an agent's CLI names its turn in: the conversation (its INTENTIC_TURN_OWNER) and the proof of it.

@@ -160,6 +160,9 @@ export interface TurnMounts {
     // What the conversation's live turns hold together, for a shell route reaching a server the turn mounted (a card's
     // tools from its CLI); undefined when no turn of it runs.
     readonly holdingIn: (conversationId: string) => TurnHolding | undefined;
+    // The bearer an earlier daemon gave a turn this one went on with (run/held), known by its digest: it reaches what
+    // `token`, the turn's own of this daemon, does, and for as long.
+    readonly adopt: (digest: string, token: string) => void;
     readonly closeAll: () => void;
 }
 
@@ -191,7 +194,7 @@ interface HeldMount {
 const ABANDONED_MS = 24 * 3_600_000;
 
 // Keyed by the bearer's digest, so a lookup compares no secret byte by byte and the map holds nothing a dump could replay.
-const digestOf = (token: string): string => createHash("sha256").update(token).digest("hex");
+export const digestOf = (token: string): string => createHash("sha256").update(token).digest("hex");
 
 const closeTarget = (target: MountTarget): void => {
     if (target.kind === "browser") {
@@ -279,7 +282,11 @@ export const createTurnMounts = (deps: {
         if (mount.lease !== undefined) {
             closeLease(mount.lease);
         }
-        keyOf.delete(digestOf(mount.token));
+        for (const [digest, filed] of keyOf) {
+            if (filed === key) {
+                keyOf.delete(digest);
+            }
+        }
         mounts.delete(key);
     };
     const sweep = (): void => {
@@ -396,6 +403,12 @@ export const createTurnMounts = (deps: {
         holdingIn: (conversationId) => {
             const leases = leasesOf(conversationId);
             return leases.length === 0 ? undefined : holdingOf(leases);
+        },
+        adopt: (digest, token) => {
+            const key = keyOf.get(digestOf(token));
+            if (key !== undefined) {
+                keyOf.set(digest, key);
+            }
         },
         closeAll: () => {
             // Deleting the entry being visited is safe for a Map iterator.

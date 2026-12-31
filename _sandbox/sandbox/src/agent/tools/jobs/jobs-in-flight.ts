@@ -3,6 +3,7 @@ import type { Services } from "../../../composition.js";
 import { isOver } from "../../../conversations/registry/archive.js";
 import { sandboxPathOf } from "../../../conversations/worktrees/sandbox-dirs.js";
 import { defineInFlight } from "../../../seams/restart/in-flight.js";
+import { heldRecords } from "../../../sessions/held-files.js";
 import { adoptBackgroundJobs } from "./background-adoption.js";
 import { type JobRecord, jobWritten, leftJailedJobs, leftJobs, restoreBackgroundJobs } from "./background-jobs.js";
 import { settleLost, settleLostRuns } from "./job-files.js";
@@ -36,7 +37,10 @@ export const backgroundJobsInFlight = defineInFlight({
         if (jobs.length > 0) {
             services.logger.info({ jobs: jobs.length }, "background jobs still running were taken back, their terminals are spared");
         }
-        for (const conversationId of new Set(jobs.map((job) => job.conversationId))) {
+        // An agent held over the restart may still wait on its own: whoever ends one instead of going on with it hands its
+        // jobs to a watch then (run/held/held-attach.ts).
+        const held = new Set((await heldRecords()).map(({ record }) => record?.conversationId));
+        for (const conversationId of new Set(jobs.map((job) => job.conversationId).filter((id) => !held.has(id)))) {
             // The restart cut the turn that would have adopted them: nobody chose to wait on these.
             void adoptBackgroundJobs(services.conversations, conversationId, services.logger, { cut: true });
         }

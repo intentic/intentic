@@ -1,0 +1,58 @@
+/// The holder with a real program and nobody listening. What it says over its socket is looked at from the daemon's side
+/// (_sandbox/sandbox/src/agent/run/held).
+namespace run_holder.holder
+
+fn read_all(dir: str, name: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } { std.sys.Fs.read_text(std.path.join(dir, name))? }
+
+fn how_it_ends(move options: Options) -> Option<Ending> needs { run_holder.native.Native, std.sys.Clock, std.sys.Fs } {
+    match Holder.start(move options) {
+        .Err(_) => .None,
+        .Ok(holder) => .Some(holder.run()),
+    }
+}
+
+test "a program nobody listens to still leaves everything it said and how it ended" {
+    provide { std.sys.Host, run_holder.native.Native } {
+        std.test.with_temp_dir_in("/tmp", "run-holder", { dir =>
+            let options: Options = Options {
+                dir: dir.clone(),
+                socket: std.path.join(dir, "socket"),
+                command: ["/bin/sh", "-c", "echo out; echo err >&2; exit 7"],
+            }
+            assert how_it_ends(move options) == .Some(Ending { code: 7, signal: 0 })
+            assert read_all(dir, OUTPUT_LOG)? == "out\n"
+            assert read_all(dir, ERRORS_LOG)? == "err\n"
+            assert read_all(dir, EXIT_FILE)? == "7 0\n"
+            assert read_all(dir, WHOLE_FILE)? == ""
+        })?
+    }
+}
+
+test "a program nobody listens to is ended after a while" {
+    provide { std.sys.Host, run_holder.native.Native } {
+        std.test.with_temp_dir_in("/tmp", "run-holder", { dir =>
+            let options: Options = Options {
+                dir: dir.clone(),
+                socket: std.path.join(dir, "socket"),
+                idle: 50 * MILLISECOND,
+                command: ["/bin/sleep", "60"],
+            }
+            assert how_it_ends(move options) == .Some(Ending { code: 0, signal: run_holder.native.SIGTERM })
+        })?
+    }
+}
+
+test "a program that is not there is said so" {
+    provide { std.sys.Host, run_holder.native.Native } {
+        std.test.with_temp_dir_in("/tmp", "run-holder", { dir =>
+            let started: Result<Holder, str> = Holder.start(Options { dir: dir.clone(), socket: std.path.join(dir, "socket"), command: ["/no/such/program"] })
+            assert started is .Err(why) && why == "could not start /no/such/program (os error 2)"
+        })?
+    }
+}
+
+test "only whole lines go on to the program" {
+    assert last_line_end([]) is .None
+    assert last_line_end(std.bytes.of_str("half")) is .None
+    assert last_line_end(std.bytes.of_str("a\nb\nhalf")) == .Some(4)
+}

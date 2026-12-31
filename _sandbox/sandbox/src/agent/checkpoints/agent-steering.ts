@@ -18,6 +18,9 @@ export class SteeringQueue implements AsyncIterable<string> {
     // Messages accepted; streamSdk reads past a `result` while nonzero, since a steer can start a follow-up turn.
     delivered = 0;
 
+    // Told of each message as it is accepted (agent/run/held).
+    heard: ((text: string) => void) | undefined;
+
     // False once closed, so the caller knows the message was not delivered.
     push(text: string): boolean {
         if (this.closed) {
@@ -25,6 +28,7 @@ export class SteeringQueue implements AsyncIterable<string> {
         }
         this.delivered += 1;
         this.buffer.push(text);
+        this.heard?.(text);
         this.wake?.();
         return true;
     }

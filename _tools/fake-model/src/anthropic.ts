@@ -62,13 +62,14 @@ export const anthropicRequest = (body: { readonly [key: string]: JsonValue }): R
 // What one scripted reply carries in Anthropic terms: prose, or one tool call the CLI runs before asking again.
 export type AnthropicReply = { readonly text: string } | { readonly tool: { readonly name: string; readonly input: JsonValue } };
 
-export const anthropicFrames = (reply: AnthropicReply, index: number, usage: FakeUsage): readonly SseFrame[] => {
+// `pieces`: a prose reply as this many deltas rather than one, for a model that is still talking.
+export const anthropicFrames = (reply: AnthropicReply, index: number, usage: FakeUsage, pieces: (text: string) => readonly string[] = (text) => [text]): readonly SseFrame[] => {
     const tokens = { input_tokens: usage.inputTokens ?? 1, output_tokens: usage.outputTokens ?? 1 };
     const block: readonly SseFrame[] =
         "text" in reply
             ? [
                   ["content_block_start", { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } }],
-                  ["content_block_delta", { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: reply.text } }],
+                  ...pieces(reply.text).map((text): SseFrame => ["content_block_delta", { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } }]),
               ]
             : [
                   [

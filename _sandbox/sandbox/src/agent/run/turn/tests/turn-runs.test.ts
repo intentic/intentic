@@ -12,7 +12,7 @@ import { fleetStoreOver, memoryFleet } from "../../../../conversations/registry/
 import { createDomainEvents, type DomainEventMap } from "../../../../seams/domain-events.js";
 import { Mailbox, MAX_BACKLOG_FRAMES } from "../../../../seams/frame-backlog.js";
 import type { ConversationTurn, TurnStarter } from "../../../../seams/turn-starter.js";
-import type { RunLogHead } from "../../../../sessions/run-log.js";
+import { NO_RUN_LOG, type RunLogHead } from "../../../../sessions/run-log.js";
 import { openConversationsDb } from "../../../../store/conversations-db.js";
 import type { JournalledTurn } from "../../../../store/journals/turn-journal.js";
 import { commandsOf, resetCommands } from "../../../providers/agent-commands.js";
@@ -527,6 +527,7 @@ describe("the journal", () => {
         const log: RunOptions["log"] = (head) => {
             heard.head = head;
             return {
+                ...NO_RUN_LOG,
                 append: (patches) => void heard.patches.push(...patches),
                 flush: async () => void (heard.flushes += 1),
                 close: async (recorded) => void (heard.closed = recorded),

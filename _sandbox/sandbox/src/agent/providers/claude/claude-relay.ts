@@ -13,8 +13,10 @@ const running = new Map<string, { holders: number; sent?: string }>();
  * A runtime was given `token` and runs until the answer is called, once, in its finally: until then the gateway sends
  * the account's current token in place of this one.
  */
-export const holdToken = (token: string): (() => void) => {
-    const digest = tokenDigest(token);
+export const holdToken = (token: string): (() => void) => holdDigest(tokenDigest(token));
+
+/** The same for a runtime an earlier daemon gave a token this one knows by its digest alone (agent/run/held). */
+export const holdDigest = (digest: string): (() => void) => {
     const entry = running.get(digest) ?? { holders: 0 };
     entry.holders += 1;
     running.set(digest, entry);

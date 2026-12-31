@@ -1,0 +1,94 @@
+/// What the daemon and the holder say to each other over the socket: a letter, the length as four bytes (the largest first), and
+/// that many bytes. Bytes only: nothing here touches a socket.
+namespace run_holder.frames
+
+/// From the holder. `HELLO`: how much of the input was taken, then how much output there is, eight bytes each. Sent first to every
+/// client, once what the one before it said is in the log.
+pub const HELLO: u8 = 72
+/// The program's output, from where the client attached.
+pub const OUTPUT: u8 = 79
+/// The program's errors, from the oldest that are kept.
+pub const ERRORS: u8 = 69
+/// The program ended, and all it wrote was sent: its exit code and the signal that ended it, as text.
+pub const EXIT: u8 = 88
+
+/// From the client. `ATTACH`: send the output from this offset on, eight bytes.
+pub const ATTACH: u8 = 65
+/// For the program's input. The program gets it a whole line at a time.
+pub const INPUT: u8 = 73
+/// The input ends here.
+pub const CLOSE: u8 = 67
+/// Signal the program, one byte. One that does not end by it is killed.
+pub const SIGNAL: u8 = 75
+
+pub const HEAD: u64 = 5
+
+/// Starts a frame of `length` bytes.
+pub fn head(mut into: std.bytes.Bytes, kind: u8, length: u64) {
+    into.push_byte(kind)
+    into.push_u32_be(length.to_u32())
+}
+
+@derive(Copy, Eq, Show)
+pub enum Part {
+    /// What came so far ends inside a frame.
+    More
+    Attach { from: u64 }
+    /// These bytes of what was given are input. A frame that came in pieces is told in pieces.
+    Input { from: u64, to: u64 }
+    Close
+    Signal { number: i32 }
+    /// No client of this holder says this.
+    Bad
+}
+
+/// One part, and where in what was given the next one starts.
+@derive(Copy, Eq, Show)
+pub struct Took { pub part: Part, pub next: u64 }
+
+/// Reads what a client says, however it is cut into pieces.
+pub struct Reader {
+    /// A frame's first bytes, and the little that says it all for every kind but input.
+    priv held: std.bytes.Bytes
+    /// What is left to come of an input frame.
+    priv left: u64 = 0
+}
+
+pub fn Reader.new() -> Reader { Reader { held: std.bytes.Bytes.with_capacity(16) } }
+
+/// The next part of `given`, from `at` on.
+pub fn Reader.take(mut r: Reader, given: [u8], at: u64) -> Took {
+    let size: u64 = given.len()
+    let next: u64 = at
+    while true {
+        if next >= size { return Took { part: .More, next } }
+        if r.left > 0 {
+            let to: u64 = std.num.min(size, next + r.left)
+            r.left -= to - next
+            return Took { part: .Input { from: next, to }, next: to }
+        }
+        r.held.push_byte(given[next])
+        next += 1
+        if r.held.len() < HEAD { continue }
+        let kind: u8 = r.held.view_of()[0]
+        let length: u64 = std.bytes.load_u32_be(r.held.view_of(), 1).to_u64()
+        if kind == INPUT {
+            r.left = length
+            r.held.clear()
+            continue
+        }
+        let expected: Option<u64> = if kind == ATTACH { .Some(8) } else if kind == CLOSE { .Some(0) } else if kind == SIGNAL { .Some(1) } else { .None }
+        if expected != .Some(length) { return Took { part: .Bad, next } }
+        if r.held.len() < HEAD + length { continue }
+        let part: Part = if kind == ATTACH {
+            .Attach { from: std.bytes.load_u64_be(r.held.view_of(), HEAD) }
+        } else if kind == SIGNAL {
+            .Signal { number: r.held.view_of()[HEAD].to_i32() }
+        } else {
+            .Close
+        }
+        r.held.clear()
+        return Took { part, next }
+    }
+    Took { part: .More, next }
+}

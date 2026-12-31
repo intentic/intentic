@@ -6,7 +6,7 @@ import type { TranscriptPatch, TranscriptRow } from "@intentic/sandbox-contract/
 import { withClippedTitle } from "@intentic/sandbox-contract/ids/conversation-ids";
 import { isNeedId } from "@intentic/sandbox-contract/schemas/needs";
 import { withRuntimeDefaults } from "@intentic/sandbox-contract/schemas/agent";
-import { TranscriptFold, type TurnEnding } from "@intentic/sandbox-contract/transcript-fold";
+import { type FoldStanding, TranscriptFold, type TurnEnding } from "@intentic/sandbox-contract/transcript-fold";
 import type { TurnSpeaker } from "@intentic/sandbox-contract/schemas/speaker";
 import type { Logger } from "pino";
 import type { ConversationActors } from "../../../conversations/actor/conversation-actors.js";
@@ -27,7 +27,8 @@ import { ENDED_FAILURE_CHARS, endingOf, startedByOf } from "./settle/run-lines.j
 import { settledOf } from "./settle/turn-closing.js";
 import { StandingFacts } from "./attach/standing-facts.js";
 import { planAnswerRows } from "./plan-answer.js";
-import type { RunLog, RunLogHead } from "../../../sessions/run-log.js";
+import { NO_RUN_LOG, type RunLog, type RunLogHead, type RunMark } from "../../../sessions/run-log.js";
+import { type HeldRun, TakeoverFailed } from "../held/held-run.js";
 import { RunRowIds } from "@intentic/sandbox-contract/ids/run-row-ids";
 
 // Turn execution decoupled from any client connection: POST /agent starts a run, folds the transcript frame by frame,
@@ -87,9 +88,11 @@ export class TurnRun implements LiveRun {
         // Minted here, unless this run carries on one a restart cut (RunOptions.continues): a window showing that run
         // finds it by this id and redraws it in place, where a new id would draw it a second time beneath.
         readonly id: string = crypto.randomUUID(),
+        // What the fold that drew `opening` knew beside it, for a run whose agent is still at work (agent/run/held).
+        standing?: FoldStanding,
     ) {
         // The live fold, on the daemon's clock: what dates each card and bubble in the record (TranscriptFold's `now`).
-        this.fold = new TranscriptFold(opening, Date.now);
+        this.fold = new TranscriptFold(opening, Date.now, standing);
         // A run carried on after a restart keeps the ids its rows were drawn under, which the windows showing it hold.
         this.rowIds = new RunRowIds(opening);
         this.departure = new Departure(id, (gone) => (gone ? this.push({ kind: "sent" }) : this.publish(this.fold.finish("unsent"), { kind: "unsent" })));
@@ -129,6 +132,15 @@ export class TurnRun implements LiveRun {
         return this.fold.rows.map((row, index) => ({ ...row, run: this.id, rowId: this.rowIds.at(index) }));
     }
 
+    get rowCount(): number {
+        return this.fold.rows.length;
+    }
+
+    // What the fold knows beside its rows, which a daemon that goes on with this run's agent needs (agent/run/held).
+    get standing(): FoldStanding {
+        return this.fold.standing;
+    }
+
     // Rows where the user's mid-turn messages landed, for the anchors filed under them at settlement.
     get steerRows(): readonly number[] {
         return this.fold.steerRows;
@@ -166,6 +178,15 @@ export class TurnRun implements LiveRun {
         // An answer is proof its request left, however it went.
         if (this.departure.here && this.fold.rows.some((row) => row.role === "assistant")) {
             this.departure.left();
+        }
+    }
+
+    // A frame the rows hold already, of an agent an earlier daemon heard it from: it draws nothing, and says again what no
+    // row says (a fact, what a card still running shows).
+    hearAgain(event: AgentEvent): void {
+        this.fold.recall(event);
+        if (isTurnFact(event)) {
+            this.publish([], event);
         }
     }
 
@@ -306,6 +327,19 @@ export class TurnRun implements LiveRun {
 // A refusal whose turn the daemon keeps whole: `ran: false`, since a door refusal is decided before any request.
 const heldWhole = (event: AgentEvent): AgentEvent => (event.kind === "error" ? { ...event, held: { ran: false } } : event);
 
+/** A run a restart cut, carried on as itself. */
+export interface ContinuedRun {
+    readonly id: string;
+    readonly startedAt: number;
+    readonly rows: readonly TranscriptRow[];
+    // Where its agent stood as `rows` did, for one still at work or only just done (agent/run/held).
+    readonly mark?: RunMark;
+    // The cards it was waiting on, which its journal entry keeps until each is raised again.
+    readonly parked?: readonly ParkedRequest[];
+    // Its session, for an agent that is in it already and says so again only later.
+    readonly sessionId?: string | undefined;
+}
+
 // Everything a run needs beyond the turn; every field optional, since the turn must run without any of them.
 export interface RunOptions extends RecordPorts {
     readonly observer?: TurnObserver;
@@ -316,13 +350,15 @@ export interface RunOptions extends RecordPorts {
     readonly opening?: (startedAt: number) => readonly TranscriptRow[];
     // The run a restart cut while it waited on a person, carried on as itself (turn-resume.ts, rehydrateParkedTurn): its
     // id, its start, and the rows it had drawn, which stand in for `opening`. Absent, the run is a new one.
-    readonly continues?: { readonly id: string; readonly startedAt: number; readonly rows: readonly TranscriptRow[] };
+    readonly continues?: ContinuedRun;
+    // Holds the run's agent outside this daemon, or goes on with one that is (agent/run/held).
+    readonly hold?: (run: Pick<TurnRun, "id">) => HeldRun | undefined;
     // The turn journal does not hold it, but its starter's own does, and records it at boot (DetachedRunOptions): it keeps a
     // log as a journalled run does.
     readonly logged?: boolean;
     // Opens the log such a run's rows are written to as they are drawn (sessions/run-log.ts), what a boot after a death
     // mid-turn records the turn from.
-    readonly log?: (head: RunLogHead) => RunLog;
+    readonly log?: (head: RunLogHead, from?: RunMark) => RunLog;
     // Side-channel prep that must precede the provider; its failure may cost persistence, never the turn itself.
     readonly before?: Promise<unknown>;
     // Names the provider, model and knobs the turn's role or run role pins (turn-routing.ts), asked of the turn as it was
@@ -378,7 +414,7 @@ const expireRetained = (deps: RunDeps, conversationId: string, run: TurnRun): vo
 // A run of its own, opening on what `opening` builds for the instant it starts, or the one a restart cut, carried on.
 const newRun = (opening: RunOptions["opening"], continues: RunOptions["continues"], ...begun: Parameters<TurnRun["begunBy"]>): TurnRun => {
     const startedAt = continues?.startedAt ?? Date.now();
-    const run = new TurnRun(continues?.rows ?? opening?.(startedAt) ?? [], startedAt, continues?.id);
+    const run = new TurnRun(continues?.rows ?? opening?.(startedAt) ?? [], startedAt, continues?.id, continues?.mark?.standing);
     if (continues !== undefined) {
         // The part a restart cut had been sent, so there is nothing whole left to call back.
         run.departure.left();
@@ -399,7 +435,7 @@ export function startTurnRun(
     deps: RunDeps,
     turnFn: TurnStarter["stream"],
     sent: ConversationTurn,
-    { observer, journalled = false, logged = false, opening, continues, transcript, artifacts, log: openLog, before, route, attempts = 0, words, holdTurnedAway }: RunOptions = {},
+    { observer, journalled = false, logged = false, opening, continues, hold, transcript, artifacts, log: openLog, before, route, attempts = 0, words, holdTurnedAway }: RunOptions = {},
 ): TurnRun | BeginRefusal {
     // Routed on the way in (idempotent), for a caller that starts a run without the port.
     let input: RoutedTurn = withRuntimeDefaults(withClippedTitle(sent));
@@ -433,8 +469,8 @@ export function startTurnRun(
         }
     };
     // Journal entry's live fields; snapshotted synchronously so a rewrite always carries all of them.
-    let sessionId: string | undefined;
-    const parked: ParkedRequest[] = [];
+    let sessionId = continues?.sessionId;
+    const parked: ParkedRequest[] = [...(continues?.parked ?? [])];
     // While a card is up the run's rows ride along, the only copy of them a restart leaves; once none is, they are let go.
     // `settled`: the turn ended but its record did not take it, so a boot records it rather than running it again.
     const journalEntry = async (settled = false): Promise<void> =>
@@ -462,7 +498,16 @@ export function startTurnRun(
     // Restorable cards ride the journal entry while up (handovers excluded) and come off as each resolves, raised by the turn
     // itself through its frames or pushed onto the run. A gate's card is its need's, which stands without the turn. Rewritten
     // once the frame is folded, so the rows it carries already show the card raised or settled.
+    let pumping = false;
     run.watch = (event) => {
+        if (!pumping) {
+            heldRun?.drawnBeside();
+        }
+        // Raised again by an agent gone on with after a restart: the card it already stands for.
+        const again = isRestorableRequest(event) ? parked.findIndex((card) => card.requestId === event.requestId) : -1;
+        if (again !== -1) {
+            parked.splice(again, 1);
+        }
         if (isRestorableRequest(event) && !isNeedId(event.requestId)) {
             parked.push(event);
             void journalEntry();
@@ -475,8 +520,10 @@ export function startTurnRun(
         }
     };
     // The log a restart records this run from, for a run some journal holds: what it opened on, then every patch.
-    const runLog = journalled || logged ? openLog?.({ run: run.id, startedAt: run.startedAt, rows: [...run.rows] }) : undefined;
+    const runLog = journalled || logged ? openLog?.({ run: run.id, startedAt: run.startedAt, rows: [...run.rows] }, continues?.mark) : undefined;
     run.tap = runLog?.append;
+    const heldRun = journalled ? hold?.(run) : undefined;
+    heldRun?.keptBy({ rows: () => run.rowCount, standing: () => run.standing, log: runLog ?? NO_RUN_LOG });
     // An observer is an optional side-channel; a throw from it must not abort an otherwise-fine run.
     const tell = (report: (target: TurnObserver) => void): void => {
         if (observer === undefined) {
@@ -550,7 +597,13 @@ export function startTurnRun(
                     failure = event.message;
                     rerun = bookedRerun(event) ?? (again ? {} : undefined);
                 }
-                run.push(event);
+                if (heldRun?.replaying === true) {
+                    run.hearAgain(event);
+                } else {
+                    pumping = true;
+                    run.push(event);
+                    pumping = false;
+                }
                 if (event.kind === "session") {
                     void journalEntry();
                 }
@@ -562,7 +615,8 @@ export function startTurnRun(
         } catch (error) {
             // An abort is /agent/stop, not a failure. Detected by name: DOMException AbortError doesn't extend Error.
             stopped = typeof error === "object" && error !== null && (error as { name?: string }).name === "AbortError";
-            if (!stopped) {
+            // One given up is run again by whoever took it over (agent/run/held/held-attach.ts), so it says nothing of how it ended.
+            if (!stopped && !(error instanceof TakeoverFailed)) {
                 failure = error instanceof Error ? error.message : "agent turn failed";
                 run.push({ kind: "error", message: failure });
             }
@@ -586,6 +640,7 @@ export function startTurnRun(
             await Promise.allSettled([endJournal(recorded), ...(spent ? [wordsOver(deps.conversations, input.conversationId, run)] : [])]);
             run.recordedNow();
             const ours = pulseOfRun(input.conversationId, run);
+            void heldRun?.over();
             deps.logger?.info(
                 {
                     conversationId: input.conversationId,

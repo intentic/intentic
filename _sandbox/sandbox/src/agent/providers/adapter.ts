@@ -105,6 +105,9 @@ export const armPlan = <C extends TurnCredential>(
 // cwds (see runTurn), and the seams only some arms use.
 export interface TurnContext {
     readonly base: TurnBase;
+    // Its agent is at work already, started by an earlier daemon on this account (run/held): planned for its tools and
+    // gates alone, so it is neither moved to another account nor held at the door.
+    readonly takenOver?: true;
     // Workspace-relative attachments, already resolved to absolute paths and escape-checked by the route.
     readonly attachmentPaths: readonly string[];
     // The tree as the daemon reaches it; anything the daemon itself touches (the dependency probe) must

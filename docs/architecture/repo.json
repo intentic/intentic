@@ -554,7 +554,8 @@
             ],
             "packages": [
                 "_sandbox/agent-context",
-                "_sandbox/output-cleaners"
+                "_sandbox/output-cleaners",
+                "_sandbox/run-holder"
             ],
             "areas": [
                 "_sandbox/sandbox/src/agent",

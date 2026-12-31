@@ -6,6 +6,7 @@ import { recordOrRerun, restartCostNow, restoreParked } from "../turn-resume.js"
 import { recordSettledTurn } from "./cut-turn-rows.js";
 import { recordStoppedTurn } from "./stopped-turns.js";
 import type { RestartResume } from "./restart-resume-policy.js";
+import { takeUpHeld } from "../../held/held-attach.js";
 
 // THE TURNS A RESTART CUT, recovered at boot: the in-flight kind the gate reads (bootstrap/restart/in-flight-kinds.ts) and
 // the pass over each turn it holds. What becomes of one turn (re-run, written down, its cards put back) is turn-resume.ts's.
@@ -56,6 +57,10 @@ export const recoverCutTurns = async (
     }
 };
 
+// A restart for want of memory, which the agents that outlived it still hold. One of a storm is no such reason: going on runs
+// nothing again, and an agent whose daemons keep dying is counted by itself (run/held/held-attach.ts).
+const notGoneOnWith = ({ memory }: RestartResume): string | undefined => (memory === undefined ? undefined : "the restart was for want of memory");
+
 const recoverCutTurn = async (
     services: Services,
     entry: JournalledTurn,
@@ -78,13 +83,20 @@ const recoverCutTurn = async (
         await recordStoppedTurn(services, entry, now);
         return;
     }
-    // Skips every gate below: rehydration spends nothing and isn't an attempt, so autoResumeOnRestart, staleness
-    // and the attempt cap don't apply. Not cleared here either; the placeholder re-journals it, so a second restart
-    // rehydrates again.
-    if (entry.parked !== undefined && entry.parked.length > 0) {
-        await restoreParked(services, entry);
-        return;
+    const withoutItsAgent = async (): Promise<void> => {
+        // Skips every gate below: rehydration spends nothing and isn't an attempt, so autoResumeOnRestart, staleness
+        // and the attempt cap don't apply. Not cleared here either; the placeholder re-journals it, so a second restart
+        // rehydrates again.
+        if (entry.parked !== undefined && entry.parked.length > 0) {
+            await restoreParked(services, entry);
+            return;
+        }
+        await recordOrRerun(services, entry, policy, now);
+    };
+    // An agent that outlived the restart is gone on with, whatever its turn was doing: nothing runs again, so nothing above
+    // applies. One that is not is ended here, before any turn starts in its place.
+    if ((await takeUpHeld(services, entry, { not: notGoneOnWith(policy.resume), again: withoutItsAgent }, now)) === "not-held") {
+        await withoutItsAgent();
     }
-    await recordOrRerun(services, entry, policy, now);
 };
 

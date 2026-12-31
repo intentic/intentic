@@ -1,0 +1,450 @@
+/// One program and the pipes to it, kept for a client that may go away and come back.
+///
+/// Everything goes through files on its way: what the program writes is in the log before a client hears it, and what a client
+/// says is in the log before the program does. So a client that comes back is sent what it missed by the same path as anything
+/// new, and memory stays the same however long the program runs.
+namespace run_holder.holder
+
+pub const MILLISECOND: u64 = 1_000_000
+/// How much moves at once.
+pub const CHUNK: u64 = 65_536
+/// Errors kept, which only ever explain an ending.
+pub const ERRORS_KEPT: u64 = 262_144
+/// How long a signalled program has before it is killed, and after it ended, how long its pipes may stay silent before they count
+/// as empty: a process it left behind can hold them open for good.
+pub const ENDS_WITHIN: u64 = 10_000 * MILLISECOND
+pub const SILENT_FOR: u64 = 250 * MILLISECOND
+/// How soon a full disk is tried again.
+pub const RETRY: u64 = 500 * MILLISECOND
+
+/// A descriptor that is not there.
+const NOTHING: i32 = -1
+
+pub const OUTPUT_LOG: str = "out.log"
+pub const INPUT_LOG: str = "in.log"
+pub const ERRORS_LOG: str = "err.log"
+/// How the program ended, written once all it wrote is in the log.
+pub const EXIT_FILE: str = "exit"
+/// There as long as the logs hold everything from the first byte on.
+pub const WHOLE_FILE: str = "whole"
+
+pub struct Options {
+    pub dir: str
+    pub socket: str
+    /// How long the program may run with no client, in nanoseconds: ten minutes, far more than a daemon takes to come back.
+    pub idle: u64 = 600_000_000_000
+    /// The largest a log gets.
+    pub most: u64 = 268_435_456
+    pub command: Vec<str> = []
+}
+
+@derive(Copy, Eq, Show)
+pub struct Ending { pub code: i32, pub signal: i32 }
+
+/// A stream of the program's: its pipe (-1 once it ended), its log, and what is read but not in the log yet, because the disk is
+/// full.
+priv struct Source {
+    pipe: i32
+    tape: run_holder.tape.Tape
+    unwritten: std.bytes.Bytes = std.bytes.Bytes.new()
+}
+
+pub struct Holder {
+    priv options: Options
+    priv alarm: i32
+    priv listener: i32
+    priv pid: i32
+    priv output: Source
+    priv errors: Source
+    /// The program's input: the pipe (-1 once closed), the log, and the bytes the disk had no room for.
+    priv input: Source
+    /// How far the input is whole lines, and how far the program has it.
+    priv whole: u64 = 0
+    priv fed: u64 = 0
+    priv is_input_over: bool = false
+    priv is_input_full: bool = false
+    /// The client, -1 without one, and what it said so far.
+    priv client: i32 = NOTHING
+    priv reader: run_holder.frames.Reader
+    /// How far the client has the output and the errors: nothing goes out before it said from where.
+    priv sent: Option<u64> = .None
+    priv sent_errors: u64 = 0
+    priv was_told: bool = false
+    /// A frame on its way to the client, and how much of it is gone.
+    priv outbox: std.bytes.Bytes
+    priv out_from: u64 = 0
+    priv is_client_full: bool = false
+    priv ending: Option<Ending> = .None
+    /// All the program wrote is in the log, and how it ended is written down.
+    priv is_over: bool = false
+    /// Since when there is no client, when the program is killed, and until when its pipes may still say something.
+    priv idle_since: u64
+    priv kill_at: Option<u64> = .None
+    priv silent_at: Option<u64> = .None
+    priv scratch: Vec<u8>
+}
+
+/// Starts the program. What could not be done is the failure's text.
+pub fn Holder.start(move options: Options) -> Result<Holder, str> needs { run_holder.native.Native, std.sys.Clock, std.sys.Fs } {
+    let alarm: i32 = run_holder.native.Native.prepare()
+    if alarm < 0 { return .Err("could not listen for signals (os error ${0 - alarm})") }
+    let opened: Result<(run_holder.tape.Tape, run_holder.tape.Tape, run_holder.tape.Tape), std.os.Errno> = try {
+        let _ = try std.sys.Fs.remove(std.path.join(options.dir, EXIT_FILE))
+        (run_holder.tape.Tape.open(std.path.join(options.dir, OUTPUT_LOG))?,
+            run_holder.tape.Tape.open(std.path.join(options.dir, INPUT_LOG))?,
+            run_holder.tape.Tape.open(std.path.join(options.dir, ERRORS_LOG))?)
+    }
+    let (output, input, errors) = match move opened {
+        .Ok(tapes) => tapes,
+        .Err(why) => { return .Err("could not make the logs in ${options.dir} (os error ${why.code})") },
+    }
+    if (try std.sys.Fs.write(std.path.join(options.dir, WHOLE_FILE), [])).is_err() { return .Err("could not write in ${options.dir}") }
+    let listener: i32 = run_holder.native.Native.listen(options.socket)
+    if listener < 0 { return .Err("could not listen on ${options.socket} (os error ${0 - listener})") }
+    let spec: std.bytes.Bytes = std.bytes.Bytes.new()
+    for argument in options.command {
+        spec.push_str(argument)
+        spec.push_byte(0)
+    }
+    let said: Vec<u8> = Vec.zeroed_u8(16)
+    let started: i32 = run_holder.native.Native.start(spec.view_of(), mut said[..])
+    if started < 0 { return .Err("could not start ${options.command[0]} (os error ${0 - started})") }
+    let pid: i32 = run_holder.native.number(said[..], 0)
+    .Ok(Holder {
+        alarm,
+        listener,
+        pid,
+        output: Source { pipe: run_holder.native.number(said[..], 2), tape: output },
+        errors: Source { pipe: run_holder.native.number(said[..], 3), tape: errors },
+        input: Source { pipe: run_holder.native.number(said[..], 1), tape: input },
+        reader: run_holder.frames.Reader.new(),
+        outbox: std.bytes.Bytes.with_capacity(CHUNK + run_holder.frames.HEAD),
+        idle_since: std.sys.Clock.now(),
+        scratch: Vec.zeroed_u8(CHUNK),
+        options,
+    })
+}
+
+pub fn Holder.pid(h: Holder) -> i32 { h.pid }
+
+/// Until the program ended and whoever listens knows.
+pub fn Holder.run(mut h: Holder) -> Ending needs { run_holder.native.Native, std.sys.Clock, std.sys.Fs } {
+    let can: Vec<i32> = Vec.filled(6, 0i32)
+    while true {
+        h.hear_signals()
+        if can[2] & run_holder.native.READ != 0 { h.hear_client() }
+        if can[1] != 0 { h.admit() }
+        h.feed()
+        h.record(can[3] != 0, can[4] != 0)
+        h.look_at_the_time()
+        h.tell()
+        if h.is_over && (h.client < 0 || (h.was_told && h.outbox.is_empty())) { break }
+        h.wait(mut can)
+    }
+    h.ending ?? Ending { code: 1, signal: 0 }
+}
+
+/// The signals this process got: a child that ended, or that this one should.
+priv fn Holder.hear_signals(mut h: Holder) needs { run_holder.native.Native, std.sys.Clock } {
+    let heard: i32 = run_holder.native.Native.heard(h.alarm)
+    if heard & run_holder.native.ASKED_TO_END != 0 {
+        h.signal(run_holder.native.SIGTERM)
+        // Nor does it wait for a client any more.
+        h.options.idle = 0
+    }
+    if heard & run_holder.native.CHILD_ENDED == 0 || h.ending is .Some(_) { return }
+    let said: Vec<u8> = Vec.zeroed_u8(8)
+    let got: i32 = run_holder.native.Native.reap(h.pid, mut said[..])
+    if got == 0 { return }
+    h.ending = .Some(if got < 0 { Ending { code: 1, signal: 0 } } else {
+        Ending { code: run_holder.native.number(said[..], 0), signal: run_holder.native.number(said[..], 1) }
+    })
+    h.kill_at = .None
+    h.silent_at = .Some(std.sys.Clock.now() + SILENT_FOR)
+}
+
+priv fn Holder.signal(mut h: Holder, number: i32) needs { run_holder.native.Native, std.sys.Clock } {
+    if h.ending is .Some(_) { return }
+    if number == run_holder.native.SIGKILL {
+        let _ = run_holder.native.Native.signal_group(h.pid, number)
+        let _ = run_holder.native.Native.signal(h.pid, number)
+        return
+    }
+    let _ = run_holder.native.Native.signal(h.pid, number)
+    if h.kill_at is .None { h.kill_at = .Some(std.sys.Clock.now() + ENDS_WITHIN) }
+}
+
+/// Another client. The one before it is gone, or is the older of two: what it still said counts, and it hears no more.
+priv fn Holder.admit(mut h: Holder) needs { run_holder.native.Native, std.sys.Clock } {
+    let client: i32 = run_holder.native.Native.accept(h.listener)
+    if client < 0 { return }
+    while h.client >= 0 && h.input.unwritten.is_empty() { if !h.hear_client() { break } }
+    h.drop_client()
+    h.client = client
+    run_holder.frames.head(mut h.outbox, run_holder.frames.HELLO, 16)
+    h.outbox.push_u64_be(h.whole)
+    h.outbox.push_u64_be(h.output.tape.end)
+}
+
+/// Without a client from now on. A line it began and did not end never reaches the program.
+priv fn Holder.drop_client(mut h: Holder) needs { run_holder.native.Native, std.sys.Clock } {
+    if h.client < 0 { return }
+    let _ = run_holder.native.Native.close(h.client)
+    h.client = NOTHING
+    h.reader = run_holder.frames.Reader.new()
+    h.sent = .None
+    h.sent_errors = 0
+    h.was_told = false
+    h.outbox.clear()
+    h.out_from = 0
+    h.is_client_full = false
+    h.input.unwritten.clear()
+    h.input.tape.take_back(h.whole)
+    h.idle_since = std.sys.Clock.now()
+}
+
+/// One piece of what the client says. Whether there was one.
+priv fn Holder.hear_client(mut h: Holder) -> bool needs { run_holder.native.Native, std.sys.Clock } {
+    if h.client < 0 || !h.input.unwritten.is_empty() { return false }
+    let piece: Vec<u8> = std.mem.take(mut h.scratch)
+    let got: i64 = run_holder.native.Native.read(h.client, mut piece[..])
+    let went_on: bool = if got > 0 { h.obey(piece[..got.to_u64()]) } else { false }
+    h.scratch = piece
+    if run_holder.native.is_later(got) { return false }
+    if !went_on { h.drop_client() }
+    went_on
+}
+
+/// Does what these bytes ask for. False when they are not this protocol.
+priv fn Holder.obey(mut h: Holder, piece: [u8]) -> bool needs { run_holder.native.Native, std.sys.Clock } {
+    let at: u64 = 0
+    while true {
+        let took: run_holder.frames.Took = h.reader.take(piece, at)
+        at = took.next
+        match took.part {
+            .More => { return true },
+            .Bad => { return false },
+            .Attach { from } => {
+                if from < h.output.tape.start || from > h.output.tape.end { return false }
+                h.sent = .Some(from)
+                h.sent_errors = h.errors.tape.start
+            },
+            .Input { from, to } => h.take_input(piece[from..to]),
+            .Close => { h.is_input_over = true },
+            .Signal { number } => h.signal(number),
+        }
+    }
+    true
+}
+
+priv fn Holder.take_input(mut h: Holder, bytes: [u8]) needs { run_holder.native.Native } {
+    // After the end there is nobody to say it to.
+    if h.is_input_over || h.input.pipe < 0 { return }
+    if !h.input.unwritten.is_empty() || !h.input.tape.append(bytes) {
+        h.input.unwritten.push_bytes(bytes)
+        return
+    }
+    if last_line_end(bytes) is .Some(end) { h.whole = h.input.tape.end - bytes.len() + end }
+}
+
+/// Where the last whole line in `bytes` ends.
+pub fn last_line_end(bytes: [u8]) -> Option<u64> {
+    let at: u64 = bytes.len()
+    while at > 0 {
+        if bytes[at - 1] == '\n' { return .Some(at) }
+        at -= 1
+    }
+    .None
+}
+
+/// Gives the program the whole lines it does not have yet.
+priv fn Holder.feed(mut h: Holder) needs { run_holder.native.Native, std.sys.Fs } {
+    if !h.input.unwritten.is_empty() {
+        if h.fed == h.input.tape.end && h.input.tape.held() > 0 { h.restart_input() }
+        let waiting: std.bytes.Bytes = std.mem.take(mut h.input.unwritten)
+        h.take_input(waiting.view_of())
+    }
+    h.is_input_full = false
+    if h.input.pipe < 0 { return }
+    while h.fed < h.whole {
+        let most: u64 = std.num.min(CHUNK, h.whole - h.fed)
+        let got: u64 = h.input.tape.read(h.fed, mut h.scratch[..most])
+        if got == 0 { break }
+        let put: i64 = run_holder.native.Native.write(h.input.pipe, h.scratch[..got])
+        if run_holder.native.is_later(put) { h.is_input_full = true; return }
+        if put < 0 { h.close_input(); return }
+        h.fed += put.to_u64()
+    }
+    if h.is_input_over && h.fed >= h.whole { h.close_input() }
+    if h.input.tape.held() >= h.options.most && h.fed == h.input.tape.end { h.restart_input() }
+}
+
+priv fn Holder.close_input(mut h: Holder) needs { run_holder.native.Native } {
+    if h.input.pipe >= 0 { let _ = run_holder.native.Native.close(h.input.pipe) }
+    h.input.pipe = NOTHING
+}
+
+priv fn Holder.restart_input(mut h: Holder) needs { run_holder.native.Native, std.sys.Fs } {
+    h.input.tape.restart()
+    h.is_whole_no_more()
+}
+
+/// Nobody can start from the first byte again.
+priv fn Holder.is_whole_no_more(h: Holder) needs { std.sys.Fs } { let _ = try std.sys.Fs.remove(std.path.join(h.options.dir, WHOLE_FILE)) }
+
+/// Puts what the program wrote into its logs.
+priv fn Holder.record(mut h: Holder, has_output: bool, has_errors: bool) needs { run_holder.native.Native, std.sys.Clock, std.sys.Fs } {
+    if h.can_restart_output() {
+        h.output.tape.restart()
+        h.is_whole_no_more()
+    }
+    if h.errors.tape.held() >= ERRORS_KEPT || !h.errors.unwritten.is_empty() {
+        h.errors.tape.restart()
+        h.sent_errors = std.num.max(h.sent_errors, h.errors.tape.start)
+    }
+    let heard: bool = false
+    if move_on(mut h.output, has_output && h.output.tape.held() < h.options.most, mut h.scratch) { heard = true }
+    if move_on(mut h.errors, has_errors, mut h.scratch) { heard = true }
+    if heard && h.ending is .Some(_) { h.silent_at = .Some(std.sys.Clock.now() + SILENT_FOR) }
+}
+
+/// Whether the output's log is full, or the disk is, and holds nothing the client still waits for.
+priv fn Holder.can_restart_output(h: Holder) -> bool {
+    let is_full: bool = h.output.tape.held() >= h.options.most || !h.output.unwritten.is_empty()
+    is_full && h.output.tape.held() > 0 && h.sent == .Some(h.output.tape.end)
+}
+
+/// One piece from a pipe into its log. Whether there was one.
+priv fn move_on(mut from: Source, is_readable: bool, mut scratch: Vec<u8>) -> bool needs { run_holder.native.Native } {
+    if !from.unwritten.is_empty() {
+        if from.tape.append(from.unwritten.view_of()) { from.unwritten.clear() }
+        return true
+    }
+    if from.pipe < 0 || !is_readable { return false }
+    let got: i64 = run_holder.native.Native.read(from.pipe, mut scratch[..])
+    if run_holder.native.is_later(got) { return false }
+    if got <= 0 {
+        let _ = run_holder.native.Native.close(from.pipe)
+        from.pipe = NOTHING
+        return false
+    }
+    let bytes: [u8] = scratch[..got.to_u64()]
+    if !from.tape.append(bytes) { from.unwritten.push_bytes(bytes) }
+    true
+}
+
+/// What falls due without anybody saying anything.
+priv fn Holder.look_at_the_time(mut h: Holder) needs { run_holder.native.Native, std.sys.Clock, std.sys.Fs } {
+    let now: u64 = std.sys.Clock.now()
+    if h.ending is .Some(ending) {
+        if h.is_over { return }
+        if !h.has_room() {
+            // Its last words wait for somebody to make room. When nobody came, there is no word of how it ended either: what
+            // is in the log is not all of it.
+            if h.sent is .None && now >= h.idle_since + h.options.idle { h.is_over = true }
+            return
+        }
+        let is_silent: bool = if h.silent_at is .Some(at) { now >= at } else { true }
+        if is_silent || (h.output.pipe < 0 && h.errors.pipe < 0) {
+            h.is_over = true
+            h.close_input()
+            let _ = try std.sys.Fs.write_atomic(std.path.join(h.options.dir, EXIT_FILE), exit_text(ending))
+        }
+        return
+    }
+    if h.kill_at is .Some(at) && now >= at {
+        h.signal(run_holder.native.SIGKILL)
+        h.kill_at = .Some(now + ENDS_WITHIN)
+    }
+    if h.sent is .None && h.kill_at is .None && now >= h.idle_since + h.options.idle { h.signal(run_holder.native.SIGTERM) }
+}
+
+/// Whether what the program still writes has somewhere to go.
+priv fn Holder.has_room(h: Holder) -> bool { h.output.unwritten.is_empty() && h.errors.unwritten.is_empty() && h.output.tape.held() < h.options.most }
+
+pub fn exit_text(ending: Ending) -> str { "${ending.code} ${ending.signal}\n" }
+
+/// Sends the client what it does not have yet, a few pieces at a time so that a flood never keeps the program's input waiting.
+priv fn Holder.tell(mut h: Holder) needs { run_holder.native.Native, std.sys.Clock } {
+    h.is_client_full = false
+    for _ in 0..16 {
+        if h.client < 0 { return }
+        if h.outbox.is_empty() && !h.next_frame() { return }
+        let put: i64 = run_holder.native.Native.write(h.client, h.outbox.view_of()[h.out_from..])
+        if run_holder.native.is_later(put) { h.is_client_full = true; return }
+        // Read before it is dropped: a client that said something and left still said it.
+        if put < 0 {
+            while h.hear_client() {}
+            h.drop_client()
+            return
+        }
+        h.out_from += put.to_u64()
+        if h.out_from == h.outbox.len() {
+            h.outbox.clear()
+            h.out_from = 0
+        }
+    }
+    h.is_client_full = true
+}
+
+/// Puts the next thing to say into the empty outbox. False when there is none.
+priv fn Holder.next_frame(mut h: Holder) -> bool needs { run_holder.native.Native } {
+    let .Some(sent) = h.sent else { return false }
+    let errors: u64 = h.errors.tape.read(h.sent_errors, mut h.scratch[..])
+    if errors > 0 {
+        run_holder.frames.head(mut h.outbox, run_holder.frames.ERRORS, errors)
+        h.outbox.push_bytes(h.scratch[..errors])
+        h.sent_errors += errors
+        return true
+    }
+    let output: u64 = h.output.tape.read(sent, mut h.scratch[..])
+    if output > 0 {
+        run_holder.frames.head(mut h.outbox, run_holder.frames.OUTPUT, output)
+        h.outbox.push_bytes(h.scratch[..output])
+        h.sent = .Some(sent + output)
+        return true
+    }
+    if !h.is_over || h.was_told { return false }
+    let text: str = exit_text(h.ending ?? Ending { code: 1, signal: 0 })
+    run_holder.frames.head(mut h.outbox, run_holder.frames.EXIT, text.len())
+    h.outbox.push_str(text)
+    h.was_told = true
+    true
+}
+
+/// Waits until something can go on, and says what in `can`: the signals, the listener, the client, the output, the errors and the
+/// input, in this order.
+priv fn Holder.wait(h: Holder, mut can: Vec<i32>) needs { run_holder.native.Native, std.sys.Clock } {
+    let asks: Vec<(i32, i32)> = [
+        (h.alarm, run_holder.native.READ),
+        (h.listener, run_holder.native.READ),
+        (h.client, (if h.input.unwritten.is_empty() { run_holder.native.READ } else { 0 }) | (if h.is_client_full { run_holder.native.WRITE } else { 0 })),
+        (if h.output.unwritten.is_empty() && h.output.tape.held() < h.options.most { h.output.pipe } else { NOTHING }, run_holder.native.READ),
+        (if h.errors.unwritten.is_empty() { h.errors.pipe } else { NOTHING }, run_holder.native.READ),
+        (if h.is_input_full { h.input.pipe } else { NOTHING }, run_holder.native.WRITE),
+    ]
+    let set: std.bytes.Bytes = std.bytes.Bytes.with_capacity(48)
+    for (fd, what) in asks {
+        // Nothing to wait for on it: a hang-up it reports all the same would never let this one sleep.
+        set.push_u32_le(if what == 0 || fd < 0 { std.u32.MAX } else { fd.to_u32() })
+        set.push_u32_le(what.to_u32())
+    }
+    let said: Vec<u8> = set.into_vec()
+    let got: i32 = run_holder.native.Native.poll(mut said[..], h.patience())
+    for i in 0..6 { can[i] = if got > 0 { run_holder.native.number(said[..], i * 2 + 1) } else { 0 } }
+}
+
+/// How long to wait at most, in milliseconds, or -1.
+priv fn Holder.patience(h: Holder) -> i32 needs { std.sys.Clock } {
+    if h.can_restart_output() { return 0 }
+    let due: Option<u64> = .None
+    let now: u64 = std.sys.Clock.now()
+    if h.ending is .None {
+        due = h.kill_at
+        if h.sent is .None && due is .None { due = .Some(h.idle_since + h.options.idle) }
+    } else if !h.is_over { due = if h.has_room() { h.silent_at } else if h.sent is .None { .Some(h.idle_since + h.options.idle) } else { .None } }
+    if !h.input.unwritten.is_empty() || !h.output.unwritten.is_empty() || !h.errors.unwritten.is_empty() { due = .Some(std.num.min(due ?? std.u64.MAX, now + RETRY)) }
+    let .Some(at) = due else { return -1 }
+    if at <= now { return 0 }
+    std.num.min((at - now) / MILLISECOND + 1, 3_600_000).to_i32()
+}

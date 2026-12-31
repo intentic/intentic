@@ -67,6 +67,19 @@ const TURN_FACTS: ReadonlySet<string> = new Set(TURN_FACT_KINDS);
 type TurnFact = Extract<AgentEvent, { kind: (typeof TURN_FACT_KINDS)[number] }>;
 const isTurnFact = (event: AgentEvent): event is TurnFact => TURN_FACTS.has(event.kind);
 
+/**
+ * What a fold knows of its turn beside the rows themselves. Kept with the rows as they stood at one moment, it lets another
+ * fold go on from there as this one would have (the `resumed` a fold is made with): a daemon taking over a turn whose
+ * agent outlived the daemon before it.
+ */
+export interface FoldStanding {
+    readonly bubble?: number | undefined;
+    readonly writing: boolean;
+    readonly steerRows: number[];
+    readonly steeredRows: number[];
+    readonly unplaced: [string, TranscriptSubagent][];
+}
+
 export class TranscriptFold {
     readonly rows: TranscriptRow[] = [];
     // Row index of each user steer, in order; the daemon anchors rewind state to these once the turn settles.
@@ -96,9 +109,11 @@ export class TranscriptFold {
     // `now`, when given, stamps each card's start and end and each assistant or notice row's opening as the frame that
     // brings it is folded: a runtime's frames carry no clock, so the live fold is the one place these moments are known.
     // A fold replaying frames after the fact is given none, since its own clock would date them all to the replay.
+    // `resumed`: `opening` is a turn part way through, and this is what the fold that drew it knew.
     constructor(
         opening: readonly TranscriptRow[],
         private readonly now?: () => number,
+        resumed?: FoldStanding,
     ) {
         for (const [index, row] of opening.entries()) {
             this.rows.push(row);
@@ -113,6 +128,58 @@ export class TranscriptFold {
         }
         const opener = this.rows.findIndex((row) => row.role === "user");
         this.opener = opener === -1 ? undefined : opener;
+        if (resumed !== undefined) {
+            this.goOnFrom(resumed);
+        }
+    }
+
+    private goOnFrom(resumed: FoldStanding): void {
+        this.bubble = resumed.bubble !== undefined && this.rows[resumed.bubble]?.role === "assistant" ? resumed.bubble : undefined;
+        this.writing = resumed.writing && this.bubble !== undefined;
+        this.steerRows.push(...resumed.steerRows);
+        this.steeredRows = [...resumed.steeredRows];
+        for (const [id, subagent] of resumed.unplaced) {
+            this.unplaced.set(id, subagent);
+        }
+        for (const [index, row] of this.rows.entries()) {
+            this.placeCards(row.tools ?? [], index);
+        }
+    }
+
+    // The cards already drawn, each found again by its call's id and by the subagent it carries.
+    private placeCards(tools: readonly TranscriptTool[], row: number, parent?: string): void {
+        for (const tool of tools) {
+            this.cards.set(tool.id, { tool, row, ...(parent === undefined ? {} : { parent }) });
+            if (tool.subagent !== undefined) {
+                this.placed.set(tool.subagent.id ?? tool.id, tool.id);
+            }
+            this.placeCards(tool.children ?? [], row, tool.id);
+        }
+    }
+
+    /** What this fold knows beside its rows, as of now (FoldStanding). */
+    get standing(): FoldStanding {
+        return {
+            bubble: this.bubble,
+            writing: this.writing,
+            steerRows: [...this.steerRows],
+            steeredRows: [...this.steeredRows],
+            unplaced: structuredClone([...this.unplaced]),
+        };
+    }
+
+    /**
+     * Hears again a frame its rows already hold, drawing nothing: a run's log keeps a card still running without what it
+     * shows (sessions/run-log.ts), which only the frame can put back.
+     */
+    recall(event: AgentEvent): void {
+        if ((event.kind !== "tool_call" && event.kind !== "tool_call_update") || event.content === undefined) {
+            return;
+        }
+        const tool = this.cards.get(event.id)?.tool;
+        if (tool !== undefined && !ended(tool.status)) {
+            tool.content = event.content;
+        }
     }
 
     /** Folds one frame in; returns the patches it produced, in order. */
@@ -150,6 +217,8 @@ export class TranscriptFold {
             }
             case "text_end":
                 return this.endBlock();
+            case "unsaid":
+                return this.unsay(event);
             case "tool_call": {
                 const [index, opened] = this.open();
                 const tool = cardOf(event, this.now?.());
@@ -642,8 +711,35 @@ export class TranscriptFold {
         return [];
     }
 
-    // Retires the open bubble; one that ended empty is dropped rather than kept as a row, and it's always last (a bubble
-    // with a message under it has words) so nothing above shifts.
+    // Takes the last of its words back and leaves the bubble they stood in open, so the same message said again goes there.
+    private unsay({ text, thinking }: Extract<AgentEvent, { kind: "unsaid" }>): TranscriptPatch[] {
+        const patches: TranscriptPatch[] = [];
+        let [words, thoughts] = [text, thinking];
+        for (let index = this.rows.length - 1; index >= 0 && (words > 0 || thoughts > 0); index -= 1) {
+            const row = this.rows[index]!;
+            const said = Math.min(words, row.text.length);
+            const thought = Math.min(thoughts, row.thinking?.length ?? 0);
+            if (row.role !== "assistant" || (said === 0 && thought === 0)) {
+                continue;
+            }
+            patches.push(...this.closeBubble());
+            row.text = row.text.slice(0, row.text.length - said);
+            if (row.text === "") {
+                delete row.saidAt;
+            }
+            if (thought > 0) {
+                row.thinking = row.thinking!.slice(0, -thought);
+            }
+            [words, thoughts] = [words - said, thoughts - thought];
+            this.bubble = index;
+            this.writing = true;
+            patches.push(this.replace(index));
+        }
+        return patches;
+    }
+
+    // Retires the open bubble; one that ended empty is dropped rather than kept as a row, unless a message stands under it,
+    // so nothing above shifts.
     private closeBubble(): TranscriptPatch[] {
         const index = this.bubble;
         this.bubble = undefined;
@@ -651,7 +747,7 @@ export class TranscriptFold {
         if (index === undefined) {
             return [];
         }
-        if (!empty(this.rows[index]!)) {
+        if (!empty(this.rows[index]!) || index !== this.rows.length - 1) {
             return [];
         }
         this.rows.splice(index, 1);

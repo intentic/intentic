@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
 import { TurnRun } from "../agent/run/turn/turn-runs.js";
-import { openRunLog, readRunLog, removeRunLog, unrecordedRuns } from "./run-log.js";
+import { openRunLog, readMarkedRunLog, readRunLog, removeRunLog, type RunMark, unrecordedRuns } from "./run-log.js";
 
 // A running turn's rows written as they are drawn, and read back after a death as the rows a window was showing.
 
@@ -138,5 +138,68 @@ describe("a run's log", () => {
         await log.close(true);
         expect(warned).toHaveLength(1);
         expect(run.rows.at(-1)?.text).toBe("still runs");
+    });
+});
+
+// The log of a turn whose agent is held outside the daemon says how far into the agent's output its rows go.
+describe("a run's marks", () => {
+    const standing: RunMark["standing"] = { writing: false, steerRows: [], steeredRows: [], unplaced: [] };
+    const markOf = (at: number, rows: number): RunMark => ({ at, rows, standing, said: { count: 0, waiting: [] } });
+
+    // A logged run whose mark is where the test puts it, or nowhere while the rows are ahead.
+    const marked = async () => {
+        const dir = await unit();
+        const { run, log } = loggedRun(dir);
+        let at: number | undefined = 0;
+        log.marked(() => (at === undefined ? undefined : markOf(at, run.rows.length)));
+        return { dir, run, log, reach: (to: number | undefined) => void (at = to) };
+    };
+
+    it("reads back the rows as they stood at the last mark, not those drawn after it", async () => {
+        const { dir, run, log, reach } = await marked();
+        reach(10);
+        run.push({ kind: "delta", text: "Reading." });
+        await log.flush();
+        const atTen = structuredClone([...run.rows]);
+        reach(undefined);
+        run.push({ kind: "delta", text: " And half of the next" });
+        await log.flush();
+        expect(await readMarkedRunLog(dir, run.id)).toEqual({ rows: atTen, mark: markOf(10, 2) });
+        // What a boot that takes nobody over records is everything drawn, by a build that knows marks or one that does not.
+        expect((await readRunLog(dir, run.id))?.rows).toEqual([...run.rows]);
+        await log.close(true);
+    });
+
+    it("settles once what was drawn is on disk under a mark, and gives up waiting for one after the time given", async () => {
+        const { dir, run, log, reach } = await marked();
+        reach(undefined);
+        run.push({ kind: "delta", text: "Reading." });
+        await log.settled(5);
+        expect(await readMarkedRunLog(dir, run.id)).toBeUndefined();
+        const settled = log.settled(60_000);
+        reach(7);
+        log.moved();
+        await settled;
+        expect((await readMarkedRunLog(dir, run.id))?.mark.at).toBe(7);
+        await log.close(true);
+    });
+
+    it("a run gone on with opens on its rows and its mark, before anything is drawn", async () => {
+        const dir = await unit();
+        const mark = markOf(42, 1);
+        const log = openRunLog(dir, { run: "run-1", startedAt: 1, rows: opening }, () => undefined, 60_000, mark);
+        await log.flush();
+        expect(await readMarkedRunLog(dir, "run-1")).toEqual({ rows: opening, mark });
+        expect(await readMarkedRunLog(dir, "run-2")).toBeUndefined();
+        await log.close(true);
+        expect(await readdir(dir)).toEqual([]);
+    });
+
+    it("takes no mark whose count of rows is not the rows there", async () => {
+        const dir = await unit();
+        const log = openRunLog(dir, { run: "run-1", startedAt: 1, rows: opening }, () => undefined, 60_000, markOf(42, 3));
+        await log.flush();
+        expect(await readMarkedRunLog(dir, "run-1")).toBeUndefined();
+        await log.close(true);
     });
 });

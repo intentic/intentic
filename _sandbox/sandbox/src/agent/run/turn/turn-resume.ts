@@ -1,4 +1,4 @@
-import { fnvDigest } from "@intentic/sandbox-contract/ids/conversation-ids";
+import { fnvDigest, isConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { AgentReply, ResumeRouting } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { type AgentTurn, profileOf, withRuntimeDefaults } from "@intentic/sandbox-contract/schemas/agent";
@@ -60,6 +60,9 @@ import { type DueAt, nudgedPass } from "../../../workload/nudged-pass.js";
 import { droppedForHalt } from "./holds/halted-holds.js";
 import { type AuthWatches, runAuthHold, stillHeld } from "./holds/auth-hold.js";
 import { withSaid } from "./unsent/carried-words.js";
+import { rebuilt } from "../../../seams/rebuilt-parts.js";
+import { HeldRun } from "../held/held-run.js";
+import { heldLogs } from "../../../sessions/held-files.js";
 
 // Re-runs a turn once its blocker clears. Two kinds live here and should not be confused: the daemon's own bookkeeping
 // (a rotated token, a restart, a session past its window), which needs nobody's permission, and the three walls the
@@ -298,13 +301,23 @@ const resumedTurn = (
     };
 };
 
+// Asked once, as every rebuilt part is.
+const HOLDS_AGENTS = rebuilt("held-agents");
+
+// Every turn the journal holds may have its agent held outside the daemon, where it turns out to run one that can be
+// (agent/run/held/held-turn.ts).
+const heldWhereOn = (services: Pick<Services, "config" | "conversations" | "logger">, conversationId: string): RunOptions["hold"] =>
+    HOLDS_AGENTS && isConversationId(conversationId)
+        ? ({ id }) => new HeldRun({ conversations: services.conversations, logger: services.logger, conversationId, run: id, logs: heldLogs(services, conversationId, id) })
+        : undefined;
+
 // The one path every detached turn the daemon announces starts through, so the announcements and the journal entry live
 // here once, not at each call site; `body` is the turn itself. A refusal names why no run was made.
 export const startConversationTurn = async (
     services: Services,
     body: TurnStarter["stream"],
     sent: ConversationTurn,
-    { attempts = 0, senderKeeps = false, continues, words }: StartOptions & Pick<RunOptions, "continues"> = {},
+    { attempts = 0, senderKeeps = false, continues, words, hold = heldWhereOn(services, sent.conversationId) }: StartOptions & Pick<RunOptions, "continues" | "hold"> = {},
 ): Promise<TurnRun | BeginRefusal> => {
     const { conversationId, prompt } = sent;
     // A subagent's turn nobody watches is its parent's to send again: the parent hears its ending as it always has, and a
@@ -313,6 +326,7 @@ export const startConversationTurn = async (
     const run = startTurnRun(services, body, sent, {
         ...conversationRun(services, sent, { ...opt("continues", continues) }),
         journalled: true,
+        ...opt("hold", hold),
         attempts,
         ...opt("words", words && { ...words, comesBack: senderKeeps }),
         observer: {

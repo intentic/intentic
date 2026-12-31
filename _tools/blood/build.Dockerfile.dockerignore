@@ -21,6 +21,7 @@
 !_platform/ingress
 !_sandbox/castd
 !_sandbox/netd
+!_sandbox/run-holder
 **/node_modules
 **/target
 **/dist

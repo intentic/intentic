@@ -1,0 +1,51 @@
+/// Starts a program, keeps its pipes for whoever connects, and ends with it.
+namespace run_holder
+
+pub const USAGE: str = "usage: intentic-run-holder --dir DIR --socket PATH [--idle-ms N] [--max-log-bytes N] -- COMMAND [ARGS...]"
+
+/// The command line, or `.None` when it is not one.
+pub fn parse(arguments: [str]) -> Option<run_holder.holder.Options> {
+    let options: run_holder.holder.Options = run_holder.holder.Options { dir: "", socket: "" }
+    let at: u64 = 0
+    while at < arguments.len() && arguments[at] != "--" {
+        let name: str = arguments[at].clone()
+        if at + 1 >= arguments.len() { return .None }
+        let value: str = arguments[at + 1].clone()
+        if name == "--dir" { options.dir = value }
+        else if name == "--socket" { options.socket = value }
+        else {
+            let parsed: Option<u64> = try std.num.parse_u64(value)
+            let .Some(number) = parsed else { return .None }
+            // A number no clock and no disk reaches would overflow the sums it goes into.
+            if number == 0 || number > 1_000_000_000_000 { return .None }
+            if name == "--idle-ms" { options.idle = number * run_holder.holder.MILLISECOND }
+            else if name == "--max-log-bytes" { options.most = number }
+            else { return .None }
+        }
+        at += 2
+    }
+    for i in at + 1..arguments.len() { options.command.push(arguments[i].clone()) }
+    if options.dir.is_empty() || options.socket.is_empty() || options.command.is_empty() { return .None }
+    .Some(options)
+}
+
+fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs, std.sys.Clock } {
+    let .Some(options) = parse(std.os.args()[..]) else {
+        std.sys.Stdio.eprintln(USAGE)
+        return 64
+    }
+    provide { run_holder.native.Native } {
+        match run_holder.holder.Holder.start(move options) {
+            .Err(why) => {
+                std.sys.Stdio.eprintln("intentic-run-holder: $why")
+                1
+            },
+            .Ok(holder) => {
+                // Said once the socket is there and the program runs. Whoever waited may be gone already.
+                let _ = try std.sys.Stdio.write_out("ready ${holder.pid()}\n")
+                let _ = holder.run()
+                0
+            },
+        }
+    }
+}

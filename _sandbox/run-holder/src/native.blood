@@ -1,0 +1,38 @@
+/// The kernel as the holder uses it (shim/shim.h).
+namespace run_holder.native
+
+pub extern service Native {
+    fn prepare() -> i32 = "itn_hold_prepare";
+    fn heard(fd: i32) -> i32 = "itn_hold_heard";
+    fn listen(path: [u8]) -> i32 = "itn_hold_listen";
+    fn accept(listener: i32) -> i32 = "itn_hold_accept";
+    fn start(spec: [u8], mut out: [u8]) -> i32 = "itn_hold_start";
+    fn reap(pid: i32, mut out: [u8]) -> i32 = "itn_hold_reap";
+    fn signal(pid: i32, number: i32) -> i32 = "itn_hold_signal";
+    fn signal_group(group: i32, number: i32) -> i32 = "itn_hold_signal_group";
+    fn file(path: [u8]) -> i32 = "itn_hold_file";
+    fn pread(fd: i32, mut into: [u8], at: i64) -> i64 = "itn_hold_pread";
+    fn pwrite(fd: i32, from: [u8], at: i64) -> i64 = "itn_hold_pwrite";
+    fn truncate(fd: i32, length: i64) -> i32 = "itn_hold_truncate";
+    fn read(fd: i32, mut into: [u8]) -> i64 = "itn_hold_read";
+    fn write(fd: i32, from: [u8]) -> i64 = "itn_hold_write";
+    fn close(fd: i32) -> i32 = "itn_hold_close";
+    fn poll(mut set: [u8], timeout_ms: i32) -> i32 = "itn_hold_poll";
+}
+
+pub const SIGKILL: i32 = 9
+pub const SIGTERM: i32 = 15
+
+/// What `heard` answers.
+pub const CHILD_ENDED: i32 = 1
+pub const ASKED_TO_END: i32 = 2
+
+/// What a poll waits for and answers.
+pub const READ: i32 = 1
+pub const WRITE: i32 = 2
+
+/// A number of the shim's own answers.
+pub fn number(bytes: [u8], index: u64) -> i32 requires index < 1024 && bytes.len >= index * 4 + 4 { std.bytes.load_i32_le(bytes, index * 4) }
+
+/// Whether a read or a write only found nothing to do yet.
+pub fn is_later(answer: i64) -> bool { answer == 0 - std.os.EAGAIN.to_i64() }

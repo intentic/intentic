@@ -41,9 +41,17 @@ const keepShown = async ({ workspace, logger }: ShownPicturesDeps, conversationI
     }
 };
 
-/** A turn's frames, each picture a card shows named by the conversation's own copy of it. */
-export async function* withShownPicturesKept(deps: ShownPicturesDeps, conversationId: string, frames: AsyncIterable<AgentEvent>): AsyncGenerator<AgentEvent> {
+/**
+ * A turn's frames, each picture a card shows named by the conversation's own copy of it. `drawn`: this frame's card was
+ * drawn before, its pictures kept with it (agent/run/held).
+ */
+export async function* withShownPicturesKept(
+    deps: ShownPicturesDeps,
+    conversationId: string,
+    frames: AsyncIterable<AgentEvent>,
+    drawn: () => boolean = () => false,
+): AsyncGenerator<AgentEvent> {
     for await (const event of frames) {
-        yield await withPicturesPlaced(event, (path) => keepShown(deps, conversationId, path));
+        yield drawn() ? event : await withPicturesPlaced(event, (path) => keepShown(deps, conversationId, path));
     }
 }

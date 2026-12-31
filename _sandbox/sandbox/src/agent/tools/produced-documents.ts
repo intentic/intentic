@@ -198,6 +198,8 @@ export async function* withProducedDocuments(
     frames: AsyncIterable<AgentEvent>,
     scan: DocumentScan,
     now: () => number = Date.now,
+    // Whether this frame was drawn before, what its command wrote named with it (agent/run/held).
+    drawn: () => boolean = () => false,
 ): AsyncGenerator<AgentEvent> {
     const settles = commandsRunning(now);
     const scans = scansOwed(scan);
@@ -207,7 +209,7 @@ export async function* withProducedDocuments(
         }
         yield* scans.ready();
         const settled = settles(event);
-        if (settled !== undefined) {
+        if (settled !== undefined && !drawn()) {
             scans.look(settled);
         }
         yield event;
@@ -222,9 +224,11 @@ export const withDocuments = (
     services: NoteFoldersDeps,
     place: { readonly worktree: { readonly cwd: string } | undefined; readonly effectiveCwd: string },
     frames: AsyncIterable<AgentEvent>,
+    // A turn an earlier daemon began (agent/run/held): which frames it drew already, and when it was last heard of.
+    taken?: { readonly drawn: () => boolean; readonly cutAt: number },
 ): AsyncIterable<AgentEvent> => {
     const localCwd = place.worktree?.cwd ?? services.workspace.root;
     const scan = scanProducedDocuments({ localCwd, effectiveCwd: place.effectiveCwd }, checkoutDirtyPaths(localCwd), () => noteFolderNames(services));
     // A status after every command: counted as the scan's, not as the turn's own.
-    return withProducedDocuments(frames, (since, named) => withGitCallerPart("turn.produced-documents", () => scan(since, named)));
+    return withProducedDocuments(frames, (since, named) => withGitCallerPart("turn.produced-documents", () => scan(since, named)), () => (taken?.drawn() === true ? taken.cutAt : Date.now()), taken?.drawn);
 };

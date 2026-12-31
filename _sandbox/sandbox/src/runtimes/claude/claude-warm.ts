@@ -75,6 +75,8 @@ const REPLAYED = {
     turnCapMs: false,
     meterLine: false,
     steering: false,
+    // A refresh is over in seconds and starts nothing worth going on with (agent/run/held).
+    held: false,
     // Set by the refresh itself (refreshRequest): the session the turn left, and a namespace of its own.
     sessionId: false,
     isolation: false,

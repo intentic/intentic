@@ -1,0 +1,24 @@
+namespace run_holder
+
+priv fn parsed(line: str) -> Option<run_holder.holder.Options> {
+    let words: Vec<str> = []
+    for word in line.split(" ") { words.push(word.clone()) }
+    parse(words[..])
+}
+
+priv fn not_taken() -> run_holder.holder.Options { run_holder.holder.Options { dir: "not taken", socket: "" } }
+
+test "a command line says where to keep what and what to run" {
+    let o: run_holder.holder.Options = parsed("--dir /d --socket /s --idle-ms 50 --max-log-bytes 9 -- prog --dir x") ?? not_taken()
+    assert o.dir == "/d" && o.socket == "/s" && o.idle == 50 * run_holder.holder.MILLISECOND && o.most == 9
+    assert o.command == ["prog", "--dir", "x"]
+    let plain: run_holder.holder.Options = parsed("--dir /d --socket /s -- prog") ?? not_taken()
+    assert plain.idle == 600_000 * run_holder.holder.MILLISECOND && plain.most == 268_435_456
+}
+
+test "anything else is refused" {
+    for line in ["", "--dir /d --socket /s", "--dir /d -- prog", "--socket /s -- prog", "--dir /d --socket /s --", "--dir /d --socket",
+        "--dir /d --socket /s --idle-ms soon -- prog", "--dir /d --socket /s --idle-ms 0 -- prog", "--dir /d --socket /s --more 1 -- prog"] {
+        assert parsed(line) is .None
+    }
+}

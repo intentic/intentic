@@ -1,8 +1,9 @@
 import { execFile, spawn } from "node:child_process";
-import { lstat, mkdir, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readdir, readlink, rm, stat, writeFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import { basename, dirname, join } from "node:path";
 import { errorMessage, isMissing } from "@intentic/base/errors";
+import { type ProcessIdentity, sameProcess } from "@intentic/base/proc-stat";
 import { sessionsDir } from "../../sessions/session-store.js";
 import { MIRRORED_DIRS } from "@intentic/constants/mirror-roots";
 import { type Fence, fenceAllows, fenceReaches, foldPath } from "@intentic/sandbox-contract/policy/fence-paths";
@@ -22,7 +23,7 @@ import { fstabOf, type MountEntry } from "../../system/fstab.js";
 import { layerDirOf, mirrorEntry, mountPointsOf, mountTable, SHELF, siblingTargets } from "./mount-table.js";
 import { holdView, type Uncover } from "./siblings/live-views.js";
 import { checkedOut, siblingsShown } from "./siblings/sibling-repos.js";
-import { type NamespaceEntryReference, nsenterArgv, registerMountEntry } from "../../workload/namespace-entry.js";
+import { forgetNamespaceEntry, type NamespaceEntryReference, nsenterArgv, registerMountEntry } from "../../workload/namespace-entry.js";
 import {
     type NamespaceHolder,
     namespaceHolderLifetime,
@@ -169,6 +170,14 @@ export { namespaceTargetOf, nsenterArgv, nsenterPrefix } from "../../workload/na
 // would inherit that worktree forever. The daemon hands its own namespace to the wrapper instead.
 export const TMUX_NS_ENV = "INTENTIC_TMUX_NS";
 export const daemonMountNs = `/proc/${process.pid}/ns/mnt`;
+
+// The same namespace by a process that outlives the daemon, for an agent that does (agent/run/held): the container's
+// first process is in the daemon's own, or, started some other way, there is no such name and nothing is held.
+export const lastingMountNs = async (): Promise<string | undefined> => {
+    const first = "/proc/1/ns/mnt";
+    const [own, other] = await Promise.all([daemonMountNs, first].map((path) => readlink(path).catch(() => undefined)));
+    return own !== undefined && own === other ? first : undefined;
+};
 
 // Three probes: unshare/mount need CAP_SYS_ADMIN, overlayfs is its own kernel gate needing the history volume, and
 // nsenter --wdns needs util-linux 2.38+. Missing any degrades instead of failing turns one at a time.
@@ -472,6 +481,33 @@ const holdMountAnchor = async (
         lifetime.end();
         throw error;
     }
+};
+
+/**
+ * The anchor an earlier daemon started for a turn whose agent outlived it (agent/run/held), taken for the turn's own: its
+ * view is what it was, and everything here that maps or enters it reads the same plan.
+ */
+export const adoptMountAnchor = (plan: IsolationPlan, holder: ProcessIdentity): IsolationAnchor => {
+    const namespace = registerMountEntry(holder.pid);
+    const releaseView = holdView(plan.worktree, uncoverIn(plan, namespace));
+    let over = false;
+    return {
+        pid: holder.pid,
+        namespace,
+        cwd: plan.root,
+        plan,
+        dispose: () => {
+            if (over) {
+                return;
+            }
+            over = true;
+            forgetNamespaceEntry(namespace);
+            releaseView();
+            if (sameProcess(holder)) {
+                process.kill(holder.pid, "SIGKILL");
+            }
+        },
+    };
 };
 
 // Whether the main checkout's copy of a mirror may stand in a fenced checkout, decided by the fence. Where the checkout

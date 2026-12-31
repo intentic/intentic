@@ -18,7 +18,7 @@ import type { TranscriptAgent } from "./agent-transcript.js";
 import { parseQueuedPrompt } from "./vocabulary/prompt-envelope.js";
 import { conversationUnit } from "../store/conversation-units.js";
 import { isConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
-import { NO_RUN_LOG, openRunLog, type RunLog, type RunLogHead, unrecordedRuns } from "./run-log.js";
+import { NO_RUN_LOG, openRunLog, type RunLog, type RunLogHead, type RunMark, unrecordedRuns } from "./run-log.js";
 
 // Attachment paths as a row carries them: relative to the workspace root, absolute anywhere else left alone.
 export const rootRelative = (paths: readonly string[], root: string): string[] =>
@@ -189,11 +189,17 @@ export const runLogDir = (services: Pick<Services, "config">, conversationId: st
 /** Opens the log a run of this conversation some journal holds writes as it draws (run-log.ts). */
 export const runLogFor =
     (services: Pick<Services, "config" | "logger">, conversationId: string) =>
-    (head: RunLogHead): RunLog => {
+    (head: RunLogHead, from?: RunMark): RunLog => {
         // A log that cannot be opened costs the log, never the turn; an id that is no conversation's has no unit for one.
         try {
             return isConversationId(conversationId)
-                ? openRunLog(runLogDir(services, conversationId), head, (message, error) => services.logger.warn({ err: error, conversationId, run: head.run }, message))
+                ? openRunLog(
+                      runLogDir(services, conversationId),
+                      head,
+                      (message, error) => services.logger.warn({ err: error, conversationId, run: head.run }, message),
+                      undefined,
+                      from,
+                  )
                 : NO_RUN_LOG;
         } catch (error) {
             services.logger.warn({ err: error, conversationId, run: head.run }, "run log: not opened, this run goes unlogged");

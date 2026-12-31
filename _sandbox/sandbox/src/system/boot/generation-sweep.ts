@@ -9,7 +9,8 @@ import { procUnits, type ScannedProcess, scanProcesses } from "../resources/proc
 
 // Before boot starts work, remove processes stamped with earlier INTENTIC_DAEMON_GEN, except tmux-owned or ADOPTED_PROGRAMS survivors.
 // Leave unstamped processes alone, except recognizable legacy orphan isolation anchors; all old anchors go because turns do
-// not survive restart, except one whose jail still holds a background job, which does (SparedJail).
+// not survive restart, except one whose jail still holds a background job, which does (SparedJail), and one whose agent is
+// held outside the daemon and goes on (HeldAgents).
 // workload/run-check commands also carry deadlines enforced by the minute reaper, regardless of their daemon generation.
 
 // Kernel names (comm, at most 15 characters) of programs meant to survive a daemon restart, adopted rather than
@@ -61,6 +62,15 @@ export interface GenerationPolicy {
     readonly panePids: ReadonlySet<number>;
     // The jails left standing for a background job still running in them.
     readonly jails?: readonly SparedJail[];
+    readonly held?: HeldAgents;
+}
+
+// The agents a program outside the daemon kept running over its restart (agent/run/held), which this boot goes on with.
+export interface HeldAgents {
+    // Each one's holder, which leads the session of everything it started, and the process keeping its namespace open.
+    readonly pids: ReadonlySet<number>;
+    // The conversations they work for: what such an agent started may have left its session.
+    readonly owners: ReadonlySet<string>;
 }
 
 // A jail an earlier run started that still holds an unfinished background job (agent/tools/jobs/jailed/jailed-jobs.ts), by
@@ -77,7 +87,7 @@ export interface SparedJail {
 
 type GenerationVerdict =
     | { readonly kill: true; readonly why: "anchor" | "earlier-anchor" | "earlier-run" }
-    | { readonly kill: false; readonly why: "self" | "unstamped" | "this-run" | "tmux" | "adopted" | "jailed-job" };
+    | { readonly kill: false; readonly why: "self" | "unstamped" | "this-run" | "tmux" | "adopted" | "jailed-job" | "held-agent" };
 
 // An isolation anchor started before anchors were stamped: `sleep infinity`, leading the session `detached` gave it,
 // in a mount namespace of its own, and orphaned. Each of the four alone is common; together they are an anchor.
@@ -89,6 +99,9 @@ const preStampAnchor = (candidate: GenerationCandidate, policy: GenerationPolicy
     candidate.session === candidate.pid &&
     candidate.ownMountNamespace === true &&
     policy.orphanParents.has(candidate.ppid);
+
+const ofHeldAgent = (candidate: GenerationCandidate, parents: ReadonlyMap<number, number>, held: HeldAgents): boolean =>
+    heldByPane(candidate, parents, held.pids) || (candidate.detached === undefined && candidate.owner !== undefined && held.owners.has(candidate.owner));
 
 /** What the boot pass does with one process. Pure, so every rule above is a test. */
 export const generationVerdict = (
@@ -112,6 +125,9 @@ export const generationVerdict = (
     }
     if (candidate.generation === policy.generation) {
         return { kill: false, why: "this-run" };
+    }
+    if (policy.held !== undefined && ofHeldAgent(candidate, parents, policy.held)) {
+        return { kill: false, why: "held-agent" };
     }
     if (candidate.detached === "isolation-anchor") {
         return { kill: true, why: "anchor" };
@@ -186,12 +202,14 @@ interface GenerationSweepDeps {
     readonly panePids: () => Promise<ReadonlySet<number>>;
     // The jails that still hold a background job, among these processes; absent, every jail is ended.
     readonly jails?: (scanned: readonly ScannedProcess[]) => Promise<readonly SparedJail[]>;
+    // The agents still at work that this boot goes on with; absent, every agent of an earlier run is ended.
+    readonly held?: HeldAgents;
     // The processes on this machine; procfs's (resources/process-scan.ts) by default.
     readonly scan?: () => Promise<ScannedProcess[]>;
 }
 
 /** Once at boot, container owner only: ends what earlier daemon runs left running outside tmux. Never rejects. */
-export const sweepEarlierGenerations = async ({ logger, panePids, jails, scan = scanProcesses }: GenerationSweepDeps): Promise<number> => {
+export const sweepEarlierGenerations = async ({ logger, panePids, jails, held, scan = scanProcesses }: GenerationSweepDeps): Promise<number> => {
     if (process.platform !== "linux") {
         return 0;
     }
@@ -204,6 +222,7 @@ export const sweepEarlierGenerations = async ({ logger, panePids, jails, scan = 
             orphanParents: new Set([1, process.ppid]),
             panePids: new Set([...panes, ...tmuxServers]),
             ...opt("jails", await jails?.(scanned)),
+            ...opt("held", held),
         };
         const parents = new Map(scanned.map((entry) => [entry.pid, entry.ppid]));
         const killed: { pid: number; comm: string; why: string; generation?: string | undefined }[] = [];

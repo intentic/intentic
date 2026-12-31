@@ -1,5 +1,6 @@
 import { createServer, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { setTimeout as sleep } from "node:timers/promises";
 import { readBody, sendJson } from "@intentic/testing/http-fake";
 import { anthropicFrames, type AnthropicReply, anthropicRequest } from "./anthropic.js";
 import {
@@ -37,6 +38,9 @@ export interface ScriptedStep {
     // Take the request and never answer it, the connection held open until the model closes: how a provider that went
     // silent mid-request is scripted (a stall watchdog's case, or a turn stopped while it waits).
     readonly hang?: true;
+    // Say it over this long, prose a word at a time: how a turn is caught while the model is talking. The Messages surface's
+    // own; the others say it at once.
+    readonly overMs?: number;
     /** Token counts for this step's `response.completed`. */
     readonly usage?: FakeUsage;
 }
@@ -47,6 +51,8 @@ interface FakeModelOptions {
     readonly respond?: (request: ResponsesRequest) => ScriptedStep | undefined;
     /** Bearer the OpenAI surface requires. Unset accepts any, which is what most scenarios want. */
     readonly requireKey?: string;
+    /** The port to listen on, for a model that is configured before it starts. Unset takes any. */
+    readonly port?: number;
 }
 
 export interface FakeModel {
@@ -67,6 +73,17 @@ const sendSse = (response: ServerResponse, frames: readonly SseFrame[]): void =>
     response.writeHead(200, EVENT_STREAM);
     for (const [event, data] of frames) {
         response.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    }
+    response.end();
+};
+
+const WORDS = /\S+\s*/gu;
+
+const sendPaced = async (response: ServerResponse, frames: readonly SseFrame[], overMs: number): Promise<void> => {
+    response.writeHead(200, EVENT_STREAM);
+    for (const [event, data] of frames) {
+        response.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+        await sleep(overMs / frames.length);
     }
     response.end();
 };
@@ -188,7 +205,17 @@ const SURFACES: readonly (readonly [string, Surface])[] = [
     ["/chat/completions", { read: chatRequest, send: (response, step, index, request) => sendChatSse(response, chatChunks(step, index, request)) }],
     [
         "/messages",
-        { read: anthropicRequest, send: (response, step, index) => sendSse(response, anthropicFrames(anthropicReply(step), index, step.usage ?? {})) },
+        {
+            read: anthropicRequest,
+            send: (response, step, index) => {
+                const { overMs, usage = {} } = step;
+                if (overMs === undefined) {
+                    sendSse(response, anthropicFrames(anthropicReply(step), index, usage));
+                } else {
+                    void sendPaced(response, anthropicFrames(anthropicReply(step), index, usage, (text) => text.match(WORDS) ?? [text]), overMs);
+                }
+            },
+        },
     ],
 ];
 
@@ -262,7 +289,7 @@ export const startFakeModel = async (options: FakeModelOptions = {}): Promise<Fa
         })();
     });
 
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    await new Promise<void>((resolve) => server.listen(options.port ?? 0, "127.0.0.1", resolve));
     const port = (server.address() as AddressInfo).port;
     return {
         baseUrl: `http://127.0.0.1:${port}`,

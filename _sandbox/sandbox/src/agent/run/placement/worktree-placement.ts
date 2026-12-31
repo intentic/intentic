@@ -47,6 +47,8 @@ export interface WorktreeRun {
     readonly resync: () => Promise<AgentEvent | undefined>;
     // Keeps the running turn on a main line that moves under it (main-catch-up.ts); absent for a pinned or fenced turn.
     readonly catchUp?: MainCatchUp;
+    // The repositories' refs as the turn opened, which a daemon that takes its agent over needs (run/held).
+    readonly refs: RefSnapshot;
 }
 
 const MAIN_LINE: Upstream = { kind: "main" };
@@ -355,6 +357,9 @@ export const worktreePlacement = (
         readonly signal: AbortSignal | undefined;
         // Where the turn's work went besides its branch: installs read once its copy is composed, the rest at the close.
         readonly reach?: ReachWatch;
+        // Set where the turn's agent is at work in the checkout already (run/held): the checkout is left exactly as it
+        // stands, and the turn's own commits are told apart by the refs an earlier daemon read as it opened.
+        readonly takeover?: { readonly refs: RefSnapshot };
     },
     steps: WorktreeSteps,
 ): Placement => {
@@ -405,13 +410,17 @@ export const worktreePlacement = (
             const before = new Set((worktreeOf(entry)?.repos ?? []).map(({ repo }) => repo));
             await (before.size === 0 ? undefined : coverCheckpoints(deps, conversationId, worktree.repos.filter(({ repo }) => !before.has(repo))));
             clock.mark("cover");
-            await versionEdited(deps, steps, worktree.repos.map(({ repo }) => repo));
-            clock.mark("version-main");
-            const synced = await unlessStopped(turn.signal, rebaseLeased());
-            clock.mark("rebase");
-            await carrySkills(deps, conversationId, worktree.fence);
-            clock.mark("skills");
-            opened = { repos: worktree.repos, refs: await snapshotRefs(deps.agentWorktrees, worktree.repos) };
+            const { takeover } = turn;
+            let synced: RepoSync[] = [];
+            if (takeover === undefined) {
+                await versionEdited(deps, steps, worktree.repos.map(({ repo }) => repo));
+                clock.mark("version-main");
+                synced = await unlessStopped(turn.signal, rebaseLeased());
+                clock.mark("rebase");
+                await carrySkills(deps, conversationId, worktree.fence);
+                clock.mark("skills");
+            }
+            opened = { repos: worktree.repos, refs: new Map([...(await snapshotRefs(deps.agentWorktrees, worktree.repos)), ...(takeover?.refs ?? [])]) };
             clock.mark("refs");
             void turn.reach?.open();
             books.branch = worktree.branch;
@@ -442,9 +451,11 @@ export const worktreePlacement = (
             ];
             releaseSiblings = () => releases.forEach((release) => release());
             await takeRepos(carriedNow(deps, conversationId, worktree).slice(worktree.repos.length));
-            yield worktreeFrame(worktree, onto, enforced, synced, "turn-open");
-            // Recorded after the rebase: "before this message" means the branch the agent is about to read.
-            yield* inGitCallerPart("turn.checkpoint", anchorIsolatedTurn(deps, conversationId, worktree.repos, turn.snapshot));
+            if (takeover === undefined) {
+                yield worktreeFrame(worktree, onto, enforced, synced, "turn-open");
+                // Recorded after the rebase: "before this message" means the branch the agent is about to read.
+                yield* inGitCallerPart("turn.checkpoint", anchorIsolatedTurn(deps, conversationId, worktree.repos, turn.snapshot));
+            }
             clock.mark("checkpoint");
             clock.report(deps.logger);
             // A fresh checkout, the rebase and the anchor leave racy entries; settled, statuses stop re-reading them.
@@ -461,7 +472,7 @@ export const worktreePlacement = (
                 }
             };
             const catchUp = pinned || worktree.fence !== undefined ? undefined : mainCatchUp(deps, conversationId, worktree, rebase, (moved) => worktreeFrame(worktree, onto, enforced, moved, "between-tools"));
-            return steps.run({ id: conversationId, cwd: worktree.cwd, fence: worktree.fence, synced, resync, ...opt("catchUp", catchUp) });
+            return steps.run({ id: conversationId, cwd: worktree.cwd, fence: worktree.fence, synced, resync, refs: opened.refs, ...opt("catchUp", catchUp) });
         },
         async *land(failed, wake) {
             void reachOnce();

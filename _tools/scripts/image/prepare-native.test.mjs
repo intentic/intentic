@@ -32,7 +32,8 @@ echo "$name binary" > "$dir/$name"
 chmod +x "$dir/$name"
 `;
 
-const blood = ["intentic-netd", "castd", "castd-bench"];
+const netd = ["intentic-netd", "intentic-run-holder"];
+const blood = [...netd, "castd", "castd-bench"];
 const all = [...blood, "Xvfb"];
 
 function builds(t) {
@@ -59,7 +60,7 @@ function builds(t) {
             assert.equal(result.status, fail ? 1 : 0, result.stderr);
             if (!fail) {
                 for (const name of all) {
-                    const dir = name === "intentic-netd" ? "netd" : "castd/opt/castd/bin";
+                    const dir = netd.includes(name) ? "netd" : "castd/opt/castd/bin";
                     assert.equal(readFileSync(file(`out/${dir}/${name}`), "utf8"), `${name} binary\n`);
                 }
             }
@@ -80,7 +81,7 @@ test("only exact, complete cache hits bypass Docker and stale outputs are replac
     writeFileSync(file("cache/blood/castd"), "castd binary\n");
     rmSync(file("cache/blood/castd-bench"));
     assert.deepEqual(run(), blood);
-    assert.deepEqual(run({ fail: "castd" }), blood.slice(0, 2));
+    assert.deepEqual(run({ fail: "castd" }), [...netd, "castd"]);
 });
 
 test("a missing or non-executable Xvfb rebuilds independently, and cache write failures are harmless", (t) => {

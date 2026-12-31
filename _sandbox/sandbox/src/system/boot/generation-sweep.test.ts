@@ -91,6 +91,21 @@ test("a jail that still holds a background job stands with that job alone; every
     expect(verdict(candidate({ pid: 500, owner: undefined, detached: "isolation-anchor" }), { jails })).toEqual({ kill: true, why: "anchor" });
 });
 
+// An agent held outside the daemon outlives the restart with everything of its own: its holder, what it started, and the
+// anchor of its namespace.
+test("a held agent this boot goes on with is spared whole, and one it does not go on with is not", () => {
+    const held = { pids: new Set([600, 610]), owners: new Set(["conv-held"]) };
+    const spared = { kill: false, why: "held-agent" } as const;
+    expect(verdict(candidate({ pid: 600, owner: "conv-held" }), { held })).toEqual(spared);
+    expect(verdict(candidate({ pid: 601, ppid: 600, owner: "conv-held" }), { held })).toEqual(spared);
+    expect(verdict(candidate({ pid: 610, owner: undefined, detached: "isolation-anchor" }), { held })).toEqual(spared);
+    // Started by it, and in a session of its own since.
+    expect(verdict(candidate({ pid: 602, ppid: 1, session: 602, owner: "conv-held" }), { held })).toEqual(spared);
+    expect(verdict(candidate({ pid: 700, owner: "conv-other" }), { held })).toMatchObject({ kill: true });
+    expect(verdict(candidate({ pid: 710, owner: undefined, detached: "isolation-anchor" }), { held })).toMatchObject({ kill: true });
+    expect(verdict(candidate({ pid: 600, owner: "conv-held" }))).toMatchObject({ kill: true });
+});
+
 test("an anchor from before the stamp is known by its whole shape, and by no part of it alone", () => {
     const legacy = candidate({
         pid: 900,

@@ -44,7 +44,7 @@ const query = (messages: readonly SDKMessage[], exit?: Error): QueryFn =>
         return stream;
     };
 
-const collect = async (queryFn: QueryFn, frames: AgentEvent[] = []): Promise<AgentEvent[]> => {
+const collect = async (queryFn: QueryFn, frames: AgentEvent[] = [], unsays = false): Promise<AgentEvent[]> => {
     for await (const frame of streamSdk({
         queryFn,
         prompt: "finish the work",
@@ -60,6 +60,7 @@ const collect = async (queryFn: QueryFn, frames: AgentEvent[] = []): Promise<Age
         checklistSeed: undefined,
         carriedCostUsd: 0,
         posture: { mode: "default" },
+        unsays,
     })) {
         frames.push(frame);
     }
@@ -204,4 +205,40 @@ test("a stream that throws, as a stopped one does, says what its requests spent 
     const frames: AgentEvent[] = [];
     await expect(collect(query([metered], stopped), frames)).rejects.toThrow(stopped);
     expect(frames.at(-1)).toEqual({ kind: "usage", inputTokens: 12, outputTokens: 3, cacheReadTokens: 0, cacheCreationTokens: 0, stream: expect.any(String) });
+});
+
+// The daemon carries an agent's model traffic, so its end breaks off the answer of an agent that outlives it (run/held).
+// What the CLI says then, as Claude Code 2.1 said it (2026-12-31).
+describe("an answer that broke off under a held agent", () => {
+    // SAFETY: Partial SDK stream events; every field the fold reads of these is here.
+    const streamed = (event: object, more: object = {}): SDKMessage => ({ type: "stream_event", session_id: "session", parent_tool_use_id: null, event, ...more }) as SDKMessage;
+    const says = (index: number, delta: object): SDKMessage => streamed({ type: "content_block_delta", index, delta });
+    const start = streamed({ type: "message_start", message: { model: "claude-opus-4-6", usage: {} } });
+    const abandonedFrom = (index: number): SDKMessage => streamed({ type: "message_stop" }, { abandoned_blocks: { from_block_index: index } });
+    const half = [start, says(0, { type: "thinking_delta", thinking: "Hm." }), says(1, { type: "text_delta", text: "All " }), says(1, { type: "text_delta", text: "of" })];
+    const cut = {
+        type: "assistant",
+        session_id: "session",
+        parent_tool_use_id: null,
+        error: "server_error",
+        message: { stop_reason: "tool_use", content: [{ type: "text", text: "API Error: Connection lost mid-response. The response above may be incomplete." }] },
+    } as unknown as SDKMessage;
+
+    test("takes back what was said from the block the CLI drops, and no more", async () => {
+        const back = async (index: number) => (await collect(query([...half, abandonedFrom(index)]), [], true)).filter(({ kind }) => kind === "unsaid");
+        expect(await back(0)).toEqual([{ kind: "unsaid", text: 6, thinking: 3 }]);
+        expect(await back(1)).toEqual([{ kind: "unsaid", text: 6, thinking: 0 }]);
+        expect(await back(2)).toEqual([]);
+    });
+
+    test("fails nothing where the CLI has a whole call to go on with", async () => {
+        const kinds = (await collect(query([...half, abandonedFrom(2), cut, start]), [], true)).map(({ kind }) => kind);
+        expect(kinds).not.toContain("error");
+    });
+
+    test("reads as it always has for any other turn", async () => {
+        const frames = await collect(query([...half, abandonedFrom(0), cut]));
+        expect(frames.filter(({ kind }) => kind === "unsaid")).toEqual([]);
+        expect(frames).toContainEqual(expect.objectContaining({ kind: "error", code: "provider-outage" }));
+    });
 });

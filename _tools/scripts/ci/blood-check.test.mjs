@@ -57,6 +57,7 @@ const builds = [
     "windows-x64 _editor/desktop-app/explorer-menu",
     "windows-x64 _editor/desktop-app/terminals",
     "linux-x64 netd.main",
+    "linux-x64 run_holder.main",
     "remoted linux-x64 windows-x64",
 ];
 
@@ -75,12 +76,12 @@ test("a failed suite still runs every build and enables the integration tests", 
 
 test("a Windows failure stops that batch but leaves the netd lane enabled", (t) => {
     const result = check(t, "ic");
-    assert.deepEqual(result.builds, [builds[0], ...builds.slice(-2)]);
+    assert.deepEqual(result.builds, [builds[0], ...builds.slice(-3)]);
     assert.equal(result.output, "netd=true\n");
     assert.match(result.error, /failed: windows/u);
 });
 
-for (const binary of ["netd.main", "remoted"]) {
+for (const binary of ["netd.main", "run_holder.main", "remoted"]) {
     test(`a failed ${binary} build blocks the lane and preserves the other failures`, (t) => {
         const result = check(t, `tests ic ${binary}`);
         assert.equal(result.output, "");

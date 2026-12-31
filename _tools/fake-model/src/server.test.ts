@@ -44,6 +44,21 @@ describe("the script", () => {
         expect(said).toEqual(["matched", "matched", "fallback"]);
     });
 
+    test("overMs says a Messages answer a word at a time, and the same words", async () => {
+        await start({ script: [{ text: "one two three", overMs: 5 }] });
+        const said = frames((await post("messages")).text);
+        expect(said.flatMap((frame) => (frame.type === "content_block_delta" ? [frame.delta.text] : []))).toEqual(["one ", "two ", "three"]);
+        expect(said.at(-1)).toMatchObject({ type: "message_stop" });
+    });
+
+    test("port is the one it listens on", async () => {
+        await start();
+        const port = Number(new URL(model.baseUrl).port);
+        await model.close();
+        await start({ port });
+        expect(new URL(model.baseUrl).port).toBe(String(port));
+    });
+
     test("a hang step records the request and never answers until the model closes", async () => {
         await start({ script: [{ hang: true }] });
         const pending = post("responses").then(

@@ -223,6 +223,9 @@ export const AgentEventSchema = z.discriminatedUnion("kind", [
     // Closes the prose block `delta` frames were writing; a turn emits several as it narrates, and without this
     // boundary the client cannot tell them apart.
     z.object({ kind: z.literal("text_end"), parentToolUseId: z.string().optional() }),
+    // The model's answer broke off and it says it again from the start: how much of what it had said last, in characters of
+    // prose and of reasoning, no longer stands.
+    z.object({ kind: z.literal("unsaid"), text: z.number().int().nonnegative(), thinking: z.number().int().nonnegative() }),
     z.object({ kind: z.literal("thinking"), text: z.string(), parentToolUseId: z.string().optional() }),
     // A tool call starting, or arriving whole for a backend that only reports completions. `content` carries structured
     // output already known at call time (e.g. an Edit's diff, derived from input).

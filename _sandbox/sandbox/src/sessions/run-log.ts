@@ -2,8 +2,16 @@ import { mkdir, open, readdir, readFile, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import { parseJsonOr } from "@intentic/base/json";
-import { type TranscriptPatch, TranscriptPatchSchema, type TranscriptRow, TranscriptRowSchema, type TranscriptTool } from "@intentic/sandbox-contract/events/transcript";
+import {
+    type TranscriptPatch,
+    TranscriptPatchSchema,
+    type TranscriptRow,
+    TranscriptRowSchema,
+    TranscriptSubagentSchema,
+    type TranscriptTool,
+} from "@intentic/sandbox-contract/events/transcript";
 import { applyTranscriptPatch } from "@intentic/sandbox-contract/transcript-fold";
+import { within } from "@intentic/base/async";
 import { z } from "zod";
 
 // A RUNNING TURN'S ROWS, ON DISK AS THEY ARE DRAWN. The record (transcript-record.ts) takes a turn once it settles; until
@@ -21,6 +29,10 @@ import { z } from "zod";
 // - Removed once the settled turn is on the record. A record that could not be written keeps the log under its run's
 //   name (`unrecorded-<run>.jsonl`), recorded by whatever next writes this conversation's record, ahead of its own rows.
 // - A write that fails costs the log, never the turn: it is said once and the run goes on unlogged.
+// - The log of a turn whose agent is held outside the daemon (agent/run/held) also says how far into the agent's own
+//   output its rows go: a mark closing each batch, written only where the rows are exactly what came out up to there. A
+//   daemon that takes the agent over reads the rows as they stood at the last mark and handles the output after it. A mark
+//   is written as a patch that changes nothing, so a build that knows nothing of marks reads the same rows.
 
 const RUNNING = "running-";
 // The one file a build before 2026-12-24 wrote every run of a conversation to, still read at the boot that follows it.
@@ -37,17 +49,54 @@ const HeadSchema = z.object({ run: z.string(), startedAt: z.number(), rows: z.ar
 export type RunLogHead = z.infer<typeof HeadSchema>;
 const HeadLineSchema = z.object({ head: HeadSchema });
 
+// Where a held agent's turn stood when a batch was written: how much of the agent's output its rows hold, and what the
+// daemon knew of the turn that neither the rows nor that output say.
+export const RunMarkSchema = z.object({
+    // The byte of the agent's output everything before which is in the rows.
+    at: z.number().int().nonnegative(),
+    // How many rows that is, so a log that does not add up is not gone on from.
+    rows: z.number().int().nonnegative(),
+    standing: z.object({
+        bubble: z.number().int().nonnegative().optional(),
+        writing: z.boolean(),
+        steerRows: z.array(z.number().int()),
+        steeredRows: z.array(z.number().int()),
+        unplaced: z.array(z.tuple([z.string(), TranscriptSubagentSchema])),
+    }),
+    // The permission mode the turn was in, which an approval moves without the agent saying so.
+    mode: z.string().optional(),
+    // What first brought outside content into the turn (guard/turn-taint.ts).
+    tainted: z.string().optional(),
+    // How many messages were said into the turn, and the last of them the agent had not been handed yet.
+    said: z.object({ count: z.number().int().nonnegative(), waiting: z.array(z.string()) }),
+});
+export type RunMark = z.infer<typeof RunMarkSchema>;
+const MarkLineSchema = z.object({ mark: RunMarkSchema });
+
 export interface RunLog {
     // What the run just drew, written within the flush interval.
     readonly append: (patches: readonly TranscriptPatch[]) => void;
     // Everything queued, written and synced now.
     readonly flush: () => Promise<void>;
+    // From now on batches close on the mark `now` answers, which is undefined while the rows are ahead of what it can name.
+    readonly marked: (now: () => RunMark | undefined) => void;
+    // The mark moved: it is written with the next batch, or at once where a batch is still waiting for one.
+    readonly moved: () => void;
+    // Everything drawn so far is on disk under a mark, or `withinMs` is over.
+    readonly settled: (withinMs: number) => Promise<void>;
     // The run is over: the log goes once its rows are on the record, or is kept for the next writer if they are not.
     readonly close: (recorded: boolean) => Promise<void>;
 }
 
 /** A run that keeps no log: one whose conversation has nowhere on disk to keep it. */
-export const NO_RUN_LOG: RunLog = { append: () => undefined, flush: async () => undefined, close: async () => undefined };
+export const NO_RUN_LOG: RunLog = {
+    append: () => undefined,
+    flush: async () => undefined,
+    marked: () => undefined,
+    moved: () => undefined,
+    settled: async () => undefined,
+    close: async () => undefined,
+};
 
 const TERMINAL: ReadonlySet<TranscriptTool["status"]> = new Set(["completed", "failed"]);
 
@@ -79,6 +128,8 @@ const compacted = (patches: readonly TranscriptPatch[]): TranscriptPatch[] => {
 
 const lineOf = (value: { readonly head: RunLogHead } | TranscriptPatch): string => `${JSON.stringify(value)}\n`;
 
+const markLine = (mark: RunMark): string => `${JSON.stringify({ op: "text", index: 0, text: "", mark })}\n`;
+
 /**
  * Opens a run's log in `dir` (its conversation's unit), beside that of an earlier run still being recorded.
  * `warn` hears the first write that failed, after which the run goes on unlogged, and a log that could not be cleared.
@@ -88,6 +139,9 @@ export const openRunLog = (
     head: RunLogHead,
     warn: (message: string, error: Error) => void,
     flushMs: number = RUN_LOG_FLUSH_MS,
+    // The mark `head`'s rows stand at, for a run a daemon goes on with: the log being replaced is the only other copy of
+    // them, so the new one takes its place whole or not at all.
+    from?: RunMark,
 ): RunLog => {
     const path = runLogPath(dir, head.run);
     let failed = false;
@@ -101,17 +155,26 @@ export const openRunLog = (
     let timer: ReturnType<typeof setTimeout> | undefined;
     // Whether the file was ever made: one that never was has nothing to take away or keep.
     let opened = false;
+    let now: (() => RunMark | undefined) | undefined;
+    // Rows on disk past the last mark, and a mark that moved with no row to carry it.
+    let owed = false;
+    let ahead = false;
+    const waiting: (() => void)[] = [];
     // Each write opens the file, appends, syncs and closes it again: a run parked on a card for days holds no handle.
     const put = async (text: string): Promise<void> => {
         if (!opened) {
             await mkdir(dir, { recursive: true });
         }
-        const file = await open(path, opened ? "a" : "w");
+        const whole = !opened && from !== undefined ? `${path}.next` : path;
+        const file = await open(whole, opened ? "a" : "w");
         try {
             await file.writeFile(text);
             await file.datasync();
         } finally {
             await file.close();
+        }
+        if (whole !== path) {
+            await rename(whole, path);
         }
         opened = true;
     };
@@ -131,7 +194,7 @@ export const openRunLog = (
         chain = chain.then(run);
         return chain;
     };
-    void step(lineOf({ head }));
+    void step(`${lineOf({ head })}${from === undefined ? "" : markLine(from)}`);
     const write = async (): Promise<void> => {
         if (timer !== undefined) {
             clearTimeout(timer);
@@ -139,7 +202,23 @@ export const openRunLog = (
         }
         const batch = compacted(queued);
         queued = [];
-        await (batch.length === 0 ? chain : step(batch.map(lineOf).join("")));
+        const mark = now?.();
+        if (now !== undefined) {
+            owed = mark === undefined && (owed || batch.length > 0);
+        }
+        const closing = mark !== undefined && (batch.length > 0 || ahead) ? markLine(mark) : "";
+        ahead &&= mark === undefined;
+        const told = mark === undefined ? [] : waiting.splice(0);
+        await (batch.length === 0 && closing === "" ? chain : step(`${batch.map(lineOf).join("")}${closing}`));
+        for (const resolve of told) {
+            resolve();
+        }
+    };
+    const soon = (): void => {
+        if (timer === undefined) {
+            timer = setTimeout(() => void write(), flushMs);
+            timer.unref();
+        }
     };
     return {
         append: (patches) => {
@@ -147,12 +226,34 @@ export const openRunLog = (
                 return;
             }
             queued.push(...patches);
-            if (timer === undefined) {
-                timer = setTimeout(() => void write(), flushMs);
-                timer.unref();
-            }
+            soon();
         },
         flush: write,
+        marked: (source) => {
+            now = source;
+            // The rows drawn before anybody marked them are on disk with none to close them.
+            owed = true;
+            ahead = true;
+        },
+        moved: () => {
+            if (failed) {
+                return;
+            }
+            ahead = true;
+            if (owed) {
+                void write();
+            } else {
+                soon();
+            }
+        },
+        settled: async (withinMs) => {
+            await write();
+            if (owed && !failed) {
+                await within(new Promise<void>((resolve) => waiting.push(resolve)), withinMs, undefined);
+            }
+            // The mark may have come while that write was under way, with a write of its own.
+            await chain;
+        },
         close: async (recorded) => {
             await write();
             // A log cut short by a failed write holds part of the run: taken away with the rest, never kept as its record.
@@ -169,6 +270,11 @@ export const openRunLog = (
 // One log read back: its head, then every patch until the first line that does not read, which is where a crash cut it
 // mid-write. Undefined when there is no log, or its head does not read.
 const readLog = async (path: string): Promise<RunLogHead | undefined> => {
+    return (await readLogWithMark(path))?.head;
+};
+
+// The same, with the rows as they stood at the log's last mark beside it, where it has one that adds up.
+const readLogWithMark = async (path: string): Promise<{ readonly head: RunLogHead; readonly marked?: { readonly rows: TranscriptRow[]; readonly mark: RunMark } } | undefined> => {
     const text = await readFile(path, "utf8").catch(undefinedIfMissing);
     if (text === undefined) {
         return undefined;
@@ -180,14 +286,20 @@ const readLog = async (path: string): Promise<RunLogHead | undefined> => {
         return undefined;
     }
     let rows: readonly TranscriptRow[] = head.data.head.rows;
+    let marked: { readonly rows: TranscriptRow[]; readonly mark: RunMark } | undefined;
     for (const line of lines) {
-        const patch = TranscriptPatchSchema.safeParse(parseJsonOr(line, undefined));
+        const value = parseJsonOr(line, undefined);
+        const patch = TranscriptPatchSchema.safeParse(value);
         if (!patch.success) {
             break;
         }
         rows = applyTranscriptPatch(rows, patch.data);
+        const read = MarkLineSchema.safeParse(value);
+        if (read.success) {
+            marked = read.data.mark.rows === rows.length ? { rows: [...rows], mark: read.data.mark } : undefined;
+        }
     }
-    return { ...head.data.head, rows: [...rows] };
+    return { head: { ...head.data.head, rows: [...rows] }, ...(marked === undefined ? {} : { marked }) };
 };
 
 /** The rows run `run` of this conversation had drawn, by its log: what a boot records of a cut turn. */
@@ -197,6 +309,12 @@ export const readRunLog = async (dir: string, run: string | undefined): Promise<
     }
     const read = (await readLog(runLogPath(dir, run))) ?? (await readLog(join(dir, SHARED_LOG)));
     return read?.run === run ? read : undefined;
+};
+
+/** The rows run `run` had drawn as its log's last mark has them, and that mark: what a daemon taking its agent over goes on from. */
+export const readMarkedRunLog = async (dir: string, run: string): Promise<{ readonly rows: TranscriptRow[]; readonly mark: RunMark } | undefined> => {
+    const read = await readLogWithMark(runLogPath(dir, run));
+    return read?.head.run === run ? read.marked : undefined;
 };
 
 /** Takes run `run`'s log away, once what it held is on the record. */

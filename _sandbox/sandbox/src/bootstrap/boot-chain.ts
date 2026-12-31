@@ -33,10 +33,6 @@ import { sweepStaleExports } from "../portability/exports.js";
 import { killStaleManagedSessions } from "../processes/managed-processes.js";
 import { killOrphanServiceProcesses } from "../processes/service-processes.js";
 import { restorableJobSessions } from "../agent/tools/jobs/background-jobs.js";
-import { sparedJails } from "../agent/tools/jobs/jailed/jailed-jobs.js";
-import { type SparedJail, sweepEarlierGenerations } from "../system/boot/generation-sweep.js";
-import type { ScannedProcess } from "../system/resources/process-scan.js";
-import { panePids } from "../terminal/terminal-session.js";
 import { prepareTmuxServer, TERMINAL_PATH_FILE } from "../terminal/tmux-server.js";
 import { tmuxServers } from "../terminal/servers/tmux-servers.js";
 import type { RunnerModeEnv } from "../runners/runner-mode.js";
@@ -46,6 +42,7 @@ import { reconcileBakedSkills } from "../settings/skills.js";
 import { BOOT_AREAS, type BootArea } from "@intentic/sandbox-contract/protocol/boot-areas";
 import type { LeftWork } from "../seams/restart/in-flight.js";
 import { type OrderedStep, runInOrder } from "./chain/boot-order.js";
+import { endEarlierRuns, heldAtBoot } from "./restart/held-agents.js";
 import type { BootPhase } from "./boot-phase.js";
 import { wireDependencyCoordinator } from "./deps-coordination.js";
 import { readInFlight } from "./restart/in-flight-kinds.js";
@@ -142,6 +139,8 @@ const sweepStaleSessions = async ({ logger, role, services }: BootRun): Promise<
     }
     // Taken back as jobs once the conversations load (agent/tools/jobs/jobs-in-flight.ts), which spares them from
     // then on.
+    // Agents held outside the daemon, taken over once the conversations load (agent/run/held/held-attach.ts): their terminals too.
+    const held = await heldAtBoot(services);
     const kept = await restorableJobSessions();
     if (kept.length > 0) {
         logger.info({ sessions: kept }, "boot: terminals with unfinished background job records are adopted, not swept");
@@ -150,6 +149,7 @@ const sweepStaleSessions = async ({ logger, role, services }: BootRun): Promise<
         ...(dockerAlive ? [panelSession(DOCKER_PANEL_KEY)] : []),
         ...modelsAlive,
         ...kept,
+        ...held.terminals,
     ]).catch((error: unknown) =>
         logger.warn({ err: error }, "boot: stale terminal sessions could not all be ended; the generation sweep below is the backstop"),
     );
@@ -158,14 +158,7 @@ const sweepStaleSessions = async ({ logger, role, services }: BootRun): Promise<
         logger.warn({ err: error }, "boot: orphaned extension gateways could not all be ended; a restore may meet a duplicate connection"),
     );
     // After the sessions above, so what tmux still holds is exactly what this boot adopted.
-    // A jail's jobs are on a tmux server of its own, so the jails that still hold one are named to it: none by a daemon that
-    // will not take them back (jobs-in-flight.ts jailedJobsInFlight).
-    const jails = (scanned: readonly ScannedProcess[]): Promise<readonly SparedJail[]> =>
-        sparedJails(services.config.historyRoot, scanned).catch((error: unknown) => {
-            logger.warn({ err: error }, "boot: the background jobs left in jails could not be read, so every jail of an earlier run is ended");
-            return [];
-        });
-    await sweepEarlierGenerations({ logger, panePids: async () => new Set((await panePids()).keys()), ...(role.roots ? { jails } : {}) });
+    await endEarlierRuns({ logger, role, services }, held);
 };
 
 const seedDefinition = async ({ config, logger, services, runnerEnv }: BootRun): Promise<void> => {

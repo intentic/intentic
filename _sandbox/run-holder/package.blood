@@ -1,0 +1,16 @@
+/// Keeps a running agent while the daemon that started it is away. See README.md.
+Package {
+    name: "run_holder"
+    src: "src"
+    caps: [.Env, .Stdio, .Process, .Fs, .Clock]
+    entry: "run_holder.main"
+    test_caps: [.Env, .Stdio, .Process, .Fs, .Clock, .Net],
+    ffi: Ffi {
+        symbols: ["itn_hold_*"]
+        common: Link {
+            c_sources: ["shim/posix.c"]
+            include_dirs: ["shim"]
+            c_flags: ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O2"]
+        }
+    }
+}

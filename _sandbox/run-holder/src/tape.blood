@@ -1,0 +1,51 @@
+/// A stream that goes through a file: written at its end, read from anywhere in it.
+namespace run_holder.tape
+
+/// Positions are the stream's own and never start again, also when the file does.
+pub struct Tape {
+    priv fd: i32
+    /// Where in the stream the file starts.
+    pub start: u64 = 0
+    pub end: u64 = 0
+}
+
+/// The file at `path`, made anew.
+pub fn Tape.open(path: str) -> Tape needs { run_holder.native.Native } fails { std.os.Errno } {
+    let fd: i32 = run_holder.native.Native.file(path)
+    if fd < 0 { fail std.os.Errno { code: 0 - fd } }
+    Tape { fd }
+}
+
+pub fn Tape.held(t: Tape) -> u64 { t.end - t.start }
+
+/// Whether it is all there now. What went in half before the disk was full is taken back.
+pub fn Tape.append(mut t: Tape, bytes: [u8]) -> bool needs { run_holder.native.Native } {
+    let at: i64 = t.held().to_i64()
+    if run_holder.native.Native.pwrite(t.fd, bytes, at) < 0 {
+        let _ = run_holder.native.Native.truncate(t.fd, at)
+        return false
+    }
+    t.end += bytes.len()
+    true
+}
+
+/// How many bytes from `at` on went into `into`.
+pub fn Tape.read(t: Tape, at: u64, mut into: [u8]) -> u64 needs { run_holder.native.Native } {
+    if at < t.start || at >= t.end { return 0 }
+    let most: u64 = std.num.min(into.len(), t.end - at)
+    let got: i64 = run_holder.native.Native.pread(t.fd, mut into[..most], (at - t.start).to_i64())
+    if got < 0 { 0 } else { got.to_u64() }
+}
+
+/// Forgets what came after `end`.
+pub fn Tape.take_back(mut t: Tape, end: u64) needs { run_holder.native.Native } {
+    if end < t.start || end >= t.end { return }
+    let _ = run_holder.native.Native.truncate(t.fd, (end - t.start).to_i64())
+    t.end = end
+}
+
+/// Forgets everything so far and gives its room back.
+pub fn Tape.restart(mut t: Tape) needs { run_holder.native.Native } {
+    let _ = run_holder.native.Native.truncate(t.fd, 0)
+    t.start = t.end
+}

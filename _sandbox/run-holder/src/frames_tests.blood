@@ -1,0 +1,52 @@
+namespace run_holder.frames
+
+/// Everything `said` asks for when it comes `size` bytes at a time, with the input as text.
+priv fn asked(said: [u8], size: u64) -> Vec<str> {
+    let reader: Reader = Reader.new()
+    let asks: Vec<str> = []
+    let input: std.bytes.Bytes = std.bytes.Bytes.new()
+    let from: u64 = 0
+    while from < said.len() {
+        let piece: [u8] = said[from..std.num.min(said.len(), from + size)]
+        let at: u64 = 0
+        while true {
+            let took: Took = reader.take(piece, at)
+            at = took.next
+            match took.part {
+                .More => { break },
+                .Input { from, to } => input.push_bytes(piece[from..to]),
+                .Attach { from } => asks.push("attach $from"),
+                .Close => asks.push("close"),
+                .Signal { number } => asks.push("signal $number"),
+                .Bad => { asks.push("bad"); return asks },
+            }
+        }
+        from += size
+    }
+    asks.push("input ${std.text.from_utf8_lossy(input.view_of())}")
+    asks
+}
+
+test "a client is understood however its bytes are cut" {
+    let said: std.bytes.Bytes = std.bytes.Bytes.new()
+    head(mut said, ATTACH, 8)
+    said.push_u64_be(300)
+    head(mut said, INPUT, 6)
+    said.push_str("one\ntw")
+    head(mut said, INPUT, 0)
+    head(mut said, INPUT, 2)
+    said.push_str("o\n")
+    head(mut said, SIGNAL, 1)
+    said.push_byte(2)
+    head(mut said, CLOSE, 0)
+    for size in 1..said.len() + 1 {
+        assert asked(said.view_of(), size) == ["attach 300", "signal 2", "close", "input one\ntwo\n"]
+    }
+}
+
+test "what no client says ends it" {
+    let wrong_length: std.bytes.Bytes = std.bytes.Bytes.new()
+    head(mut wrong_length, ATTACH, 7)
+    assert asked(wrong_length.view_of(), 5) == ["bad"]
+    assert asked(std.bytes.of_str("GET / HTTP/1.1\r\n"), 16) == ["bad"]
+}

@@ -1275,3 +1275,80 @@ test.each(["settled", "stopped"] as const)("%s interrupts open top-level and nes
         { id: "done", status: "completed" },
     ]);
 });
+
+// A daemon that takes over a turn another one was drawing has its rows and its standing, and draws on as that one would have.
+describe("a fold gone on with by another", () => {
+    const TURN: AgentEvent[] = [
+        { kind: "thinking", text: "Where is it?" },
+        { kind: "delta", text: "Looking" },
+        { kind: "delta", text: " around." },
+        { kind: "text_end" },
+        { kind: "tool_call", id: "t1", name: "Agent", category: "execute", status: "in_progress", target: "explore" },
+        { kind: "tool_call", id: "t2", name: "Bash", category: "execute", status: "in_progress", target: "ls", parentToolUseId: "t1" },
+        { kind: "steer", text: "the parser, not the lexer", sentAt: 2, messageId: "m-2" },
+        { kind: "tool_call_update", id: "t2", status: "completed", content: [{ type: "text", text: "src" }] },
+        { kind: "delta", text: "Found" },
+        { kind: "tool_call_update", id: "t1", status: "completed", content: [{ type: "text", text: "one file" }] },
+        { kind: "delta", text: " it." },
+        { kind: "text_end" },
+        { kind: "tool_call", id: "t3", name: "Edit", category: "edit", status: "in_progress", target: "parser.ts" },
+        { kind: "steer", text: "and the README", sentAt: 3, messageId: "m-3" },
+        { kind: "tool_call_update", id: "t3", status: "completed" },
+        { kind: "delta", text: "Done." },
+        { kind: "text_end" },
+    ];
+    const whole = new TranscriptFold(openingOf("port the parser"));
+    for (const event of TURN) {
+        whole.apply(event);
+    }
+
+    test.each(TURN.map((_event, at) => [at]))("cut after %i of its frames, it draws the same rows", (at) => {
+        const before = new TranscriptFold(openingOf("port the parser"));
+        for (const event of TURN.slice(0, at)) {
+            before.apply(event);
+        }
+        // Both cross a file.
+        const { rows, standing } = JSON.parse(JSON.stringify({ rows: before.rows, standing: before.standing })) as { rows: TranscriptRow[]; standing: typeof before.standing };
+        const after = new TranscriptFold(rows, undefined, standing);
+        for (const event of TURN.slice(at)) {
+            after.apply(event);
+        }
+        expect(after.rows).toEqual(whole.rows);
+        expect(after.standing).toEqual(whole.standing);
+    });
+
+    test("a card still running gets back what it showed, which its log leaves out, and a finished one keeps its own", () => {
+        const opening: TranscriptRow[] = [
+            ...openingOf("go"),
+            { role: "assistant", text: "", tools: [{ id: "run", name: "Bash", category: "execute", status: "in_progress" }, { id: "over", name: "Read", category: "read", status: "completed" }] },
+        ];
+        const fold = new TranscriptFold(opening, undefined, { bubble: 1, writing: false, steerRows: [], steeredRows: [], unplaced: [] });
+        fold.recall({ kind: "tool_call_update", id: "run", status: "in_progress", content: [{ type: "text", text: "half" }] });
+        fold.recall({ kind: "tool_call_update", id: "over", status: "completed", content: [{ type: "text", text: "all" }] });
+        expect(fold.rows[1]?.tools).toMatchObject([{ content: [{ type: "text", text: "half" }] }, { status: "completed" }]);
+        expect(fold.rows[1]?.tools?.[1]).not.toHaveProperty("content");
+    });
+});
+
+// A model asked again for an answer that broke off says it from its start.
+describe("words taken back", () => {
+    test("the same answer said again stands once, in the bubble it began in", () => {
+        const answer: AgentEvent[] = [{ kind: "thinking", text: "Hm." }, { kind: "delta", text: "All of it." }, { kind: "text_end" }];
+        const broken: AgentEvent[] = [{ kind: "thinking", text: "Hm." }, { kind: "delta", text: "All o" }, { kind: "unsaid", text: 5, thinking: 3 }];
+        expect(foldOf("go", [...broken, ...answer])).toEqual(foldOf("go", answer));
+    });
+
+    test("what was said before the answer that broke off stays, across the bubble a steer closed", () => {
+        const rows = foldOf("go", [
+            { kind: "delta", text: "First." },
+            { kind: "text_end" },
+            { kind: "delta", text: "Sec" },
+            { kind: "steer", text: "wait", sentAt: 2, messageId: "m-2" },
+            { kind: "delta", text: "ond" },
+            { kind: "unsaid", text: 6, thinking: 0 },
+            { kind: "delta", text: "Second." },
+            { kind: "text_end" },
+        ]);
+        expect(rows.map(({ role, text }) => `${role}: ${text}`)).toEqual(["user: go", "assistant: First.", "assistant: Second.", "user: wait"]);
+    });
+});

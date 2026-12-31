@@ -23,7 +23,7 @@ import { startDomainAnchor } from "../../conversations/worktrees/domain-anchor.j
 import { authRootOf } from "../../state-paths.js";
 import { linkSkillsIntoHome } from "../../store/skills/home-skill-links.js";
 import { type PersistedAgent, worktreeOf } from "../../conversations/registry/agents-store.js";
-import { holdToken, servedFor } from "../providers/claude/claude-relay.js";
+import { holdDigest, holdToken, servedFor } from "../providers/claude/claude-relay.js";
 import { ensureComposedWorktree } from "../context/conversation-context.js";
 import { delegationLimits } from "../subagents/starting/limits.js";
 import type { LandingHooks } from "../../conversations/land/turn-landing.js";
@@ -43,7 +43,10 @@ import { applyTrim, trimFrame, type TurnTrimState } from "../prompt/window/conte
 import { promptDisclosure } from "../prompt/prompt-disclosure.js";
 import { briefingOf, type TurnBriefing } from "../prompt/turn-briefing.js";
 import type { ConversationTurn, RoutedTurn } from "../../seams/turn-starter.js";
-import { liveRunOf } from "../../conversations/actor/conversation-holdings.js";
+import { type LiveRun, liveRunOf } from "../../conversations/actor/conversation-holdings.js";
+import type { RefSnapshot } from "../../conversations/worktrees/stray-work.js";
+import { type HeldRun, heldRunOf, type Takeover, TakeoverFailed } from "./held/held-run.js";
+import { believeTokens, heldFor, placementTaken, reclaimingCards } from "./held/held-turn.js";
 import { type AskServices, askDepsOf, toolGrantsOf } from "../../conversations/asks/ask-calls.js";
 import { opt } from "../../opt.js";
 import { type PreflightClock, preflightClock } from "./turn/preflight-clock.js";
@@ -153,6 +156,9 @@ export async function* streamAgent(services: Services, sent: ConversationTurn, s
         const turnSignal = anySignal(controller.signal, signal);
         // Steering exists only where the runtime declares it; others register abort alone.
         steering = capabilitiesOf(input.agent, input.harness).steering ? new SteeringQueue() : undefined;
+        if (steering !== undefined) {
+            heldRunOf(services.conversations, liveRunOf(services.conversations, input.conversationId))?.hearSteers(steering);
+        }
         const control: ActiveTurn = { abort: () => controller.abort(), ...(steering !== undefined ? { steering } : {}) };
         yield* runConversationTurn(services, input, admission, turnSignal, control);
     } finally {
@@ -227,7 +233,7 @@ const placementOf = (
     }
     return worktreePlacement(
         services,
-        { input, conversationId: id, snapshot, signal, reach },
+        { input, conversationId: id, snapshot, signal, reach, ...opt("takeover", refsTaken(services, id)) },
         {
             compose: (base, targets) => ensureComposedWorktree(services, input, id, base, entersNamespace(input), { fromParent: true, targets }),
             // A runner's main lines are its parent's: what differs in its copy is its own daemon's, and committed there the
@@ -237,6 +243,12 @@ const placementOf = (
             ...landing,
         },
     );
+};
+
+// What tells the commits of a turn whose agent an earlier daemon started from what stood before it.
+const refsTaken = (services: Services, conversationId: string): { readonly refs: RefSnapshot } | undefined => {
+    const takeover = heldRunOf(services.conversations, liveRunOf(services.conversations, conversationId))?.takeover;
+    return takeover === undefined ? undefined : { refs: new Map(Object.entries(takeover.record.refs ?? {})) };
 };
 
 // The placement of a turn that may be held before its workspace is set up, which takes a minute on a busy machine: for
@@ -282,6 +294,7 @@ async function* runConversationTurn(
 ): AsyncGenerator<AgentEvent> {
     const { steering } = control;
     const { conversationId } = input;
+    const takeover = heldRunOf(services.conversations, liveRunOf(services.conversations, conversationId))?.takeover;
     // Placement belongs to the conversation, and a fresh one naming an unpaired runner is refused before it exists.
     const existing = services.agents.entry(conversationId);
     const asked = askedRunner(input);
@@ -340,12 +353,15 @@ async function* runConversationTurn(
         // The stop was said to a conversation with no turn to mark, so its card and queue are told of it now.
         services.conversations.send(conversationId, { kind: "stop", ending: earlyStopOf(run) });
     }
+    if (takeover !== undefined && personSteered(run)) {
+        services.conversations.send(conversationId, { kind: "person-steered" });
+    }
     // Acquire before dispatch and worktree composition, not after the helper's asynchronous gates: the title owns
     // its view independently until its whole detached call settles, even if this turn closes admission first.
     // A plain workspace placement refuses unprivileged execution until a helper-domain placement exists.
     // A spawned child is named by its parent's words already (its spawn's description): no side call names it (2026-12-01),
     // nor a turn stopped before it began. Asked once the turn's own request has left: its words go nowhere before that.
-    (stoppedEarly || spawnDepthOf(services.conversations, conversationId) > 0 ? Promise.resolve() : withAdmittedAgentExecution(services.agentExecution, admission, { localCwd: services.workspace.root },
+    (stoppedEarly || takeover !== undefined || spawnDepthOf(services.conversations, conversationId) > 0 ? Promise.resolve() : withAdmittedAgentExecution(services.agentExecution, admission, { localCwd: services.workspace.root },
         (execution) => onceSent(run, () => nameAgentTitle(services, execution, conversationId, input.prompt)),
     )).catch((error: unknown) => services.logger.warn({ err: error }, "agents: title naming failed"));
     // Read once above the placement, so every placement checkpoints under the same index.
@@ -354,10 +370,15 @@ async function* runConversationTurn(
     const placed = placedTurn(
         services.conversations,
         conversationId,
-        cardsFramed(heldFirst(services, input, admission, signal, runner, placement), services.cards),
+        cardsFramed(takeover === undefined ? heldFirst(services, input, admission, signal, runner, placement) : placement, services.cards),
         turnCloser(services, conversationId, steering, signal),
         input.unattended === true,
     );
+    // Its opening was said when it opened, by the daemon before this one.
+    if (takeover !== undefined) {
+        yield* placed;
+        return;
+    }
     // Said on the first turn alone: the window that sent it names the runner it had picked on every later one too.
     const openedHere = runner === undefined && (existing?.totals.turns ?? 0) === 0 ? openedHereNotice(services, input) : undefined;
     if (openedHere !== undefined) {
@@ -366,6 +387,9 @@ async function* runConversationTurn(
     // Told first what it switched to since the turn before, `existing` being the record before begin rewrote it.
     yield* withSwitchTold(services, conversationId, existing, input, placed);
 }
+
+// Whether a person spoke into a turn as it ran, by the rows an earlier daemon drew of it.
+const personSteered = (run: Pick<LiveRun, "rows"> | undefined): boolean => run?.rows.some((row, at) => at > 0 && row.role === "user" && row.speaker?.kind !== "sandbox") === true;
 
 const HANDOFF_STATUS = "handoff";
 
@@ -793,6 +817,62 @@ async function* prepareTurn(
     return { asked, plan, request: wire.request, isolation, effectiveCwd, frames, carriedOff, keptHandoff: keptHandoffOf(replaced) };
 }
 
+// A turn whose agent an earlier daemon started (run/held), planned again so its tools, gates and cards answer as they did.
+// Nothing of its opening is done again: what the agent was told, and what stood before it, is as it was.
+const prepareTakenOver = async (
+    services: Services,
+    input: RoutedTurn,
+    executionScope: ReturnType<typeof agentExecutionScope>,
+    signal: AbortSignal | undefined,
+    worktree: WorktreeRun | undefined,
+    steering: SteeringQueue | undefined,
+    held: HeldRun,
+    takeover: Takeover,
+): Promise<PreparedTurn> => {
+    const { record } = takeover;
+    const cliEnv = await turnCliEnv(services, input.conversationId);
+    const localCwd = worktree?.cwd ?? services.workspace.root;
+    const isolation = await placementTaken(services, localCwd, worktree !== undefined, takeover);
+    const execution = executionScope.acquire({ localCwd, ...opt("isolation", isolation) });
+    const effectiveCwd = execution.cwd;
+    const settings = await services.sandboxSettings.get();
+    const asked = await withProfileLoop(services, input);
+    const base = baseRequestOf(services, asked, { execution, history: [], cwd: effectiveCwd, isolation, signal, cliEnv, resumed: record.resumed });
+    const depth = delegationLimits(services.conversations).depth;
+    const shellEdits = turnShellEdits(localCwd, effectiveCwd, services, input);
+    // On the account its agent runs on, which nothing it was refused since can change under it.
+    const plan = await planTurn(services, { ...asked, accountPicked: true, ...opt("account", record.account) }, {
+        base: { ...base, hooks: { ...base.hooks, cards: reclaimingCards(base.hooks.cards, takeover.parked) } },
+        takenOver: true,
+        attachmentPaths: [],
+        localCwd,
+        effectiveCwd,
+        cliEnv,
+        steering,
+        settings,
+        ...opt("resync", worktree?.resync),
+        ...opt("catchUp", worktree?.catchUp),
+        ...opt("children", childrenOf(services, input, depth)),
+        ...opt("workflows", workflowsOf(services, input, localCwd, depth)),
+    });
+    if (!plan.ok || plan.account !== record.account) {
+        held.giveUp();
+        throw new TakeoverFailed(plan.ok ? "its account is not the one this turn would run on" : plan.message);
+    }
+    dropIfStopped(plan, signal);
+    believeTokens(services, plan.request, input.conversationId, takeover);
+    return {
+        asked,
+        plan,
+        request: plan.request,
+        isolation,
+        effectiveCwd,
+        frames: createTurnFrames(effectiveCwd, record.resumed, Date.now(), async (since) => (held.replaying ? [] : shellEdits(since))),
+        carriedOff: false,
+        keptHandoff: undefined,
+    };
+};
+
 // What a running turn knows about itself, which each failure of it is decided on (frames/failed-turn.ts).
 interface TurnState extends FailedTurn {
     readonly request: AgentRequest;
@@ -823,7 +903,11 @@ async function* runTurn(
 ): AsyncGenerator<AgentEvent> {
     const executionScope = agentExecutionScope(services.agentExecution, admission);
     try {
-        const prepared = yield* inGitCallerPart("turn.preflight", prepareTurn(services, input, executionScope, signal, worktree, steering, turn, coldTrimBasis));
+        const held = heldRunOf(services.conversations, liveRunOf(services.conversations, input.conversationId));
+        const prepared =
+            held?.takeover === undefined
+                ? yield* inGitCallerPart("turn.preflight", prepareTurn(services, input, executionScope, signal, worktree, steering, turn, coldTrimBasis))
+                : await prepareTakenOver(services, input, executionScope, signal, worktree, steering, held, held.takeover);
         if (prepared === undefined) {
             return;
         }
@@ -896,11 +980,18 @@ async function* runPreparedTurn(
     const provider = input.agent;
     const account = plan.account;
     const attribution = { ...opt("account", account), ...opt("actor", input.actor) };
-    // This turn's identity in the activity log, minted here so its events join as one row.
-    const turnId = randomUUID();
     const run = liveRunOf(services.conversations, input.conversationId);
+    const holding = heldRunOf(services.conversations, run);
+    const takeover = holding?.takeover;
+    const replaying = (): boolean => holding?.replaying === true;
+    // This turn's identity in the activity log, minted here so its events join as one row.
+    const turnId = takeover?.record.turnId ?? randomUUID();
     // Tees every frame past the activity sniffer: an extension's outward command (`whatsapp send`) is only visible here.
-    const sniffer = createOutboundSniffer(services, turnId, await sniffedCommands(services));
+    const sniffer = createOutboundSniffer(
+        takeover === undefined ? services : { logger: services.logger, activity: { ...services.activity, append: async (row) => (replaying() ? undefined : services.activity.append(row)) } },
+        turnId,
+        await sniffedCommands(services),
+    );
     // A checkout of its own is given a Cargo workspace's build once the turn touches that workspace.
     const warmCrates = worktree === undefined ? undefined : warmTouchedCrates(services, worktree.id);
     const record = turnActivity(services, { input, provider, turnId, attribution, sessionId: () => frames.readings().sessionId });
@@ -926,22 +1017,28 @@ async function* runPreparedTurn(
     const silent = (): string | undefined => silentEnding(frames, aborted());
     await setOut(run, request, () => frames.readings().sessionId);
     dropIfStopped(plan, signal);
-    record({ type: "turn.started", content: input.prompt.slice(0, 2_000) });
-    const startedAt = Date.now();
+    if (takeover === undefined) {
+        record({ type: "turn.started", content: input.prompt.slice(0, 2_000) });
+    }
+    const startedAt = takeover === undefined ? Date.now() : (run?.startedAt ?? Date.now());
     announceRuntime(services, state, run, startedAt);
+    const held = await heldFor(services, { held: holding, input, turnId, account, request, isolation, refs: worktree?.refs, door: plan.door === true });
+    const spec: TurnSpec = held === undefined ? request.spec : { ...request.spec, held };
     const release = holdTurn(request.credential);
+    const releaseEarlier = takeover?.record.tokens.oauth === undefined ? undefined : holdDigest(takeover.record.tokens.oauth);
     // The prefix this turn's requests were built from, as the CLI announced it; what a cache refresh must match.
     let fingerprint: PromptFingerprint | undefined;
     try {
         // A stopped runtime that never winds down is walked away from, so the stop frees the conversation.
-        const stoppable = endedAfterStop(runtimeFrames(services, input, plan.run(request.spec), request.spec.timeouts), signal, () =>
+        const stoppable = endedAfterStop(runtimeFrames(services, input, plan.run(spec), request.spec.timeouts), signal, () =>
             services.logger.warn(
                 { conversationId: input.conversationId, provider, harness: input.harness, turnId },
                 "turn stopped: the runtime did not wind down within its grace, so the turn ended without it",
             ),
         );
-        const runtime = withShownPicturesKept(services, input.conversationId, withOwedSpend(stoppable));
-        for await (const raw of withSilentEnding(withDocuments(services, { worktree, effectiveCwd }, runtime), silent)) {
+        const runtime = withShownPicturesKept(services, input.conversationId, withOwedSpend(stoppable), replaying);
+        const documents = withDocuments(services, { worktree, effectiveCwd }, runtime, takeover === undefined ? undefined : { drawn: replaying, cutAt: takeover.cutAt });
+        for await (const raw of withSilentEnding(documents, silent)) {
             pulseFrame(services.logger, input.conversationId, raw);
             // An abort is not a failure, said once here: every adapter reports it like a real death.
             if (raw.kind === "error" && aborted()) {
@@ -951,15 +1048,20 @@ async function* runPreparedTurn(
             const event = keptWarmOf(services, input.conversationId, raw.kind === "error" ? codedFailure(raw) : raw);
             fingerprint = event.kind === "init" ? (event.prompt ?? fingerprint) : fingerprint;
             sniffer.observe(event);
-            warmCrates?.(event);
-            settleAnswered(services, provider, account, request.spec.model, frames.note(event));
-            recordFrame(services, event, { provider, account, record });
+            const answeredAt = frames.note(event);
+            // What the daemon before did with a frame it drew is done.
+            if (!replaying()) {
+                warmCrates?.(event);
+                settleAnswered(services, provider, account, request.spec.model, answeredAt);
+                recordFrame(services, event, { provider, account, record });
+            }
             yield event.kind === "error"
                 ? await classified(services, event, state)
                 : decorateFrame(event, { attribution, provider, oauth: request.credential.kind === "claude-oauth", spawned: (request.spec.spawnDepth ?? 0) > 0 });
         }
     } finally {
         release();
+        releaseEarlier?.();
         endPulse(input.conversationId, turnId);
         const spawned = isSpawnedChild(services.conversations, input.conversationId);
         noteKeepable(services, input.conversationId, keepableOf(services, { input, request, account, sessionId: frames.readings().sessionId, fingerprint, spawned }));
@@ -972,7 +1074,10 @@ async function* runPreparedTurn(
             ...plannedOf(plan),
             startedAt,
         });
-        withGitCallerPart("turn.settle", () => performSettlement(services, settlement, { record, flush: sniffer.flush, reach: reach.framed }));
+        if (holding?.writtenElsewhere !== true) {
+            await holding?.settling();
+            withGitCallerPart("turn.settle", () => performSettlement(services, settlement, { record, flush: sniffer.flush, reach: reach.framed }));
+        }
     }
 }
 

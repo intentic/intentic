@@ -12,6 +12,7 @@ import { owedRepliesInFlight } from "../../extensions/listener/listener-outbox.j
 import { type InFlight, type InFlightFailed, type LeftWork, readLeftWork } from "../../seams/restart/in-flight.js";
 import { workflowsInFlight } from "../../workflows/workflow-runner.js";
 import type { BootPhase } from "../boot-phase.js";
+import { heldAgentsInFlight } from "./held-agents.js";
 
 // EVERY KIND OF WORK A RESTART CAN CUT (seams/restart/in-flight.ts), in the order boot recovers it: a kind stands on what the
 // kinds before it put back. A new kind of in-flight work declares its records and its recovery beside its store and is
@@ -23,6 +24,8 @@ const IN_FLIGHT: readonly InFlight<Services>[] = [
     backgroundJobsInFlight,
     jailedJobsInFlight,
     interruptedTurnsInFlight,
+    // The held agents no turn above went on with, ended with what they left running.
+    heldAgentsInFlight,
     // Once the turns that came back are running, so a parent whose own turn did hears in it what became of its children.
     cutChildrenInFlight,
     scriptRunsInFlight,

@@ -1,7 +1,7 @@
 import { unstubbed } from "@intentic/testing";
 import { Hono } from "hono";
 import type { AppEnv } from "../../app-env.js";
-import { createTurnMounts, type InProcessServer, type MountTarget, type RpcMessage } from "./turn-mounts.js";
+import { createTurnMounts, digestOf, type InProcessServer, type MountTarget, type RpcMessage } from "./turn-mounts.js";
 import { createTurnMountRoute, daemonEndpoint, type MountEndpoints } from "./turn-mounts.routes.js";
 
 // Every daemon-hosted MCP server a turn mounts: one bearer per turn (a warm session's turns share their conversation's,
@@ -228,4 +228,18 @@ test("the door masks what a mounted tool answered, and passes a listing as it ca
         content: [{ type: "text", text: "token=<masked:api>" }],
     });
     expect((await send("code", token, { jsonrpc: "2.0", id: 2, method: "tools/list" })).body.result).toEqual(leak);
+});
+
+// Its agent outlived the daemon that gave it the bearer, of which this one only ever knew the digest.
+test("a bearer of an earlier daemon's reaches what the turn that goes on mounted, until that turn ends", () => {
+    const mounts = mountsAt();
+    const lease = mounts.lease("conv-a");
+    const { token } = lease.open(LAPTOP);
+    mounts.adopt(digestOf("before"), String(token));
+    expect(reached(mounts, "before", "laptop", "billing")).toEqual(["device", "unleased"]);
+    // Named for a turn that is none.
+    mounts.adopt(digestOf("stray"), "no-turn's");
+    expect(reached(mounts, "stray", "laptop")).toEqual(reached(mounts, "made-up", "laptop"));
+    lease.release();
+    expect(reached(mounts, "before", "laptop")).toEqual(reached(mounts, "made-up", "laptop"));
 });
