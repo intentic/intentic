@@ -143,6 +143,15 @@ test("a claim holds until its code, what it rests on, a pin or its evidence move
     during("lib/under.rs", UNDER.replace("other() -> u8 { 1 }", "other() -> u8 { 2 }"), UNDER, { top: "holds", mid: "holds", alone: "holds" });
     during("pins.env", "LIB_VERSION=2\n", "LIB_VERSION=1\n", { top: "recheck", mid: "recheck", alone: "recheck" });
     during("pkg/attested/report.md", "read twice\n", "read\n", { top: "recheck", mid: "recheck", alone: "recheck" });
+    // A twin in another language shares the name and nothing else.
+    write("pkg/twin.blood", "pub fn mid() -> u8 { 1 }\npub fn high() -> u8 { mid() }\n");
+    const both = { ...statement, subject: packageUnits(root, "pkg").map(subjectOf) };
+    write("pkg/twin.blood", "pub fn mid() -> u8 { 2 }\npub fn high() -> u8 { mid() }\n");
+    assert.deepEqual(
+        judge(root, "pkg", both).units.map(({ name, state }) => `${name} ${state}`),
+        ["a.rs#top holds", "a.rs#mid holds", "a.rs#alone holds", "twin.blood#mid changed", "twin.blood#high recheck"],
+    );
+    rmSync(join(root, "pkg/twin.blood"));
     // Code that only moved is the same code.
     write("pkg/b.rs", A);
     rmSync(join(root, "pkg/a.rs"));

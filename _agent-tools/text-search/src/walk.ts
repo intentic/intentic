@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { access, stat } from "node:fs/promises";
+import { access, lstat, stat } from "node:fs/promises";
 import { dirname, join, posix } from "node:path";
 import { createIgnoreScope, scannerPruneGlobs } from "@intentic/workspace-ignore";
 import { deniedGlobs, isStateDenied } from "./floor.js";
@@ -40,8 +40,9 @@ export interface WalkScope {
 const WALK_ARGS = ["--no-config", "--hidden", "--no-ignore-global", "--no-ignore-exclude", "--no-ignore-dot", "--no-require-git"];
 
 // Characters that can make ripgrep reject a glob or misread its boundaries (`[`, `]`, `\`, `:`), or invert/comment it
-// at position 0. Brace groups are allowed only when balanced and non-nested, which covers `*.{ts,vue}` safely.
-const UNSAFE_RG_GLOB = /[[\\\]:]/u;
+// at position 0, and `?`, which is one byte to ripgrep and so misses `é.ts` for `?.ts`. Brace groups are allowed only when
+// balanced and non-nested, which covers `*.{ts,vue}` safely.
+const UNSAFE_RG_GLOB = /[[\\\]:?]/u;
 const hasBalancedBraces = (glob: string): boolean => {
     let depth = 0;
     for (const char of glob) {
@@ -136,7 +137,11 @@ const globFilterArgs = (scope: WalkScope): string[] => {
 export const walkArgs = (scope: WalkScope): string[] => [
     ...WALK_ARGS,
     ...(scope.ignored === true ? ["--no-ignore"] : []),
-    ...[...scannerPruneGlobs(scope.ignored === true), ...(scope.admits === undefined ? deniedGlobs(scope.artifacts === true) : []), ...(scope.prune ?? [])].flatMap((glob) => ["-g", glob]),
+    ...[
+        ...scannerPruneGlobs(scope.ignored === true),
+        ...(scope.admits === undefined ? deniedGlobs(scope.artifacts === true) : []),
+        ...(scope.prune ?? []),
+    ].flatMap((glob) => ["-g", glob]),
     ...globFilterArgs(scope),
 ];
 
@@ -179,6 +184,10 @@ export const normalized = (path: string, platform: NodeJS.Platform = process.pla
 
 const GLOB_META = /[*?[{\\]/u;
 
+// Each subtree once: `a/b` goes when `a` is there too, so rg never searches a file twice.
+const outermost = (paths: readonly string[]): readonly string[] =>
+    [...new Set(paths)].filter((path, _, all) => !all.some((other) => path.startsWith(`${other}/`)));
+
 // Concrete leading directory/file prefixes shared by every include glob (e.g. `./src/app/**` → `src/app`), so rg walks
 // only those subtrees while `admitterOf` still applies the full globs. Undefined when any glob can match at any depth.
 const globPrefixesOf = (scope: WalkScope): readonly string[] | undefined => {
@@ -204,9 +213,7 @@ const globPrefixesOf = (scope: WalkScope): readonly string[] | undefined => {
         }
         found.push(literal.join("/"));
     }
-    const unique = [...new Set(found)].toSorted();
-    // Collapse `a/b` when `a` is already in the list so rg never searches the same subtree twice.
-    return unique.filter((prefix, index) => !unique.slice(0, index).some((parent) => prefix.startsWith(`${parent}/`)));
+    return outermost(found);
 };
 
 // Whether any intermediate directory strictly between `root` and `paths` holds a `.gitignore`.
@@ -263,19 +270,39 @@ const reached = async (root: string, path: string, isDir: boolean): Promise<bool
     return true;
 };
 
+// Whether a link stands anywhere on the way from the root to `path`. A walk follows none, but rg does follow one it is
+// handed, out of the root too.
+const isThroughLink = async (root: string, path: string): Promise<boolean> => {
+    const names = path.split("/");
+    for (const i of names.keys()) {
+        try {
+            if ((await lstat(join(root, ...names.slice(0, i + 1)))).isSymbolicLink()) {
+                return true;
+            }
+        } catch {
+            // a missing file is the answer, not a failure.
+            return false;
+        }
+    }
+    return false;
+};
+
 // Where rg is pointed: the subtrees themselves when that is exact, else the root with parents off. Narrowed paths that
 // do not exist are dropped, since rg exits 2 on one, which would read as a failed search; so are ignored ones, unless
-// ignored files were asked for, since rg would search them for being named.
+// ignored files were asked for, since rg would search them for being named, and links that only a glob names.
 export const targetsOf = async (options: WalkScope, prefixes: readonly string[] | undefined): Promise<{ args: string[]; paths: string[] }> => {
     const narrowed = prefixes ?? globPrefixesOf(options);
     if (narrowed === undefined) {
         return { args: options.ignored === true ? [] : ["--no-ignore-parent"], paths: ["./", ...(options.named ?? []).map((path) => `./${path}`)] };
     }
     const admitted = async (path: string): Promise<boolean> => {
+        if (prefixes === undefined && (await isThroughLink(options.root, path))) {
+            return false;
+        }
         const kind = await kindOf(join(options.root, path));
         return kind !== undefined && (options.ignored === true || (await reached(options.root, path, kind === "dir")));
     };
-    const found = await Promise.all(narrowed.map(async (path) => ((await admitted(path)) ? path : undefined)));
+    const found = await Promise.all(outermost(narrowed).map(async (path) => ((await admitted(path)) ? path : undefined)));
     const given = found.filter((path): path is string => path !== undefined);
     if (given.length === 0 || options.ignored === true) {
         return { args: [], paths: given };
@@ -286,8 +313,9 @@ export const targetsOf = async (options: WalkScope, prefixes: readonly string[] 
     // When a `.gitignore` sits above `root` (e.g. `/work/.gitignore` above `/work/intentic`), rg with `--no-ignore-parent`
     // and `--ignore-file .gitignore` still searches only `given` while honoring `root/.gitignore` (anchored at cwd) and any
     // `.gitignore` inside `given`. Fall back to walking `./` only when an intermediate directory between `root` and `given`
-    // has its own `.gitignore`.
-    if (await hasIntermediateGitignore(options.root, given)) {
+    // has its own `.gitignore`, or one of them is reached through a link.
+    const linked = await Promise.all(given.map((path) => isThroughLink(options.root, path)));
+    if (linked.includes(true) || (await hasIntermediateGitignore(options.root, given))) {
         return { args: ["--no-ignore-parent"], paths: ["./"] };
     }
     const rootIgnore = (await exists(join(options.root, ".gitignore"))) ? ["--ignore-file", ".gitignore"] : [];
@@ -331,7 +359,12 @@ export const runRg = (
 ): Promise<RgRun> =>
     new Promise<RgRun>((resolve, reject) => {
         // No console window flashing up for a search on Windows, where the desktop app's process has none of its own.
-        const child = spawn(rgPath, args, { cwd: root, signal, windowsHide: true, env: env === undefined ? process.env : { ...process.env, ...env } });
+        const child = spawn(rgPath, args, {
+            cwd: root,
+            signal,
+            windowsHide: true,
+            env: env === undefined ? process.env : { ...process.env, ...env },
+        });
         // Nothing is ever searched from stdin; closed at once, a `-` among the paths reads as empty.
         child.stdin.end();
         let stopped = false;

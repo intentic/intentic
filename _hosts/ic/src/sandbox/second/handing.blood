@@ -8,6 +8,9 @@ namespace ic.sandbox.second
 
 const INFO: str = "intentic-second-v1"
 const MOST_SEALED: u64 = 64 * 1024
+/// Where the waiting pair's file ends its X25519 secret, and its ML-KEM-1024 one. The public key is the rest.
+const X_END: u64 = awslc.X25519_BYTES
+const KEM_END: u64 = X_END + awslc.MLKEM1024_SECRET_BYTES
 
 priv fn context(slug: str) -> Vec<u8> { std.bytes.of_str("$INFO $slug") }
 
@@ -37,22 +40,18 @@ struct Handed {
 pub fn make_key(slug: str) needs { ic.Device } fails { ic.Fail } {
     if !ic.sandbox.is_slug(slug) { fail ic.Fail { said: ic.sandbox.missing(slug) } }
     let x_public: [u8; 32] = [0; 32]
-    let x_secret: [u8; 32] = [0; 32]
     let kem_public: Vec<u8> = Vec.filled(awslc.MLKEM1024_PUBLIC_BYTES, 0)
-    let kem_secret: Vec<u8> = Vec.filled(awslc.MLKEM1024_SECRET_BYTES, 0)
-    defer std.crypto.Wipe.wipe_in_place(mut x_secret)
-    defer std.crypto.Wipe.wipe_in_place(mut kem_secret)
+    // Both secrets are made where they are kept, so no copy of either is left in freed memory.
+    let pair: Vec<u8> = Vec.filled(KEM_END + pq_suite.hkem.PUBLIC_BYTES, 0)
+    defer std.crypto.Wipe.wipe_in_place(mut pair)
     try {
         // allow(crypto-primitives): hkem/1's own pair, made in parts because `take` opens it in a later run; both halves go back into its KeyPair there.
-        awslc.x25519_keypair_into(mut x_public, mut x_secret)?
+        awslc.x25519_keypair_into(mut x_public, mut pair[..X_END])?
         // allow(crypto-primitives): its other half
-        awslc.mlkem1024_keypair_into(mut kem_public, mut kem_secret)?
+        awslc.mlkem1024_keypair_into(mut kem_public, mut pair[X_END..KEM_END])?
     } catch { awslc.Refused { .. } => fail ic.Fail { said: "could not make a key for the handover." } }
     let public = pq_suite.hkem.PublicKey { x25519: x_public, mlkem1024: kem_public }
-    let pair: Vec<u8> = x_secret.to_vec()
-    pair.append_copy(kem_secret)
-    pair.append_copy(public.to_bytes())
-    defer std.crypto.Wipe.wipe_in_place(mut pair)
+    let _ = std.slice.copy_bytes(mut pair[KEM_END..], public.to_bytes())
     put(pair_file(slug), pair)?
     tell([("slug", ic.json.str(slug)), ("key", ic.json.str(ic.sandbox.device_move.wire.encode_key(public)))])
 }
@@ -63,10 +62,8 @@ priv fn opened(slug: str, sealed: str) -> Handed needs { awslc.Native, std.sys.E
         fail ic.Fail { said: "no handover of $slug is waiting on this computer: name it again." }
     }
     defer std.crypto.Wipe.wipe_in_place(mut pair)
-    let x_end = awslc.X25519_BYTES
-    let kem_end = x_end + awslc.MLKEM1024_SECRET_BYTES
     let broken = ic.Fail { said: "what the other computer sealed for $slug does not open here: name it again." }
-    if pair.len() != kem_end + pq_suite.hkem.PUBLIC_BYTES { fail broken }
+    if pair.len() != KEM_END + pq_suite.hkem.PUBLIC_BYTES { fail broken }
     let .Ok(bytes) = try std.enc.base64_decode_vec(sealed.trim(), .UrlNoPad) else { fail broken }
     let head = pq_suite.hkem.ENC_BYTES + pq_suite.hkem.NONCE_BYTES
     if bytes.len() < head + pq_suite.hkem.TAG_BYTES { fail broken }
@@ -79,9 +76,9 @@ priv fn opened(slug: str, sealed: str) -> Handed needs { awslc.Native, std.sys.E
             ciphertext: bytes[head..].to_vec(),
         }
         let keys = pq_suite.hkem.KeyPair.from_parts(
-            pair[..x_end],
-            pair[x_end..kem_end],
-            pq_suite.hkem.PublicKey.from_bytes(pair[kem_end..])?,
+            pair[..X_END],
+            pair[X_END..KEM_END],
+            pq_suite.hkem.PublicKey.from_bytes(pair[KEM_END..])?,
         )?
         defer keys.wipe()
         keys.open(message, context(slug), INFO)?

@@ -89,6 +89,9 @@ const required = (value, name) => {
 
 export const subjectOf = (unit) => ({ name: unit.name, digest: { tokenSha256: unit.digest } });
 
+// Blood calls no Rust and TypeScript neither, so twins in one package that share their names do not rest on each other.
+const languageOf = (unit) => /\.(blood|rs)(?:#|$)/u.exec(unit)?.[1] ?? "script";
+
 const lastName = (unit) => unit.split("#").at(-1).replace(/~\d+$/u, "").split(/[.:]+/u).at(-1);
 
 // What is no longer as the claim found it, for every unit at once: the criterion's own words, a pinned version, a whole
@@ -112,7 +115,8 @@ const movedForAll = (root, dir, { attribute, conditions = {}, evidence }) => {
 /**
  * What still holds of `statement`, asked of the package's `units` as they are now. A unit whose code changed is
  * `changed`. One that is itself the same, but names one that changed or rests on something that did, is to be read
- * again: `recheck`. Only those directly on a change are; what rests on them waits until they were read.
+ * again: `recheck`. Only those directly on a change are; what rests on them waits until they were read. A name is looked
+ * for in its own language, unless the claim itself says it relies on it.
  */
 export const judge = (root, dir, statement, units = packageUnits(root, dir)) => {
     const byName = new Map(units.map((unit) => [unit.name, unit]));
@@ -123,12 +127,10 @@ export const judge = (root, dir, statement, units = packageUnits(root, dir)) => 
         const unit = byName.get(name)?.digest === digest.tokenSha256 ? byName.get(name) : byDigest.get(digest.tokenSha256);
         return { name, unit, state: unit === undefined ? (byName.has(name) ? "changed" : "gone") : "holds" };
     });
-    const loose = [
-        ...found.filter(({ unit }) => unit === undefined).map(({ name }) => name),
-        ...(attribute.conditions?.relies ?? [])
-            .filter(({ name, digest }) => name.includes("#") && !same(digest, digestAt(root, name)))
-            .map(({ name }) => name),
-    ];
+    const lost = found.filter(({ unit }) => unit === undefined).map(({ name }) => name);
+    const reliedOn = (attribute.conditions?.relies ?? [])
+        .filter(({ name, digest }) => name.includes("#") && !same(digest, digestAt(root, name)))
+        .map(({ name }) => name);
     return {
         criterion: attribute.attribute,
         moved,
@@ -136,7 +138,8 @@ export const judge = (root, dir, statement, units = packageUnits(root, dir)) => 
             if (each.unit === undefined) {
                 return each;
             }
-            const why = [...moved, ...loose.filter((name) => each.unit.words.has(lastName(name))).map((name) => `rests on ${name}`)];
+            const near = [...lost.filter((name) => languageOf(name) === languageOf(each.unit.name)), ...reliedOn];
+            const why = [...moved, ...near.filter((name) => each.unit.words.has(lastName(name))).map((name) => `rests on ${name}`)];
             return why.length === 0 ? each : { ...each, state: "recheck", why };
         }),
     };

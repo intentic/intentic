@@ -164,216 +164,6 @@
             }
         },
         {
-            "name": "src/hkem.rs#aead",
-            "digest": {
-                "tokenSha256": "c7df53c026bac43765125383f8e6ea35cb50d86e746ec47ab8262052365b2880"
-            }
-        },
-        {
-            "name": "src/hkem.rs#agree",
-            "digest": {
-                "tokenSha256": "6d05cd6c07b1a6f809d14ed9c96322d33d136de7a216b4889031046131483a9c"
-            }
-        },
-        {
-            "name": "src/hkem.rs#combine",
-            "digest": {
-                "tokenSha256": "f6f4600963e8deae78887b16f10daba444bba945cdc4ba8756b724c0924b729b"
-            }
-        },
-        {
-            "name": "src/hkem.rs#ENC_BYTES",
-            "digest": {
-                "tokenSha256": "1d2e9efde323ecc806fe0431d5a54f38d0eadeba860faac90eb288719382d6b8"
-            }
-        },
-        {
-            "name": "src/hkem.rs#encapsulate",
-            "digest": {
-                "tokenSha256": "bc0d83940d340f9ddc54e28292cf3a9c127e4abfdb8ebd6550efc4fa79a7df15"
-            }
-        },
-        {
-            "name": "src/hkem.rs#Encapsulation",
-            "digest": {
-                "tokenSha256": "99d06d553adccf38659ea32923ca3d91b170546cfb430e13edf6f7a2dc220ef9"
-            }
-        },
-        {
-            "name": "src/hkem.rs#Encapsulation::from_bytes",
-            "digest": {
-                "tokenSha256": "b933fea7b1fad86a27d7e4f6e0d0fde3380161c24ba2710c089e0c9ee0c1d111"
-            }
-        },
-        {
-            "name": "src/hkem.rs#Encapsulation::to_bytes",
-            "digest": {
-                "tokenSha256": "23aedd7bb17b124ae4538f38aa20253a2368e89b718404720cd9e8b58be6b2d0"
-            }
-        },
-        {
-            "name": "src/hkem.rs#KEM_PUBLIC_AT",
-            "digest": {
-                "tokenSha256": "ae5cced4adb43b70d4e136e41c62fbaea13c590e34e1ff268376b5a53722c61e"
-            }
-        },
-        {
-            "name": "src/hkem.rs#KEY_BYTES",
-            "digest": {
-                "tokenSha256": "9f711dc6618e5d15a0c57a183201956da5bd682379273319c4ae74588083efd8"
-            }
-        },
-        {
-            "name": "src/hkem.rs#KeyPair",
-            "digest": {
-                "tokenSha256": "f340b64da438a6b5c2712addaa9081380a482572bbd9c1772ca568ead80f9db1"
-            }
-        },
-        {
-            "name": "src/hkem.rs#KeyPair::decapsulate",
-            "digest": {
-                "tokenSha256": "2fd69e6b45944659cca6c1e02ad58822fb1c0a664eeb1a63ffdea32568612a7c"
-            }
-        },
-        {
-            "name": "src/hkem.rs#KeyPair::from_parts",
-            "digest": {
-                "tokenSha256": "90edc85b9d48e4411003a9583c484b3547850878ae888d22a4da50c2681f7f87"
-            }
-        },
-        {
-            "name": "src/hkem.rs#KeyPair::generate",
-            "digest": {
-                "tokenSha256": "0f544c715aa599de348f0c0d416de0c5bce465d416ac7d5dd35aaa4914615350"
-            }
-        },
-        {
-            "name": "src/hkem.rs#KeyPair::open",
-            "digest": {
-                "tokenSha256": "d5e43099e52b2b7722968ce493b12dc78c1d1917d67a8e00b25de6901f43f34f"
-            }
-        },
-        {
-            "name": "src/hkem.rs#KeyPair::public",
-            "digest": {
-                "tokenSha256": "7e4a2f7e9dcda1804a70f921cfd4e8ccc95ff4541f728a8c34c5ba4f6d67bf5b"
-            }
-        },
-        {
-            "name": "src/hkem.rs#KeyType for Len32::len",
-            "digest": {
-                "tokenSha256": "de7fac3c16143025d0e46061e462cd4a14f61c7e7951f6a9f062c1f24edc8236"
-            }
-        },
-        {
-            "name": "src/hkem.rs#Len32",
-            "digest": {
-                "tokenSha256": "ba6a6a18222b25f5fc21a3a9b2643b0d15173571f91b48dcdc0260692fc0e6ab"
-            }
-        },
-        {
-            "name": "src/hkem.rs#MLKEM1024_CIPHERTEXT_BYTES",
-            "digest": {
-                "tokenSha256": "276215da9cfaf6876734ff75b744cec87b2926c2f479e82389ed6e5911dc7c9b"
-            }
-        },
-        {
-            "name": "src/hkem.rs#MLKEM1024_PUBLIC_BYTES",
-            "digest": {
-                "tokenSha256": "055ed141794952cb929ccafa329421c9ce2fa104b043659ae4c7da02abd06ca4"
-            }
-        },
-        {
-            "name": "src/hkem.rs#MLKEM1024_SECRET_BYTES",
-            "digest": {
-                "tokenSha256": "888906f33de8eb410a67a18587bf2fa504dd47601fbbd7e9a5aab9376f2eec60"
-            }
-        },
-        {
-            "name": "src/hkem.rs#NONCE_BYTES",
-            "digest": {
-                "tokenSha256": "f98c1e63797fccffe21b8a4b7b4ffc1cf98fb8ae33e3effe1c05fc30275bb588"
-            }
-        },
-        {
-            "name": "src/hkem.rs#PUBLIC_BYTES",
-            "digest": {
-                "tokenSha256": "28fccf3f7570d427a3ea078bd0f159ac623caf541e15af6efc691a86a72ec81b"
-            }
-        },
-        {
-            "name": "src/hkem.rs#PublicKey",
-            "digest": {
-                "tokenSha256": "eed391d27ab5551b8454508635f0dbb29911fea1f2bae5411c1e726d8407fb58"
-            }
-        },
-        {
-            "name": "src/hkem.rs#PublicKey::from_bytes",
-            "digest": {
-                "tokenSha256": "96f40a3afe0924ab8b15cebf5887f5c29e03bcf38b08867916512dc0874835cd"
-            }
-        },
-        {
-            "name": "src/hkem.rs#PublicKey::to_bytes",
-            "digest": {
-                "tokenSha256": "23aedd7bb17b124ae4538f38aa20253a2368e89b718404720cd9e8b58be6b2d0"
-            }
-        },
-        {
-            "name": "src/hkem.rs#salt",
-            "digest": {
-                "tokenSha256": "6e622d6c939f2bb10e2192d3fa9478c2e3edbeba1a4dc05fec0da4b2043404ac"
-            }
-        },
-        {
-            "name": "src/hkem.rs#SALT_LABEL",
-            "digest": {
-                "tokenSha256": "e5a13d08f20a8b0268e605ff198d022e0f309150b77e60a3fe4ad75aa864dafb"
-            }
-        },
-        {
-            "name": "src/hkem.rs#seal",
-            "digest": {
-                "tokenSha256": "a7e43d211858925e529cd46d5d52725b54237f581050fb309070173c974fcd1f"
-            }
-        },
-        {
-            "name": "src/hkem.rs#Sealed",
-            "digest": {
-                "tokenSha256": "07a244ca9f4e1d2a8881e043d82fee635cfe72ab68e668fe7043ac720cf92b5b"
-            }
-        },
-        {
-            "name": "src/hkem.rs#shared",
-            "digest": {
-                "tokenSha256": "44f9f264134d4bc70fe1a45b092164c9b65073b2582c5d5c4a080ed06280dde5"
-            }
-        },
-        {
-            "name": "src/hkem.rs#SUITE",
-            "digest": {
-                "tokenSha256": "9c434b759415ca0a4fc22f38ac32085d0b04533d66c5b5579b46896b63f37141"
-            }
-        },
-        {
-            "name": "src/hkem.rs#TAG_BYTES",
-            "digest": {
-                "tokenSha256": "8950097f45002323031de21aa58bfee8d87b02f772901e2df494716f5fa98cfe"
-            }
-        },
-        {
-            "name": "src/hkem.rs#X25519_BYTES",
-            "digest": {
-                "tokenSha256": "c07c118442e7db4dd19c5e9d30b0821267c5501fcdcfe17909d7076d40dbcc34"
-            }
-        },
-        {
-            "name": "src/hkem.rs#x25519_public",
-            "digest": {
-                "tokenSha256": "88ac485195c778d023f8a0c0b37667e41c2e346dc07edffd020dda3c98c0696c"
-            }
-        },
-        {
             "name": "src/hsig_root.blood#PUBLIC_BYTES",
             "digest": {
                 "tokenSha256": "f0d33782d5e505bbb6b253515c6c96d0066e9f5bd0e608a790f2e4ae54ad6cee"
@@ -562,25 +352,13 @@
         {
             "name": "src/lib.rs#Error",
             "digest": {
-                "tokenSha256": "db8fb5a16d8b6d8c82813fc37d658d07c9543edf09d646e318b79c79688fc05f"
+                "tokenSha256": "e8ed1228a5886c9a73bc2b84590a5bcf89e9891030405d151847c5d0a329f27a"
             }
         },
         {
             "name": "src/lib.rs#fmt::Display for Error::fmt",
             "digest": {
-                "tokenSha256": "231f913c988bba081c3a05fac036b40330c252895fd28ed1b23d9141c2cc51a3"
-            }
-        },
-        {
-            "name": "src/lib.rs#From<aws_lc_rs::error::KeyRejected>for Error::from",
-            "digest": {
-                "tokenSha256": "925b62585b92465c0d51be05ecb82a112d25138b7c81b342583291e63fc6cc80"
-            }
-        },
-        {
-            "name": "src/lib.rs#From<aws_lc_rs::error::Unspecified>for Error::from",
-            "digest": {
-                "tokenSha256": "e739459c328070bcda6cad2f36a73f10ae65d201f7831bb3b10b86fb483b248c"
+                "tokenSha256": "9208d749625a694004c3d075854386c7c17237f100ad7e9c5181da403c6a4fd6"
             }
         },
         {
@@ -935,7 +713,7 @@
                 "evidence": {
                     "name": "security.md",
                     "digest": {
-                        "sha256": "48f86684b7ae9de8eeb6993606bc539ad1a678491cb5e1aae429a790725cd5f1"
+                        "sha256": "efc22c6b1874b4f69c5a2777234fb7578c9aab743632386b53bc7dd864fc094e"
                     },
                     "mediaType": "text/markdown",
                     "annotations": {

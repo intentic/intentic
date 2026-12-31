@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { STATE_DIR } from "@intentic/constants";
@@ -84,6 +84,10 @@ test("the include box's globs select and exclude after the walk, so a glob never
     expect(await paths({ globs: ["./app/src/**"] })).toEqual(["app/src/widget.test.ts", "app/src/widget.ts"]);
     expect(await paths({ globs: ["./build/**"] })).toEqual([]);
     expect(await paths({ globs: ["./build/**"], ignored: true })).toEqual(["build/bundle.js"]);
+    // `?` is one character, however many bytes it takes.
+    await put("app/é.txt", "needle abroad\n");
+    expect(await paths({ globs: ["?.txt"] })).toEqual(["app/é.txt"]);
+    await rm(join(root, "app/é.txt"));
     // Unclosed bracket/brace globs are treated literally (never make rg exit 2).
     expect(await paths({ globs: ["app/[unclosed"] })).toEqual([]);
 });
@@ -146,6 +150,21 @@ test("a pattern rg cannot read runs as plain text, and grep-style escapes that m
     const rewritten = await findText({ root, pattern: "needle \\(generated\\|in a\\)", paths: ["app"] });
     expect(rewritten.note).toContain("grep-style escapes rewritten");
     expect(rewritten.groups.map((group) => group.path)).toEqual(["app/src/widget.test.ts"]);
+});
+
+test("no glob leads the walk through a link, whether or not a .gitignore lies above the root", async () => {
+    await mkdir(join(parent, "outside"));
+    await writeFile(join(parent, "outside", "a.txt"), "needle outside\n");
+    await symlink("../outside", join(root, "link"));
+    try {
+        expect(await paths({ globs: ["link/**"] })).toEqual([]);
+        expect(await paths({ globs: ["./link/a.txt"], ignored: true })).toEqual([]);
+        await writeFile(join(parent, ".gitignore"), "*.log\n");
+        expect(await paths({ globs: ["link/**"] })).toEqual([]);
+        expect(await paths({ paths: ["link"] })).toEqual([]);
+    } finally {
+        await Promise.all([".gitignore", "outside", "work/link"].map((path) => rm(join(parent, path), { recursive: true, force: true })));
+    }
 });
 
 test("an aborted search rejects and leaves nothing running", async () => {

@@ -14,7 +14,7 @@ A claim is an [in-toto](https://github.com/in-toto/attestation) statement with a
 
 ## Rules
 
-- A unit whose code changed has lost the claim. One that names it is to be read again, and so is one that rests on something that changed.
+- A unit whose code changed has lost the claim. One that names it is to be read again, and so is one that rests on something that changed. Names are matched within one language.
 - Claim what the evidence shows and no more. The report says what was not looked at.
 - Whoever changed the code does not do its security read.
 - A statement is not signed. The commit that holds it says who made it.

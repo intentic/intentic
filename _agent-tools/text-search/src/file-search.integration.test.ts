@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { STATE_DIR } from "@intentic/constants";
-import { findFiles } from "./file-search.js";
+import { findFiles, listFiles } from "./file-search.js";
 
 // The box's name search over a real tree with a real rg: the same walk as text search, ranked as quick-open ranks.
 
@@ -34,7 +34,12 @@ const found = async (query: string, options: Partial<Parameters<typeof findFiles
 
 test("files rank by the quick-open scorer, ignored and junk files left out, the authored state slice kept", async () => {
     // widget.ts before widgets.md: both names open with the query, and it covers more of the first.
-    expect(await found("widget")).toEqual(["app/src/widget.ts", "docs/widgets.md", "app/src/widget.test.ts", `${STATE_DIR}/config/skills/widget/SKILL.md`]);
+    expect(await found("widget")).toEqual([
+        "app/src/widget.ts",
+        "docs/widgets.md",
+        "app/src/widget.test.ts",
+        `${STATE_DIR}/config/skills/widget/SKILL.md`,
+    ]);
     expect(await found("notes")).toEqual([]);
 });
 
@@ -55,6 +60,14 @@ test("the limit cuts the page and the count says how many matched", async () => 
     expect(answer.groups).toHaveLength(2);
     expect(answer.files).toBeGreaterThan(2);
     expect(answer.ceiling).toBe(false);
+});
+
+test("a file under two of the subtrees asked for is listed once", async () => {
+    expect((await listFiles({ root, paths: ["app/src", "app", "app"] })).paths.toSorted()).toEqual([
+        "app/src/widget.test.ts",
+        "app/src/widget.ts",
+        "app/src/window.ts",
+    ]);
 });
 
 test("a subtree narrows the listing without implicitly including ignored files, and a missing one finds nothing", async () => {

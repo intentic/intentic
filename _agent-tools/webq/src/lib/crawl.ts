@@ -44,8 +44,8 @@ export interface CrawlReport {
 
 interface Candidate {
     readonly url: string;
-    depth: number;
-    score: number;
+    readonly depth: number;
+    readonly score: number;
     readonly order: number;
 }
 
@@ -80,9 +80,9 @@ export const crawl = async (startUrl: string, options: CrawlOptions): Promise<Cr
             // A URL reached through a better link (real anchor text) can promote a candidate the sitemap seeded blind.
             const score = scoreCandidate(path, anchorText, depth, queryTerms);
             if (score > queued.score) {
-                queued.score = score;
-                queued.depth = Math.min(queued.depth, depth);
-                frontier.push({ ...queued });
+                const promoted = { ...queued, score, depth: Math.min(queued.depth, depth) };
+                pending.set(url, promoted);
+                frontier.push(promoted);
             }
             return;
         }
@@ -191,7 +191,8 @@ export const crawl = async (startUrl: string, options: CrawlOptions): Promise<Cr
 
 const better = (a: Candidate, b: Candidate): boolean => a.score > b.score || (a.score === b.score && a.order < b.order);
 
-// Binary max-heap over `(score desc, order asc)`; promoted candidates push a fresh snapshot and stale pops are skipped.
+// Binary max-heap over `(score desc, order asc)`. What is in it never changes, or its order would be lost: a promoted
+// candidate goes in again beside its old self, which is skipped when it comes out.
 class CandidateHeap {
     private readonly items: Candidate[] = [];
 
@@ -240,10 +241,9 @@ const takeBest = (pending: Map<string, Candidate>, frontier: CandidateHeap): Can
         if (candidate === undefined) {
             throw new Error("crawl frontier emptied while pending candidates remained");
         }
-        const live = pending.get(candidate.url);
-        if (live !== undefined && live.score === candidate.score) {
+        if (pending.get(candidate.url) === candidate) {
             pending.delete(candidate.url);
-            return live;
+            return candidate;
         }
     }
 };

@@ -92,6 +92,8 @@ mod tests {
         assert!(signed_bytes("Grant", b"x").is_err());
         assert!(signed_bytes("", b"x").is_err());
         assert!(signed_bytes("gr ant", b"x").is_err());
+        assert!(signed_bytes("-grant", b"x").is_err());
+        assert!(signed_bytes("a:b/c.d_e-9", b"x").is_ok());
         assert!(signed_bytes(&"a".repeat(100), b"x").is_ok());
         assert!(signed_bytes(&"a".repeat(101), b"x").is_err());
         assert!(signed_bytes("gr\u{e4}nt", b"x").is_err());

@@ -229,9 +229,12 @@ priv fn unusable() -> ic.Fail {
 fn session(role: Role, to_target: [u8], to_source: [u8], context: [u8]) -> Session
     needs { awslc.Native } fails { ic.Fail }
 {
-    let both: Vec<u8> = to_target.to_vec()
-    both.append_copy(to_source.to_vec())
+    assert to_target.len() == 32 && to_source.len() == 32
+    // Of a fixed size: a vector that grows leaves its first half behind in freed memory.
+    let both: [u8; 64] = [0; 64]
     defer std.crypto.Wipe.wipe_in_place(mut both)
+    let _ = std.slice.copy_bytes(mut both[..32], to_target)
+    let _ = std.slice.copy_bytes(mut both[32..], to_source)
     let towards_target = direction(both, context, SOURCE_TO_TARGET)?
     let .Ok(towards_source) = try direction(both, context, TARGET_TO_SOURCE) else {
         towards_target.wipe()
