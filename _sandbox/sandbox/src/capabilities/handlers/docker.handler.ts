@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readFile, rm } from "node:fs/promises";
 import { pathExists } from "@intentic/base/fs";
 import { pollUntil } from "@intentic/base/async";
 import { forkedExec } from "@intentic/base/git";
@@ -136,9 +136,41 @@ const notPrivileged = (): string =>
         ? "Docker Compose runs this sandbox, so add `privileged: true` to its service in the compose file and redeploy it (the Environment entry shows the exact lines). The Docker Engine starts by itself when it comes back."
         : "Rebuild it from the Environment entry; the Docker Engine starts automatically when it restarts.";
 
+// The pid files dockerd and the containerd it runs leave, with the program each one names. /run is on the container's own
+// disk, so a container restarted rather than recreated keeps them.
+const ENGINE_PID_FILES = [
+    { file: "/run/docker.pid", program: "dockerd" },
+    { file: "/run/docker/containerd/containerd.pid", program: "containerd" },
+] as const;
+
+// Removes each pid file whose process is not the program that wrote it. dockerd only asks whether the pid is alive, and
+// pids start over with the container: on 2026-12-31 another process had the old one, dockerd refused to start ("process
+// with PID 918 is still running"), and nothing tried again. One a running engine holds stays. Returns what it removed.
+export const dropStaleEnginePids = async (
+    pidFiles: readonly { readonly file: string; readonly program: string }[] = ENGINE_PID_FILES,
+): Promise<string[]> => {
+    const dropped: string[] = [];
+    for (const { file, program } of pidFiles) {
+        const pid = (await readFile(file, "utf8").catch(() => "")).trim();
+        if (!/^\d+$/.test(pid)) {
+            continue;
+        }
+        const running = (await readFile(`/proc/${pid}/comm`, "utf8").catch(() => "")).trim();
+        if (running !== program) {
+            await rm(file, { force: true });
+            dropped.push(file);
+        }
+    }
+    return dropped;
+};
+
 // Starts dockerd as the panel-docker session and waits for it to answer; false on timeout (output stays in the panel
 // terminal either way).
 const startDockerd = async (ctx: CapabilityCtx): Promise<boolean> => {
+    const dropped = await dropStaleEnginePids();
+    if (dropped.length > 0) {
+        ctx.logger.info({ files: dropped }, "docker: removed pid files of an engine that no longer runs");
+    }
     await ctx.panels.start(DOCKER_PANEL_KEY, { command: "dockerd", cwd: ctx.workspace.root });
     // allow(product-polling): dockerd signals readiness only to systemd, which this container lacks; bounded to its 30 s start
     if (await pollUntil(dockerUp, { intervalMs: 1_000, timeoutMs: 30_000 })) {
