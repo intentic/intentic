@@ -6,7 +6,10 @@ import { startAgent } from "../../../models/fleet/agentActions";
 import { useDriveRefusal } from "../session/driveRefusal";
 import { headerGlyph, statusLookOf } from "./statusLook";
 import { useChat } from "../../../models/conversations/run/useChat";
+import { useAuth } from "../../../client/auth/useAuth";
+import { homeWords } from "../../../models/agent-status/titleWords";
 import { useAgents } from "../../../models/fleet/useAgents";
+import SessionTitle from "../../../parts/fleet/SessionTitle.vue";
 import { viewersOfSession } from "../../../workbench/presence/usePresence";
 import PresenceAvatars from "../../../workbench/presence/PresenceAvatars.vue";
 import ChatSwitcherSheet from "./ChatSwitcherSheet.vue";
@@ -30,6 +33,10 @@ const active = computed(() => conversations.value.find((c) => c.conversationId =
 // What it is doing, as its card says it (statusLook.ts): the rail's reading, its window's own only without a card.
 const { agentById } = useAgents();
 const activeLook = computed(() => (active.value === undefined ? undefined : statusLookOf(active.value, agentById(active.value.conversationId))));
+const title = computed(() => active.value?.title.value ?? (active.value?.isolated.value ? vocabulary.value.newAgent : t(`chat.words.newChat`)));
+// A home's title is a name and not a sentence about work, so it is drawn here as the lists draw it.
+const { user } = useAuth();
+const homeTitle = computed(() => (active.value === undefined ? undefined : homeWords(agentById(active.value.conversationId), title.value, user.value?.email)));
 
 const sheetOpen = ref(false);
 </script>
@@ -44,9 +51,9 @@ const sheetOpen = ref(false);
             @click="sheetOpen = true"
         >
             <Icon v-if="activeLook" v-bind="headerGlyph(activeLook)" />
-            <span class="min-w-0 flex-1 truncate text-sm font-medium text-content">{{
-                active?.title.value ?? (active?.isolated.value ? vocabulary.newAgent : t(`chat.words.newChat`))
-            }}</span>
+            <span class="min-w-0 flex-1 truncate text-sm font-medium text-content">
+                <SessionTitle :title="title" :words="homeTitle">{{ title }}</SessionTitle>
+            </span>
             <PresenceAvatars
                 v-if="active && active.session.value !== undefined"
                 :members="viewersOfSession(active.session.value.id)"

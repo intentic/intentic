@@ -1253,6 +1253,9 @@
                 "ask": "Sesión nueva"
             }
         },
+        "titleWords": {
+            "yourAssistant": "tu asistente"
+        },
         "sessionKind": {
             "home": "Tu asistente",
             "automation": "Automatización · {source}",

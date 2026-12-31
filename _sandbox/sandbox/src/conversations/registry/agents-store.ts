@@ -53,7 +53,8 @@ export type AgentTitleSource = z.infer<typeof AgentTitleSourceSchema>;
 
 // What the naming pass reads in a title beside its words: one work word, and the title as a list draws it, its subject
 // and what about it. `short` is on every title that pass has read, the whole title as its subject where the model gave no
-// usable one, so a title without it is one still to read.
+// usable one, so an agent's name without it is one still to read. A title the app itself writes (a home's, a review's, a
+// label's: naming/title-policy.ts) carries its own from the start.
 const TitleReadingSchema = z.object({ action: z.string().optional(), short: z.object({ subject: z.string(), detail: z.string().optional() }).optional() });
 export type TitleReading = z.infer<typeof TitleReadingSchema>;
 

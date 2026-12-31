@@ -305,7 +305,7 @@ export const AgentSummarySchema = z.object({
             detail: z.string().optional().describe("What about it, in a few words: for a fix what is wrong, for a removal what goes."),
         })
         .optional()
-        .describe("The title as a list draws it, the naming pass's shortening of `title`, which stays the whole sentence. Absent for a title a person wrote, and until the pass has read it."),
+        .describe("The title as a list draws it, a shortening of `title`, which stays the whole sentence: the naming pass's, or the app's own for a title it wrote itself (a home's, a review's). Absent for a title a person wrote, and until the pass has read it."),
     status: AgentStatusSchema.describe(
         "What it is doing. Stopping and stopped are the two halves of somebody pressing stop, because a cancel is not instant; dismissing is the same window for a question waved away, which ends the turn too but owes the user nothing; resuming means the sandbox is already putting right whatever killed the turn; landing means its work is being carried into the workspace right now, and nothing may act on its branch until that settles.",
     ),

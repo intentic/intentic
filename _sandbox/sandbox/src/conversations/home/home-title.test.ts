@@ -10,12 +10,12 @@ const ADA = homeConversationId("ada@example.com");
 const OWNER = { email: "ada@example.com", name: "Ada Lovelace" };
 
 test.each([
-    { owner: OWNER, title: "Home · Ada Lovelace" },
-    { owner: { email: OWNER.email, name: "  Ada Lovelace  " }, title: "Home · Ada Lovelace" },
-    { owner: { email: OWNER.email }, title: "Home · ada@example.com" },
-    { owner: { email: OWNER.email, name: "  " }, title: "Home · ada@example.com" },
-    { owner: undefined, title: "Home" },
-])("a home opens as $title, regardless of the prompt or supplied title", async ({ owner, title }) => {
+    { owner: OWNER, title: "Home of Ada Lovelace", whose: "Ada Lovelace" },
+    { owner: { email: OWNER.email, name: "  Ada Lovelace  " }, title: "Home of Ada Lovelace", whose: "Ada Lovelace" },
+    { owner: { email: OWNER.email }, title: "Home of ada@example.com", whose: "ada@example.com" },
+    { owner: { email: OWNER.email, name: "  " }, title: "Home of ada@example.com", whose: "ada@example.com" },
+    { owner: undefined, title: "Home", whose: undefined },
+])("a home opens as $title, regardless of the prompt or supplied title", async ({ owner, title, whose }) => {
     const { agents, conversations } = memoryFleet();
     await agents.init();
     await beginTurn(conversations, {
@@ -28,8 +28,9 @@ test.each([
         home: true,
         ...opt("owner", owner),
     }, 100);
-    expect(agents.get(ADA)?.title).toBe(title);
-    expect(agents.entry(ADA)?.social.title).toEqual({ text: title, source: "derived" });
+    const short = { subject: "Home", ...opt("detail", whose) };
+    expect(agents.get(ADA)).toMatchObject({ title, titleShort: short });
+    expect(agents.entry(ADA)?.social.title).toEqual({ text: title, source: "derived", short });
 });
 
 test("a home's name survives model titles, plan headings, later topics and a restart; a person can rename it", async () => {
@@ -47,11 +48,11 @@ test("a home's name survives model titles, plan headings, later topics and a res
     await beginTurn(conversations, opening, 100);
     await agents.setTitle(ADA, "Presence", "model", { action: "inquire" });
     await conversations.send(ADA, { kind: "frame", frame: { kind: "plan", requestId: "plan-parser", text: "# Ship the parser\n1. Start" } }).settled;
-    expect(agents.get(ADA)?.title).toBe("Home · Ada Lovelace");
+    expect(agents.get(ADA)?.title).toBe("Home of Ada Lovelace");
     expect(agents.get(ADA)?.titleAction).toBeUndefined();
     await conversations.send(ADA, { kind: "settle" }, 200).settled;
     await beginTurn(conversations, { ...opening, prompt: "Fix the deployment", title: "Deployment" }, 300);
-    expect(agents.get(ADA)?.title).toBe("Home · Ada Lovelace");
+    expect(agents.get(ADA)?.title).toBe("Home of Ada Lovelace");
     await agents.setTitle(ADA, "My workshop", "user");
     await agents.setTitle(ADA, "Deployment", "model", { action: "fix" });
     await conversations.send(ADA, { kind: "frame", frame: { kind: "plan", requestId: "plan-deploy", text: "# Deploy\n1. Start" } }).settled;
@@ -74,8 +75,8 @@ test.each([undefined, "derived", "model", "plan", "user"] as const)("loading an 
     await agents.init();
     expect(agents.entry(ADA)?.social.title).toEqual(source === "user"
         ? { text: "Presence", source, action: "inquire" }
-        : { text: "Home · Ada Lovelace", source: "derived" });
-    expect(agents.get(ADA)?.title).toBe(source === "user" ? "Presence" : "Home · Ada Lovelace");
+        : { text: "Home of Ada Lovelace", source: "derived", short: { subject: "Home", detail: "Ada Lovelace" } });
+    expect(agents.get(ADA)?.title).toBe(source === "user" ? "Presence" : "Home of Ada Lovelace");
     expect(agents.get(ADA)?.updatedAt).toBe(20);
     expect(agents.entry("ordinary")?.social.title).toEqual(title.title);
 });

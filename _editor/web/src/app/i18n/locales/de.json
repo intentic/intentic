@@ -1253,6 +1253,9 @@
                 "ask": "Frische Sitzung"
             }
         },
+        "titleWords": {
+            "yourAssistant": "Ihr Assistent"
+        },
         "sessionKind": {
             "home": "Ihr Assistent",
             "automation": "Automatisierung · {source}",

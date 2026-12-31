@@ -1,5 +1,6 @@
 import { homeConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
+import type { User } from "@intentic/api-contract";
 import { PERSONAL } from "./personal";
 import { RESEARCH } from "./research";
 import type { HomeSandbox, RecordedSandbox } from "./sandboxes";
@@ -7,9 +8,10 @@ import { SHOP } from "./shop";
 import type { HomeStory } from "./story";
 
 // The /home recording uses the real chat, sandbox rail and plan-limit components.
-export const homeAgent = (email: string, now: number): AgentSummary => ({
+export const homeAgent = ({ email, name }: Pick<User, `email` | `name`>, now: number): AgentSummary => ({
     id: homeConversationId(email),
-    title: `Home`,
+    title: `Home of ${name}`,
+    titleShort: { subject: `Home`, detail: name },
     sessionId: `ses_demo_home`,
     provider: `claude`,
     harness: `claude-code`,

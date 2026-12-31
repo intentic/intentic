@@ -7,7 +7,9 @@ import { Button, formatElapsed, Icon, StatusBadge, toneRim, ui } from "@intentic
 import { useNow } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { computed, onMounted, ref } from "vue";
+import { labelledTitle } from "@intentic/sandbox-contract/text/title";
 import type { AgentLaunch } from "../../../../models/fleet/launches/agentLaunches";
+import SessionTitle from "../../../../parts/fleet/SessionTitle.vue";
 import type { CardFit } from "../view/boardGrid";
 
 const t = useT();
@@ -88,7 +90,7 @@ const back = computed(() => {
                 v-if="fit !== `tile`"
                 class="min-w-0 flex-1 font-semibold"
                 :class="[fit !== `full` ? 'line-clamp-3 basis-[calc(100%-1.75rem)] break-words text-xs leading-snug' : dense ? 'truncate text-[0.8125rem]' : 'line-clamp-2 break-words text-[0.8125rem] leading-snug', refused ? 'text-content' : 'text-muted']"
-                >{{ launch.title }}</span
+                ><SessionTitle :title="launch.title" :words="labelledTitle(launch.title)" :quiet="!refused">{{ launch.title }}</SessionTitle></span
             >
             <!-- Loud, as a failed agent card's corner is: nothing goes on until the reader goes back or dismisses it. -->
             <StatusBadge v-if="refused && fit !== `tile`" variant="danger" loud size="xs" :label="t(`agents.launchCard.notStarted`)" class="shrink-0" />

@@ -173,6 +173,17 @@ export const planParts = (text: string): { title?: string; body: string } => {
     return { title: match[1]!.trim(), body: text.slice(match.index + match[0].length).trimStart() };
 };
 
+// A label the app or a program put before what a conversation is about: "Fix CI: Bump the Stripe SDK", "Ada: the login is
+// down", and French's "Revue de code : …". A break has to follow the colon, so an address or a time is no label.
+const LABELLED = /^([^\s:][^:]{0,31}?)\s*:\s+(\S.*)$/u;
+
+/** A title made of a label and what it is about, as the two pieces a list draws (AgentSummary.titleShort): the label
+ *  strong, the rest quiet, and no colon. Undefined for a title with no label. */
+export const labelledTitle = (title: string): { readonly subject: string; readonly detail: string } | undefined => {
+    const [, subject, detail] = LABELLED.exec(title) ?? [];
+    return subject === undefined || detail === undefined ? undefined : { subject, detail };
+};
+
 // Derives a conversation's title from its opening prompt; never empty for a non-empty prompt, since a pure paste titles
 // as its own first line.
 export const deriveTitle = (prompt: string): string => {

@@ -102,7 +102,7 @@ export const useCardReading = (agentOf: () => FleetAgent, callOf: () => FamilyCh
     // Let the pencil read its own words. Only an untitled card needs them when drawing the title.
     const unsentWords = (): string | undefined => previewOf(agentOf().id);
     const title = computed(() => stack.value ?? agentDisplayTitle(agentOf(), agentOf().title === undefined ? unsentWords() : undefined));
-    const words = computed(() => titleWords(agentOf(), title.value));
+    const words = computed(() => titleWords(agentOf(), title.value, user.value?.email));
     return {
         parent, failure, meta, yoursToClear, workspaceRefusal, settingsPages, ownerHold, chip, working, clock, activityText,
         family, away, stamps, reach, couldDo, stack, unsentWords, title, words,

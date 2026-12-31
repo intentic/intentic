@@ -1666,7 +1666,7 @@
     },
     {
       "type": "{ at: number; because?: string; channel: string; later?: string; plan?: { converts?: { change: string; detail?: string; document: string }[]; digest?: string; downgrade?: boolean; engine?: number; failures?: { detail: string; document: string }[]; files?: string[]; ok: boolean; plan?: 1; steps?: { change: string; detail?: string; document: string }[]; version?: string }; version?: string; way?: string }",
-      "since": "unreleased"
+      "since": "v1.500.0"
     }
   ],
   "history:usage-parks.json": [

@@ -1,5 +1,5 @@
 import { AgentTurnSchema } from "../schemas/agent.js";
-import { deriveTitle } from "./title.js";
+import { deriveTitle, labelledTitle } from "./title.js";
 
 // Titles deriveTitle produces; every row is a shape a naive collapse-and-cut-at-40 rule got noticeably wrong.
 test.each([
@@ -38,6 +38,17 @@ test.each([
     ["the words without their control characters", "Fix\u0000 the\u200b bug", "Fix the bug"],
 ])("titles with %s", (_what, prompt, title) => {
     expect(deriveTitle(prompt)).toBe(title);
+});
+
+test.each([
+    ["Fix CI: Bump the Stripe SDK", { subject: "Fix CI", detail: "Bump the Stripe SDK" }],
+    ["Revue de code : la page de paiement", { subject: "Revue de code", detail: "la page de paiement" }],
+    ["Ada: is it down? see http://a.example: now", { subject: "Ada", detail: "is it down? see http://a.example: now" }],
+    ["Open http://localhost:5173 and look", undefined],
+    ["Why the daily report that finance reads goes out late: a look", undefined],
+    ["Tidy the imports", undefined],
+])("%s is a label and what it is about: %o", (title, pieces) => {
+    expect(labelledTitle(title)).toEqual(pieces);
 });
 
 test("cuts on a word boundary instead of mid-syllable", () => {

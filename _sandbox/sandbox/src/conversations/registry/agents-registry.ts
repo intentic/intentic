@@ -122,7 +122,7 @@ const ownerOf = (
 // way the browser would derive it. A held title keeps its source and action with it.
 // A person who asks it for a turn takes part in it (people/participation.ts), whoever started it.
 const socialOf = (held: PersistedAgent, turn: BeginTurn, entryOf: (id: string) => PersistedAgent | undefined, now: number): Social => {
-    const social = { ...held.social, ...opt("title", held.social.title ?? openingTitle(turn)), ...ownerOf(held, turn, entryOf, now) };
+    const social = { ...held.social, ...opt("title", held.social.title ?? openingTitle(turn, entryOf)), ...ownerOf(held, turn, entryOf, now) };
     const asker = personAsking(turn.startedBy, turn.owner);
     return asker === undefined ? social : (joinedEntry({ ...held, social }, asker, "prompt", now)?.social ?? social);
 };

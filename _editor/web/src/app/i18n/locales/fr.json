@@ -1253,6 +1253,9 @@
                 "ask": "Nouvelle session"
             }
         },
+        "titleWords": {
+            "yourAssistant": "votre assistant"
+        },
         "sessionKind": {
             "home": "Votre assistant",
             "automation": "Automatisation · {source}",

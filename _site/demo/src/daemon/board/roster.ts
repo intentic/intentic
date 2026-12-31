@@ -32,7 +32,7 @@ export const AWAITING_ID = deskEdition ? DESK_AWAITING_ID : AWAITING_AGENT_ID;
 
 const servedRoster = (): AgentSummary[] => {
     // The home conversation is a card like any other; the home mode serves it alone, the hero mode beside the showcase.
-    const home = homeRecording ? [homeAgent(DEMO_USER.email, STARTED_AT)] : [];
+    const home = homeRecording ? [homeAgent(DEMO_USER, STARTED_AT)] : [];
     if (demoMode.id === `home`) {
         return home;
     }

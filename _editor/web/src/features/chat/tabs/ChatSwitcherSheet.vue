@@ -3,6 +3,7 @@ import { BottomSheet, SearchBar, timeAgo, ui } from "@intentic/ui";
 import { useVocabulary } from "../../../workbench/views/vocabulary";
 import { useSettled } from "@intentic/ui/async";
 import { ref, watch } from "vue";
+import { useAuth } from "../../../client/auth/useAuth";
 import { useAgents } from "../../../models/fleet/useAgents";
 import { answeredAt } from "../../../models/agent-status/answeredAt";
 import { headerGlyph, statusLookOf } from "./statusLook";
@@ -25,6 +26,7 @@ import { titleWords } from "../../../models/agent-status/titleWords";
 
 const t = useT();
 const vocabulary = useVocabulary();
+const { user } = useAuth();
 // A reader who cannot drive a chat (a viewer, a writer with agents off) is offered no new one: it would only be refused.
 const readOnly = useDriveRefusal();
 
@@ -103,8 +105,8 @@ const startNew = (): void => {
             >
                 <!-- What it is doing, as its card says it (statusLook.ts): the rail's reading, its window's only without a card. -->
                 <Icon v-bind="headerGlyph(statusLookOf(c, agentById(c.conversationId)))" />
-                <span data-select-title class="-mb-0.5 min-w-0 flex-1 truncate pb-0.5 text-sm text-content">
-                    <SessionTitle :title="titleOf(c)" :words="titleWords(agentById(c.conversationId), titleOf(c))">{{ titleOf(c) }}</SessionTitle>
+                <span data-select-title class="-mb-0.5 min-w-0 flex-1 truncate pb-0.5 text-sm font-medium text-content">
+                    <SessionTitle :title="titleOf(c)" :words="titleWords(agentById(c.conversationId), titleOf(c), user?.email)">{{ titleOf(c) }}</SessionTitle>
                 </span>
                 <span v-if="twinFact(c) !== undefined" class="max-w-32 shrink-0 truncate text-2xs text-subtle">{{ twinFact(c) }}</span>
                 <!-- Archived: off the agents board, but the conversation is still open right here. -->

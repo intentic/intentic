@@ -38,6 +38,7 @@ import { boxNameOf, openInSandbox, otherFleet } from "../../../models/fleet/flee
 import { otherBoxes, refreshAcross } from "../../../models/sandbox/live/fleetAcross";
 import { useAgentChanges } from "./useAgentChanges";
 import { asksFirst } from "../../../models/fleet/presses/foreignPress";
+import { useAuth } from "../../../client/auth/useAuth";
 import { useAgents } from "../../../models/fleet/useAgents";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { useTier } from "../../../client/sandbox/useTier";
@@ -46,6 +47,8 @@ import { useChat } from "../../../models/conversations/run/useChat";
 import AgentReviewPanel from "./AgentReviewPanel.vue";
 import AgentReviewOutline from "./AgentReviewOutline.vue";
 import AgentLandPress from "../../../parts/fleet/AgentLandPress.vue";
+import SessionTitle from "../../../parts/fleet/SessionTitle.vue";
+import { homeWords } from "../../../models/agent-status/titleWords";
 import ReviewFocusButton from "./ReviewFocusButton.vue";
 import ChatChangesSwitch from "./pager/ChatChangesSwitch.vue";
 import SwipePages from "./pager/SwipePages.vue";
@@ -218,6 +221,9 @@ const view = useAgentView(mobile, underAppBar, agentId);
 // question, which the header draws as a bar rather than filling with the word "Agent".
 const named = computed(() => (fleetAgent.value?.seal?.sealed === true ? agentDisplayTitle(fleetAgent.value) : (fleetAgent.value?.title ?? conversation.value?.title.value)));
 const title = computed(() => named.value ?? t(`shared.agent`));
+// A home's title is a name and not a sentence about work, so it is drawn here as the lists draw it.
+const { user } = useAuth();
+const homeTitle = computed(() => homeWords(fleetAgent.value, title.value, user.value?.email));
 
 const edit = createInlineRename(
     () => fleetAgent.value?.title ?? conversation.value?.title.value ?? undefined,
@@ -516,7 +522,9 @@ const confirmHandOver = async (): Promise<void> => {
                     :aria-expanded="switcherOpen"
                     @click="switcherOpen = true"
                 >
-                    <span class="min-w-0 truncate text-sm font-semibold text-content">{{ title }}</span>
+                    <span class="min-w-0 truncate text-sm font-semibold text-content">
+                        <SessionTitle :title="title" :words="homeTitle">{{ title }}</SessionTitle>
+                    </span>
                     <span class="sr-only">{{ t(`agents.agentDetail.switchChat`) }}</span>
                     <Icon name="chevron-down" class="shrink-0 text-xs text-subtle" aria-hidden="true" />
                 </button>
@@ -524,7 +532,7 @@ const confirmHandOver = async (): Promise<void> => {
                     v-else
                     class="min-w-0 flex-1 truncate text-content"
                     :class="mobile ? `px-1.5 text-sm font-semibold` : `text-xs font-medium`"
-                    >{{ title }}</span
+                    ><SessionTitle :title="title" :words="homeTitle">{{ title }}</SessionTitle></span
                 >
             </template>
             <!-- Which sandbox this agent is in, not decoration: every number below (diff, file count, what Land applies) is about a workspace on another machine. -->

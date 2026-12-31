@@ -1253,6 +1253,9 @@
                 "ask": "Świeża sesja"
             }
         },
+        "titleWords": {
+            "yourAssistant": "twój asystent"
+        },
         "sessionKind": {
             "home": "Twój asystent",
             "automation": "Automatyzacja · {source}",

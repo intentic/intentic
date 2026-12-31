@@ -1,4 +1,4 @@
-import { deriveTitle } from "@intentic/sandbox-contract/text/title";
+import { deriveTitle, labelledTitle } from "@intentic/sandbox-contract/text/title";
 import { oneLine } from "@intentic/base/one-line";
 import { isFailureSentence, isSelfIdentityAnswer, isToolCallStandIn } from "../../../engines/failure-sentences.js";
 import { isBareConversationTitle } from "../../../seams/conversation-title.js";
@@ -23,8 +23,8 @@ export const withHomeTitle = (entry: PersistedAgent): PersistedAgent => {
     }
     const owner = entry.social.owner;
     const who = owner?.name?.trim() || owner?.email;
-    const text = oneLine(who === undefined ? "Home" : `Home · ${who}`, MAX_TITLE_LENGTH, { ellipsis: false });
-    return { ...entry, social: { ...entry.social, title: { text, source: "derived" } } };
+    const text = oneLine(who === undefined ? "Home" : `Home of ${who}`, MAX_TITLE_LENGTH, { ellipsis: false });
+    return { ...entry, social: { ...entry.social, title: { text, source: "derived", short: { subject: "Home", ...opt("detail", who) } } } };
 };
 
 // What cannot name a conversation's work: a provider's failure sentence, a tool-call stand-in, a model's answer about
@@ -57,14 +57,34 @@ export const titleOver = (held: Social["title"], text: string, source: AgentTitl
     return { text, source, ...opt("action", kept.action ?? reading.action), ...opt("short", kept.short ?? reading.short) };
 };
 
+type EntryOf = (id: string) => PersistedAgent | undefined;
+
+// A review or a test pass a person opened on finished work ("Code review: <that work's title>", the editor's
+// freshSession.ts), as a list draws it: the work by its own subject, then what this session does to it, so it reads beside
+// that work's card instead of repeating its whole title. It stands as a name: its prompt only says "the work this session
+// started from", which the naming pass would lose the work's name to. One an agent opened is named by its own description.
+const checkTitle = (turn: BeginTurn, text: string, entryOf: EntryOf): Social["title"] => {
+    const label = labelledTitle(text);
+    if (turn.fresh === undefined || turn.fresh.kind === "ask" || turn.fresh.by !== undefined || label === undefined) {
+        return undefined;
+    }
+    const subject = entryOf(turn.fresh.of)?.social.title?.short?.subject ?? label.detail;
+    return { text, source: "model", short: { subject, detail: label.subject } };
+};
+
 // The title a conversation opens with: the turn's own, else its prompt cut to a line the way the browser would. Either
 // is `derived`, which the naming pass replaces, unless the turn says its title is a name an agent chose (a parent's
-// description of the child it spawned), which keeps that authority; a head cut from the prompt never does.
-export const openingTitle = (turn: BeginTurn): Social["title"] => {
+// description of the child it spawned), which keeps that authority; a head cut from the prompt never does. A title the
+// app or a program made of a label and what it is about ("Fix CI: …") is drawn as those two until that pass replaces it.
+export const openingTitle = (turn: BeginTurn, entryOf: EntryOf): Social["title"] => {
+    const head = sanitizeTitle(deriveTitle(turn.prompt));
     const named = turn.title === undefined ? undefined : sanitizeTitle(turn.title);
-    if (named !== undefined) {
-        return { text: named, source: turn.titleSource ?? "derived" };
+    if (named === undefined) {
+        return head === undefined ? undefined : { text: head, source: "derived" };
     }
-    const derived = sanitizeTitle(deriveTitle(turn.prompt));
-    return derived === undefined ? undefined : { text: derived, source: "derived" };
+    if (turn.titleSource !== undefined) {
+        return { text: named, source: turn.titleSource };
+    }
+    // The browser names a chat by its prompt's head, where a colon is the person's own.
+    return checkTitle(turn, named, entryOf) ?? { text: named, source: "derived", ...opt("short", named === head ? undefined : labelledTitle(named)) };
 };

@@ -22,6 +22,7 @@ import type { Conversation } from "../../../models/conversations/session/convers
 import { computed } from "vue";
 import { type CardView, modelOrProvider } from "./cardView";
 import { isArchived, originOf, tabLabel, twinTitles } from "./tabs";
+import { useAuth } from "../../../client/auth/useAuth";
 import { useTier } from "../../../client/sandbox/useTier";
 import { landFromMenu } from "../../../models/fleet/presses/landPress";
 import { useVocabulary } from "../../../workbench/views/vocabulary";
@@ -36,6 +37,7 @@ import { titleWords } from "../../../models/agent-status/titleWords";
 const t = useT();
 // A guest was handed one assistant, so its rail row names the conversation, not the model.
 const { isGuest, canShip } = useTier();
+const { user } = useAuth();
 const words = useVocabulary();
 const modelShown = computed(() => !isGuest.value);
 const autoApprove = computed(() => autoApproveWorn(props.agent?.autoApprove));
@@ -58,7 +60,7 @@ const props = defineProps<{
 }>();
 
 // Held, so a render of this row that moves neither its title nor its card leaves RailCard alone.
-const shortTitle = computed(() => titleWords(props.agent, tabLabel(props.conversation)));
+const shortTitle = computed(() => titleWords(props.agent, tabLabel(props.conversation), user.value?.email));
 
 // Another open chat has this one's title (the same prompt, sent again on another provider): the facts line then names
 // the model or at least the provider, which a chat with no model recorded would otherwise leave out.
