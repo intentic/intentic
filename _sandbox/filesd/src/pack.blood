@@ -1,0 +1,177 @@
+/// A ZIP written front to back while its files are read, so that a folder of any size costs a buffer and a line a file. What is
+/// written here is, byte for byte, what the daemon's own writer (workspace-zip.ts) makes of files it stores as they are.
+namespace filesd.pack
+
+priv const MAX32: u64 = 0xffff_ffff
+priv const MAX16: u64 = 0xffff
+/// Deflating can make a file longer, so one this close to 4 GiB is written the wide way before its packed size is known.
+priv const WIDE_FROM: u64 = 0xf000_0000
+/// Checksum and sizes follow the data, and names are UTF-8.
+priv const STREAMED: u64 = 0x0808
+priv const FOLDER_FLAGS: u64 = 0x0800
+
+pub struct Entry {
+    /// With forward slashes and none in front; a folder's ends in one.
+    pub name: str
+    pub folder: bool
+    pub size: u64
+    /// When it last changed, in milliseconds since 1970.
+    pub changed: f64
+    pub mode: u32
+    pub deflated: bool
+}
+
+/// What has been written so far.
+pub struct Zip {
+    pub offset: u64
+    /// The directory that ends the archive, one record an entry.
+    pub directory: std.bytes.Bytes
+    pub count: u64
+}
+
+pub fn Zip.new() -> Zip { Zip { offset: 0, directory: std.bytes.Bytes.new(), count: 0 } }
+
+priv fn put(mut out: std.bytes.Bytes, value: u64, bytes: u64) {
+    let left: u64 = value
+    for _ in 0u64..bytes {
+        out.push_byte((left & 0xff).to_u8())
+        left = left >> 8
+    }
+}
+
+fn is_wide(entry: Entry) -> bool { !entry.folder && entry.size >= WIDE_FROM }
+
+/// Date and time as MS-DOS has them, in UTC, for a reader that knows no better.
+fn dos_time(changed: f64) -> (u64, u64) {
+    // From noon of the first day there is to the end of the last.
+    let seconds: i64 = std.num.min(std.num.max(changed / 1000.0, 315_576_000.0), 4_354_819_199.0).to_i64()
+    let at: std.time.DateTime = std.time.utc(std.time.Timestamp { ns: seconds * 1_000_000_000 })
+    let year: i64 = std.num.min(at.date.year.to_i64(), 2107)
+    (
+        at.time.hour.to_u64() << 11 | at.time.minute.to_u64() << 5 | at.time.second.to_u64() / 2,
+        (year - 1980).to_u64() << 9 | at.date.month.to_u64() << 5 | at.date.day.to_u64(),
+    )
+}
+
+/// The second it last changed, for every reader that looks.
+priv fn put_changed(mut out: std.bytes.Bytes, changed: f64) {
+    put(mut out, 0x5455, 2)
+    put(mut out, 5, 2)
+    put(mut out, 1, 1)
+    let seconds: f64 = std.f64.floor(changed / 1000.0)
+    put(mut out, if seconds <= 0.0 { 0 } else if seconds >= MAX32.to_f64() { MAX32 } else { seconds.to_u64() }, 4)
+}
+
+priv fn put_wide(mut out: std.bytes.Bytes, fields: [u64]) {
+    if fields.len() == 0 { return }
+    put(mut out, 1, 2)
+    put(mut out, fields.len() * 8, 2)
+    for field in fields { put(mut out, field, 8) }
+}
+
+/// What stands before a file's data.
+pub fn front(entry: Entry) -> std.bytes.Bytes {
+    let wide: bool = is_wide(entry)
+    let (time, date): (u64, u64) = dos_time(entry.changed)
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    put(mut out, 0x0403_4b50, 4)
+    put(mut out, if wide { 45 } else { 20 }, 2)
+    put(mut out, if entry.folder { FOLDER_FLAGS } else { STREAMED }, 2)
+    put(mut out, if entry.deflated { 8 } else { 0 }, 2)
+    put(mut out, time, 2)
+    put(mut out, date, 2)
+    put(mut out, 0, 4)
+    put(mut out, if wide { MAX32 } else { 0 }, 4)
+    put(mut out, if wide { MAX32 } else { 0 }, 4)
+    put(mut out, entry.name.len(), 2)
+    put(mut out, if wide { 29 } else { 9 }, 2)
+    out.push_str(entry.name)
+    put_changed(mut out, entry.changed)
+    if wide { put_wide(mut out, [0, 0]) }
+    out
+}
+
+/// What stands after it.
+pub fn back(entry: Entry, crc: u32, packed: u64, size: u64) -> std.bytes.Bytes {
+    let each: u64 = if is_wide(entry) { 8 } else { 4 }
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    put(mut out, 0x0807_4b50, 4)
+    put(mut out, crc.to_u64(), 4)
+    put(mut out, packed, each)
+    put(mut out, size, each)
+    out
+}
+
+/// How long `front` and `back` are, for an entry whose data is as long as itself.
+pub fn around(entry: Entry) -> u64 {
+    let head: u64 = 30 + entry.name.len() + (if is_wide(entry) { 29 } else { 9 })
+    if entry.folder { head } else { head + (if is_wide(entry) { 24 } else { 16 }) }
+}
+
+/// Notes an entry that was written whole, `length` bytes with all that is around its data.
+pub fn Zip.note(mut z: Zip, entry: Entry, crc: u32, packed: u64, size: u64, length: u64) {
+    let wide: bool = is_wide(entry)
+    let (wide_size, wide_packed, wide_offset): (bool, bool, bool) = (wide || size >= MAX32, wide || packed >= MAX32, z.offset >= MAX32)
+    let fields: Vec<u64> = []
+    if wide_size { fields.push(size) }
+    if wide_packed { fields.push(packed) }
+    if wide_offset { fields.push(z.offset) }
+    let (time, date): (u64, u64) = dos_time(entry.changed)
+    put(mut z.directory, 0x0201_4b50, 4)
+    // Made by Unix, so that the permissions below are read as such.
+    put(mut z.directory, 3 << 8 | 45, 2)
+    put(mut z.directory, if fields.len() > 0 { 45 } else { 20 }, 2)
+    put(mut z.directory, if entry.folder { FOLDER_FLAGS } else { STREAMED }, 2)
+    put(mut z.directory, if entry.deflated { 8 } else { 0 }, 2)
+    put(mut z.directory, time, 2)
+    put(mut z.directory, date, 2)
+    put(mut z.directory, crc.to_u64(), 4)
+    put(mut z.directory, if wide_packed { MAX32 } else { packed }, 4)
+    put(mut z.directory, if wide_size { MAX32 } else { size }, 4)
+    put(mut z.directory, entry.name.len(), 2)
+    put(mut z.directory, 9 + (if fields.len() > 0 { 4 + fields.len() * 8 } else { 0 }), 2)
+    put(mut z.directory, 0, 6)
+    let kind: u64 = if entry.folder { 0o040000 } else { 0o100000 }
+    put(mut z.directory, (kind | (entry.mode & 0o7777).to_u64()) << 16 | (if entry.folder { 0x10 } else { 0 }), 4)
+    put(mut z.directory, if wide_offset { MAX32 } else { z.offset }, 4)
+    z.directory.push_str(entry.name)
+    put_changed(mut z.directory, entry.changed)
+    put_wide(mut z.directory, fields)
+    z.offset += length
+    z.count += 1
+}
+
+/// How long the record of an entry is that starts at `offset`, stored as it is.
+pub fn record(entry: Entry, offset: u64) -> u64 {
+    let size: u64 = if entry.folder { 0 } else { entry.size }
+    let fields: u64 = (if is_wide(entry) || size >= MAX32 { 2 } else { 0 }) + (if offset >= MAX32 { 1 } else { 0 })
+    46 + entry.name.len() + 9 + (if fields > 0 { 4 + fields * 8 } else { 0 })
+}
+
+/// What ends an archive whose directory stands at `offset`.
+pub fn ending(count: u64, offset: u64, size: u64) -> std.bytes.Bytes {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    if count >= MAX16 || offset >= MAX32 || size >= MAX32 {
+        put(mut out, 0x0606_4b50, 4)
+        put(mut out, 44, 8)
+        put(mut out, 3 << 8 | 45, 2)
+        put(mut out, 45, 2)
+        put(mut out, 0, 8)
+        put(mut out, count, 8)
+        put(mut out, count, 8)
+        put(mut out, size, 8)
+        put(mut out, offset, 8)
+        put(mut out, 0x0706_4b50, 4)
+        put(mut out, 0, 4)
+        put(mut out, offset + size, 8)
+        put(mut out, 1, 4)
+    }
+    put(mut out, 0x0605_4b50, 4)
+    put(mut out, 0, 4)
+    put(mut out, std.num.min(count, MAX16), 2)
+    put(mut out, std.num.min(count, MAX16), 2)
+    put(mut out, std.num.min(size, MAX32), 4)
+    put(mut out, std.num.min(offset, MAX32), 4)
+    put(mut out, 0, 2)
+    out
+}

@@ -32,7 +32,7 @@ echo "$name binary" > "$dir/$name"
 chmod +x "$dir/$name"
 `;
 
-const netd = ["intentic-netd", "intentic-run-holder"];
+const netd = ["intentic-netd", "intentic-run-holder", "intentic-filesd"];
 const blood = [...netd, "castd", "castd-bench"];
 const all = [...blood, "Xvfb"];
 

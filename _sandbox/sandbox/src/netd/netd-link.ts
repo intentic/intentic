@@ -50,6 +50,10 @@ export type ParentUplinkReport = Extract<ToNode, { readonly kind: "parentUplink"
 // On a parent: every runner netd holds a registration for, and whether its uplink is up (2026-11-23).
 export type RunnerUplinksReport = Extract<ToNode, { readonly kind: "runnerUplinks" }>;
 
+// What netd did with the workspace's files itself (2026-12-31, workspace/filesd/): wrote some, or took the proof a device
+// signed for one request. Told by a netd that was asked to serve them, and by no other.
+export type FilesReport = Extract<ToNode, { readonly kind: "filesWritten" | "filesProofTaken" }>;
+
 interface NetdLinkOptions {
     readonly path: string;
     // Answers netd's questions; a throw goes back as a refusal carrying its message.
@@ -66,6 +70,8 @@ interface NetdLinkOptions {
     readonly onParentUplink?: (report: ParentUplinkReport) => void;
     // Where this parent's runners' uplinks stand (runners/uplink/runner-uplinks.ts). Absent: dropped where it lands.
     readonly onRunnerUplinks?: (report: RunnerUplinksReport) => void;
+    // What netd served of the workspace's files (workspace/filesd/files-beside.ts). Absent: dropped where it lands.
+    readonly onFiles?: (report: FilesReport) => void;
     readonly onClose: () => void;
     // What went wrong on the link that is not a question's own refusal: a frame that would not parse (skipped, the rest
     // still read), a length past the cap or a socket error (the link is then dropped, and `onClose` follows).
@@ -127,7 +133,7 @@ const syncOver =
     };
 
 // A report netd tells and nothing answers, handed to whoever takes it; one with no taker is dropped where it lands.
-const hand = (options: NetdLinkOptions, message: Extract<ToNode, { readonly kind: "hiddenLine" | "deviceUplinks" | "parentUplink" | "runnerUplinks" }>): void => {
+const hand = (options: NetdLinkOptions, message: Extract<ToNode, { readonly kind: "hiddenLine" | "deviceUplinks" | "parentUplink" | "runnerUplinks" | "filesWritten" | "filesProofTaken" }>): void => {
     switch (message.kind) {
         case "hiddenLine":
             options.onHiddenLine?.(message);
@@ -140,6 +146,10 @@ const hand = (options: NetdLinkOptions, message: Extract<ToNode, { readonly kind
             return;
         case "runnerUplinks":
             options.onRunnerUplinks?.(message);
+            return;
+        case "filesWritten":
+        case "filesProofTaken":
+            options.onFiles?.(message);
     }
 };
 
@@ -189,6 +199,8 @@ export const connectNetd = async (options: NetdLinkOptions): Promise<NetdLink> =
             case "deviceUplinks":
             case "parentUplink":
             case "runnerUplinks":
+            case "filesWritten":
+            case "filesProofTaken":
                 hand(options, message);
                 return;
             case "answer":

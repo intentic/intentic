@@ -8,6 +8,7 @@ netd is the container's main process and starts Node as its child. Listeners, th
 flowchart LR
     browser["Browser"] --> netd(["netd"])
     netd --> node["Node daemon"]
+    netd --> filesd["filesd"]
     netd --> preview["Dev servers"]
     node -->|control socket| netd
 ```

@@ -29,6 +29,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 const daemon = async () => {
     const sessions = createSessions(join(await mkdtemp(join(tmpdir(), "binding-")), "session-secret"));
+    const sessionProofs = createSessionProofs();
     const authorizer = createAuthorizer({
         verify: async (token) => {
             if (token !== "google-token") {
@@ -37,7 +38,7 @@ const daemon = async () => {
             return { email: OWNER };
         },
         session: sessions.verify,
-        sessionProofs: createSessionProofs(),
+        sessionProofs,
         owner: { read: async () => OWNER, write: async () => {} },
         members: { list: async () => [], add: async () => {}, remove: async () => {} },
     });
@@ -64,7 +65,7 @@ const daemon = async () => {
         expect(answer.status).toBe(200);
         return DaemonSessionSchema.parse(await answer.json());
     };
-    return { sessions, authorizer, call, session };
+    return { sessions, sessionProofs, authorizer, call, session };
 };
 
 const browser = async () => {
@@ -98,7 +99,7 @@ test("a session asked for with a key opens nothing for whoever copied it, and ev
 });
 
 test("a route that asks again who is calling takes the proof the request already gave", async () => {
-    const { sessions, authorizer, call, session } = await daemon();
+    const { sessions, sessionProofs, authorizer, call, session } = await daemon();
     const { key, prove } = await browser();
     const held = await session("google-token", { key });
     // Signing everyone out asks for the operating tier itself, behind the bearer gate.
@@ -106,7 +107,7 @@ test("a route that asks again who is calling takes the proof the request already
     // One that refuses nobody and only turns on who it is reads the same proof, and only one already given.
     const proof = await prove(held.token);
     const headers = new Headers({ authorization: `Bearer ${held.token}`, [SESSION_PROOF_HEADER]: proof });
-    const auth = { ...authorizer, mintSession: sessions.mint, rotateSessions: sessions.rotate, disableBrowserAccess: async () => {}, connections: createAuthConnections() };
+    const auth = { ...authorizer, mintSession: sessions.mint, rotateSessions: sessions.rotate, disableBrowserAccess: async () => {}, connections: createAuthConnections(), sessionProofs };
     expect(await isOwnerBearer({ auth }, headers)).toBe(false);
     expect((await call("GET", "/system/terminals", held.token, proof)).status).toBe(200);
     expect(await isOwnerBearer({ auth }, headers)).toBe(true);

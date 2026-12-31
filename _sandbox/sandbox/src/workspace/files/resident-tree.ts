@@ -114,10 +114,10 @@ const keptNodes = (fresh: readonly Node[], prior: Listing | undefined): readonly
     return moved ? nodes : prior.nodes;
 };
 
-const nodeOf = (entry: Entry, dir: string, dirReal: string, scope: IgnoreScope): Node => {
+const nodeOf = (entry: Entry, dir: string, dirReal: string, realRoot: string, scope: IgnoreScope): Node => {
     const path = childOf(dir, entry.name);
     const ignored = scope.isIgnored(entry.name, path, entry.isDir);
-    const opened = entry.isDir && !ignored && !isLockedWorkspacePath(path) && descendable(entry, dirReal);
+    const opened = entry.isDir && !ignored && !isLockedWorkspacePath(path) && descendable(entry, dirReal, realRoot);
     const { real, ...listed } = entry;
     return entry.link === undefined ? { ...listed, path, ignored, opened } : { ...listed, real, path, ignored, opened };
 };
@@ -154,7 +154,7 @@ export const createResidentTree = (root: string, { maxEntries = MODEL_MAX_ENTRIE
         }
         const scope = parentScope.layer(rel, read.gitignore);
         const entries = await followEntries(abs, real, realRoot, read.dirents);
-        const nodes = keptNodes(entries.map((entry) => nodeOf(entry, rel, real, scope)), prior);
+        const nodes = keptNodes(entries.map((entry) => nodeOf(entry, rel, real, realRoot, scope)), prior);
         return prior === undefined ? { abs, real, scope, nodes } : { abs: prior.abs, real: prior.real === real ? prior.real : real, scope, nodes };
     };
 
@@ -223,7 +223,7 @@ export const createResidentTree = (root: string, { maxEntries = MODEL_MAX_ENTRIE
                 : dirents
                       .map((dirent) => {
                           const entry = followed.get(dirent.name);
-                          return entry === undefined ? kept.get(dirent.name)! : nodeOf(entry, dir, old.real, old.scope);
+                          return entry === undefined ? kept.get(dirent.name)! : nodeOf(entry, dir, old.real, realRoot, old.scope);
                       })
                       .sort(byKind);
         const listing: Listing = { ...old, nodes };

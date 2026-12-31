@@ -1,0 +1,38 @@
+namespace filesd.order
+
+fn sorted(names: [str]) -> Vec<str> fails { std.NotFound } {
+    let kept: Vec<str> = []
+    for name in names {
+        let at: u64 = 0
+        while at < kept.len() && compare(key(kept[at]), kept[at], key(name), name) is .Less { at += 1 }
+        kept.insert(at, name.clone())?
+    }
+    kept
+}
+
+fn key(name: str) -> Key { Key.of(name) ?? Key { ranks: [] } }
+
+test "names sort as a file manager sorts them" {
+    assert sorted(["shot-10.png", "shot-2.png", "shot-1.png"])? == ["shot-1.png", "shot-2.png", "shot-10.png"]
+    assert sorted(["zeta.md", "README.md", "alpha.md"])? == ["alpha.md", "README.md", "zeta.md"]
+    assert sorted(["readme.md", "README.md"])? == ["README.md", "readme.md"]
+    assert sorted(["b", "é", "f", "e", "ea"])? == ["b", "e", "é", "ea", "f"]
+    assert sorted(["01", "1", "001", "2", "0"])? == ["0", "001", "01", "1", "2"]
+    assert sorted(["a", "_a", "-a", ".a", "1a", "a_b", "ab"])? == ["_a", "-a", ".a", "1a", "a", "a_b", "ab"]
+    assert sorted(["字", "я", "z", "가", "ω"])? == ["z", "ω", "я", "가", "字"]
+    assert sorted(["æb", "ad", "af"])? == ["ad", "æb", "af"]
+}
+
+test "a name filesd cannot place is said to be one" {
+    for name in ["ひらがな", "عربي", "😀", "2²", "l·l", "и\u{306}"] { assert Key.of(name) is .None }
+    assert Key.of("e\u{301}te\u{301}") is .Some(_)
+}
+
+test "text compares as JavaScript compares it" {
+    assert compare_units("a", "b") is .Less
+    assert compare_units("a", "ab") is .Less
+    assert compare_units("ab", "ab") is .Equal
+    assert compare_units("\u{ffee}", "\u{1f600}") is .Greater
+    assert compare_units("\u{1f600}", "\u{ffee}") is .Less
+    assert compare_units("\u{d7a3}", "\u{1f600}") is .Less
+}

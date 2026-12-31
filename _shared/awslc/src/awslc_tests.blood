@@ -59,6 +59,23 @@ test "Ed25519 is RFC 8032's second case" {
     }
 }
 
+test "a P-256 signature is what RFC 6979 and a browser's WebCrypto make" {
+    provide { Native } {
+        let cases: [(str, str, str, str); 2] = [
+            ("60fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb6", "7903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299", "sample", "efd48b2aacb6a8fd1140dd9cd45e81d69d2c877b56aaf991c34d0ea84eaf3716f7cb1c942d657c41d436c7a1b6e29f65f3e900dbb9aff4064dc4ab2f843acda8"),
+            ("fcb6f84884d92b17922761d95bbe716ddefc8d34e5aac581953e27842973edcb", "cf43343d08679d4e2edbb32a79aa01db868299d0aa8c19a631e04b360c45799d", "a proof", "229d4bb7366519ea7699e53b74171b09e85da5640ce3bb62036be450b02e0d565b63ffe0e3d6486db08b72e751604d50fefbf9afae43f13157370b715f87953b"),
+        ]
+        for (x, y, message, signature) in cases {
+            assert p256_verify(hex(x), hex(y), message, hex(signature))
+            assert !p256_verify(hex(x), hex(y), "another", hex(signature))
+            assert !p256_verify(hex(y), hex(x), message, hex(signature))
+            assert !p256_verify(hex(x), hex(y), message, hex(signature)[1..])
+            assert !p256_verify(hex(x), hex(y), message, [0; 64])
+            assert !p256_verify([0; 32], [0; 32], message, hex(signature))
+        }
+    }
+}
+
 test "equality is by content and length" {
     provide { Native } {
         assert same("abc", "abc") && same("", "")

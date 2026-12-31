@@ -1,0 +1,39 @@
+namespace filesd.call
+
+test "a request is taken with the pass on it, and without one it is Node's" {
+    let word: str = "serve ${jsonx.encode(filesd.rules.pass("/work", filesd.rules.person(.Everything, .Folders { folders: ["web"] })))}"
+    let request: reactor.http1.Request = reactor.http1.Request.new("GET", "/workspace/raw?path=a")
+    request.headers.add("x-intentic-files", word)?
+    let c: Call = Call.new(-1)
+    c.take(request)?
+    assert c.mode is .Serve
+    assert c.pass.root == "/work"
+    assert c.query.get("path") == .Some("a")
+    for bad in ["", "serve", "serve {}", "later ${word[6..]}", std.text.replace(word, "\"version\":1", "\"version\":2"), std.text.replace(word, "\"root\"", "\"newRule\":true,\"root\"")] {
+        let other: reactor.http1.Request = reactor.http1.Request.new("GET", "/workspace/raw?path=a")
+        other.headers.add("x-intentic-files", bad)?
+        assert (try c.take(other)) is .Err(.Node)
+        assert !filesd.rules.may_read(c.pass, "a")
+    }
+}
+
+fn asked(host: str, accepted: str, forwarded: bool) -> Option<Coding> fails { reactor.http1.BadField } {
+    let headers: reactor.http1.Headers = reactor.http1.Headers.new()
+    headers.add("host", host)?
+    headers.add("accept-encoding", accepted)?
+    if forwarded { headers.add("x-forwarded-for", "1.2.3.4")? }
+    coding_for(headers)
+}
+
+test "an answer is packed for whoever is far away and says how" {
+    assert asked("box.example", "gzip, deflate, br, zstd", false)? is .Some(.Zstd)
+    assert asked("box.example", "gzip, deflate, br", false)? is .Some(.Gzip)
+    assert asked("box.example", "gzip;q=1.0, zstd;q=0", false)? is .Some(.Gzip)
+    assert asked("box.example", "gzip; q = 0.000", false)? is .None
+    assert asked("box.example", "br", false)? is .None
+    assert asked("127.0.0.1:8787", "gzip", false)? is .None
+    assert asked("localhost", "gzip", false)? is .None
+    assert asked("[::1]:9", "gzip", false)? is .None
+    assert asked("127.0.0.1:8787", "gzip", true)? is .Some(.Gzip)
+    assert asked("localhost.example:80", "gzip", false)? is .Some(.Gzip)
+}

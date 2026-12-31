@@ -1,0 +1,44 @@
+namespace filesd.read
+
+test "a range is read as the daemon reads it" {
+    for (said, size, range) in [
+        ("bytes=0-9", 100u64, Range.Part { from: 0, to: 9 }), ("bytes=10-", 100, .Part { from: 10, to: 99 }), ("bytes=-10", 100, .Part { from: 90, to: 99 }),
+        ("bytes=-500", 100, .Part { from: 0, to: 99 }), ("bytes=90-500", 100, .Part { from: 90, to: 99 }), (" bytes=1-1 ", 100, .Part { from: 1, to: 1 }),
+        ("bytes=100-", 100, .Beyond), ("bytes=5-4", 100, .Beyond), ("bytes=-0", 100, .Beyond), ("bytes=-", 100, .Beyond), ("bytes=0-", 0, .Beyond),
+        ("bytes=-1", 0, .Beyond), ("bytes=0-1,5-6", 100, .Whole), ("lines=0-1", 100, .Whole), ("bytes=a-b", 100, .Whole), ("bytes=5", 100, .Whole),
+        ("bytes=99999999999999999999999-", 100, .Beyond), ("bytes=0-99999999999999999999999", 100, .Part { from: 0, to: 99 }),
+    ] { assert range_of(.Some(said.clone()), size) == range }
+    assert range_of(.None, 5) is .Whole
+}
+
+test "a window of text ends where a line or a letter does" {
+    let text: str = "one\ntwo\nthree"
+    // Between two of the file's own ends nothing is cut.
+    assert trimmed(text, true, true) == (0, 13)
+    assert trimmed(text, true, false) == (0, 8)
+    assert trimmed(text, false, true) == (4, 13)
+    assert trimmed(text, false, false) == (4, 8)
+    // One long line is cut between two letters.
+    let long: str = "zażółć"
+    assert trimmed(long, true, true) == (0, 10)
+    for end in 0u64..11 {
+        let cut: [u8] = long
+        let (from, to): (u64, u64) = trimmed(cut[..end], true, false)
+        assert from == 0 && to <= end && end - to < 2 && (try cut[..to].to_str()) is .Ok(_)
+    }
+    assert trimmed("", true, false) == (0, 0)
+}
+
+test "a file's tag is the daemon's to the last digit" {
+    // Taken from Node: `${ino.toString(36)}-${size.toString(36)}-${Math.round(mtimeMs * 1000).toString(36)}`.
+    let stat: filesd.native.Stat = filesd.native.Stat { kind: .File, mode: 0o644, ino: 1234567890, size: 4096, changed: 1_798_695_351, beyond: 880_123_456, names: 1 }
+    assert tag_of(stat) == "W/\"kf12oi-35s-hpl18jkkvw\""
+    assert base36(0) == "0" && base36(35) == "z" && base36(36) == "10"
+    assert rounded(-0.5) == 0 && rounded(2.5) == 3
+}
+
+test "a file is saved under its own name, whatever is in it" {
+    assert attachment("a b.txt") == "attachment; filename*=UTF-8''a%20b.txt"
+    assert attachment("ż\"\r\n;.txt") == "attachment; filename*=UTF-8''%C5%BC%22%0D%0A%3B.txt"
+    assert attachment("it's (1)*~!.txt") == "attachment; filename*=UTF-8''it's%20(1)*~!.txt"
+}

@@ -1,0 +1,125 @@
+/// The disks a path crosses, and how many requests may stand at each.
+///
+/// A share whose server is gone stops whoever touches it, for minutes or for good, and nothing this program can do ends the wait. So
+/// each disk has a gate that lets in only so many at once: past that a request is refused before it touches the disk, and the threads
+/// that are left go on serving every other one. Nobody waits at a gate for a client: whoever only waits for a browser to take what
+/// it was sent has stepped out.
+namespace filesd.mounts
+
+/// How many may be at the disk the workspace is on, and how many at any other. filesd has 256 threads (main.blood).
+priv const AT_HOME: u32 = 160
+priv const AWAY: u32 = 24
+/// However many other disks there are.
+priv const ALL_AWAY: u32 = 72
+
+priv const TABLE: str = "/proc/self/mountinfo"
+
+priv struct State {
+    /// The kernel's own list, kept open: it says there when a mount has come or gone.
+    table: i32
+    points: Set<str>
+    inside: Map<str, u32>
+    away: u32
+}
+
+/// Shared by every thread.
+pub struct Gates { priv state: std.sync.Mutex<State> }
+
+pub fn Gates.open() -> Gates needs { filesd.native.Native } {
+    let state: State = State { table: filesd.native.Native.look_up(-1, TABLE), points: Set.new(), inside: Map.new(), away: 0 }
+    if state.table >= 0 {
+        let opened: i32 = filesd.native.Native.reopen(state.table, 0)
+        let _ = filesd.native.Native.close(state.table)
+        state.table = opened
+    }
+    state.read()
+    Gates { state: std.sync.Mutex.new(move state) }
+}
+
+pub fn Gates.close(move g: Gates) needs { filesd.native.Native } {
+    let Gates { state } = move g
+    let left: State = std.sync.Mutex.into_inner(move state)
+    if left.table >= 0 { let _ = filesd.native.Native.close(left.table) }
+}
+
+/// Before each request: takes in what was mounted or unmounted since the last.
+pub fn Gates.refresh(g: Gates) needs { filesd.native.Native } {
+    g.state.with { mut state =>
+        if state.table >= 0 && filesd.native.Native.mounts_changed(state.table) != 0 { state.read() }
+    }
+}
+
+priv fn State.read(mut s: State) needs { filesd.native.Native } {
+    if s.table < 0 { return }
+    let text: std.bytes.Bytes = std.bytes.Bytes.new()
+    let room: Vec<u8> = Vec.zeroed_u8(16384)
+    loop {
+        let count: i64 = filesd.native.Native.read(s.table, mut room[..], text.len().to_i64())
+        // What cannot be read leaves what is known standing: a mount too few only means one gate for two disks.
+        if count < 0 { return }
+        if count == 0 { break }
+        text.push_bytes(room[..count.to_u64()])
+    }
+    s.points = points_of(text)
+}
+
+/// Where each mount is, out of the kernel's list: the fifth field of a line, with an odd byte written as a backslash and three octal
+/// digits. `/` is where everything starts and is nobody's gate.
+fn points_of(text: [u8]) -> Set<str> {
+    let found: Set<str> = Set.new()
+    let start: u64 = 0
+    while start < text.len() {
+        let end: u64 = std.bytes.find_byte(text, start, text.len(), '\n')
+        let line: [u8] = text[start..end]
+        start = end + 1
+        let at: u64 = 0
+        for _ in 0u64..4 {
+            at = std.bytes.find_byte(line, at, line.len(), ' ') + 1
+            if at >= line.len() { break }
+        }
+        if at >= line.len() { continue }
+        let field: [u8] = line[at..std.bytes.find_byte(line, at, line.len(), ' ')]
+        let name: std.bytes.Bytes = std.bytes.Bytes.new()
+        let i: u64 = 0
+        while i < field.len() {
+            if field[i] == '\\' && i + 3 < field.len() {
+                name.push_byte(((field[i + 1] - '0') * 64) + ((field[i + 2] - '0') * 8) + (field[i + 3] - '0'))
+                i += 4
+            } else {
+                name.push_byte(field[i])
+                i += 1
+            }
+        }
+        if (try name.to_str()) is .Ok(path) && path != "/" { found.insert(move path) }
+    }
+    found
+}
+
+pub fn Gates.is_point(g: Gates, path: str) -> bool { g.state.with { mut state => state.points.contains(path) } }
+
+/// Lets one more in at the disk mounted at `point`. False when it holds as many as it may.
+pub fn Gates.enter(g: Gates, point: str, home: bool) -> bool {
+    g.state.with { mut state =>
+        let count: u64 = state.count(point)
+        if count >= (if home { AT_HOME } else { AWAY }).to_u64() || (!home && state.away >= ALL_AWAY) {
+            false
+        } else {
+            state.step(point, home, true)
+            true
+        }
+    }
+}
+
+/// Lets in again whoever had stepped out for a while, full or not: it holds a file open there.
+pub fn Gates.back(g: Gates, point: str, home: bool) { g.state.with { mut state => state.step(point, home, true) } }
+
+pub fn Gates.leave(g: Gates, point: str, home: bool) { g.state.with { mut state => state.step(point, home, false) } }
+
+priv fn State.count(s: State, point: str) -> u64 { (s.inside.get_str(point) ?? 0).to_u64() }
+
+priv fn State.step(mut s: State, point: str, home: bool, in_: bool) {
+    let count: u64 = s.count(point)
+    let next: u64 = if in_ { count + 1 } else { count.saturating_sub(1) }
+    if next == 0 { let _ = s.inside.remove(point.clone()) } else { s.inside.insert(point.clone(), next.to_u32()) }
+    if !home { s.away = if in_ { s.away + 1 } else { s.away.saturating_sub(1) } }
+}

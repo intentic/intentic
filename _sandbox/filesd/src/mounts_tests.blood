@@ -1,0 +1,35 @@
+namespace filesd.mounts
+
+test "a mount is known by where it is, however that is written" {
+    let table: str = "21 1 0:19 / / rw - overlay overlay rw\n22 21 0:20 / /proc rw,nosuid - proc proc rw\n23 21 0:21 / /work/my\\040share\\134x rw - cifs //nas/a rw\nshort line\n"
+    let found: Set<str> = points_of(table)
+    assert found.len() == 2 && found.contains("/proc") && found.contains("/work/my share\\x")
+}
+
+priv fn gates() -> Gates { Gates { state: std.sync.Mutex.new(State { table: -1, points: Set.new(), inside: Map.new(), away: 0 }) } }
+
+// A share that is gone keeps whoever touched it. The rest of the threads have to stay everybody else's.
+test "a disk that hangs takes no more requests than it may" { provide { filesd.native.Native } {
+    let g: Gates = gates()
+    defer g.close()
+    for _ in 0..AWAY { assert g.enter("/work/nas", false) }
+    assert !g.enter("/work/nas", false)
+    assert g.enter("/work", true) && g.enter("/work/other", false)
+    // One that waits for its client gives its place away, and comes back to its own whether there is room or not.
+    g.leave("/work/nas", false)
+    assert g.enter("/work/nas", false) && !g.enter("/work/nas", false)
+    g.back("/work/nas", false)
+    g.leave("/work/nas", false)
+    assert !g.enter("/work/nas", false)
+} }
+
+test "many disks that hang leave room for the workspace" { provide { filesd.native.Native } {
+    let g: Gates = gates()
+    defer g.close()
+    let held: u32 = 0
+    for disk in 0..20 { for _ in 0..AWAY { if g.enter("/work/nas$disk", false) { held += 1 } } }
+    assert held == ALL_AWAY
+    for _ in 0..AT_HOME { assert g.enter("/work", true) }
+    assert !g.enter("/work", true)
+    assert (AT_HOME + ALL_AWAY).to_u64() < 240
+} }

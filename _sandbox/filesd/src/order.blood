@@ -1,0 +1,98 @@
+/// The order names are listed in, as `compareNames` in the contract has it: natural, with no regard to case or accents.
+namespace filesd.order
+
+/// A name with what it sorts by.
+pub struct Key {
+    /// One number a character that counts. A run of digits is its rank, then how many digits it has without leading zeros, then those.
+    priv ranks: Vec<u32>
+}
+
+/// Above every rank in the table. Hangul sorts before Han, and both by their numbers.
+priv const HANGUL: u32 = 0x1_0000
+priv const HAN: u32 = 0x2_0000
+
+/// None for a name with a character filesd does not know the place of.
+pub fn Key.of(name: str) -> Option<Key> {
+    let ranks: Vec<u32> = []
+    let bytes: [u8] = name
+    let at: u64 = 0
+    // The script of the letter before, which says whether a mark on it counts.
+    let latin: bool = false
+    while at < bytes.len() {
+        if bytes[at] >= '0' && bytes[at] <= '9' {
+            ranks.push(rank_of('0'))
+            while at < bytes.len() && bytes[at] == '0' { at += 1 }
+            let end: u64 = at
+            while end < bytes.len() && bytes[end] >= '0' && bytes[end] <= '9' { end += 1 }
+            ranks.push((end - at).to_u32())
+            for i in at..end { ranks.push(bytes[i].to_u32()) }
+            at = end
+            latin = false
+            continue
+        }
+        let (char, width): (u32, u64) = char_at(bytes, at)?
+        at += width
+        if char >= 0xac00 && char < 0xd7a4 {
+            ranks.push(HANGUL + (char - 0xac00))
+            latin = false
+            continue
+        }
+        if char >= 0x4e00 && char < 0x9fd6 {
+            ranks.push(HAN + (char - 0x4e00))
+            latin = false
+            continue
+        }
+        let rank: u32 = rank_of(char)
+        if rank == 0 { return .None }
+        if rank == 1 {
+            if char >= 0x300 && !latin { return .None }
+            continue
+        }
+        latin = char < 0x250
+        if rank >= 0x8000 {
+            ranks.push(rank_of('a' + (rank - 0x8000) / 26))
+            ranks.push(rank_of('a' + (rank - 0x8000) % 26))
+        } else {
+            ranks.push(rank)
+        }
+    }
+    .Some(Key { ranks })
+}
+
+priv fn rank_of(char: u32) -> u32 {
+    if char < filesd.tables.RANKS_FROM || char >= filesd.tables.RANKS_FROM + 1296 { return 0 }
+    filesd.tables.RANKS[(char - filesd.tables.RANKS_FROM).to_u64()].to_u32()
+}
+
+/// The character at `at` and how many bytes it takes, of text known to be UTF-8. None past three bytes.
+priv fn char_at(bytes: [u8], at: u64) -> Option<(u32, u64)> {
+    let lead: u32 = bytes[at].to_u32()
+    if lead < 0x80 { return .Some((lead, 1)) }
+    if lead < 0xe0 && at + 1 < bytes.len() { return .Some(((lead & 0x1f) << 6 | bytes[at + 1].to_u32() & 0x3f, 2)) }
+    if lead < 0xf0 && at + 2 < bytes.len() {
+        return .Some(((lead & 0x0f) << 12 | (bytes[at + 1].to_u32() & 0x3f) << 6 | bytes[at + 2].to_u32() & 0x3f, 3))
+    }
+    .None
+}
+
+/// Names that sort alike fall back to their characters, so that the order is one.
+pub fn compare(a: Key, a_name: str, b: Key, b_name: str) -> std.Ordering {
+    let most: u64 = std.num.min(a.ranks.len(), b.ranks.len())
+    for i in 0u64..most {
+        if a.ranks[i] != b.ranks[i] { return a.ranks[i].cmp(b.ranks[i]) }
+    }
+    if a.ranks.len() != b.ranks.len() { return a.ranks.len().cmp(b.ranks.len()) }
+    compare_units(a_name, b_name)
+}
+
+/// By UTF-16 units, as JavaScript compares text: a character past the first 65,536 comes before the last 8,192 of those.
+pub fn compare_units(a: [u8], b: [u8]) -> std.Ordering {
+    let most: u64 = std.num.min(a.len(), b.len())
+    for i in 0u64..most {
+        if a[i] == b[i] { continue }
+        let (x, y): (bool, bool) = (a[i] >= 0xf0, b[i] >= 0xf0)
+        if x != y && a[i] >= 0xee && b[i] >= 0xee { return if x { .Less } else { .Greater } }
+        return a[i].cmp(b[i])
+    }
+    a.len().cmp(b.len())
+}

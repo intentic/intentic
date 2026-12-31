@@ -19,6 +19,7 @@ failed=()
 windows || failed+=(windows)
 if _tools/blood/build.sh linux-x64 netd.main _sandbox/netd/dist-bin/intentic-netd &&
     _tools/blood/build.sh linux-x64 run_holder.main _sandbox/run-holder/dist-bin/intentic-run-holder &&
+    _tools/blood/build.sh linux-x64 filesd.main _sandbox/filesd/dist-bin/intentic-filesd &&
     bash _tools/scripts/build/build-remoted.sh linux-x64 windows-x64; then
     echo "netd=true" >> "$GITHUB_OUTPUT"
 else

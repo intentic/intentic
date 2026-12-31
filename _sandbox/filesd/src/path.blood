@@ -1,0 +1,87 @@
+/// Names of files as the workspace's routes speak them: relative to its folder, with forward slashes, none at either end.
+namespace filesd.path
+
+/// What the kernel takes, its closing NUL left out.
+priv const LONGEST: u64 = 4095
+priv const LONGEST_NAME: u64 = 255
+
+/// Whether a path says plainly where it leads. One that climbs, that starts at the root, that names a Windows drive or holds
+/// a slash too many reads differently to different programs, so Node, which knows every spelling, answers for it.
+pub fn is_clean(path: str) -> bool {
+    let bytes: [u8] = path
+    if bytes.len() == 0 || bytes.len() > LONGEST { return false }
+    if bytes.len() >= 2 && bytes[1] == ':' { return false }
+    let start: u64 = 0
+    for i in 0u64..bytes.len() + 1 {
+        if i < bytes.len() && bytes[i] != '/' {
+            if bytes[i] == '\\' || bytes[i] == 0 { return false }
+            continue
+        }
+        if !is_name(bytes[start..i]) { return false }
+        start = i + 1
+    }
+    true
+}
+
+/// A name of one thing in a folder.
+priv fn is_name(name: [u8]) -> bool {
+    name.len() > 0 && name.len() <= LONGEST_NAME && !name.eq(b".") && !name.eq(b"..")
+}
+
+/// Whether `path` is `folder` or something in it, name by name: `app2` is not inside `app`. The workspace itself is "".
+pub fn inside(folder: str, path: str) -> bool {
+    if folder.len() == 0 { return true }
+    let f: [u8] = folder
+    let p: [u8] = path
+    p.starts_with(f) && (p.len() == f.len() || p[f.len()] == '/')
+}
+
+/// The same with no regard to the case of the letters A to Z: what a disk that has none would open.
+pub fn inside_any_case(folder: str, path: str) -> bool {
+    let f: [u8] = folder
+    let p: [u8] = path
+    if p.len() < f.len() || (p.len() > f.len() && p[f.len()] != '/') { return false }
+    for i in 0u64..f.len() {
+        if lower(f[i]) != lower(p[i]) { return false }
+    }
+    true
+}
+
+@inline
+pub fn lower(byte: u8) -> u8 { if byte >= 'A' && byte <= 'Z' { byte + 32 } else { byte } }
+
+pub fn join(folder: str, name: str) -> str { if folder.len() == 0 { name.clone() } else { "$folder/$name" } }
+
+/// The last name of a path.
+pub fn last(path: str) -> str {
+    let bytes: [u8] = path
+    let start: u64 = bytes.len()
+    while start > 0 && bytes[start - 1] != '/' { start -= 1 }
+    path[start..].clone()
+}
+
+/// What follows the last dot of a path's last name, lowercased. A name that only starts with a dot has none.
+pub fn extension(path: str) -> str {
+    let name: str = last(path)
+    let bytes: [u8] = name
+    let dot: u64 = bytes.len()
+    while dot > 0 && bytes[dot - 1] != '.' { dot -= 1 }
+    if dot <= 1 { return "" }
+    let ending: str = name[dot..].clone()
+    std.text.ascii_lower_str(ending)
+}
+
+/// The names of a path, the last one first, as they are taken off again.
+pub fn push_names(mut names: Vec<str>, path: str) {
+    let end: u64 = path.len()
+    let bytes: [u8] = path
+    let i: u64 = bytes.len()
+    while i > 0 {
+        if bytes[i - 1] == '/' {
+            if end > i { names.push(path[i..end].clone()) }
+            end = i - 1
+        }
+        i -= 1
+    }
+    if end > 0 { names.push(path[..end].clone()) }
+}

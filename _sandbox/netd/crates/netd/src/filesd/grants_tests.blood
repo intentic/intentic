@@ -1,0 +1,168 @@
+namespace netd.filesd.grants
+
+priv const NOON: u64 = 1_790_000_000_000
+priv const QUESTION: str = "k"
+
+priv fn table() -> Grants { Grants.new(std.crypto.SipKey.from_bytes([3; 16])) }
+
+priv fn grant(member: str) -> Option<netd_wire.FilesGrant> { made(member, NOON + 3_600_000, "/work") }
+
+priv fn made(member: str, until: u64, root: str) -> Option<netd_wire.FilesGrant> {
+    .Some(netd_wire.FilesGrant {
+        pass: netd_wire.FilesPass {
+            version: netd_wire.FILES_PASS_VERSION,
+            root: root.clone(),
+            rules: netd_wire.FilesRules { state: ".intentic", locked: [".git"], unlocked: [], attachments: "", ignored_names: [], ignored_folders: [] },
+            reach: .Person { read: .Everything, edit: .Everything, reads: true, writes: true, attaches: true },
+            headers: [],
+        },
+        member: .Some(member.clone()),
+        until,
+        key: .None,
+    })
+}
+
+priv fn is_go(verdict: Verdict) -> bool { verdict is .Go { .. } }
+
+test "one question is asked for a credential, however many wait for the answer" {
+    let g: Grants = table()
+    assert g.look(QUESTION, .Ping, 0, NOON, true) == .Ask { ask: true, leave: .None }
+    assert g.look(QUESTION, .Ping, 1, NOON, true) == .Ask { ask: false, leave: .None }
+    g.learn(QUESTION, grant("a@x"), 2)
+    assert is_go(g.look(QUESTION, .Ping, 3, NOON, true))
+    // Another credential is another question.
+    assert g.look("other", .Ping, 3, NOON, true) == .Ask { ask: true, leave: .None }
+}
+
+test "an answer is gone by for ten seconds, and after that only when Node does not answer" {
+    let g: Grants = table()
+    let _ = g.look(QUESTION, .Ping, 0, NOON, true)
+    g.learn(QUESTION, grant("a@x"), 0)
+    assert is_go(g.look(QUESTION, .Ping, FRESH - 1, NOON, true))
+    let aged: Verdict = g.look(QUESTION, .Ping, FRESH, NOON, true)
+    assert aged is .Ask { ask: true, leave: .Some(_) }
+    assert g.look(QUESTION, .Ping, FRESH + 1, NOON, true) is .Ask { ask: false, leave: .Some(_) }
+    // The question is out for a second now: nobody waits for that Node any more.
+    assert is_go(g.look(QUESTION, .Ping, FRESH + IMPATIENCE, NOON, true))
+    // It is said that Node is gone: no waiting at all, until the answer has run out.
+    g.unanswered(QUESTION)
+    assert is_go(g.look(QUESTION, .Ping, STANDS - 1, NOON, false))
+    assert g.look(QUESTION, .Ping, STANDS, NOON, false) == .Node
+}
+
+test "a credential that has run out itself is asked about again, whoever answers" {
+    let g: Grants = table()
+    let _ = g.look(QUESTION, .Ping, 0, NOON, true)
+    g.learn(QUESTION, made("a@x", NOON + 5_000, "/work"), 0)
+    assert is_go(g.look(QUESTION, .Ping, 1, NOON + 4_999, false))
+    assert g.look(QUESTION, .Ping, 1, NOON + 5_000, false) == .Node
+    assert g.look(QUESTION, .Ping, 1, NOON + 5_000, true) == .Ask { ask: true, leave: .None }
+}
+
+test "an answer allows nothing once it has run out, and none is kept of a question that is gone" {
+    let g: Grants = table()
+    let _ = g.look(QUESTION, .Ping, 0, NOON, true)
+    g.learn(QUESTION, made("a@x", NOON + 5_000, "/work"), 0)
+    assert g.allows(QUESTION, 1, NOON + 4_999) is .Some(_)
+    // A session Node still lets in for a moment after its end. Each request asks for itself then, and none waits for another's answer.
+    g.learn(QUESTION, made("a@x", NOON, "/work"), 2)
+    assert g.allows(QUESTION, 2, NOON) is .None
+    assert g.look(QUESTION, .Ping, 3, NOON, true) == .Ask { ask: true, leave: .None }
+    g.learn(QUESTION, made("a@x", NOON, "/work"), 4)
+    assert g.look(QUESTION, .Ping, 5, NOON, true) == .Ask { ask: true, leave: .None }
+    // The access ended while a question about it was out.
+    g.learn(QUESTION, grant("a@x"), 6)
+    let _ = g.look(QUESTION, .Ping, 6 + FRESH, NOON, true)
+    g.revoke(.Some("a@x"))
+    assert g.again(QUESTION, 7 + FRESH) is .None
+    g.learn(QUESTION, grant("a@x"), 7 + FRESH)
+    assert g.allows(QUESTION, 7 + FRESH, NOON) is .None
+    assert g.look(QUESTION, .Ping, 8 + FRESH, NOON, true) == .Ask { ask: true, leave: .None }
+    // And something changed.
+    g.learn(QUESTION, grant("a@x"), 9 + FRESH)
+    let _ = g.doubt(9 + FRESH)
+    assert g.allows(QUESTION, 9 + FRESH, NOON) is .None
+}
+
+test "once something changed nothing said before counts, with Node there or not" {
+    let g: Grants = table()
+    let _ = g.look(QUESTION, .Ping, 0, NOON, true)
+    g.learn(QUESTION, grant("a@x"), 0)
+    assert g.doubt(1) == [(QUESTION, netd_wire.Question.Ping)]
+    assert g.look(QUESTION, .Ping, 2, NOON, true) == .Ask { ask: false, leave: .None }
+    assert g.look(QUESTION, .Ping, 2, NOON, false) == .Ask { ask: false, leave: .None }
+    g.unanswered(QUESTION)
+    assert g.look(QUESTION, .Ping, 3, NOON, false) == .Ask { ask: true, leave: .None }
+    g.learn(QUESTION, .None, 4)
+    assert g.look(QUESTION, .Ping, 5, NOON, true) == .Node
+    assert g.count() == 0
+}
+
+test "a refusal is remembered no longer than an answer is fresh, and goes with any change" {
+    let g: Grants = table()
+    let _ = g.look(QUESTION, .Ping, 0, NOON, true)
+    g.learn(QUESTION, .None, 0)
+    assert g.look(QUESTION, .Ping, FRESH - 1, NOON, true) == .Node
+    assert g.look(QUESTION, .Ping, FRESH, NOON, true) is .Ask { ask: true, .. }
+    g.learn(QUESTION, .None, FRESH)
+    assert g.doubt(FRESH) == []
+    assert g.look(QUESTION, .Ping, FRESH, NOON, true) == .Ask { ask: true, leave: .None }
+}
+
+test "a revocation takes one member's grants, or all of them, and never a daemon's without auth" {
+    let cases: [(Option<str>, u64); 3] = [(.Some("a@x"), 2), (.None, 1), (.Some("nobody@x"), 3)]
+    for (member, left) in cases {
+        let g: Grants = table()
+        for (key, whose) in [("1", "a@x"), ("2", "b@x"), ("3", "")] {
+            let _ = g.look(key, .Ping, 0, NOON, true)
+            let given: Option<netd_wire.FilesGrant> = grant(whose)
+            if whose.is_empty() && given is .Some(one) { given = .Some(netd_wire.FilesGrant { member: .None, ..one.clone() }) }
+            g.learn(key, given, 0)
+        }
+        g.revoke(member)
+        assert g.count() == left
+    }
+}
+
+test "strangers with many credentials take no place from those that count" {
+    let g: Grants = table()
+    let _ = g.look(QUESTION, .Ping, 0, NOON, true)
+    g.learn(QUESTION, grant("a@x"), 0)
+    for i in 0u64..2000 {
+        if g.look("stranger $i", .Ping, 1, NOON, true) is .Ask { .. } { g.learn("stranger $i", .None, 1) }
+    }
+    assert is_go(g.look(QUESTION, .Ping, 2, NOON, true)) && g.refused.len() <= REFUSED_MOST
+    // Nor do those nobody has answered about yet.
+    for i in 0u64..2000 { let _ = g.look("waiting $i", .Ping, 3, NOON, true) }
+    assert g.unknown.len() <= REFUSED_MOST
+}
+
+test "a pass fits a header: in ASCII, and short" {
+    let g: Grants = table()
+    let _ = g.look(QUESTION, .Ping, 0, NOON, true)
+    g.learn(QUESTION, made("a@x", NOON + 5_000, "/praca/żółć 📁"), 0)
+    let .Go { leave } = g.look(QUESTION, .Ping, 1, NOON, true) else { assert false }
+    let bytes: [u8] = leave.pass
+    for byte in bytes { assert byte >= ' ' && byte < 0x7f }
+    assert (jsonx.decode<netd_wire.FilesPass>(leave.pass)?).root == "/praca/żółć 📁"
+    let long: str = "/"
+    for _ in 0u64..PASS_MOST { long.push("a") }
+    let _ = g.look("long", .Ping, 0, NOON, true)
+    g.learn("long", made("a@x", NOON + 5_000, long), 0)
+    assert g.look("long", .Ping, 1, NOON, true) == .Node
+}
+
+test "an answer that a change overtook is asked for once more" {
+    let g: Grants = table()
+    // Nobody waits for it any more.
+    assert g.again(QUESTION, 1) is .None
+    let _ = g.look(QUESTION, .Ping, 0, NOON, true)
+    assert g.again(QUESTION, 1) == .Some(netd_wire.Question.Ping)
+    g.learn(QUESTION, grant("a@x"), 1)
+    assert g.doubt(2).len() == 1
+    assert g.again(QUESTION, 3) == .Some(netd_wire.Question.Ping)
+    // The question is out: nobody asks it a second time meanwhile, and nothing is served by the answer before.
+    assert g.look(QUESTION, .Ping, 4, NOON, true) == .Ask { ask: false, leave: .None }
+    g.revoke(.Some("a@x"))
+    assert g.again(QUESTION, 5) is .None
+}

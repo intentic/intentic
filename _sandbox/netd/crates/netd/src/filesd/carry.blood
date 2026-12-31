@@ -1,0 +1,476 @@
+/// A request for one of the workspace's files on its way past Node. Node is asked once what its credential allows (`grants`); filesd is
+/// handed that with each request (`netd_wire.FilesPass`) and answers it, or leaves it to Node; and Node gets everything else, the same
+/// request that came, as it does when there is no filesd.
+///
+/// filesd says with one word what is to become of a request (`netd_wire`'s `FILES_*`). An upload is asked about before its body is
+/// taken from the client, for a body can be sent once. A large file goes to a client on a plain connection without passing here: filesd
+/// is given the connection and answers on it, with the kernel moving the bytes.
+namespace netd.filesd.carry
+
+/// Requests with filesd at once, a thread of its each. It has threads for a few more, so that none of these waits for one.
+priv const CARRIED_MOST: u64 = 200
+
+/// How long filesd has to begin an answer. A disk that hangs says nothing, and Node would hang on it too, with everybody else's reads
+/// behind that.
+priv const BEGINS_WITHIN: u64 = 30 * netd.span.SECOND
+priv const PACKS_WITHIN: u64 = 5 * netd.span.MINUTE
+
+/// How long a request waits for what Node says of its credential when nothing else is known. The question itself is given up before.
+priv const UNHEARD: u64 = 2 * netd_wire.ASK_PATIENCE_MS * netd.span.MILLISECOND
+
+/// How long a ping may be out before Node is not waited for.
+priv const QUICK: u64 = netd.span.SECOND
+
+priv const SLOW_DISK: str = "the disk this file is on does not answer"
+
+@derive(Copy, Eq, Show)
+priv enum Step {
+    /// Node is asked about the credential.
+    Asking
+    /// filesd is asked whether it takes an upload.
+    Trial
+    /// filesd has the request, and may answer or ask for the client's connection.
+    Offered
+    Serving
+    /// The answer is on its way to the client.
+    Answered
+}
+
+priv struct Errand {
+    listener: netd.route.Listener
+    /// As it came, for Node when it is to have it. None once the answer has begun.
+    request: Option<reactor.http1.Request>
+    kind: netd.filesd.asking.Kind
+    key: str
+    token: Option<str>
+    step: Step = .Asking
+    /// The connection to filesd.
+    far: reactor.Stream = reactor.Stream.none()
+    leave: Option<netd.filesd.grants.Leave> = .None
+    /// The proof taken for it.
+    nonce: Option<str> = .None
+    due: Option<u64> = .None
+}
+
+/// A client filesd answers on his own connection.
+priv struct Handed { holder: reactor.Stream, member: Option<str> }
+
+pub struct Files {
+    pub keeper: netd.filesd.keeper.Keeper
+    priv grants: netd.filesd.grants.Grants
+    priv proofs: netd.filesd.proofs.Proofs
+    priv preflights: netd.filesd.preflights.Preflights
+    priv errands: std.Map<reactor.Stream, Errand>
+    priv handed: Vec<Handed> = []
+    priv impatient: netd.waits.Waits<reactor.Stream>
+    priv unheard: netd.waits.Waits<reactor.Stream>
+    priv slow: netd.waits.Waits<reactor.Stream>
+    priv packing: netd.waits.Waits<reactor.Stream>
+    /// The Node about to say hello wants files carried, and the one that did last.
+    priv is_offered: bool = false
+    priv is_wanted: bool = false
+    /// How often Node said that who may do what has changed, or whose access it ended.
+    priv changes: u64 = 0
+    /// Something was written that no Node has heard of.
+    priv owes_written: bool = false
+}
+
+pub fn Files.new(key: std.crypto.SipKey, program: Option<str>, run_dir: str) -> Files {
+    Files {
+        keeper: netd.filesd.keeper.Keeper.new(program, run_dir),
+        grants: netd.filesd.grants.Grants.new(key),
+        proofs: netd.filesd.proofs.Proofs.new(key),
+        preflights: netd.filesd.preflights.Preflights.new(key),
+        errands: std.Map.new(),
+        impatient: netd.waits.Waits.new<reactor.Stream>(),
+        unheard: netd.waits.Waits.new<reactor.Stream>(),
+        slow: netd.waits.Waits.new<reactor.Stream>(),
+        packing: netd.waits.Waits.new<reactor.Stream>(),
+    }
+}
+
+/// How many requests filesd has, and how many credentials are known.
+pub fn Files.counts(f: Files) -> (u64, u64) { (f.errands.len() + f.handed.len(), f.grants.count()) }
+
+pub fn Files.due(f: Files) -> Option<u64> {
+    let first: Option<u64> = f.keeper.due()
+    for at in [f.impatient.due(), f.unheard.due(), f.slow.due(), f.packing.due()] { first = netd.waits.sooner(first, at) }
+    first
+}
+
+/// Whether Node is there and quick.
+priv fn answers(n: netd.state.Netd, now: u64) -> bool {
+    if n.link.up() is .None { return false }
+    if n.vitals.heart.waiting_since() is .Some(since) { now.saturating_sub(since) < QUICK } else { true }
+}
+
+/// A request that is Node's by its host and path. Gives it back when it is to go there.
+pub fn handle(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, listener: netd.route.Listener, near: reactor.Stream, move request: reactor.http1.Request, target: netd.heads.Target)
+    -> Option<reactor.http1.Request> needs { netd.state.All }
+{
+    if !n.files.is_wanted { return .Some(request) }
+    let now: u64 = l.now()
+    if netd.filesd.preflights.named(request, target.path, listener) is .Some(name) {
+        if n.files.preflights.look(name, now, answers(n, now)) is .Some(response) {
+            if request.headers.get("x-intentic-request-id") is .Some(id) { let _ = try response.headers.set("x-intentic-request-id", id) }
+            let _ = l.respond(near, response)
+            return .None
+        }
+        n.files.preflights.await(near, move name)
+        return .Some(request)
+    }
+    if n.files.keeper.socket() is .None || n.files.errands.len() + n.files.handed.len() >= CARRIED_MOST { return passing(mut n.files, move request, now) }
+    let .Some(asking) = netd.filesd.asking.of(listener, request, target) else { return passing(mut n.files, move request, now) }
+    let verdict: netd.filesd.grants.Verdict = n.files.grants.look(asking.key, asking.question, now, wall_ms(), answers(n, now))
+    let errand: Errand = Errand { listener, request: .Some(request.clone()), kind: asking.kind, key: asking.key.clone(), token: asking.token.clone() }
+    match verdict {
+        .Node => return passing(mut n.files, request.clone(), now),
+        .Go { leave } => {
+            errand.leave = .Some(leave)
+            go(mut n, mut l, near, move errand)
+        },
+        .Ask { ask, leave } => {
+            if leave is .Some(_) {
+                errand.due = .Some(now + netd.filesd.grants.IMPATIENCE)
+                n.files.impatient.add(now + netd.filesd.grants.IMPATIENCE, near)
+            } else {
+                errand.due = .Some(now + UNHEARD)
+                n.files.unheard.add(now + UNHEARD, near)
+            }
+            errand.leave = leave
+            n.files.errands.insert(near, move errand)
+            if ask { n.link.ask(mut l, asking.question, .Files { key: asking.key.clone(), since: n.files.changes }) }
+        },
+    }
+    .None
+}
+
+/// Node answers a request that came by `near`, which may be a preflight worth keeping.
+pub fn Files.overheard(mut f: Files, near: reactor.Stream, response: reactor.http1.Response, now: u64) { f.preflights.hear(near, response, now) }
+
+/// A request on its way to Node, which takes the proof it carries. One that was taken here already goes without it: Node may not have
+/// heard yet that it is spent.
+priv fn passing(mut f: Files, move request: reactor.http1.Request, now: u64) -> Option<reactor.http1.Request> {
+    let .Some(header) = request.headers.text(netd.filesd.asking.PROOF) else { return .Some(request) }
+    let .Some(proof) = netd.filesd.proofs.read(header) else { return .Some(request) }
+    match f.proofs.known(proof.nonce) {
+        .Taken => request.headers.remove(netd.filesd.asking.PROOF),
+        .New => f.proofs.pass(proof.nonce, now),
+        .Passed => (),
+    }
+    .Some(request)
+}
+
+// Node takes the errand's request as it came. A proof taken here for it is Node's to take after all.
+priv fn to_node(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, near: reactor.Stream, move errand: Errand) needs { netd.state.All } {
+    if errand.nonce is .Some(nonce) { n.files.proofs.pass(nonce, l.now()) }
+    let .Some(request) = errand.request else { return }
+    let passed: Option<reactor.http1.Request> = if errand.nonce is .Some(_) { .Some(request.clone()) } else { passing(mut n.files, request.clone(), l.now()) }
+    if passed is .Some(asked) { netd.proxy.for_node(mut n, mut l, errand.listener, near, asked.clone()) }
+}
+
+// Node's answer is there, or good enough without it: the proof is looked at, and filesd is asked.
+priv fn go(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, near: reactor.Stream, move errand: Errand) needs { netd.state.All } {
+    let .Some(leave) = errand.leave else {
+        to_node(mut n, mut l, near, move errand)
+        return
+    }
+    if leave.key is .Some(key) {
+        let proof: Option<netd.filesd.proofs.Proof> = proof_of(errand)
+        let is_good: bool = proof is .Some(shown) && n.files.proofs.has_room(l.now()) && n.files.proofs.known(shown.nonce) == .New && shown.is_good(key, errand.token ?? "", wall_ms())
+        if !is_good {
+            // Node says what is wrong with it, in words the client acts on.
+            to_node(mut n, mut l, near, move errand)
+            return
+        }
+        if proof is .Some(shown) {
+            n.files.proofs.take(shown.nonce, l.now())
+            errand.nonce = .Some(shown.nonce.clone())
+        }
+    }
+    let step: Step = if errand.kind == .Upload { .Trial } else if l.lendable(near) is .Some(_) { .Offered } else { .Serving }
+    send(mut n, mut l, near, move errand, step)
+}
+
+priv fn proof_of(errand: Errand) -> Option<netd.filesd.proofs.Proof> {
+    let request: reactor.http1.Request = errand.request?
+    netd.filesd.proofs.read(request.headers.text(netd.filesd.asking.PROOF)?)
+}
+
+// Asks filesd, on a kept connection when there is one.
+priv fn send(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, near: reactor.Stream, move errand: Errand, step: Step) needs { netd.state.All } {
+    let (path, request, leave): (Option<str>, Option<reactor.http1.Request>, Option<netd.filesd.grants.Leave>) = (n.files.keeper.socket(), errand.request.clone(), errand.leave.clone())
+    let .Some(socket) = path else {
+        to_node(mut n, mut l, near, move errand)
+        return
+    }
+    let .Some(asked) = request else { return }
+    let .Some(may) = leave else { return }
+    let sent: reactor.http1.Request = for_filesd(asked, errand.listener, step, may.pass)
+    let is_body: bool = step == .Serving && errand.kind == .Upload
+    let who: netd.who.Who = .File { near }
+    let place: netd.connect.Place = .Files { path: socket }
+    let far: Option<reactor.Stream> = .None
+    while far is .None && n.pools.take(mut l, place, who) is .Some(kept) {
+        if ask(mut l, near, kept, sent, is_body) { far = .Some(kept) } else { l.reset(kept) }
+    }
+    if far is .None {
+        let fresh: reactor.Stream = n.pools.dial(mut l, n.tls, place, who)
+        let _ = ask(mut l, near, fresh, sent, is_body)
+        far = .Some(fresh)
+    }
+    errand.far = far ?? reactor.Stream.none()
+    errand.step = step
+    errand.due = .None
+    if !is_body {
+        let within: u64 = if errand.kind == .Pack { PACKS_WITHIN } else { BEGINS_WITHIN }
+        errand.due = .Some(l.now() + within)
+        if errand.kind == .Pack { n.files.packing.add(l.now() + within, near) } else { n.files.slow.add(l.now() + within, near) }
+    }
+    n.files.errands.insert(near, move errand)
+}
+
+priv fn ask(mut l: reactor.Loop<netd.who.Who, netd.who.Told>, near: reactor.Stream, far: reactor.Stream, request: reactor.http1.Request, is_body: bool) -> bool {
+    if is_body { return relay.ask(mut l, near, far, request) }
+    if !l.ask(far, request) { return false }
+    l.tie(far, near)
+    true
+}
+
+/// The request as filesd gets it: what it asks, what it may, and nothing of who asks.
+priv fn for_filesd(request: reactor.http1.Request, listener: netd.route.Listener, step: Step, pass: str) -> reactor.http1.Request {
+    let sent: reactor.http1.Request = request.clone()
+    netd.heads.to_node(mut sent, netd.heads.target_of(request).line(), listener, .None)
+    for credential in ["authorization", "cookie", netd.filesd.asking.PROOF] { sent.headers.remove(credential) }
+    let how: str = match step {
+        .Trial => netd_wire.FILES_TRIAL,
+        .Offered => netd_wire.FILES_OFFER,
+        .Asking | .Serving | .Answered => netd_wire.FILES_SERVE,
+    }
+    let _ = try sent.headers.set(netd_wire.NetdHeader.Files.name(), "$how $pass")
+    if step == .Trial {
+        for about in ["content-length", "transfer-encoding", "expect"] { sent.headers.remove(about) }
+        sent.body = .Sized { bytes: 0 }
+    }
+    sent
+}
+
+/// What Node says a credential may, or that it does not say.
+pub fn replied(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, key: str, since: u64, move reply: netd.link.Reply) needs { netd.state.All } {
+    let now: u64 = l.now()
+    // Something changed while this was on its way, and nothing in it says whether Node knew that yet: it is asked once more.
+    let is_overtaken: bool = since != n.files.changes
+    if is_overtaken && reply is .Answered(_) && n.files.grants.again(key, now) is .Some(question) {
+        n.link.ask(mut l, question, .Files { key: key.clone(), since: n.files.changes })
+        return
+    }
+    let leave: Option<netd.filesd.grants.Leave> = .None
+    let is_answered: bool = false
+    match move reply {
+        // Whose question went with what changed has no answer here, and whoever waits for it is Node's.
+        .Answered(.Files { grant }) if !is_overtaken => {
+            n.files.grants.learn(key, grant, now)
+            is_answered = true
+            leave = n.files.grants.allows(key, now, wall_ms())
+        },
+        _ => n.files.grants.unanswered(key),
+    }
+    let waiting: Vec<reactor.Stream> = []
+    n.files.errands.for_each { near, errand => if errand.step == .Asking && errand.key == key { waiting.push(near) } }
+    for near in waiting {
+        let .Some(errand) = n.files.errands.remove(near) else { continue }
+        // Without an answer the one before stands, where there is one that does.
+        let ready: Errand = if is_answered { Errand { leave: leave.clone(), ..errand.clone() } } else { errand.clone() }
+        go(mut n, mut l, near, move ready)
+    }
+}
+
+/// filesd answers.
+pub fn answered(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, near: reactor.Stream, far: reactor.Stream, move response: reactor.http1.Response) needs { netd.state.All } {
+    if !n.files.is_current(near, far) {
+        l.reset(far)
+        return
+    }
+    let .Some(held) = n.files.errands.remove(near) else { return }
+    let errand: Errand = held.clone()
+    errand.due = .None
+    let word: str = response.headers.text(netd_wire.NetdHeader.Files.name()) ?? ""
+    if response.status == netd_wire.FILES_LEFT && errand.step != .Answered && !(errand.step == .Serving && errand.kind == .Upload) {
+        l.rename(far, .Settling)
+        if word == netd_wire.FILES_HAND && errand.step == .Offered { hand_over(mut n, mut l, near, move errand) } else { to_node(mut n, mut l, near, move errand) }
+        return
+    }
+    if errand.step == .Trial && response.status == 204 && word == netd_wire.FILES_MAY {
+        l.rename(far, .Settling)
+        spend(mut n, mut l, errand)
+        send(mut n, mut l, near, move errand, .Serving)
+        return
+    }
+    if !(errand.step == .Serving && errand.kind == .Upload) { spend(mut n, mut l, errand) }
+    if word == netd_wire.FILES_WRITTEN { written(mut n, mut l) }
+    response.headers.remove(netd_wire.NetdHeader.Files.name())
+    netd.heads.allow_timing(mut response.headers)
+    if !relay.answer(mut l, near, far, move response) { return }
+    n.files.errands.insert(near, Errand { step: .Answered, request: .None, ..errand })
+}
+
+// What was taken here is told to Node, which could be shown it next.
+priv fn spend(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, errand: Errand) needs { reactor.System, std.Log } {
+    if errand.nonce is .Some(nonce) && n.link.up() is .Some(_) { n.link.tell(mut l, .FilesProofTaken { nonce: nonce.clone() }) }
+}
+
+priv fn written(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.Told>) needs { reactor.System, std.Log } {
+    if n.link.up() is .Some(_) { n.link.tell(mut l, .FilesWritten) } else { n.files.owes_written = true }
+}
+
+// filesd answers on the client's own connection. netd keeps one of its own to filesd, which stands for as long as that takes and ends the
+// answer when it is let go of.
+priv fn hand_over(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, near: reactor.Stream, move errand: Errand) needs { netd.state.All } {
+    let (client, path, request, leave): (Option<i32>, Option<str>, Option<reactor.http1.Request>, Option<netd.filesd.grants.Leave>) = (l.lendable(near), n.files.keeper.socket(), errand.request.clone(), errand.leave.clone())
+    if client is .Some(descriptor) && path is .Some(socket) && request is .Some(asked) && leave is .Some(may) {
+        let head: reactor.Buffer = reactor.Buffer.new()
+        write_head(mut head, for_filesd(asked, errand.listener, .Serving, may.pass))
+        let way: i32 = netd.native.Native.hand(socket, head.view(), descriptor)
+        if way >= 0 {
+            spend(mut n, mut l, errand)
+            let holder: reactor.Stream = l.adopt(std.os.from_raw(way), .Unix, .Handed)
+            n.files.handed.push(Handed { holder, member: may.member.clone() })
+            l.leave_behind(near)
+            return
+        }
+        if way == 0 - std.os.EIO {
+            // Half of it went, and with it the connection: nobody can tell any more who answers.
+            l.reset(near)
+            return
+        }
+        std.Log.debug("a connection could not be handed to filesd", [.Str("error", netd.native.worded(0 - way))])
+    }
+    send(mut n, mut l, near, move errand, .Serving)
+}
+
+priv fn write_head(mut out: reactor.Buffer, request: reactor.http1.Request) {
+    out.push_str("${request.method} ${request.target} HTTP/1.1\r\n")
+    request.headers.encode(mut out)
+    out.push_str("\r\n")
+}
+
+/// The exchange with filesd is through.
+pub fn exchanged(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, near: reactor.Stream, far: reactor.Stream, reusable: bool) {
+    if n.files.is_current(near, far) { let _ = n.files.errands.remove(near) }
+    settled(mut n, mut l, far, reusable)
+}
+
+/// A connection to filesd carries another request, or is of no more use.
+pub fn settled(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, far: reactor.Stream, reusable: bool) {
+    if reusable && n.files.keeper.socket() is .Some(path) { n.pools.keep(mut l, .Files { path }, far) } else { l.close(far) }
+}
+
+/// The connection to filesd is over. Before its answer, whatever can be asked again is asked of Node.
+pub fn broke(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, near: reactor.Stream, far: reactor.Stream, cause: Option<reactor.Cause>) needs { netd.state.All } {
+    if !n.files.is_current(near, far) { return }
+    let .Some(errand) = n.files.errands.remove(near) else { return }
+    if errand.step == .Answered { return }
+    let error: str = netd.connect.worded(cause)
+    if errand.step == .Serving && errand.kind == .Upload {
+        std.Log.warn("filesd did not take an upload to its end", [.Str("error", error)])
+        netd.answer.bad_gateway("the file could not be written").send(mut l, near)
+        return
+    }
+    std.Log.debug("filesd did not answer; the daemon does", [.Str("error", error)])
+    to_node(mut n, mut l, near, errand.clone())
+}
+
+/// filesd is through with a client it answered itself.
+pub fn handed_back(mut f: Files, holder: reactor.Stream) { f.handed.retain { one => one.holder != holder } }
+
+/// The client is gone, or asks for something else.
+pub fn Files.forget(mut f: Files, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, near: reactor.Stream) {
+    f.preflights.forget(near)
+    if f.errands.remove(near) is .Some(errand) { if errand.step != .Asking { l.reset(errand.far) } }
+}
+
+priv fn Files.is_current(f: Files, near: reactor.Stream, far: reactor.Stream) -> bool { f.errands.get_view(near) is .Some(errand) && errand.far == far }
+
+/// What time brought.
+pub fn turn(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.Told>) needs { netd.state.All } {
+    n.files.keeper.turn(mut l, mut n.children)
+    let now: u64 = l.now()
+    while n.files.impatient.take(now) is .Some(near) {
+        if !n.files.is_due(near, .Asking, now) { continue }
+        // Node does not say, and what it said last still stands.
+        if n.files.errands.remove(near) is .Some(errand) { go(mut n, mut l, near, errand.clone()) }
+    }
+    while n.files.unheard.take(now) is .Some(near) {
+        if !n.files.is_due(near, .Asking, now) { continue }
+        if n.files.errands.remove(near) is .Some(errand) {
+            n.files.grants.unanswered(errand.key)
+            go(mut n, mut l, near, errand.clone())
+        }
+    }
+    while n.files.slow.take(now) is .Some(near) { give_up(mut n, mut l, near, now) }
+    while n.files.packing.take(now) is .Some(near) { give_up(mut n, mut l, near, now) }
+}
+
+priv fn Files.is_due(f: Files, near: reactor.Stream, step: Step, now: u64) -> bool {
+    f.errands.get_view(near) is .Some(errand) && errand.step == step && errand.due is .Some(at) && at <= now
+}
+
+priv fn give_up(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, near: reactor.Stream, now: u64) needs { std.Log } {
+    if !(n.files.is_due(near, .Trial, now) || n.files.is_due(near, .Offered, now) || n.files.is_due(near, .Serving, now)) { return }
+    let .Some(errand) = n.files.errands.remove(near) else { return }
+    l.reset(errand.far)
+    std.Log.warn("filesd did not answer in time: the disk the file is on hangs", [])
+    let answer: netd.answer.Answer = netd.answer.plain(504, SLOW_DISK)
+    answer.put("retry-after", "5")
+    answer.send(mut l, near)
+}
+
+/// Node says that filesd may carry files, ahead of its hello.
+pub fn Files.offered(mut f: Files) { f.is_offered = true }
+
+/// Node said hello.
+pub fn node_is_up(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.Told>) needs { netd.state.All } {
+    n.files.is_wanted = std.mem.replace(mut n.files.is_offered, false)
+    n.files.keeper.want(mut n.children, n.files.is_wanted, l.now())
+    n.files.grants.renew()
+    if !n.files.is_wanted { return }
+    for nonce in n.files.proofs.lately() { n.link.tell(mut l, .FilesProofTaken { nonce: nonce.clone() }) }
+    if std.mem.replace(mut n.files.owes_written, false) { n.link.tell(mut l, .FilesWritten) }
+}
+
+/// Something about who may do what has changed.
+pub fn recheck(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.Told>) needs { netd.state.All } {
+    n.files.changes += 1
+    n.files.preflights.doubt()
+    for (key, question) in n.files.grants.doubt(l.now()) { n.link.ask(mut l, question, .Files { key: key.clone(), since: n.files.changes }) }
+    // Whoever waits with the answer before in hand has to wait for the next one.
+    let waiting: Vec<reactor.Stream> = []
+    n.files.errands.for_each { near, errand => if errand.step == .Asking { waiting.push(near) } }
+    for near in waiting {
+        if n.files.errands.index_of_opt(near) is .Some(i) { n.files.errands.with_value_mut(i) { mut errand => errand.leave = .None } }
+    }
+}
+
+/// Node took a proof netd did not see.
+pub fn Files.taken_by_node(mut f: Files, nonce: str, now: u64) { if f.proofs.known(nonce) == .New { f.proofs.pass(nonce, now) } }
+
+/// Ends what is under way for a member, or for every member, and forgets what they may do.
+pub fn revoke(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, member: Option<str>) needs { netd.state.All } {
+    n.files.changes += 1
+    n.files.grants.revoke(member)
+    for one in n.files.handed { if netd.filesd.grants.is_theirs(one.member, member) { l.reset(one.holder) } }
+    n.files.handed.retain { one => !netd.filesd.grants.is_theirs(one.member, member) }
+    let theirs: Vec<reactor.Stream> = []
+    n.files.errands.for_each { near, errand => if errand.leave is .Some(leave) && netd.filesd.grants.is_theirs(leave.member, member) { theirs.push(near) } }
+    for near in theirs {
+        let .Some(errand) = n.files.errands.remove(near) else { continue }
+        if errand.step != .Asking { l.reset(errand.far) }
+        // Node refuses what it has not been asked yet, in its own words. What is half done ends here.
+        if errand.step == .Answered || (errand.step == .Serving && errand.kind == .Upload) { l.reset(near) } else { to_node(mut n, mut l, near, errand.clone()) }
+    }
+}
+
+priv fn wall_ms() -> u64 needs { std.sys.Clock } {
+    let ns: i64 = std.sys.Clock.wall().ns
+    if ns < 0 { 0 } else { ns.to_u64() / netd.span.MILLISECOND }
+}

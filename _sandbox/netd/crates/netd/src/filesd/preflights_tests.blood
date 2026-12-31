@@ -1,0 +1,57 @@
+namespace netd.filesd.preflights
+
+/// What a page at `origin` would ask about `method`, under the name its answer is kept by.
+priv fn asked(origin: str, method: str, path: str, listener: netd.route.Listener, wanted: str = "", verb: str = "OPTIONS") -> Option<str> {
+    let request: reactor.http1.Request = reactor.http1.Request.new(verb, "$path?path=a")
+    for (name, value) in [("origin", origin.clone()), ("access-control-request-method", method.clone()), ("access-control-request-headers", wanted.clone())] {
+        if !value.is_empty() { request.headers.append(name, value) }
+    }
+    named(request, path, listener)
+}
+
+priv fn table() -> Preflights { Preflights.new(std.crypto.SipKey.from_bytes([5; 16])) }
+
+priv fn allowed(status: u16) -> reactor.http1.Response {
+    let response: reactor.http1.Response = reactor.http1.Response.new(status)
+    response.headers.append("access-control-allow-origin", "https://app")
+    response.headers.append("x-intentic-request-id", "first")
+    response
+}
+
+test "only a page's question about a file route is kept, by everything the answer depends on" {
+    let (from, path): (str, str) = ("https://app", "/workspace/raw")
+    let .Some(name) = asked(from, "GET", path, .Tunnel) else { assert false }
+    assert asked(from, "GET", path, .Tunnel) == .Some(name.clone())
+    for other in [
+        asked("https://evil", "GET", path, .Tunnel), asked(from, "GET", "/workspace/file", .Tunnel), asked(from, "GET", path, .Tunnel, "x"),
+        asked(from, "GET", path, .Loopback { tls: false }),
+    ] { assert other is .Some(found) && found != name }
+    for none in [
+        asked(from, "GET", path, .Tunnel, "", "GET"), asked(from, "", path, .Tunnel), asked("", "GET", path, .Tunnel), asked(from, "DELETE", path, .Tunnel),
+        asked(from, "GET", "/workspace/tree", .Tunnel), asked(from, "GET", path, .Parent),
+    ] { assert none is .None }
+}
+
+test "an answer is given again for a minute, and without Node for as long as a grant stands" {
+    let kept: Preflights = table()
+    let near: reactor.Stream = reactor.Stream.none()
+    kept.await(near, "n")
+    kept.hear(near, allowed(204), 0)
+    let .Some(again) = kept.look("n", FRESH - 1, true) else { assert false }
+    assert again.status == 204 && again.headers.has("access-control-allow-origin") && !again.headers.has("x-intentic-request-id")
+    assert kept.look("n", FRESH, true) is .None
+    assert kept.look("n", FRESH, false) is .Some(_)
+    assert kept.look("n", netd.filesd.grants.STANDS, false) is .None
+    kept.doubt()
+    assert kept.look("n", 1, true) is .None
+    // Nobody waits for this one, and a refusal is nothing to keep.
+    kept.hear(near, allowed(204), 0)
+    kept.await(near, "refused")
+    kept.hear(near, allowed(403), 0)
+    assert kept.look("refused", 1, true) is .None
+    for i in 0u64..1000 {
+        kept.await(near, "many $i")
+        kept.hear(near, allowed(204), 0)
+    }
+    assert kept.held.len() <= ROOM
+}

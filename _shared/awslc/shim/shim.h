@@ -46,6 +46,10 @@ int32_t itc_ed25519_sign(const uint8_t *secret, size_t secret_len, const uint8_t
                          uint8_t *signature, size_t signature_len);
 int32_t itc_ed25519_verify(const uint8_t *public_key, size_t public_len, const uint8_t *message, size_t message_len,
                            const uint8_t *signature, size_t signature_len);
+// ECDSA over SHA-256 on P-256, as WebCrypto signs it: the key by its two coordinates of 32 bytes each, the signature as r and s
+// one after the other. A point that is not on the curve is no key.
+int32_t itc_p256_verify(const uint8_t *x, size_t x_len, const uint8_t *y, size_t y_len, const uint8_t *message,
+                        size_t message_len, const uint8_t *signature, size_t signature_len);
 int32_t itc_mldsa87_verify(const uint8_t *public_key, size_t public_len, const uint8_t *message, size_t message_len,
                            const uint8_t *signature, size_t signature_len);
 

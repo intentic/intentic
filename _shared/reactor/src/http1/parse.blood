@@ -33,6 +33,8 @@ fn Limits.within(limits: Limits, waiting: u64) -> Limits {
 @derive(Copy)
 pub struct HeadScan { priv at: u64 = 0 }
 
+pub fn HeadScan.new() -> HeadScan { HeadScan {} }
+
 /// Whether nothing of a head has been looked at yet.
 pub fn HeadScan.is_fresh(s: HeadScan) -> bool { s.at == 0 }
 

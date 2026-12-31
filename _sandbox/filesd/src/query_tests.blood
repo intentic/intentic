@@ -1,0 +1,29 @@
+namespace filesd.query
+
+test "a query is read as every other reader reads it" {
+    let q: Query = Query.of("/workspace/raw?path=a%2Fb+c.txt&download&&x=%C5%BC").get()?
+    assert q.get("path") == .Some("a/b c.txt")
+    assert q.get("download") == .Some("")
+    assert q.get("x") == .Some("ż")
+    assert q.get("y") == .None
+    assert q.only(["path", "download", "x"])
+    assert !q.only(["path", "download"])
+    assert Query.of("/workspace/raw").get()?.only([])
+    assert Query.of("/x?").get()?.only([])
+}
+
+test "a query two programs could read two ways is not read at all" {
+    assert Query.of("/x?path=a&path=b") is .None
+    assert Query.of("/x?path=a&p%61th=b") is .None
+    assert Query.of("/x?path=%") is .None
+    assert Query.of("/x?path=%zz") is .None
+    assert Query.of("/x?path=%FF") is .None
+    assert Query.of("/x?path=%C0%AF") is .None
+}
+
+test "a number is digits" {
+    assert whole("0", false) == .Some(0)
+    assert whole("-12", true) == .Some(-12)
+    assert whole("-12", false) is .None
+    for text in ["", "-", "1.5", "1e3", " 1", "+1", "0x10", "1234567890123456"] { assert whole(text, true) is .None }
+}

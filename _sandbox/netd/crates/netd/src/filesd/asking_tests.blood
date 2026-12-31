@@ -1,0 +1,67 @@
+namespace netd.filesd.asking
+
+priv fn asked(method: str, target: str, pairs: Vec<(str, str)>, listener: netd.route.Listener = .Tunnel) -> Option<Asking> needs { awslc.Native } {
+    let request: reactor.http1.Request = reactor.http1.Request.new(method, target)
+    for (name, value) in pairs { request.headers.append(name, value) }
+    of(listener, request, netd.heads.target_of(request))
+}
+
+priv fn key(pairs: Vec<(str, str)>, listener: netd.route.Listener = .Tunnel) -> str needs { awslc.Native } {
+    if asked("GET", "/workspace/raw?path=a", pairs, listener) is .Some(asking) { asking.key.clone() } else { "none" }
+}
+
+test "filesd is asked for a route it has, and for the method it has it under" {
+    provide { awslc.Native } {
+        for (method, target, kind) in [
+            ("GET", "/workspace/raw?path=a", Kind.Read), ("GET", "/workspace/file?path=a", Kind.Read), ("GET", "/workspace/children", Kind.Read),
+            ("GET", "/workspace/media?path=a&t=x", Kind.Read), ("GET", "/workspace/download?t=x", Kind.Pack), ("POST", "/workspace/upload?path=a", Kind.Upload),
+        ] {
+            let .Some(asking) = asked(method, target, []) else { assert false }
+            assert asking.kind == kind
+        }
+        for (method, target) in [
+            ("HEAD", "/workspace/raw?path=a"), ("POST", "/workspace/raw?path=a"), ("GET", "/workspace/upload"), ("GET", "/workspace/raw/"), ("GET", "/workspace//raw"),
+            ("GET", "/workspace/%72aw"), ("GET", "/Workspace/raw"), ("GET", "/workspace/tree"), ("DELETE", "/workspace/file?path=a"), ("PUT", "/workspace/upload"),
+        ] { assert asked(method, target, []) is .None }
+    }
+}
+
+// Whatever filesd would not take into account makes the request Node's.
+test "a request that says something only Node understands is Node's" {
+    provide { awslc.Native } {
+        let target: str = "/workspace/raw?path=a"
+        let theirs: Vec<Vec<(str, str)>> = [
+            [("X-Intentic-Agent", "a1")], [("x-intentic-automation-run", "1")], [("authorization", "Basic eDp5")], [("authorization", "bearer t")],
+            [("authorization", "Bearer a"), ("authorization", "Bearer b")], [("origin", "https://a"), ("origin", "https://b")],
+            [("connection", "upgrade"), ("upgrade", "websocket")],
+        ]
+        for pairs in theirs { assert asked("GET", target, pairs) is .None }
+        assert asked("GET", target, [("x-intentic-request-id", "1"), ("X-Intentic-Proof", "p")]) is .Some(_)
+        assert asked("GET", target, [], .Parent) is .None
+        // A ticket and a bearer at once: which of the two counts is not for netd to say.
+        assert asked("GET", "/workspace/media?path=a&t=x", [("authorization", "Bearer a")]) is .None
+    }
+}
+
+test "two requests share an answer only when everything it depends on is the same" {
+    provide { awslc.Native } {
+        let same: str = key([("authorization", "Bearer secret")])
+        assert same == key([("authorization", "Bearer secret"), ("accept", "x")]) && same != "none"
+        let others: Vec<str> = [
+            same.clone(),
+            key([("authorization", "Bearer secret2")]),
+            key([]),
+            key([("authorization", "Bearer secret"), ("origin", "https://app")]),
+            key([("authorization", "Bearer secret")], .Loopback { tls: false }),
+        ]
+        for i in 0u64..others.len() { for j in 0u64..i { assert others[i] != others[j] } }
+        // From the loopback port through the LAN door is not from this computer.
+        assert key([("authorization", "Bearer secret"), ("x-intentic-lan-door", "1")], .Loopback { tls: false }) == same
+        // The secret itself is in no name.
+        assert !std.text.contains(same, "secret")
+        let .Some(media) = asked("GET", "/workspace/media?path=a&t=x", []) else { assert false }
+        let .Some(archive) = asked("GET", "/workspace/download?path=a&t=x", []) else { assert false }
+        let .Some(other) = asked("GET", "/workspace/media?path=b&t=x", []) else { assert false }
+        assert media.key != archive.key && media.key != other.key
+    }
+}

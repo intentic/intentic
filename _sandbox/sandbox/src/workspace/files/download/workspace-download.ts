@@ -1,10 +1,13 @@
 import type { Dirent, Stats } from "node:fs";
 import { lstat, readdir, realpath, stat } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { join, relative, resolve } from "node:path";
+import type { Fence } from "@intentic/sandbox-contract/policy/fence-paths";
 import { undefinedIfMissing } from "@intentic/base/errors";
+import { fenceLands } from "../../layout/workspace-fence.js";
 import { isControlPlanePath, isUnder } from "../workspace-files-paths.js";
 import type { ZipEntry } from "./workspace-zip.js";
 import { isPackedName } from "@intentic/sandbox-contract/formats/packed-formats";
+import { isLockedWorkspacePath } from "@intentic/sandbox-contract/state/workspace-state";
 
 // What a download of several files and folders at once is: the selection resolved at mint time (the ticket carries it,
 // so a selection of thousands never rides a URL), walked into ZIP entries when the browser comes for it.
@@ -21,6 +24,8 @@ export interface DownloadPlan {
     readonly items: readonly DownloadItem[];
     // What the browser saves the archive as.
     readonly filename: string;
+    // The folders whoever asked for it holds; absent is all of them. A link inside a selected folder is not followed out of them.
+    readonly fence?: Fence;
 }
 
 // Below this a deflate stream's own framing eats what it saves.
@@ -36,11 +41,12 @@ const byName = (a: Dirent, b: Dirent): number => (a.name < b.name ? -1 : a.name 
 
 // A symlink is followed only to a FILE still inside the tree: one to a folder could loop or double the archive, and one
 // leading out of the tree would hand out what the file API refuses to. One that leads nowhere this walk can follow (its
-// target gone, a loop back on itself, a path it may not read) is left out the same way.
-const followLink = async (realRoot: string, path: string): Promise<Stats | undefined> => {
+// target gone, a loop back on itself, a path it may not read) is left out the same way, and so is one to what the file API
+// would refuse this caller: the sandbox's own state, or a folder outside their own (`opens`).
+const followLink = async (realRoot: string, path: string, opens: (realRel: string) => boolean): Promise<Stats | undefined> => {
     // a link that cannot be resolved is left out like any other it will not follow; one bad link must not make the folder undownloadable.
     const real = await realpath(path).catch(() => undefined);
-    if (real === undefined || isUnder(realRoot, real) === undefined) {
+    if (real === undefined || isUnder(realRoot, real) === undefined || !opens(relative(realRoot, real))) {
         return undefined;
     }
     // the same answer for a target that went, or cannot be read, between the resolve and the stat.
@@ -74,6 +80,11 @@ const dirEntry = (name: string, info: Stats): ZipEntry => ({
  */
 export const planEntries = async (plan: DownloadPlan): Promise<ZipEntry[]> => {
     const entries: ZipEntry[] = [];
+    // An archive's unpacked copy is the sandbox's own state, and its links lead only to what is in it.
+    const opens =
+        (hidesState: boolean) =>
+        (realRel: string): boolean =>
+            !hidesState || (!isLockedWorkspacePath(realRel) && fenceLands(plan.fence, realRel));
     const walk = async (root: string, realRoot: string, dir: string, name: string, hidesState: boolean): Promise<void> => {
         const children = (await readdir(dir, { withFileTypes: true }).catch(() => [] as Dirent[])).toSorted(byName);
         const visible = children.filter((child) => !(hidesState && isControlPlanePath(root, join(dir, child.name))));
@@ -83,7 +94,7 @@ export const planEntries = async (plan: DownloadPlan): Promise<ZipEntry[]> => {
                 batch.map(async (child): Promise<Stats | undefined> => {
                     const path = join(dir, child.name);
                     if (child.isSymbolicLink()) {
-                        return followLink(realRoot, path);
+                        return followLink(realRoot, path, opens(hidesState));
                     }
                     // Gone since the listing: left out, as a file deleted before the walk would be.
                     return child.isFile() || child.isDirectory() ? lstat(path).catch(undefinedIfMissing) : undefined;

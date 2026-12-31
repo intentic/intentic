@@ -287,6 +287,29 @@ pub fn Loop.take_over<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>
     l.enter(Pile { layers, port: move held, tls: move none }, who)
 }
 
+// To another process.
+
+/// The descriptor of a connection whose client may be answered by whoever is given it (`SCM_RIGHTS`): one over TCP without TLS on
+/// which an HTTP/1.1 request has come whole and waits for its answer, with nothing before or behind it. `leave_behind` is how this
+/// loop then lets go of it.
+pub fn Loop.lendable<T: Copy + std.Storable, M: std.Portable>(l: Loop<T, M>, stream: Stream) -> Option<i32> {
+    let k: u64 = l.find(stream)?
+    if l.entries[k].into is .Some || l.entries[k].from is .Some || l.entries[k].opening { return .None }
+    let pile: view Pile = l.entries[k].pile[0]
+    if pile.port.len() != 1 || pile.tls.len() > 0 || pile.layers.len() != 2 || !(pile.layers[1].kind is .HttpServer) { return .None }
+    if !(pile.port[0].kind is .Tcp) || pile.port[0].dialing || !pile.layers[1].server[0].waits_alone() { return .None }
+    let below: view Duplex = pile.layers[0].duplex
+    if !below.input.is_empty() || !below.output.is_empty() || !(below.came is .Open) || !(below.went is .Open) { return .None }
+    .Some(pile.port[0].fd.borrow().raw_fd())
+}
+
+/// Forgets a stream and closes this process's descriptor of it, and says nothing to the other end: the connection goes on with
+/// whoever holds it too. Nothing more is told of the stream.
+pub fn Loop.leave_behind<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, stream: Stream) needs { System } {
+    let .Some(passage) = l.give_away(stream) else { return }
+    std.sys.Net.close_quiet(std.os.from_raw(passage.raw))
+}
+
 // Streams somebody else moves the bytes of.
 
 /// A stream with nothing under it: a QUIC stream, or one end in a test. The program is its carrier, and `Carry` tells it

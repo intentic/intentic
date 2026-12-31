@@ -1,0 +1,135 @@
+/// Who may read and write which of the workspace's files, as Node says it once and filesd goes by it for every request
+/// (2026-12-31). netd carries it from one to the other and reads only what a grant says about the request itself: whose it
+/// is, how long it stands and which key signs for it.
+namespace netd_wire
+
+/// Which set of rules a pass is written for. A filesd serves nothing on a pass of another version, so a Node that knows a
+/// rule its filesd does not raises this and every file is its own to serve again.
+pub const FILES_PASS_VERSION: u32 = 1
+
+/// How netd and filesd speak of a request, in the first word of `NetdHeader::Files` one way and all of it the other. The two
+/// are of one image, so nobody else ever reads this.
+pub const FILES_SERVE: str = "serve"
+/// Whether an upload may be written, asked before its body is taken from the client.
+pub const FILES_TRIAL: str = "trial"
+/// Serve it, unless it is large: the client is on a plain connection, which filesd may be given to answer on.
+pub const FILES_OFFER: str = "offer"
+/// filesd leaves the request to Node, with status `FILES_LEFT`.
+pub const FILES_NODE: str = "node"
+pub const FILES_LEFT: u16 = 421
+/// filesd would answer on the client's own connection, with the same status.
+pub const FILES_HAND: str = "hand"
+/// Yes to a trial, with status 204.
+pub const FILES_MAY: str = "may"
+/// Something was written.
+pub const FILES_WRITTEN: str = "written"
+
+/// Everything filesd needs to know to answer one person's request for a file. What it does not allow, filesd leaves to Node.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+@jsonx.Json(rename_all: "camelCase", deny_unknown_fields: true)
+pub struct FilesPass {
+    pub version: u32
+    /// The workspace's folder. Every other path here is relative to it, with forward slashes and no slash at either end.
+    pub root: str
+    pub rules: FilesRules
+    pub reach: FilesReach
+    /// The header fields Node puts on every answer to this page: its hardening and what CORS says.
+    pub headers: Vec<FilesHeader>
+}
+
+/// What holds for everybody, the owner included.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+@jsonx.Json(rename_all: "camelCase", deny_unknown_fields: true)
+pub struct FilesRules {
+    /// The folder the sandbox keeps its own state in. Nothing in it is written here but attachments.
+    pub state: str
+    /// Files and folders of that state, and folders beside it, that nobody reads or writes, with all that is in them.
+    pub locked: Vec<str>
+    /// Folders inside those that are read like any other.
+    pub unlocked: Vec<str>
+    /// Where the files a person puts in front of an agent go: open to a person kept to other folders.
+    pub attachments: str
+    /// The folders whose name alone says that tooling made what is in them.
+    pub ignored_names: Vec<str>
+    /// Folders that count as such by where they are: one that starts with a slash at the workspace's root alone, another
+    /// wherever its names follow each other in a path.
+    pub ignored_folders: Vec<str>
+}
+
+/// Some folders of the workspace, or all of it. An empty list is none of it.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+@jsonx.Json(tag: "kind", rename_all: "camelCase", deny_unknown_fields: true)
+pub enum FilesFence {
+    Everything
+    Folders { folders: Vec<str> }
+}
+
+/// What this one request may be about.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+@jsonx.Json(tag: "as", rename_all: "camelCase", deny_unknown_fields: true)
+pub enum FilesReach {
+    /// A person who is signed in: the folders they see and those they change, and whether their role reads files, writes
+    /// them, and puts attachments beside a message.
+    Person {
+        read: FilesFence
+        edit: FilesFence
+        reads: bool
+        writes: bool
+        attaches: bool
+    }
+    /// The one file a media element's ticket opens, for somebody who saw `read` when it was made.
+    File {
+        path: str
+        read: FilesFence
+    }
+    /// The files and folders a download's ticket names, each with the name it has in the archive, for the same.
+    Selection {
+        items: Vec<FilesItem>
+        filename: str
+        read: FilesFence
+    }
+}
+
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+@jsonx.Json(rename_all: "camelCase", deny_unknown_fields: true)
+pub struct FilesItem {
+    pub path: str
+    pub name: str
+}
+
+/// Node's answer about one credential.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct FilesGrant {
+    pub pass: FilesPass
+    /// Whose it is, lowercased, as `FromNode::Revoke` names them. Absent for a daemon without auth.
+    @jsonx.Json(omit: true) pub member: Option<str>
+    /// When the credential itself runs out, in milliseconds since 1970.
+    @jsonx.Json(ts: "number") pub until: u64
+    /// The key of the device the session belongs to: each request carries a proof it signed, which netd checks before
+    /// anything else and takes once. Absent for a session no key was named for, and for a ticket.
+    @jsonx.Json(omit: true) pub key: Option<FilesKey>
+}
+
+/// The two coordinates of a P-256 key, each base64url as a JWK has them.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct FilesKey {
+    pub x: str
+    pub y: str
+}
+
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct FilesHeader {
+    pub name: str
+    pub value: str
+}
+
+/// A request that brings its credential in its address: a media element's, or a browser's own download.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct FilesTicket {
+    pub path: str
+    pub query: str
+}

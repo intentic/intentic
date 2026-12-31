@@ -1,0 +1,43 @@
+namespace filesd.path
+
+test "a path that reads the same to everybody is clean" {
+    for path in ["a", "a/b", "web/src/main.ts", ".env", "..x", "a/...", "ż/ó.txt", "a b/c+d%20"] { assert is_clean(path) }
+    for path in ["", "/", "/a", "a/", "a//b", ".", "..", "a/..", "../a", "a/../b", "a/./b", "./a", "a\\b", "C:/x", "c:", "a\0b"] {
+        assert !is_clean(path)
+    }
+    assert is_clean("${"n".repeat(255)}/x")
+    assert !is_clean("n".repeat(256))
+    assert !is_clean("${"abc/".repeat(1024)}x")
+}
+
+test "a folder holds what is under it and not what is spelled like it" {
+    assert inside("web", "web")
+    assert inside("web", "web/a/b")
+    assert !inside("web", "web2")
+    assert !inside("web", "we")
+    assert !inside("web", "Web/a")
+    assert !inside("web/a", "web")
+    assert inside("", "anything")
+    assert inside_any_case(".git", ".GIT/config")
+    assert inside_any_case(".intentic/secrets/auth", ".Intentic/SECRETS/auth")
+    assert !inside_any_case(".git", ".gitignore")
+}
+
+test "the names of a path come off from its front" {
+    let names: Vec<str> = []
+    push_names(mut names, "/a//b/c/")
+    assert names == ["c", "b", "a"]
+    names.clear()
+    push_names(mut names, "one")
+    assert names == ["one"]
+}
+
+test "an extension is what a file's own name ends in" {
+    assert extension("a/b.PNG") == "png"
+    assert extension("a.tar.gz") == "gz"
+    assert extension(".env") == ""
+    assert extension("a.b/c") == ""
+    assert extension("a.") == ""
+    assert last("a/b/c.txt") == "c.txt"
+    assert last("c") == "c"
+}

@@ -1,0 +1,99 @@
+namespace filesd.desk
+
+priv fn put(path: str, text: str) needs { std.sys.Fs } { assert (try std.sys.Fs.write(path, std.bytes.of_str(text))) is .Ok(_) }
+
+priv fn link(to: str, at: str) needs { std.sys.Fs } { assert (try std.sys.Fs.symlink(to, at)) is .Ok(_) }
+
+test "a path is followed name by name, and says where it really ends" {
+    provide { std.sys.Host, filesd.native.Native } {
+        let root: str = "/tmp/filesd-desk-${std.sys.Process.pid()}"
+        assert (try std.sys.Fs.make_dir_all("$root/a/b")) is .Ok(_)
+        defer std.sys.Fs.remove_tree(root) catch { _ => () }
+        put("$root/a/b/f", "x")
+        link("b", "$root/a/l")
+        link("$root/a", "$root/abs")
+        link("/etc", "$root/out")
+        link("loop", "$root/loop")
+        link("../../new", "$root/a/b/dangling")
+        let gates: filesd.mounts.Gates = filesd.mounts.Gates.open()
+        defer gates.close()
+        let desk: Desk = Desk.new()
+        let home: Vec<Step> = desk.home(gates, root)?
+        for (path, end) in [("a/b/f", "a/b/f"), ("a/l/f", "a/b/f"), ("abs/l/f", "a/b/f")] {
+            let place: Place = desk.find(gates, home, path)?
+            assert within(home, place)
+            assert place.real(home.len()) == end
+            assert place.stat.kind is .File
+        }
+        assert !within(home, desk.find(gates, home, "out")?)
+        assert (try desk.find(gates, home, "a/none")) is .Err(.Absent)
+        assert (try desk.find(gates, home, "a/b/f/x")) is .Err(.Node)
+        assert (try desk.find(gates, home, "loop")) is .Err(.Node)
+        let new: Place = desk.reach(gates, home, "a/b/dangling")?
+        assert within(home, new)
+        assert new.real(home.len()) == "new"
+        let deep: Place = desk.reach(gates, home, "a/l/x/y")?
+        assert deep.real(home.len()) == "a/b/x/y"
+        assert deep.missing == ["x", "y"]
+        desk.clear(gates)
+    }
+}
+
+/// How many descriptors this process has open.
+priv fn held() -> u64 needs { std.sys.Fs } fails { std.sys.IoError } { std.sys.Fs.list("/proc/self/fd")?.len() }
+
+test "closing a place leaves the workspace's own folder open, and what led to it is closed with it" {
+    provide { std.sys.Host, filesd.native.Native } {
+        let root: str = "/tmp/filesd-desk-release-${std.sys.Process.pid()}"
+        assert (try std.sys.Fs.make_dir_all("$root/a/b/c")) is .Ok(_)
+        defer std.sys.Fs.remove_tree(root) catch { _ => () }
+        put("$root/a/b/c/f", "x")
+        link("..", "$root/a/up")
+        link("a/b/c/f", "$root/f")
+        link("a/b/c/none", "$root/broken")
+        let gates: filesd.mounts.Gates = filesd.mounts.Gates.open()
+        defer gates.close()
+        let desk: Desk = Desk.new()
+        let home: Vec<Step> = desk.home(gates, root)?
+        let up: Place = desk.find(gates, home, "a/up")?
+        assert is_home(home, up)
+        desk.shut(up.fd())
+        assert desk.find(gates, home, "f")?.real(home.len()) == "a/b/c/f"
+        desk.release(0)
+        let before: u64 = held()?
+        for _ in 0..20 {
+            for path in ["a/up", "f", "broken", "a/b/c"] {
+                let mark: u64 = desk.mark()
+                let _ = try desk.find(gates, home, path)
+                desk.release(mark)
+            }
+        }
+        assert held()? == before
+        assert desk.find(gates, home, "a/b/c/f")?.stat.size == 1
+        desk.clear(gates)
+    }
+}
+
+test "a request holds no more descriptors than its share, however deep a path goes" {
+    provide { std.sys.Host, filesd.native.Native } {
+        let root: str = "/tmp/filesd-desk-deep-${std.sys.Process.pid()}"
+        assert (try std.sys.Fs.make_dir_all("$root/d")) is .Ok(_)
+        defer std.sys.Fs.remove_tree(root) catch { _ => () }
+        let gates: filesd.mounts.Gates = filesd.mounts.Gates.open()
+        defer gates.close()
+        let desk: Desk = Desk.new()
+        let home: Vec<Step> = desk.home(gates, root)?
+        let path: str = "d"
+        for _ in 0u64..500 { path.push("/../d") }
+        assert (try desk.find(gates, home, path)) is .Err(.Short)
+        desk.put_down()
+        let again: Vec<Step> = desk.home(gates, root)?
+        let held: u64 = desk.mark()
+        let deep: Place = desk.find(gates, again, "d/../d/../d")?
+        assert desk.mark() == held + 3
+        desk.only(held, deep.fd())
+        assert desk.mark() == held + 1
+        assert filesd.native.stat(deep.fd(), "")?.kind is .Folder
+        desk.clear(gates)
+    }
+}

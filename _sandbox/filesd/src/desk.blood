@@ -1,0 +1,248 @@
+/// What one request has open, and how it finds a file without ever following a path nobody looked at.
+namespace filesd.desk
+
+/// Why a path leads nowhere this program will go.
+@derive(Copy, Eq, Show)
+pub enum Miss {
+    /// There is nothing of that name.
+    Absent
+    /// Its disk holds as many requests as it may: it is likely gone.
+    Busy
+    /// Nothing is left to open it with, or it is so deep that it would take too much of it.
+    Short
+    /// Anything else, a refusal among them: Node's to answer.
+    Node
+}
+
+/// How many links one path may go through, as the kernel has it.
+priv const LINKS: u32 = 40
+
+/// One folder or file on the way, by its real name.
+pub struct Step {
+    pub name: str
+    pub fd: i32
+}
+
+/// Where a path ends. Its names are real: none of them is a link.
+pub struct Place {
+    /// From the root of the file system, whose own name is empty.
+    pub steps: Vec<Step>
+    pub stat: filesd.native.Stat
+    /// The names that are not there, below the last that is. Only `Desk.reach` leaves any.
+    pub missing: Vec<str>
+}
+
+pub fn Place.fd(p: Place) -> i32 { p.steps[p.steps.len() - 1].fd }
+
+/// The path in words, from `after` steps down.
+pub fn Place.real(p: Place, after: u64) -> str {
+    let text: str = ""
+    for i in after..p.steps.len() { text = filesd.path.join(text, p.steps[i].name) }
+    for name in p.missing { text = filesd.path.join(text, name) }
+    text
+}
+
+priv struct Gate {
+    point: str
+    home: bool
+}
+
+/// Everything a request opened. The connection it came on closes the lot when the request is over, however it ended.
+pub struct Desk {
+    priv opened: Vec<i32>
+    priv gates: Vec<Gate>
+    /// How many of `opened` are the way to the workspace's folder, which everything is found from and nothing but `clear` closes.
+    priv base: u64
+}
+
+pub fn Desk.new() -> Desk { Desk { opened: [], gates: [], base: 0 } }
+
+/// Descriptors one request may hold. A path has one for each folder on its way, and may name two thousand.
+priv const HELD_MOST: u64 = 400
+
+/// Takes charge of a descriptor.
+pub fn Desk.keep(mut d: Desk, answer: i32) -> i32 needs { filesd.native.Native } fails { filesd.native.Bad } {
+    let fd: i32 = filesd.native.got(answer)?
+    if d.opened.len() >= HELD_MOST {
+        let _ = filesd.native.Native.close(fd)
+        fail filesd.native.Bad { errno: std.os.EMFILE }
+    }
+    d.opened.push(fd)
+    fd
+}
+
+/// Closes one. A place may well be the workspace's own folder, a link to it for one, and that stays open.
+pub fn Desk.shut(mut d: Desk, fd: i32) needs { filesd.native.Native } {
+    let i: u64 = d.opened.len()
+    while i > d.base {
+        i -= 1
+        if d.opened[i] == fd {
+            let _ = d.opened.swap_remove(i) ?? 0
+            let _ = filesd.native.Native.close(fd)
+            return
+        }
+    }
+}
+
+/// How much is open now, to come back to with `release`.
+pub fn Desk.mark(d: Desk) -> u64 { d.opened.len() }
+
+/// Closes everything opened since `mark`, the folders on the way to a place among it. What was open before must still be.
+pub fn Desk.release(mut d: Desk, mark: u64) needs { filesd.native.Native } {
+    while d.opened.len() > std.num.max(mark, d.base) {
+        let .Ok(fd) = (try d.opened.pop()) else { return }
+        let _ = filesd.native.Native.close(fd)
+    }
+}
+
+/// Closes everything opened since `mark` but `fd`.
+pub fn Desk.only(mut d: Desk, mark: u64, fd: i32) needs { filesd.native.Native } {
+    let i: u64 = d.opened.len()
+    while i > std.num.max(mark, d.base) {
+        i -= 1
+        if d.opened[i] != fd {
+            if (try d.opened.swap_remove(i)) is .Ok(other) { let _ = filesd.native.Native.close(other) }
+        }
+    }
+}
+
+/// Closes everything, the workspace's own folder too, for the next path to be found afresh. The disks are not left.
+pub fn Desk.put_down(mut d: Desk) needs { filesd.native.Native } {
+    d.base = 0
+    d.release(0)
+}
+
+pub fn Desk.clear(mut d: Desk, gates: filesd.mounts.Gates) needs { filesd.native.Native } {
+    for fd in d.opened { let _ = filesd.native.Native.close(fd) }
+    d.opened.clear()
+    d.base = 0
+    for gate in d.gates { gates.leave(gate.point, gate.home) }
+    d.gates.clear()
+}
+
+/// Around a wait for the client, who may take his time: the disks are not kept from anybody else meanwhile.
+pub fn Desk.step_out(d: Desk, gates: filesd.mounts.Gates) { for gate in d.gates { gates.leave(gate.point, gate.home) } }
+
+pub fn Desk.step_in(d: Desk, gates: filesd.mounts.Gates) { for gate in d.gates { gates.back(gate.point, gate.home) } }
+
+/// Stands at the disk mounted at `path`, if one is, before anything of it is touched.
+priv fn Desk.pass(mut d: Desk, gates: filesd.mounts.Gates, path: str, home: bool) fails { Miss } {
+    if !gates.is_point(path) { return }
+    for gate in d.gates {
+        if gate.point == path { return }
+    }
+    if !gates.enter(path, home) { fail .Busy }
+    d.gates.push(Gate { point: path.clone(), home })
+}
+
+/// The root of the file system and the way to the workspace's folder, which every path is found from.
+pub fn Desk.home(mut d: Desk, gates: filesd.mounts.Gates, root: str) -> Vec<Step> needs { filesd.native.Native } fails { Miss } {
+    let top: i32 = d.keep(filesd.native.Native.look_up(-1, "/")) catch { filesd.native.Bad { .. } => fail .Node }
+    let start: Vec<Step> = [Step { name: "", fd: top }]
+    let place: Place = d.go(gates, start, root, true)?
+    if place.missing.len() > 0 || place.stat.kind != .Folder { fail .Node }
+    let Place { steps, .. } = move place
+    d.base = d.opened.len()
+    steps
+}
+
+/// Finds what is at `path`, below the folder `from` ends in. `.Absent` when it is not there.
+pub fn Desk.find(mut d: Desk, gates: filesd.mounts.Gates, from: Vec<Step>, path: str) -> Place needs { filesd.native.Native } fails { Miss } {
+    let place: Place = d.go(gates, from, path, false)?
+    if place.missing.len() > 0 { fail .Absent }
+    place
+}
+
+/// Finds how far `path` leads: names that are not there yet are left in `missing`.
+pub fn Desk.reach(mut d: Desk, gates: filesd.mounts.Gates, from: Vec<Step>, path: str) -> Place needs { filesd.native.Native } fails { Miss } {
+    d.go(gates, from, path, false)?
+}
+
+/// Goes down name by name. Each is opened without following it, so a link is seen as one and its target is walked in its turn, and what
+/// was looked at is what is used: nobody can put another thing in its place in between.
+priv fn Desk.go(mut d: Desk, gates: filesd.mounts.Gates, from: Vec<Step>, path: str, home: bool) -> Place
+    needs { filesd.native.Native } fails { Miss }
+{
+    let steps: Vec<Step> = from.map { step => Step { name: step.name.clone(), fd: step.fd } }
+    let here: str = "/${Place.real(Place { steps: from.map { step => Step { name: step.name.clone(), fd: step.fd } }, stat: NOTHING, missing: [] }, 1)}"
+    let todo: Vec<str> = []
+    filesd.path.push_names(mut todo, path)
+    let links: u32 = 0
+    let missing: Vec<str> = []
+    while (try todo.pop()) is .Ok(name) {
+        if name == "." { continue }
+        if missing.len() > 0 {
+            // Below what is not there a step up has no meaning yet.
+            if name == ".." { fail .Node }
+            missing.push(move name)
+            continue
+        }
+        if name == ".." {
+            if steps.len() > 1 {
+                steps.truncate(steps.len() - 1)
+                here = parent(here)
+            }
+            continue
+        }
+        let next: str = if here == "/" { "/$name" } else { "$here/$name" }
+        d.pass(gates, next, home)?
+        let looked: i32 = filesd.native.Native.look_up(steps[steps.len() - 1].fd, name)
+        if looked == 0 - std.os.ENOENT {
+            missing.push(move name)
+            continue
+        }
+        let fd: i32 = d.keep(looked) catch { bad => if bad.is_short() { fail .Short } else { fail .Node } }
+        let stat: filesd.native.Stat = filesd.native.stat(fd, "") catch { filesd.native.Bad { .. } => fail .Node }
+        if stat.kind is .Link {
+            links += 1
+            if links > LINKS { fail .Node }
+            let target: str = link_text(fd, "") catch { filesd.native.Bad { .. } => fail .Node }
+            d.shut(fd)
+            if target.len() == 0 { fail .Node }
+            if target.starts_with("/") {
+                steps.truncate(1)
+                here = "/"
+            }
+            filesd.path.push_names(mut todo, target)
+            continue
+        }
+        // A file has nothing in it, unless it is an archive, whose contents Node shows.
+        if stat.kind != .Folder && todo.len() > 0 { fail .Node }
+        steps.push(Step { name, fd })
+        here = next
+    }
+    let stat: filesd.native.Stat = filesd.native.stat(steps[steps.len() - 1].fd, "") catch { filesd.native.Bad { .. } => fail .Node }
+    Place { steps, stat, missing }
+}
+
+priv const NOTHING: filesd.native.Stat = filesd.native.Stat { kind: .Other, mode: 0, ino: 0, size: 0, changed: 0, beyond: 0, names: 0 }
+
+priv fn parent(path: str) -> str {
+    let end: u64 = path.len()
+    while end > 1 && path.byte(end - 1) != '/' { end -= 1 }
+    if end <= 1 { "/" } else { path[..end - 1].clone() }
+}
+
+/// Where a link points, in its own words.
+pub fn link_text(fd: i32, name: [u8]) -> str needs { filesd.native.Native } fails { filesd.native.Bad } {
+    let room: Vec<u8> = Vec.zeroed_u8(4096)
+    let len: u64 = filesd.native.got64(filesd.native.Native.link(fd, name, mut room[..]))?
+    room[..len].to_str() catch { _ => fail filesd.native.Bad { errno: std.os.EINVAL } }
+}
+
+pub fn is_home(root: Vec<Step>, place: Place) -> bool {
+    if place.steps.len() != root.len() || place.missing.len() > 0 { return false }
+    for i in 0u64..root.len() {
+        if place.steps[i].name != root[i].name { return false }
+    }
+    true
+}
+
+/// Whether `place` is in the workspace's folder. The folder itself is not in it.
+pub fn within(root: Vec<Step>, place: Place) -> bool {
+    if place.steps.len() + place.missing.len() <= root.len() || place.steps.len() < root.len() { return false }
+    for i in 0u64..root.len() {
+        if place.steps[i].name != root[i].name { return false }
+    }
+    true
+}

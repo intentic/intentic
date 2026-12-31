@@ -79,6 +79,9 @@ pub fn Server.expire(mut s: Server, mut below: reactor.Duplex, mut top: reactor.
 /// Whether an answer is being waited for.
 pub fn Server.owes_answer(s: Server) -> bool { s.phase is .Exchange && !s.answered }
 
+/// Whether an answer is waited for and nothing else: the request is here to its end, and its client knows HTTP/1.1.
+pub fn Server.waits_alone(s: Server) -> bool { s.owes_answer() && s.minor == 1 && s.reader.is_done() }
+
 /// Whether what is written to the stream has an answer to belong to.
 pub fn Server.takes_body(s: Server) -> bool { s.phase is .Exchange && s.answered }
 

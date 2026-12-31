@@ -1,4 +1,5 @@
 import { posix } from "node:path";
+import type { Fence } from "@intentic/sandbox-contract/policy/fence-paths";
 import { discoverRepos } from "./repo-discovery.js";
 import { pathExists } from "@intentic/base/fs";
 import { type ArchivePath, archivePrefixOf, archiveRootOf } from "@intentic/sandbox-contract/formats/archives";
@@ -9,6 +10,7 @@ import type { PersistedAgent } from "../../conversations/registry/agents-store.j
 import { archiveChildrenOf, archiveMemberPath, archiveSplitOf, isBrowsableArchiveFile } from "../files/archive/workspace-archive-browse.js";
 import { holdsControlPlane, isControlPlanePath, resolveWithin, resolveWorkspacePath } from "../files/workspace-files-paths.js";
 import { branchRegion, branchScopeOf, type BranchViews, branchViewRoot, type ReadScope } from "./branch-view.js";
+import { refuseLanding } from "./workspace-fence.js";
 
 // Resolves where a read really lands, for every file-serving route; downstream just takes the answer. Two questions in
 // one place: whose copy of the workspace it means (the shared tree, a conversation's checkout, or a branch the shared
@@ -26,8 +28,8 @@ export interface WorkspaceScopeDeps {
 
 // Resolves relPath inside root: an escaping path is BAD_REQUEST, the daemon's private state is NOT_FOUND (not
 // FORBIDDEN). Both are asked lexically and on disk (resolveWorkspacePath), so a symlinked folder leads neither out of
-// root nor into its control plane.
-export const containedIn = async (root: string, relPath: string): Promise<string> => {
+// root nor into its control plane. With the caller's `fence`, nor out of the folders they hold (refuseLanding).
+export const containedIn = async (root: string, relPath: string, fence?: Fence): Promise<string> => {
     const resolved = await resolveWorkspacePath(root, relPath);
     if (resolved.kind === "outside") {
         throw new ORPCError("BAD_REQUEST", { message: "invalid path" });
@@ -35,6 +37,7 @@ export const containedIn = async (root: string, relPath: string): Promise<string
     if (resolved.kind === "controlPlane") {
         throw new ORPCError("NOT_FOUND", { message: "not found" });
     }
+    refuseLanding(fence, resolved.realRel);
     return resolved.path;
 };
 
@@ -121,12 +124,12 @@ const asBadRequest = (failure: unknown): never => {
 export const insideArchive = async (root: string, relPath: string): Promise<boolean> => (await archiveSplit(root, relPath)) !== undefined;
 
 /** `containedIn`, plus the redirect into an archive's unpacked copy. Every read route resolves through this. */
-const containedForRead = async (root: string, relPath: string): Promise<string> => {
+const containedForRead = async (root: string, relPath: string, fence: Fence): Promise<string> => {
     const split = await archiveSplit(root, relPath);
     if (split === undefined) {
-        return containedIn(root, relPath);
+        return containedIn(root, relPath, fence);
     }
-    const member = await archiveMemberPath(await containedIn(root, split.archive), split.inside).catch(asBadRequest);
+    const member = await archiveMemberPath(await containedIn(root, split.archive, fence), split.inside).catch(asBadRequest);
     if (member === undefined) {
         throw new ORPCError("BAD_REQUEST", { message: "invalid path" });
     }
@@ -137,35 +140,38 @@ const containedForRead = async (root: string, relPath: string): Promise<string> 
  * A folder listing when the folder is an archive, or lives inside one; undefined when no archive is involved and the
  * caller should list the real tree.
  */
-export const childrenForRead = async (root: string, relPath: string, options?: { depth?: number }): Promise<WorkspaceChildren | undefined> => {
+export const childrenForRead = async (root: string, relPath: string, options: { readonly depth?: number; readonly fence?: Fence } = {}): Promise<WorkspaceChildren | undefined> => {
+    const { fence, ...listing } = options;
     const split = await archiveSplitOf(archiveRootOf, relPath, archiveHere(root));
     if (split === undefined) {
         return undefined;
     }
-    const archive = await containedIn(root, split.archive);
-    return archiveChildrenOf(archive, split.archive, split.inside, options).catch(asBadRequest);
+    const archive = await containedIn(root, split.archive, fence);
+    return archiveChildrenOf(archive, split.archive, split.inside, listing).catch(asBadRequest);
 };
 
 // Falls back to the shared tree when the path isn't in the checkout: it mirrors /work's layout but isn't a superset.
 // `shared` reports which tree answered, so the reader is never guessing. A branch never falls back inside its own
-// repository, where a file it deleted must read as gone, and always does outside it.
+// repository, where a file it deleted must read as gone, and always does outside it. `fence` is the caller's, asked of where
+// the path lands once its links are followed; its own spelling is the caller's to ask about first (refuseFenced).
 export const scopedTarget = async (
     deps: WorkspaceScopeDeps,
     scope: ReadScope,
     relPath: string,
+    fence?: Fence,
 ): Promise<{ readonly target: string; readonly shared: boolean }> => {
     const branch = branchScopeOf(scope);
     if (branch !== undefined) {
         // Asked whatever the path, so a branch no view may show is refused the same way everywhere.
         const view = await branchViewRoot(deps.branches, branch);
         return (await branchRegion(deps.main, branch.repo)).owns(relPath)
-            ? { target: await containedForRead(view, relPath), shared: false }
-            : { target: await containedForRead(deps.main, relPath), shared: true };
+            ? { target: await containedForRead(view, relPath, fence), shared: false }
+            : { target: await containedForRead(deps.main, relPath, fence), shared: true };
     }
     const root = await workspaceRootFor(deps, scope);
-    const scoped = await containedForRead(root, relPath);
+    const scoped = await containedForRead(root, relPath, fence);
     if (root === deps.main || (await pathExists(scoped))) {
         return { target: scoped, shared: root === deps.main };
     }
-    return { target: await containedForRead(deps.main, relPath), shared: true };
+    return { target: await containedForRead(deps.main, relPath, fence), shared: true };
 };

@@ -98,6 +98,7 @@ pub fn Proxy.counts(p: Proxy) -> (u64, u64, u64) { (p.held.len(), p.exchanges.le
 pub fn handle(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, listener: netd.route.Listener, near: reactor.Stream, move request: reactor.http1.Request) needs { netd.state.All } {
     // The one before it on this connection is through, whatever is left of it.
     n.proxy.forget(mut l, near)
+    n.files.forget(mut l, near)
     // Read before every netd header is stripped, and only off a stream the parent's uplink brought: from anywhere else it is a
     // stranger's, and goes with the rest.
     let runner_port: Option<u16> = netd.heads.runner_port(listener, request.headers)
@@ -120,10 +121,17 @@ pub fn handle(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who
     if netd.route.target(listener, name_of(n, host), sandbox_id) == .Node {
         let target: netd.heads.Target = netd.heads.target_of(request)
         let left: Option<reactor.http1.Request> = netds_own(mut n, mut l, listener, near, move request, target)
-        if left is .Some(asked) { hold(mut n, mut l, near, Held { listener, host, request: asked.clone(), want: .Node { handed: .None } }) }
+        let .Some(asked) = left else { return }
+        if netd.filesd.carry.handle(mut n, mut l, listener, near, asked.clone(), target) is .Some(nodes) { for_node(mut n, mut l, listener, near, nodes.clone()) }
         return
     }
     preview(mut n, mut l, near, Held { listener, host, request, want: .Route { probe: false } }, sandbox_id)
+}
+
+/// Has Node answer a request that is its to answer.
+pub fn for_node(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, listener: netd.route.Listener, near: reactor.Stream, move request: reactor.http1.Request) needs { netd.state.All } {
+    let host: str = relay.host_of(request)
+    hold(mut n, mut l, near, Held { listener, host, request, want: .Node { handed: .None } })
 }
 
 // Answers what never is Node's, and gives back what may be. All of it is answered before anything waits for Node, so that a picture
@@ -291,6 +299,8 @@ pub fn replied(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.wh
         .Preview { host, probe, near } => routed(mut n, mut l, host, probe, near, reply.answer()),
         .Terminal { near } => planned(mut n, mut l, near, reply.answer()),
         .RunnerView { near } => admitted(mut n, mut l, near, reply.answer()),
+        // Heard by `netd.filesd.carry`.
+        .Files { .. } => (),
     }
 }
 
@@ -423,6 +433,7 @@ pub fn answered(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.w
     }
     let .Some(exchange) = n.proxy.exchanges.remove(near) else { return }
     netd.heads.say_length_once(mut response.headers)
+    n.files.overheard(near, response, l.now())
     if exchange.shape is .Some(shape) {
         netd.heads.allow_timing(mut response.headers)
         if shape.ancestors is .Some(ancestors) { netd.heads.allow_framing(mut response.headers, ancestors) }

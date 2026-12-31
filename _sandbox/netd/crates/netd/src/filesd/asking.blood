@@ -1,0 +1,97 @@
+/// What a request for one of the workspace's files says of itself: which route it is on, and by which credential. filesd is asked only
+/// for the routes named here, and only where everything that could change the answer is something Node is asked about.
+namespace netd.filesd.asking
+
+@derive(Copy, Eq, Show)
+pub enum Kind {
+    Read
+    /// A read whose answer may take a while to begin: a whole folder is looked through first.
+    Pack
+    Upload
+}
+
+pub struct Asking {
+    pub kind: Kind
+    /// The credential as netd remembers it: a hash, so that a token stays in no table.
+    pub key: str
+    /// What Node is asked about it.
+    pub question: netd_wire.Question
+    /// The bearer, which a device's proof signs.
+    pub token: Option<str>
+}
+
+/// The headers of the product's own that filesd understands or that change nothing. Any other names a caller, a way in or a wish only
+/// Node knows.
+priv const UNDERSTOOD: [str; 5] = [PROOF, "x-intentic-base-hash", "x-intentic-request-id", "x-intentic-lan-door", "x-intentic-files"]
+
+pub const PROOF: str = "x-intentic-proof"
+
+/// The path of a file route that filesd serves for this method.
+pub fn kind_of(method: str, path: str) -> Option<Kind> {
+    match "$method $path" {
+        "GET /workspace/raw" | "GET /workspace/file" | "GET /workspace/children" | "GET /workspace/media" => .Some(.Read),
+        "GET /workspace/download" => .Some(.Pack),
+        "POST /workspace/upload" => .Some(.Upload),
+        _ => .None,
+    }
+}
+
+/// Whether the route takes a ticket from the address instead of a bearer.
+priv fn takes_ticket(path: str) -> bool { path == "/workspace/media" || path == "/workspace/download" }
+
+/// None for a request that is Node's whatever happens.
+pub fn of(listener: netd.route.Listener, request: reactor.http1.Request, target: netd.heads.Target) -> Option<Asking> needs { awslc.Native } {
+    let kind: Kind = kind_of(request.method, target.path)?
+    // A runner's parent speaks for people of its own.
+    if listener == .Parent || request.is_upgrade() { return .None }
+    let headers: reactor.http1.Headers = request.headers
+    for i in 0..headers.len() {
+        let name: str = std.text.ascii_lower_str(std.text.from_utf8_lossy(headers.name_at(i)))
+        if name.starts_with("x-intentic-") && !is_understood(name) { return .None }
+    }
+    let way: Option<str> = if listener is .Loopback { .. } && !netd.heads.through_lan_door(headers) { .Some(netd_wire.LOOPBACK_LISTENER) } else { .None }
+    let origin: Option<str> = once(headers, "origin")?
+    let authorization: Option<str> = once(headers, "authorization")?
+    if takes_ticket(target.path) {
+        // Which of the two would count is Node's to know.
+        if authorization is .Some(_) { return .None }
+        let query: str = (target.query ?? "").clone()
+        return .Some(Asking {
+            kind,
+            key: named("ticket ${target.path}", query, way, origin),
+            question: .Files { bearer: .None, ticket: .Some(netd_wire.FilesTicket { path: target.path.clone(), query }), listener: way, origin },
+            token: .None,
+        })
+    }
+    let token: Option<str> = .None
+    if authorization is .Some(said) {
+        if !said.starts_with("Bearer ") { return .None }
+        token = .Some(said[7..].clone())
+    }
+    .Some(Asking {
+        kind,
+        key: named(if token is .Some(_) { "bearer" } else { "nobody" }, token ?? "", way, origin),
+        question: .Files { bearer: token.clone(), ticket: .None, listener: way, origin },
+        token,
+    })
+}
+
+priv fn is_understood(name: str) -> bool {
+    for known in UNDERSTOOD { if name == known { return true } }
+    false
+}
+
+/// A field that is there once or not at all. None when it is there twice or is no text, which nobody has to make sense of here.
+priv fn once(headers: reactor.http1.Headers, name: str) -> Option<Option<str>> {
+    match headers.count(name) {
+        0 => .Some(.None),
+        1 => .Some(.Some(headers.text(name)?)),
+        _ => .None,
+    }
+}
+
+/// One name for all that Node's answer depends on. Each part goes by its length, so that no two of them read alike.
+priv fn named(kind: str, credential: str, way: Option<str>, origin: Option<str>) -> str needs { awslc.Native } {
+    let from: str = (origin ?? "").clone()
+    std.enc.hex_str(awslc.sha256("$kind ${credential.len()}:$credential ${way ?? "-"} ${from.len()}:$from"))
+}

@@ -1,10 +1,10 @@
 /// The rules of a `.gitignore`, or of a file that reads like one, as the `ignore` crate behind ripgrep understands them, which is
-/// what netd's change feed has always gone by. Where that and git differ (alternatives in braces, a class that may hold a `/`,
-/// blanks at the end of a line) the crate is followed.
+/// what netd's change feed has always gone by and what filesd greys a listing by. Where that and git differ (alternatives in
+/// braces, a class that may hold a `/`, blanks at the end of a line) the crate is followed.
 ///
 /// A path is matched as bytes, in time that grows with its length and with the rule's, whatever the rule: the files come with
 /// whatever repository somebody cloned.
-namespace netd.feed.ignores
+namespace ignore_rules
 
 /// Braces within braces past this are no rule.
 priv const NESTED_MOST: u64 = 64

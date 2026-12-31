@@ -18,7 +18,7 @@ export const docker = (args: readonly string[], timeoutMs = 120_000): Promise<st
     });
 
 /** `docker` with text on its stdin, for a program or a file that is awkward to quote. */
-export const dockerWithInput = (args: readonly string[], input: string, timeoutMs = 120_000): Promise<Buffer> =>
+const dockerWithInput = (args: readonly string[], input: string, timeoutMs = 120_000): Promise<Buffer> =>
     new Promise((resolve, reject) => {
         const child = spawn("docker", [...args], { stdio: ["pipe", "pipe", "pipe"], timeout: timeoutMs });
         const out: Buffer[] = [];
@@ -37,6 +37,10 @@ export const dockerWithInput = (args: readonly string[], input: string, timeoutM
     });
 
 const LABEL = "intentic.sandbox-box";
+
+/** A program or library made of `source` by the image's own compiler, against the C library it will run with. `compile` leaves it in /tmp/built. */
+export const builtInside = (image: string, run: string, compile: string, source: string): Promise<Buffer> =>
+    dockerWithInput(["run", "-i", "--rm", "--label", labelOf(run), "--entrypoint", "sh", image, "-c", `${compile} && cat /tmp/built`], source);
 
 /** Everything one run makes carries this label, so a run is cleaned up whole and touches nothing it did not make. */
 export const labelOf = (run: string): string => `${LABEL}=${run}`;

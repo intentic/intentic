@@ -1,0 +1,273 @@
+/// `GET /workspace/download`: files and folders as one ZIP, for a ticket that names them. The folders are walked twice: once to know how
+/// long the archive will be, where that can be known, and once to write it.
+namespace filesd.download
+
+/// Below this deflating costs as much as it saves.
+priv const WORTH_DEFLATING: u64 = 128
+/// Up to this size a file is read before anything of it is written, so one that cannot be read leaves no trace.
+priv const SMALL: u64 = 256 * 1024
+/// A folder deeper than this is Node's.
+priv const DEEPEST: u64 = 100
+priv const PIECE: u64 = 256 * 1024
+priv const LARGEST: u64 = 1 << 44
+
+priv struct Archive {
+    /// Whether this is the walk that only counts.
+    counting: bool
+    /// Whether anything deflates, so that nobody can say how long the archive will be.
+    deflates: bool
+    zip: filesd.pack.Zip
+    /// How long the directory will be, while counting.
+    directory: u64
+    /// The length the browser was promised.
+    promised: Option<u64>
+    sent: u64
+    out: std.bytes.Bytes
+    scratch: std.compress.deflate.CompressScratch
+}
+
+pub fn download(mut c: filesd.call.Call, gates: filesd.mounts.Gates) needs { filesd.native.Native, std.sys.Clock } fails { filesd.call.Stop } {
+    let .Selection { items, filename, .. } = c.pass.reach.clone() else { fail .Node }
+    if !c.query.only(["ticket"]) { fail .Node }
+    let a: Archive = Archive {
+        counting: true,
+        deflates: false,
+        zip: filesd.pack.Zip.new(),
+        directory: 0,
+        promised: .None,
+        sent: 0,
+        out: std.bytes.Bytes.new(),
+        scratch: std.compress.deflate.CompressScratch.new(),
+    }
+    if !c.every(gates, items, mut a)? {
+        c.refuse(gates, 404, "something selected is not there any more")?
+        return
+    }
+    let ending: u64 = filesd.pack.ending(a.zip.count, a.zip.offset, a.directory).len()
+    if !a.deflates { a.promised = .Some(a.zip.offset + a.directory + ending) }
+    c.begin(gates, 200, [
+        ("content-type", "application/zip"), ("content-disposition", filesd.read.attachment(filename)), ("cache-control", "no-store"),
+    ], a.promised)?
+    a.counting = false
+    a.zip = filesd.pack.Zip.new()
+    if !c.every(gates, items, mut a)? { fail .Gone }
+    let start: u64 = a.zip.offset
+    let directory: std.bytes.Bytes = std.mem.take(mut a.zip.directory)
+    c.put(gates, mut a, directory)?
+    c.put(gates, mut a, filesd.pack.ending(a.zip.count, start, directory.len()))?
+    c.flush(gates, mut a)?
+    match a.promised {
+        .Some(length) => if a.sent != length { fail .Gone },
+        .None => c.send(gates, "0\r\n\r\n", false)?,
+    }
+}
+
+/// Walks everything that was selected. False when one of it is gone.
+priv fn filesd.call.Call.every(mut c: filesd.call.Call, gates: filesd.mounts.Gates, items: Vec<netd_wire.FilesItem>, mut a: Archive) -> bool
+    needs { filesd.native.Native } fails { filesd.call.Stop }
+{
+    for item in items {
+        c.desk.put_down()
+        let found: filesd.call.Found = c.find(gates, item.path, .Read)?
+        if found.place.missing.len() > 0 { return false }
+        let entry: filesd.pack.Entry = entry_of(item.name, found.place.stat)
+        match found.place.stat.kind {
+            .File => c.file(gates, mut a, entry, found.place.fd())?,
+            .Folder => {
+                c.note_folder(gates, mut a, entry)?
+                c.folder(gates, mut a, found.home, found.place.fd(), item.path, found.real, item.name, 0)?
+            },
+            _ => (),
+        }
+    }
+    true
+}
+
+priv fn entry_of(name: str, stat: filesd.native.Stat) -> filesd.pack.Entry {
+    let folder: bool = stat.kind is .Folder
+    filesd.pack.Entry {
+        name: if folder { "$name/" } else { name.clone() },
+        folder,
+        size: if folder { 0 } else { stat.size },
+        changed: filesd.read.changed_ms(stat),
+        mode: stat.mode,
+        deflated: !folder && stat.size >= WORTH_DEFLATING && !filesd.tables.is_packed(filesd.path.extension(name)),
+    }
+}
+
+/// Everything in a folder, by name. What the sandbox keeps for itself is left out as every listing leaves it out, and so is a link to
+/// anything but a file this person may read.
+priv fn filesd.call.Call.folder(
+    mut c: filesd.call.Call, gates: filesd.mounts.Gates, mut a: Archive, home: Vec<filesd.desk.Step>, fd: i32, path: str, real: str, name: str, level: u64,
+) needs { filesd.native.Native } fails { filesd.call.Stop } {
+    if level >= DEEPEST { fail .Node }
+    let opened: Result<i32, filesd.native.Bad> = try c.desk.keep(filesd.native.Native.reopen_folder(fd))
+    // One that cannot be read is an empty folder in the archive.
+    let .Ok(listing) = opened else {
+        if opened is .Err(bad) && bad.is_short() { fail .Node }
+        return
+    }
+    let names: Vec<(str, u8)> = []
+    let room: Vec<u8> = Vec.zeroed_u8(16384)
+    loop {
+        let count: u64 = filesd.native.got64(filesd.native.Native.entries(listing, mut room[..])) ?? 0
+        if count == 0 { break }
+        let at: u64 = 0
+        while at < count {
+            let end: u64 = std.bytes.find_byte(room[..count], at + 1, count, 0)
+            if (try room[at + 1..end].to_str()) is .Ok(text) { names.push((move text, room[at])) }
+            at = end + 1
+        }
+    }
+    c.desk.shut(listing)
+    names.sort_by { x, y => filesd.order.compare_units(x.0, y.0) }
+    let held: u64 = c.desk.mark()
+    for i in 0u64..names.len() {
+        c.desk.release(held)
+        let (child, kind): (str, u8) = (names[i].0.clone(), names[i].1)
+        let below: str = filesd.path.join(path, child)
+        let is: str = filesd.path.join(real, child)
+        if filesd.rules.is_locked(c.pass.rules, below) || !filesd.rules.may_read(c.pass, is) { continue }
+        let packed: str = "$name/$child"
+        if kind == 'd' {
+            let went: Result<filesd.desk.Place, filesd.desk.Miss> = try c.desk.find(gates, home, is)
+            if went is .Err(.Busy) { fail .Busy }
+            if went is .Err(.Short) { fail .Node }
+            let .Ok(place) = went else { continue }
+            if place.stat.kind != .Folder || place.real(home.len()) != is { continue }
+            c.desk.only(held, place.fd())
+            c.note_folder(gates, mut a, entry_of(packed, place.stat))?
+            c.folder(gates, mut a, home, place.fd(), below, is, packed, level + 1)?
+        } else if kind == 'l' {
+            let went: Result<filesd.desk.Place, filesd.desk.Miss> = try c.desk.find(gates, home, is)
+            if went is .Err(.Busy) { fail .Busy }
+            if went is .Err(.Short) { fail .Node }
+            let .Ok(place) = went else { continue }
+            if place.stat.kind is .File && filesd.desk.within(home, place) && filesd.rules.may_read(c.pass, place.real(home.len())) {
+                c.file(gates, mut a, entry_of(packed, place.stat), place.fd())?
+            }
+        } else if kind == 'f' {
+            let seen: Result<i32, filesd.native.Bad> = try c.desk.keep(filesd.native.Native.look_up(fd, child))
+            let .Ok(at) = seen else {
+                if seen is .Err(bad) && bad.is_short() { fail .Node }
+                continue
+            }
+            if (try filesd.native.stat(at, "")) is .Ok(stat) && stat.kind is .File { c.file(gates, mut a, entry_of(packed, stat), at)? }
+        }
+    }
+    c.desk.release(held)
+}
+
+priv fn filesd.call.Call.note_folder(mut c: filesd.call.Call, gates: filesd.mounts.Gates, mut a: Archive, entry: filesd.pack.Entry)
+    needs { filesd.native.Native } fails { filesd.call.Stop }
+{
+    if a.counting {
+        a.count(entry)
+        return
+    }
+    let front: std.bytes.Bytes = filesd.pack.front(entry)
+    c.put(gates, mut a, front)?
+    a.zip.note(entry, 0, 0, 0, front.len())
+}
+
+priv fn Archive.count(mut a: Archive, entry: filesd.pack.Entry) {
+    if entry.deflated { a.deflates = true }
+    a.directory += filesd.pack.record(entry, a.zip.offset)
+    a.zip.offset += filesd.pack.around(entry) + entry.size
+    a.zip.count += 1
+}
+
+/// One file, whose descriptor `at` was only looked at. One that can no longer be read is left out while nothing of it is written, unless
+/// a length was promised: then the browser is better told that the download failed.
+priv fn filesd.call.Call.file(mut c: filesd.call.Call, gates: filesd.mounts.Gates, mut a: Archive, entry: filesd.pack.Entry, at: i32)
+    needs { filesd.native.Native } fails { filesd.call.Stop }
+{
+    if a.counting {
+        // No disk holds one so large: it says so of a file with nothing in it, and a few of those would not add up any more.
+        if entry.size > LARGEST { fail .Node }
+        a.count(entry)
+        return
+    }
+    let opened: Result<i32, filesd.native.Bad> = try c.desk.keep(filesd.native.Native.reopen(at, 0))
+    let .Ok(fd) = opened else {
+        if a.promised is .Some(_) || (opened is .Err(bad) && bad.is_short()) { fail .Gone }
+        return
+    }
+    defer c.desk.shut(fd)
+    let front: std.bytes.Bytes = filesd.pack.front(entry)
+    let before: u64 = front.len()
+    let crc: u32 = 0
+    let (size, packed): (u64, u64) = (0, 0)
+    if entry.size <= SMALL {
+        let read: Result<Vec<u8>, filesd.call.Stop> = try filesd.read.read_at(fd, 0, entry.size)
+        let .Ok(bytes) = read else {
+            if a.promised is .Some(_) { fail .Gone }
+            return
+        }
+        size = bytes.len()
+        crc = std.hash.crc32(bytes)
+        c.put(gates, mut a, front)?
+        if entry.deflated {
+            let small: Vec<u8> = []
+            let _ = std.compress.deflate.deflate_level_with_scratch_into(bytes, 5, mut a.scratch, mut small)
+            packed = small.len()
+            c.put(gates, mut a, small)?
+        } else {
+            packed = size
+            c.put(gates, mut a, bytes)?
+        }
+    } else {
+        c.put(gates, mut a, front)?
+        // One, or none for a file that is stored as it is.
+        let deflater: Vec<reactor.deflate.Deflater> = if entry.deflated { [reactor.deflate.Deflater.new()] } else { [] }
+        while size < entry.size {
+            let bytes: Vec<u8> = filesd.read.read_at(fd, size, std.num.min(PIECE, entry.size - size)) catch { _ => fail .Gone }
+            if bytes.len() == 0 { break }
+            crc = std.hash.crc32_from(crc, bytes)
+            size += bytes.len()
+            if deflater.len() > 0 {
+                let piece: std.bytes.Bytes = std.bytes.Bytes.new()
+                reactor.deflate.Deflater.message(mut deflater[0], bytes, mut piece)
+                packed += piece.len()
+                c.put(gates, mut a, piece)?
+            } else {
+                packed += bytes.len()
+                c.put(gates, mut a, bytes)?
+            }
+        }
+        if deflater.len() > 0 {
+            // An empty last block: every piece before it ended on a byte.
+            packed += 2
+            c.put(gates, mut a, [3u8, 0])?
+        }
+    }
+    if size != entry.size && a.promised is .Some(_) { fail .Gone }
+    let back: std.bytes.Bytes = filesd.pack.back(entry, crc, packed, size)
+    c.put(gates, mut a, back)?
+    a.zip.note(entry, crc, packed, size, before + packed + back.len())
+}
+
+/// Bytes of the archive, sent once there are enough of them.
+priv fn filesd.call.Call.put(mut c: filesd.call.Call, gates: filesd.mounts.Gates, mut a: Archive, bytes: [u8])
+    needs { filesd.native.Native } fails { filesd.call.Stop }
+{
+    a.out.push_bytes(bytes)
+    if a.out.len() >= PIECE { c.flush(gates, mut a)? }
+}
+
+priv fn filesd.call.Call.flush(mut c: filesd.call.Call, gates: filesd.mounts.Gates, mut a: Archive)
+    needs { filesd.native.Native } fails { filesd.call.Stop }
+{
+    if a.out.len() == 0 { return }
+    a.sent += a.out.len()
+    if a.promised is .Some(length) {
+        // More than was promised would be read as another answer.
+        if a.sent > length { fail .Gone }
+        c.send(gates, a.out, true)?
+    } else {
+        c.send(gates, "${std.text.fmt_hex_u64(a.out.len(), 1)}\r\n", true)?
+        a.out.push_str("\r\n")
+        c.send(gates, a.out, true)?
+    }
+    a.out.clear()
+}

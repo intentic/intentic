@@ -27,10 +27,10 @@ pub fn contents(path: [u8], most: u64) -> Contents needs { std.sys.Fs } {
 }
 
 /// The same for a file of rules, where nothing is as good as a file that is not there.
-pub fn rules(path: [u8]) -> netd.feed.ignores.Rules needs { std.sys.Fs } {
+pub fn rules(path: [u8]) -> ignore_rules.Rules needs { std.sys.Fs } {
     match contents(path, RULES_MOST) {
-        .Held { bytes } => netd.feed.ignores.Rules.parse(bytes.view_of()),
-        _ => netd.feed.ignores.Rules.parse(""),
+        .Held { bytes } => ignore_rules.Rules.parse(bytes.view_of()),
+        _ => ignore_rules.Rules.parse(""),
     }
 }
 

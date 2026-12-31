@@ -39,15 +39,16 @@ export const workspaceReads = (services: Pick<Services, "agents" | "workspaceSco
     // same workspace at another commit, nobody's own copy.
     const scopedRead = async (context: OrpcContext, scope: ReadScope, relPath: string) => {
         await refuseUnseenCopy(context, scope);
-        refuseFenced(await fenceFor(context), relPath);
-        return scopedTarget(services.workspaceScope, scope, relPath);
+        const fence = await fenceFor(context);
+        refuseFenced(fence, relPath);
+        return scopedTarget(services.workspaceScope, scope, relPath, fence);
     };
     return { fenceFor, refuseUnseenCopy, scopedRead };
 };
 
 /** A selection of files and folders as this caller may take it out of the workspace, each path resolved now; a 404 names the one that is gone. */
 export const downloadPlan = async (services: Pick<Services, "agents" | "workspaceScope" | "boot">, context: OrpcContext, scope: ReadScope, paths: readonly string[]): Promise<DownloadPlan> => {
-    const { scopedRead } = workspaceReads(services);
+    const { fenceFor, scopedRead } = workspaceReads(services);
     const { names, filename } = nameSelection(paths, "workspace");
     const items: DownloadItem[] = [];
     for (const [path, name] of names) {
@@ -57,5 +58,6 @@ export const downloadPlan = async (services: Pick<Services, "agents" | "workspac
         }
         items.push({ target, name, root: shared ? services.workspaceScope.main : await workspaceRootFor(services.workspaceScope, scope) });
     }
-    return { items, filename };
+    // Kept with the plan: a folder's links are followed only when the archive is made.
+    return { items, filename, fence: await fenceFor(context) };
 };

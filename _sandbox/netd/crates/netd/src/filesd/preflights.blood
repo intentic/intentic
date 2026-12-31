@@ -1,0 +1,59 @@
+/// What Node said a page may ask of a file route, for the pages it said it to. A browser asks before each new address, and waits for
+/// the answer before it sends the request that filesd could serve without Node.
+namespace netd.filesd.preflights
+
+/// How long one is given again without asking Node, and how long when Node does not answer. That is as long as a grant stands: the
+/// answer lets a page ask, and whether it gets the file is said by the grant.
+priv const FRESH: u64 = netd.span.MINUTE
+priv const ROOM: u64 = 128
+
+priv struct Held { response: reactor.http1.Response, at: u64, is_doubtful: bool = false }
+
+pub struct Preflights {
+    priv held: std.SecureMap<str, Held>
+    /// Which answers from Node are to be remembered, and as what.
+    priv awaited: std.Map<reactor.Stream, str>
+}
+
+pub fn Preflights.new(key: std.crypto.SipKey) -> Preflights { Preflights { held: std.SecureMap.with_key(key), awaited: std.Map.new() } }
+
+/// What the answer depends on, or none for a request that is no preflight for a file route.
+pub fn named(request: reactor.http1.Request, path: str, listener: netd.route.Listener) -> Option<str> {
+    if request.method != "OPTIONS" || !(request.body is .Empty) || listener == .Parent { return .None }
+    let method: str = request.headers.text("access-control-request-method")?
+    let _ = netd.filesd.asking.kind_of(method, path)?
+    let origin: str = request.headers.text("origin")?
+    let asked: str = request.headers.text("access-control-request-headers") ?? ""
+    let way: str = if listener is .Loopback { .. } && !netd.heads.through_lan_door(request.headers) { "loopback" } else { "" }
+    let name: str = "$method $path $way\n$origin\n$asked"
+    if name.len() > 2048 { .None } else { .Some(name) }
+}
+
+/// The answer to give without Node. `answers` says whether Node is there and quick.
+pub fn Preflights.look(p: Preflights, name: str, now: u64, answers: bool) -> Option<reactor.http1.Response> {
+    let held: view Held = p.held.get_view_str(name)?
+    let age: u64 = now.saturating_sub(held.at)
+    let is_good: bool = if answers { !held.is_doubtful && age < FRESH } else { age < netd.filesd.grants.STANDS }
+    if is_good { .Some(held.response.clone()) } else { .None }
+}
+
+/// The request at `near` goes to Node, and its answer is worth keeping.
+pub fn Preflights.await(mut p: Preflights, near: reactor.Stream, move name: str) { p.awaited.insert(near, name) }
+
+pub fn Preflights.forget(mut p: Preflights, near: reactor.Stream) { let _ = p.awaited.remove(near) }
+
+/// Node answers the request at `near`.
+pub fn Preflights.hear(mut p: Preflights, near: reactor.Stream, response: reactor.http1.Response, now: u64) {
+    let .Some(name) = p.awaited.remove(near) else { return }
+    if response.status != 204 || !response.headers.has("access-control-allow-origin") { return }
+    if p.held.len() >= ROOM { p.held.retain { _, held => now.saturating_sub(held.at) < netd.filesd.grants.STANDS } }
+    if p.held.len() >= ROOM && !p.held.contains_str(name) { return }
+    let kept: reactor.http1.Response = response.clone()
+    for own in ["date", "x-intentic-request-id", "connection", "keep-alive"] { kept.headers.remove(own) }
+    p.held.insert(name, Held { response: kept, at: now })
+}
+
+/// Something about who may do what has changed.
+pub fn Preflights.doubt(mut p: Preflights) {
+    for i in 0..p.held.len() { p.held.with_value_mut(i) { mut held => held.is_doubtful = true } }
+}

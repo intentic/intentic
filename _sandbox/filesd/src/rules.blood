@@ -1,0 +1,76 @@
+/// Who may read and write what. Every question here is answered for a path relative to the workspace's folder, and asked twice: of the
+/// path as the request spells it, and of where it really leads. What is refused here is left to Node, which says why.
+namespace filesd.rules
+
+/// Whether the sandbox keeps this for itself: its credentials, its people, its own history.
+pub fn is_locked(rules: netd_wire.FilesRules, path: str) -> bool {
+    for folder in rules.unlocked {
+        if filesd.path.inside(folder, path) { return false }
+    }
+    for entry in rules.locked {
+        if filesd.path.inside_any_case(entry, path) { return true }
+    }
+    false
+}
+
+/// Whether a path is something put beside a message, which belongs to that message rather than to a folder.
+fn is_attachment(rules: netd_wire.FilesRules, path: str) -> bool {
+    path.len() > rules.attachments.len() && filesd.path.inside(rules.attachments, path)
+}
+
+pub fn allows(fence: netd_wire.FilesFence, path: str) -> bool {
+    match fence {
+        .Everything => true,
+        .Folders { folders } => {
+            for folder in folders {
+                if folder.len() > 0 && filesd.path.inside(folder, path) { return true }
+            }
+            false
+        },
+    }
+}
+
+/// Whether a listing may name this path: what the fence allows, and the folders on the way down to it.
+pub fn reaches(fence: netd_wire.FilesFence, path: str) -> bool {
+    if allows(fence, path) { return true }
+    if fence is .Folders { folders } {
+        for folder in folders {
+            if folder.len() > 0 && filesd.path.inside(path, folder) { return true }
+        }
+    }
+    false
+}
+
+/// What the request's credential was given to see, or None where it opens nothing by itself.
+fn sees(reach: netd_wire.FilesReach) -> Option<netd_wire.FilesFence> {
+    match reach {
+        .Person { read, reads, .. } => if reads { .Some(read.clone()) } else { .None },
+        .File { read, .. } => .Some(read.clone()),
+        .Selection { read, .. } => .Some(read.clone()),
+    }
+}
+
+pub fn may_read(pass: netd_wire.FilesPass, path: str) -> bool {
+    let .Some(fence) = sees(pass.reach) else { return false }
+    path.len() > 0 && !is_locked(pass.rules, path) && (allows(fence, path) || is_attachment(pass.rules, path))
+}
+
+/// Whether the folder `path` may be opened to look inside. What it then shows is cut by `reaches`.
+pub fn may_list(pass: netd_wire.FilesPass, path: str) -> bool {
+    let .Some(fence) = sees(pass.reach) else { return false }
+    path.len() > 0 && !is_locked(pass.rules, path) && (reaches(fence, path) || is_attachment(pass.rules, path))
+}
+
+/// Whether an entry of a folder that may be listed is shown.
+pub fn may_name(pass: netd_wire.FilesPass, path: str) -> bool {
+    let .Some(fence) = sees(pass.reach) else { return false }
+    reaches(fence, path)
+}
+
+/// The sandbox's own state is written by Node alone, which reads what it wrote and acts on it: all but attachments.
+pub fn may_write(pass: netd_wire.FilesPass, path: str) -> bool {
+    let .Person { edit, writes, attaches, .. } = pass.reach else { return false }
+    if path.len() == 0 || is_locked(pass.rules, path) { return false }
+    if is_attachment(pass.rules, path) { return attaches }
+    writes && !filesd.path.inside_any_case(pass.rules.state, path) && allows(edit, path)
+}

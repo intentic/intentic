@@ -39,6 +39,24 @@ export const refuseFenced = (fence: Fence, relPath: string): void => {
 };
 
 /**
+ * Whether the fence lets this caller have what a path they may spell really leads to (`realRel`, every link followed).
+ * A link inside their folders is anybody's to make, an agent's too, so where it leads is asked like a path of its own. One
+ * case is admitted beside it: installed packages, which a package manager keeps in one place for the whole workspace and
+ * links into each project. A project linked there leads to its own folder, and is asked about under that name.
+ */
+export const fenceLands = (fence: Fence, realRel: string): boolean => fenceOpens(fence, realRel) || realRel.split("/").includes("node_modules");
+
+/** The refusal of a path whose own spelling the fence opened and whose links lead outside it. */
+export const refuseLanding = (fence: Fence, realRel: string): void => {
+    if (!fenceLands(fence, realRel)) {
+        refuseFenced(fence, realRel);
+    }
+};
+
+/** The same for listing a folder: one on the way down to the caller's own is listed, and pruned like any other. */
+export const fenceListsLanding = (fence: Fence, realRel: string): boolean => fenceReaches(fence, realRel) || fenceLands(fence, realRel);
+
+/**
  * The same refusal for LISTING a folder, which admits one more case: a folder on the way down to an allowed one.
  * Refusing `finance` to someone fenced to `finance/reports` would leave the report they hold unreachable.
  */

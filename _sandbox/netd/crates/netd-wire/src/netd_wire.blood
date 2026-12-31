@@ -30,6 +30,10 @@ pub const GENERATION_ENV: str = "INTENTIC_NODE_GENERATION"
 /// that netd knows (2026-12-31).
 pub const TMUX_SERVERS_ENV: str = "INTENTIC_NETD_TMUX_SERVERS"
 
+/// Told, as `1`, to the daemon this netd spawns: it has filesd beside it and serves the workspace's files through it, once the
+/// daemon says so (`FromNode.Files`, 2026-12-31).
+pub const FILES_ENV: str = "INTENTIC_NETD_FILES"
+
 /// How long either side waits for the answer to a question it asked before giving up on it.
 pub const ASK_PATIENCE_MS: u64 = 5000
 
@@ -86,9 +90,13 @@ pub enum NetdHeader {
     /// and strips it, like every header here, from everything arriving any other way.
     @jsonx.Json(rename: "x-intentic-runner-port")
     RunnerPort
+    /// netd to filesd and back, never Node: on a request, the `FilesPass` it is answered by, as JSON; on an answer, what
+    /// filesd has to say to netd alone (filesd's `door.blood`), which no client sees (2026-12-31).
+    @jsonx.Json(rename: "x-intentic-files")
+    Files
 }
 
-pub const NETD_HEADERS: [NetdHeader; 4] = [.Preview, .PreviewUnreachable, .Listener, .RunnerPort]
+pub const NETD_HEADERS: [NetdHeader; 5] = [.Preview, .PreviewUnreachable, .Listener, .RunnerPort, .Files]
 
 /// The header's name on the wire.
 pub fn NetdHeader.name(h: NetdHeader) -> str {
@@ -97,6 +105,7 @@ pub fn NetdHeader.name(h: NetdHeader) -> str {
         .PreviewUnreachable => "x-intentic-preview-unreachable",
         .Listener => "x-intentic-listener",
         .RunnerPort => "x-intentic-runner-port",
+        .Files => "x-intentic-files",
     }
 }
 

@@ -658,6 +658,8 @@
                 "downloads"
             ],
             "packages": [
+                "_sandbox/filesd",
+                "_shared/ignore-rules",
                 "_shared/workspace-ignore",
                 "_shared/workspace-setup",
                 "_extensions/activity",

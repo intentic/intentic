@@ -41,6 +41,8 @@ import {
     NETD_SOCKET_ENV,
     NODE_GENERATION_ENV,
     NODE_SOCKET_ENV,
+    NETD_FILES_ENV,
+    FILES_PASS_VERSION,
     TMUX_SERVERS_ENV,
 } from "./netd-wire.js";
 
@@ -56,8 +58,9 @@ const tunnel = manifest("tunnel") as {
 };
 // SAFETY: netd-wire's own test writes this manifest with exactly these keys, and the lock pins them.
 const socket = manifest("netd-wire") as {
-    env: { netdSocket: string; nodeSocket: string; generation: string; instance: string; tmuxServers: string };
+    env: { netdSocket: string; nodeSocket: string; generation: string; instance: string; tmuxServers: string; files: string };
     askPatienceMs: number;
+    filesPassVersion: number;
     frame: { lengthBytes: number; maxBytes: number };
 };
 const browser = manifest("browser-wire") as {
@@ -108,6 +111,8 @@ describe("the wire outside oRPC, as the Blood packages define it", () => {
             generation: NODE_GENERATION_ENV,
             instance: INSTANCE_ENV,
             tmuxServers: TMUX_SERVERS_ENV,
+            files: NETD_FILES_ENV,
+            filesPass: FILES_PASS_VERSION,
             patience: ASK_PATIENCE_MS,
             length: FRAME_LENGTH_BYTES,
             max: FRAME_MAX_BYTES,
@@ -117,6 +122,8 @@ describe("the wire outside oRPC, as the Blood packages define it", () => {
             generation: socket.env.generation,
             instance: socket.env.instance,
             tmuxServers: socket.env.tmuxServers,
+            files: socket.env.files,
+            filesPass: socket.filesPassVersion,
             patience: socket.askPatienceMs,
             length: socket.frame.lengthBytes,
             max: socket.frame.maxBytes,

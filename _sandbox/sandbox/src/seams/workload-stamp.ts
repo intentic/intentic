@@ -1,5 +1,5 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { INSTANCE_ENV, NETD_SOCKET_ENV, NODE_GENERATION_ENV, NODE_SOCKET_ENV, TMUX_SERVERS_ENV } from "@intentic/sandbox-contract/netd-wire";
+import { INSTANCE_ENV, NETD_FILES_ENV, NETD_SOCKET_ENV, NODE_GENERATION_ENV, NODE_SOCKET_ENV, TMUX_SERVERS_ENV } from "@intentic/sandbox-contract/netd-wire";
 
 // Whose work a process the daemon spawned is, stamped into its environment by every spawner (a turn's runtime, a
 // browser, a helper call) and read back by the process scan (system/resources/process-scan.ts), so
@@ -198,6 +198,7 @@ export const DAEMON_ONLY_ENV = [
     NODE_GENERATION_ENV,
     INSTANCE_ENV,
     TMUX_SERVERS_ENV,
+    NETD_FILES_ENV,
     "INTENTIC_ROLLED_BACK",
     "INTENTIC_NETD_SWITCHES",
     "INTENTIC_SWITCHED_BACK",

@@ -1,0 +1,56 @@
+namespace netd.filesd.proofs
+
+// Made by a browser's WebCrypto key over "intentic-session-proof/1\n1790000000000\nAAECAwQFBgcICQoLDA0ODw\nthe token".
+priv const KEY_X: str = "PA_v18F-m1NL5mBZgyKpJEKd7ByEPn2nNJKJHu8fS4g"
+priv const KEY_Y: str = "NS7lHPNyadSBuyEiniwqOTEs6bUQyiP_fSEzvu-cd3k"
+priv const NONCE: str = "AAECAwQFBgcICQoLDA0ODw"
+priv const SIGNED: str = "VdvltLKVdgHLHNHnWBzOVQfDWxcqXSeJI_aygNNx90kHJcKe8mdjVlsyXsO9GTJMB6RWfKCJK3_dy9ACQxCBkg"
+priv const AT: u64 = 1_790_000_000_000
+
+test "a proof is its key's, for its token, now" {
+    provide { awslc.Native } {
+        let key: netd_wire.FilesKey = netd_wire.FilesKey { x: KEY_X, y: KEY_Y }
+        let .Some(proof) = read("$AT.$NONCE.$SIGNED") else { assert false }
+        assert proof.nonce == NONCE && proof.at == AT
+        assert proof.is_good(key, "the token", AT) && proof.is_good(key, "the token", AT + SKEW_MS) && proof.is_good(key, "the token", AT - SKEW_MS)
+        assert !proof.is_good(key, "another token", AT)
+        assert !proof.is_good(key, "the token", AT + SKEW_MS + 1) && !proof.is_good(key, "the token", AT - SKEW_MS - 1)
+        assert !proof.is_good(netd_wire.FilesKey { x: KEY_Y, y: KEY_X }, "the token", AT)
+        assert !proof.is_good(netd_wire.FilesKey { x: "", y: "" }, "the token", AT)
+        assert !(Proof { at: AT + 1, ..proof.clone() }).is_good(key, "the token", AT)
+        assert !(Proof { nonce: "BAECAwQFBgcICQoLDA0ODw", ..proof.clone() }).is_good(key, "the token", AT)
+    }
+}
+
+test "what is no proof is read as none" {
+    for header in ["", ".", "..", "$AT.$NONCE", "$AT.$NONCE.$SIGNED.", "x$AT.$NONCE.$SIGNED", "$AT.$NONCE.${SIGNED[1..]}", "$AT.${NONCE[1..]}!.$SIGNED", " $AT.$NONCE.$SIGNED", "1234567890123456.$NONCE.$SIGNED", "$AT.$NONCE.${SIGNED[1..]}="] {
+        assert read(header) is .None
+    }
+}
+
+test "a proof is taken once, wherever it was taken" {
+    let p: Proofs = Proofs.new(std.crypto.SipKey.from_bytes([3; 16]))
+    p.take("a", 0)
+    p.pass("b", 0)
+    assert p.known("a") == .Taken && p.known("b") == .Passed && p.known("c") == .New
+    assert p.lately() == ["a"]
+    // What goes to Node after all is Node's.
+    p.pass("a", 1)
+    assert p.known("a") == .Passed && p.lately() == []
+    // Forgotten once its time could be good no more.
+    p.take("d", 2 * SKEW_MS * netd.span.MILLISECOND)
+    assert p.known("a") == .Passed
+    p.take("e", REMEMBERED + 1)
+    assert p.known("a") == .New && p.known("d") == .Taken
+}
+
+test "a stranger who sends many leaves the taking to Node" {
+    let p: Proofs = Proofs.new(std.crypto.SipKey.from_bytes([3; 16]))
+    for i in 0u64..PASSED_MOST + 10 { p.pass("$i", 1) }
+    assert !p.has_room(1) && p.passed.len() == PASSED_MOST
+    // One that went by unwritten could be shown here again, until its own time is over.
+    p.pass("unwritten", REMEMBERED / 2)
+    p.pass("later", REMEMBERED + 2)
+    assert p.passed.len() == 1 && p.known("unwritten") == .New && !p.has_room(REMEMBERED + 2)
+    assert p.has_room(2 * REMEMBERED)
+}

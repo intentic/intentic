@@ -958,8 +958,9 @@ jobs:
         run: bash _tools/scripts/ci/blood-check.sh
       # THE DAEMON'S END OF THE NETD'S SOCKET, against the binaries built here: checkout-feed-netd needs netd, and
       # remote-terminal-netd intentic-remoted too (a person's terminal on a connected computer, end to end through this
-      # netd, that remoted and a real shell), and held-run the run holder (an agent over a daemon killed with -9). This is
-      # the one job that has them, so they run here as the `netd` lane
+      # netd, that remoted and a real shell), held-run the run holder (an agent over a daemon killed with -9), and
+      # files-beside-netd filesd (every rule of the file routes, with the daemon there, hung and killed). This is the one
+      # job that has them, so they run here as the `netd` lane
       # (requires(…, { lane: "netd" }) fails here without the binaries and stands down in every other job).
       - id: setup
         if: ${{ !cancelled() && steps.blood.outputs.netd == 'true' }}
@@ -967,7 +968,7 @@ jobs:
         with:
           lockfile-drift: measure
       - if: ${{ !cancelled() && steps.blood.outputs.netd == 'true' && steps.setup.outcome == 'success' }}
-        run: pnpm --filter @intentic/sandbox exec suites src/git/feed/checkout-feed-netd.integration.test.ts src/hosts/remote/remote-terminal-netd.integration.test.ts src/agent/run/held/held-run.integration.test.ts
+        run: pnpm --filter @intentic/sandbox exec suites src/git/feed/checkout-feed-netd.integration.test.ts src/hosts/remote/remote-terminal-netd.integration.test.ts src/agent/run/held/held-run.integration.test.ts src/workspace/filesd/files-beside-netd.integration.test.ts
         env:
           INTENTIC_CI_LANE: netd
 

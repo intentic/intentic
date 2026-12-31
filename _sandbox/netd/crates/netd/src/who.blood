@@ -22,6 +22,14 @@ pub enum Who {
     Near { listener: netd.route.Listener }
     /// Where a request goes, and whose.
     Far { near: reactor.Stream }
+    /// Where a request for a file goes, and whose.
+    File { near: reactor.Stream }
+    /// The same once what it was asked is answered and the client is served otherwise.
+    Settling
+    /// What says that filesd still answers a client on his own connection.
+    Handed
+    /// filesd, asked whether it listens yet.
+    FilesCheck
     /// A connection that waits for another request to the same place.
     Spare
     /// Two streams that are one from here on: what is left of an upgrade, or the daemon's connection to a device.
@@ -74,6 +82,9 @@ pub enum Asked {
     Preview { host: str, probe: bool, near: Option<reactor.Stream> }
     Terminal { near: reactor.Stream }
     RunnerView { near: reactor.Stream }
+    /// What a credential, by what `netd.filesd.asking` calls it, may do with files.
+    /// `since` counts the changes to who may do what that Node had told of when it was asked.
+    Files { key: str, since: u64 }
 }
 
 /// What netd's other threads tell the loop.

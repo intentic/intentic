@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 import type { DerivedSide } from "@intentic/sandbox-contract/schemas/diff";
+import type { Fence } from "@intentic/sandbox-contract/policy/fence-paths";
 import type { WorkspaceChildren, WorkspaceDerived, WorkspaceTree } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
 import type { Logger } from "pino";
 import type { BlobSource } from "../derived/derived-blob.js";
@@ -70,7 +71,7 @@ export interface WorkspaceSlice {
     // A write the daemon itself just made under the workspace, as absolute paths: the resident tree re-lists them now
     // instead of after the watcher's batch, so a browser's paste is confirmed by the delta as it is answered.
     readonly workspaceWritten: (absPaths: readonly string[]) => void;
-    readonly workspaceChildren: (root: string, relPath: string, options?: { depth?: number }) => Promise<WorkspaceChildren>;
+    readonly workspaceChildren: (root: string, relPath: string, options?: { depth?: number; fence?: Fence }) => Promise<WorkspaceChildren>;
     // The search box's text and file-name searches: ripgrep from the daemon itself, text answers kept for their later pages.
     readonly textSearch: TextSearch;
 }

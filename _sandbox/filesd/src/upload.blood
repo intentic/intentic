@@ -1,0 +1,245 @@
+/// `POST /workspace/upload`: one file, or a part of one, written as its bytes arrive.
+///
+/// netd asks twice: once before it takes a byte from the client (`Mode.Trial`), so that whatever Node has to answer can still go to
+/// Node whole, and once with the body, when everything is asked again.
+namespace filesd.upload
+
+/// As much as one file may have: ten GiB, as the daemon has it.
+pub const MOST: u64 = 10 << 30
+/// The largest file whose text is read to see whether it is still what the editor last read.
+priv const TEXT_MOST: u64 = 16 << 20
+priv const PIECE: u64 = 256 * 1024
+
+@derive(Copy, Eq, Show)
+priv enum Coding { Plain, Gzip, Zstd }
+
+pub fn upload(mut c: filesd.call.Call, gates: filesd.mounts.Gates)
+    needs { filesd.native.Native, std.sys.Clock, std.sys.Random, awslc.Native } fails { filesd.call.Stop }
+{
+    if !(c.pass.reach is .Person { .. }) || !c.query.only(["path", "offset", "mtime"]) { fail .Node }
+    let .Some(path) = c.query.get("path") else { fail .Node }
+    let offset: u64 = filesd.read.number(c.query.get("offset"), 0, false)?.to_u64()
+    let changed: Option<i64> = if c.query.get("mtime") is .Some(said) { .Some(filesd.read.number(.Some(said), 0, false)?) } else { .None }
+    let coding: Coding = match std.text.ascii_lower_str(std.text.trim(c.request.headers.text("content-encoding") ?? "")) {
+        "" | "identity" => .Plain,
+        "gzip" | "x-gzip" => .Gzip,
+        "zstd" => .Zstd,
+        // Brotli, which filesd cannot read, and what nobody can.
+        _ => fail .Node,
+    }
+    let found: filesd.call.Found = c.find(gates, path, .Write)?
+    let there: bool = found.place.missing.len() == 0
+    if there && found.place.stat.kind != .File { fail .Node }
+    if !there && offset > 0 { fail .Node }
+    let declared: u64 = if c.request.body is .Sized { bytes } { bytes } else { 0 }
+    if offset.saturating_add(declared) > MOST {
+        c.refuse(gates, 413, "file too large")?
+        return
+    }
+    if c.request.headers.text("x-intentic-base-hash") is .Some(known) {
+        if !there || c.hash(found.place)? != known {
+            c.refuse(gates, 409, "the file changed on disk since it was read")?
+            return
+        }
+    }
+    if c.mode is .Trial {
+        c.say(gates, 204, netd_wire.FILES_MAY)?
+        return
+    }
+
+    let target: Target = if offset > 0 {
+        c.part(found.place)?
+    } else if there {
+        c.beside(found.place)?
+    } else {
+        c.fresh(found.place)?
+    }
+    let landed: i32 = target.fd
+    match try c.fill(gates, target.fd, offset, coding) {
+        .Err(why) => {
+            target.drop()
+            match why {
+                .TooLarge => c.refuse(gates, 413, "file too large")?,
+                .Garbled => c.refuse(gates, 400, "the upload could not be unpacked")?,
+                .NoRoom => c.refuse(gates, 500, "the file could not be written")?,
+                .Left => fail .Gone,
+            }
+            return
+        },
+        .Ok(written) => if target.name.len() > 0 {
+            landed = c.land(target, written.to_i64()) catch {
+                filesd.native.Bad { .. } => {
+                    target.drop()
+                    c.refuse(gates, 500, "the file could not be written")?
+                    return
+                },
+            }
+        },
+    }
+    // When it changed where it came from. A disk that keeps no such thing is no reason to fail what was written.
+    if changed is .Some(ms) { let _ = filesd.native.Native.set_changed(landed, ms) }
+    c.json(gates, 200, "{\"ok\":true}", [(netd_wire.NetdHeader.Files.name(), netd_wire.FILES_WRITTEN)])?
+}
+
+/// Where the bytes go.
+struct Target {
+    fd: i32
+    /// The folder they belong in and under which name, once they are all there. Empty for a part of a file that is there.
+    folder: i32
+    name: str
+    /// What it is called until then, on a disk that has no files without a name.
+    staged: str
+}
+
+/// Not all of it came.
+fn Target.drop(t: Target) needs { filesd.native.Native } {
+    if t.staged.len() > 0 { let _ = filesd.native.Native.remove(t.folder, t.staged) }
+}
+
+/// A later part of a file goes straight into it: the first one made it, and whoever sent it sends it all again when it fails.
+priv fn filesd.call.Call.part(mut c: filesd.call.Call, place: filesd.desk.Place) -> Target needs { filesd.native.Native } fails { filesd.call.Stop } {
+    let fd: i32 = c.desk.keep(filesd.native.Native.reopen(place.fd(), 1)) catch { filesd.native.Bad { .. } => fail .Node }
+    Target { fd, folder: -1, name: "", staged: "" }
+}
+
+/// Over a file that is there.
+priv fn filesd.call.Call.beside(mut c: filesd.call.Call, place: filesd.desk.Place) -> Target
+    needs { filesd.native.Native, std.sys.Random } fails { filesd.call.Stop }
+{
+    // One that may not be written is the daemon's to answer for, before anything is taken.
+    c.desk.shut(c.desk.keep(filesd.native.Native.reopen(place.fd(), 1)) catch { filesd.native.Bad { .. } => fail .Node })
+    c.stage(place.steps[place.steps.len() - 2].fd, place.steps[place.steps.len() - 1].name, place.stat.mode & 0o666)?
+}
+
+/// A new file, in folders that are made for it where they are missing.
+priv fn filesd.call.Call.fresh(mut c: filesd.call.Call, place: filesd.desk.Place) -> Target
+    needs { filesd.native.Native, std.sys.Random } fails { filesd.call.Stop }
+{
+    let folder: i32 = place.fd()
+    for i in 0u64..place.missing.len() - 1 {
+        let made: i32 = filesd.native.Native.make_folder(folder, place.missing[i])
+        if made < 0 && made != 0 - std.os.EEXIST { fail .Node }
+        let next: i32 = c.desk.keep(filesd.native.Native.look_up(folder, place.missing[i])) catch { filesd.native.Bad { .. } => fail .Node }
+        let stat: filesd.native.Stat = filesd.native.stat(next, "") catch { filesd.native.Bad { .. } => fail .Node }
+        // Somebody put another thing there in between.
+        if stat.kind != .Folder { fail .Node }
+        folder = next
+    }
+    c.stage(folder, place.missing[place.missing.len() - 1], 0o666)?
+}
+
+/// The bytes land in a file of their own first. An upload cut off half way leaves what was there as it was, and one that is sent
+/// again meanwhile is not undone by the end of the first.
+fn filesd.call.Call.stage(mut c: filesd.call.Call, folder: i32, name: str, mode: u32) -> Target
+    needs { filesd.native.Native, std.sys.Random } fails { filesd.call.Stop }
+{
+    if (try c.desk.keep(filesd.native.Native.create_unnamed(folder, mode))) is .Ok(fd) { return Target { fd, folder, name: name.clone(), staged: "" } }
+    let mark: str = ""
+    for byte in (std.sys.Random.bytes(6) catch { _ => fail .Node }) { mark.push(std.text.fmt_hex_u64(byte.to_u64(), 2)) }
+    // Named as the daemon names what it stages, unless that would be too long.
+    let staged: str = if name.len() < 200 { ".$name.$mark.tmp" } else { ".$mark.tmp" }
+    let fd: i32 = c.desk.keep(filesd.native.Native.create(folder, staged, mode)) catch { filesd.native.Bad { .. } => fail .Node }
+    Target { fd, folder, name: name.clone(), staged }
+}
+
+/// Gives what was written its name. A file that has the name by now gets the bytes instead, and keeps its owner, its rights and its
+/// other names. The file they are in.
+fn filesd.call.Call.land(mut c: filesd.call.Call, target: Target, written: i64) -> i32 needs { filesd.native.Native } fails { filesd.native.Bad } {
+    for _ in 0u64..4 {
+        match try c.desk.keep(filesd.native.Native.look_up(target.folder, target.name)) {
+            .Ok(there) => {
+                if filesd.native.stat(there, "")?.kind != .File { fail filesd.native.Bad { errno: std.os.EEXIST } }
+                return c.copy_into(target, c.desk.keep(filesd.native.Native.reopen(there, 1))?, written)?
+            },
+            .Err(bad) => if bad.errno != std.os.ENOENT { fail bad },
+        }
+        let refused: i32 = filesd.native.Native.put_in_place(target.fd, target.folder, target.staged, target.name)
+        if refused == 0 { return target.fd }
+        if refused == 0 - std.os.EEXIST { continue }
+        // A disk that cannot name a file afterwards gets another one.
+        let made: i32 = filesd.native.Native.create(target.folder, target.name, 0o666)
+        if made != 0 - std.os.EEXIST { return c.copy_into(target, c.desk.keep(made)?, written)? }
+    }
+    fail filesd.native.Bad { errno: std.os.EEXIST }
+}
+
+priv fn filesd.call.Call.copy_into(c: filesd.call.Call, target: Target, over: i32, written: i64) -> i32 needs { filesd.native.Native } fails { filesd.native.Bad } {
+    let _ = filesd.native.got(filesd.native.Native.copy(target.fd, over, written))?
+    target.drop()
+    over
+}
+
+@derive(Copy, Eq, Show)
+priv enum Broken {
+    TooLarge
+    /// The body is not in the coding it says it is.
+    Garbled
+    NoRoom
+    /// The client stopped sending.
+    Left
+}
+
+/// Writes the body from `offset` on, unpacked. How many bytes that were.
+priv fn filesd.call.Call.fill(mut c: filesd.call.Call, gates: filesd.mounts.Gates, fd: i32, offset: u64, coding: Coding) -> u64 needs { filesd.native.Native } fails { Broken } {
+    let written: u64 = 0
+    let gzip: Vec<std.compress.gzip.Decoder> = if coding is .Gzip { [std.compress.gzip.Decoder.new()] } else { [] }
+    let zstd: Vec<std.compress.zstd.Decoder> = if coding is .Zstd { [std.compress.zstd.Decoder.new()] } else { [] }
+    let body: reactor.Buffer = reactor.Buffer.new()
+    let plain: Vec<u8> = []
+    let any: bool = false
+    while !c.door.is_read() {
+        let _ = c.door.take(c.desk, gates, mut body, PIECE) catch { _ => fail .Left }
+        any = any || body.len() > 0
+        while body.len() > 0 {
+            if coding is .Plain {
+                put(fd, offset, mut written, body.view())?
+                body.clear()
+                break
+            }
+            plain.clear()
+            let (used, made): (u64, u64) = if coding is .Gzip {
+                std.compress.gzip.Decoder.push_bounded(mut gzip[0], body.view(), PIECE, mut plain) catch { _ => fail .Garbled }
+            } else {
+                std.compress.zstd.Decoder.push_bounded(mut zstd[0], body.view(), PIECE, mut plain) catch { _ => fail .Garbled }
+            }
+            put(fd, offset, mut written, plain)?
+            body.skip(used)
+            if used == 0 && made == 0 { break }
+        }
+    }
+    if any && coding != .Plain {
+        loop {
+            plain.clear()
+            if coding is .Gzip {
+                let made: u64 = std.compress.gzip.Decoder.finish_bounded(mut gzip[0], PIECE, mut plain) catch { _ => fail .Garbled }
+                put(fd, offset, mut written, plain)?
+                if made == 0 { break }
+            } else {
+                let _ = std.compress.zstd.Decoder.finish_reuse(mut zstd[0], mut plain) catch { _ => fail .Garbled }
+                put(fd, offset, mut written, plain)?
+                break
+            }
+        }
+    }
+    written
+}
+
+priv fn put(fd: i32, offset: u64, mut written: u64, bytes: [u8]) needs { filesd.native.Native } fails { Broken } {
+    if bytes.len() == 0 { return }
+    if offset + written + bytes.len() > MOST { fail .TooLarge }
+    if filesd.native.Native.write(fd, bytes, (offset + written).to_i64()) < 0 { fail .NoRoom }
+    written += bytes.len()
+}
+
+/// What the text of a file hashes to, as the browser worked it out from the same text. One that is not UTF-8 reads differently in a
+/// browser, so Node says.
+priv fn filesd.call.Call.hash(mut c: filesd.call.Call, place: filesd.desk.Place) -> str needs { filesd.native.Native, awslc.Native } fails { filesd.call.Stop } {
+    if place.stat.size > TEXT_MOST { fail .Node }
+    let fd: i32 = c.desk.keep(filesd.native.Native.reopen(place.fd(), 0)) catch { filesd.native.Bad { .. } => fail .Node }
+    let bytes: Vec<u8> = filesd.read.read_at(fd, 0, place.stat.size)?
+    c.desk.shut(fd)
+    if (try std.bytes.validate_utf8(bytes)) is .Err(_) { fail .Node }
+    let text: str = ""
+    for byte in awslc.sha256(bytes) { text.push(std.text.fmt_hex_u64(byte.to_u64(), 2)) }
+    text
+}

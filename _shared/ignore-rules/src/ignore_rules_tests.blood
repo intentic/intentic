@@ -1,4 +1,4 @@
-namespace netd.feed.ignores
+namespace ignore_rules
 
 /// Whether `path` is ignored by the rules in `text`.
 fn ignored(text: str, path: str, is_directory: bool) -> bool { Rules.parse(text).verdict(path, is_directory) == .Some(.Ignored) }
@@ -71,6 +71,6 @@ test "a rule made to be slow is not" {
         assert !ignored("${"a*".repeat(200)}b", "a".repeat(4000), false)
         assert !ignored("${"**/a/".repeat(200)}b", "a/".repeat(2000), false)
         assert !ignored("{".repeat(100_000), "a", false) && !ignored("${"{".repeat(1000)}a${"}".repeat(1000)}", "a", false)
-        assert std.sys.Clock.now() - began < 20 * netd.span.SECOND
+        assert std.sys.Clock.now() - began < 20 * 1_000_000_000
     }
 }

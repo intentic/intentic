@@ -27,6 +27,7 @@ pub shareable extern service Native {
     fn fifo(path: [u8]) -> i32 = "itn_fifo";
     fn echo_off(path: [u8]) -> i32 = "itn_echo_off";
     fn hold(start: u64, length: u64) -> i32 = "itn_hold";
+    fn hand(path: [u8], head: [u8], client: i32) -> i32 = "itn_hand";
 }
 
 /// Signals by the numbers Linux gives them on every machine netd runs on.

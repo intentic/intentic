@@ -8,7 +8,7 @@ import { webStream } from "@intentic/base/web-stream";
 export const MAX_RAW_BYTES = 25 * 1024 * 1024;
 
 // Content-Type by extension for raw/media; audio/video need a real type or the element refuses to decode.
-const MIME_BY_EXT: Record<string, string> = {
+export const MIME_BY_EXT: Record<string, string> = {
     png: "image/png",
     jpg: "image/jpeg",
     jpeg: "image/jpeg",

@@ -1,10 +1,12 @@
 import { readdir } from "node:fs/promises";
-import { join, resolve, sep } from "node:path";
+import { join, relative, resolve, sep } from "node:path";
+import type { Fence } from "@intentic/sandbox-contract/policy/fence-paths";
 import { isLockedWorkspacePath } from "@intentic/sandbox-contract/state/workspace-state";
 import type { WorkspaceChildren, WorkspaceTree } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
 import { createIgnoreScope, type IgnoreScope, NO_IGNORES, toRelPath } from "@intentic/workspace-ignore";
 import { type DirReads, type Entry, followEntries, freshDirReads, type TreeDraft, treeDraft } from "./dir-reads.js";
 import { scanBarrenDirs } from "./empty-dirs.js";
+import { fenceListsLanding } from "../layout/workspace-fence.js";
 import { realPathOf, realWithin, resolveWithin } from "./workspace-files-paths.js";
 
 // WorkspaceTree/WorkspaceTreeEntry is the /workspace/tree wire shape (sandbox-contract); `path` is root-relative with
@@ -23,8 +25,13 @@ const MAX_CHILDREN = 50_000;
 
 // Whether this entry may be descended into: a link that goes nowhere or leaves the workspace has nothing to serve.
 // A link whose target is this dir or an ancestor is a cycle; two links to the same subtree are not, both are listed.
-export const descendable = (entry: Entry, realDir: string): boolean =>
-    entry.link === undefined || (entry.link.state === undefined && realDir !== entry.real && !realDir.startsWith(entry.real + sep));
+// Nor is one that leads into the sandbox's own state, which its own spelling does not say.
+export const descendable = (entry: Entry, realDir: string, realRoot: string): boolean =>
+    entry.link === undefined ||
+    (entry.link.state === undefined &&
+        realDir !== entry.real &&
+        !realDir.startsWith(entry.real + sep) &&
+        !isLockedWorkspacePath(relative(realRoot, entry.real)));
 
 // Breadth-first, bounded by an entry budget: shallow levels complete; a dir that won't fit defers whole, not
 // half-listed.
@@ -88,7 +95,7 @@ export const walkWorkspaceTree = async (root: string, options?: { maxEntries?: n
                 children.push(draft);
                 // Not queued for the next level: ignored dirs, locked paths, and non-descendable links (cycle or
                 // outside).
-                if (entry.isDir && !ignored && !isLockedWorkspacePath(path) && descendable(entry, job.real)) {
+                if (entry.isDir && !ignored && !isLockedWorkspacePath(path) && descendable(entry, job.real, realRoot)) {
                     next.push({ abs, real: entry.real, rel: path, parentScope: scope, owner: draft });
                 }
             }
@@ -113,11 +120,12 @@ const startingScope = (options: { ignoreRules?: boolean } | undefined): IgnoreSc
 // Lazily lists one directory's children (ignored, or past budget); depth 1 by default, as one flat list.
 // Ignore state is rebuilt from the root; relPath is checked lexically and on disk (realWithin catches a link escape).
 // ignoreRules:false lists everything: inside an unpacked archive a .gitignore is the archive's own content, and must
-// not hide its siblings from the person who opened it.
+// not hide its siblings from the person who opened it. `fence` is the caller's, asked of where each folder it reads really
+// is: somebody kept to some folders is shown nothing of another through a link.
 export const listWorkspaceChildren = async (
     root: string,
     relPath: string,
-    options?: { maxEntries?: number; depth?: number; ignoreRules?: boolean },
+    options?: { maxEntries?: number; depth?: number; ignoreRules?: boolean; fence?: Fence },
 ): Promise<WorkspaceChildren> => {
     const base = resolve(root);
     const dir = resolveWithin(base, relPath);
@@ -128,8 +136,10 @@ export const listWorkspaceChildren = async (
     if (realDir === undefined) {
         return { entries: [], hidden: 0 };
     }
-    // The explorer never offers to expand a locked dir; an ask here is a stale client or a probe.
-    if (isLockedWorkspacePath(relPath)) {
+    const realRoot = await realPathOf(base);
+    const realRel = relative(realRoot, realDir);
+    // The explorer never offers to expand a locked dir; an ask here is a stale client or a probe, or a link to one.
+    if (isLockedWorkspacePath(relPath) || isLockedWorkspacePath(realRel) || !fenceListsLanding(options?.fence, realRel)) {
         return { entries: [], hidden: 0 };
     }
     // Replays the ancestor chain: each descend() layers a .gitignore; an ignored ancestor ignores the whole branch.
@@ -158,7 +168,6 @@ export const listWorkspaceChildren = async (
         readonly level: number;
     };
 
-    const realRoot = await realPathOf(base);
     const depth = options?.depth ?? 1;
     let budget = options?.maxEntries ?? MAX_CHILDREN;
     const entries: TreeDraft[] = [];
@@ -192,7 +201,8 @@ export const listWorkspaceChildren = async (
                 const path = toRelPath(base, abs);
                 const ignored = job.branchIgnored || scope.isIgnored(entry.name, path, entry.isDir);
                 entries.push(treeDraft(entry, path, ignored));
-                if (entry.isDir && job.level < depth && !isLockedWorkspacePath(path) && descendable(entry, job.real)) {
+                const entered = entry.isDir && job.level < depth && !isLockedWorkspacePath(path) && descendable(entry, job.real, realRoot);
+                if (entered && fenceListsLanding(options?.fence, relative(realRoot, entry.real))) {
                     next.push({ abs, real: entry.real, rel: path, parentScope: scope, branchIgnored: ignored, level: job.level + 1 });
                 }
             }

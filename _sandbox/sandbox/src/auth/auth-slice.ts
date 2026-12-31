@@ -31,7 +31,7 @@ import { type OrgSeat, orgOwnerStore } from "../org/org-ownership.js";
 import { createPlatformIdentityKey, fileIdentityKey, type PlatformIdentityKey } from "./platform/platform-identity-key.js";
 import { createPlatformHybridKey, fileHybridKey, type PlatformHybridKey } from "./platform/platform-hybrid-key.js";
 import { platformProofsOf } from "./platform/platform-proofs.js";
-import { createSessionProofs } from "./proofs/session-proof.js";
+import { createSessionProofs, type SessionProofs } from "./proofs/session-proof.js";
 import { createSessions, type MintedSession, type MintOptions } from "./session.js";
 import { type ControlTokens, controlTokensDocument, fileControlTokens, minterBound } from "./tokens/control-tokens.js";
 import { type DoorTokens, doorTokensDocument, fileDoorTokens } from "./tokens/door-tokens.js";
@@ -105,6 +105,8 @@ export interface AuthSlice {
               readonly rotateSessions: () => Promise<void>;
               readonly disableBrowserAccess: () => Promise<void>;
               readonly connections: AuthConnections;
+              // The proofs a bound session's requests have spent, shared with netd where it serves files itself.
+              readonly sessionProofs: SessionProofs;
           })
         | undefined;
 }
@@ -218,6 +220,7 @@ export const createAuthSlice = (
     // Session secret under historyRoot, daemon-private and persistent, so a restart doesn't sign every browser out.
     const sessions = createSessions(join(config.historyRoot, "session-secret"));
     const authConnections = createAuthConnections();
+    const sessionProofs = createSessionProofs();
     const browserAccess = fileBrowserAccess(join(config.historyRoot, "browser-access-disabled"));
     const ownDomain = holdOwnDomain(config.historyRoot, publicAddressOf(config).sandboxId);
     // The env's key, else the newest an announce taught before a restart, kept on /history (platform-identity-key.ts).
@@ -227,7 +230,7 @@ export const createAuthSlice = (
         ? createAuthorizer({
               verify: config.google.clientId !== "" ? createGoogleVerifier(config.google.clientId) : noGoogle,
               session: sessions.verify,
-              sessionProofs: createSessionProofs(),
+              sessionProofs,
               owner: ownerStore,
               members,
               passkeys: passkeyPolicy,
@@ -248,6 +251,7 @@ export const createAuthSlice = (
               rotateSessions: sessions.rotate,
               disableBrowserAccess: browserAccess.disable,
               connections: authConnections,
+              sessionProofs,
           }
         : undefined;
     return {

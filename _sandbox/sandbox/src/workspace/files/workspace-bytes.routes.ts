@@ -50,9 +50,9 @@ type FileTarget = { target: string } | { error: string; status: 400 | 403 | 404 
 // Where a path is on disk in the copy its scope names, whoever asks. The scope rides the query string here (`agent`, or
 // `branch` with `repo`), read as the typed routes read their input. An ORPCError is translated into this route's status
 // shape; anything else propagates.
-const placedFileTarget = async (services: Pick<Services, "workspaceScope">, path: string, c: Context<AppEnv>): Promise<FileTarget> => {
+const placedFileTarget = async (services: Pick<Services, "workspaceScope">, path: string, c: Context<AppEnv>, fence?: Fence): Promise<FileTarget> => {
     try {
-        return { target: (await scopedTarget(services.workspaceScope, scopeOf(c), path)).target };
+        return { target: (await scopedTarget(services.workspaceScope, scopeOf(c), path, fence)).target };
     } catch (error) {
         return refusal(error);
     }
@@ -64,16 +64,17 @@ const placedFileTarget = async (services: Pick<Services, "workspaceScope">, path
 export const scopedFileTarget = async (services: Pick<Services, "workspaceScope" | "agents">, path: string, c: Context<AppEnv>): Promise<FileTarget> => {
     const { agent } = scopeOf(c);
     const caller = actorOfRequest(c).reach;
+    const fence = callerFence(caller);
     try {
         const entry = agent === undefined ? undefined : services.agents.entry(agent);
         if (entry !== undefined) {
             refuseUnlessListed(caller, provenanceOf(entry));
         }
-        refuseFenced(callerFence(caller), path);
+        refuseFenced(fence, path);
     } catch (error) {
         return refusal(error);
     }
-    return await placedFileTarget(services, path, c);
+    return await placedFileTarget(services, path, c, fence);
 };
 
 // Where an upload is written, or why it can't be: the sandbox's own state is never writable through the generic
@@ -252,8 +253,14 @@ const createWorkspaceBytesRoutes = (services: WorkspaceBytesRoutesDeps) => ({
         }
         const target = scoped.target;
         // Checked against the resolved path, so a ticket for one scope's copy can't be replayed against another's.
-        if (services.auth !== undefined && !services.mediaTickets.valid(c.req.query("ticket") ?? "", target)) {
+        const ticket = c.req.query("ticket") ?? "";
+        if (services.auth !== undefined && !services.mediaTickets.valid(ticket, target)) {
             return c.json({ error: "unauthorized" }, 401);
+        }
+        // Their folders are asked again of where the path leads now: a link made since the ticket was may lead elsewhere.
+        const landed = await placedFileTarget(services, path, c, services.mediaTickets.workspaceTicket(ticket)?.fence);
+        if ("error" in landed) {
+            return c.json({ error: landed.error }, landed.status);
         }
         const asked = c.req.query("playable");
         const playable = asked === undefined ? undefined : asked === "free" ? "free" : "licensed";

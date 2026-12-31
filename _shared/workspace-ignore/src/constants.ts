@@ -51,6 +51,9 @@ export const isPublicPath = (relPath: string): boolean => firstSegment(relPath) 
 // The group folder name, spelled here since this file takes no node or contract imports; a test pins it.
 const BROWSER_PROFILE_GROUP = "local";
 
+/** The folder those profiles are in, for whoever matches it as one path (netd's files, workspace/filesd/files-grants.ts). */
+export const BROWSER_PROFILES_DIR = `${STATE_DIR}/${BROWSER_PROFILE_GROUP}/browser`;
+
 export const isBrowserProfilePath = (path: string): boolean => {
     if (!path.includes(STATE_DIR)) {
         return false;
@@ -62,6 +65,9 @@ export const isBrowserProfilePath = (path: string): boolean => {
 
 // Agent worktrees are throwaway checkouts; ignored so the walk doesn't duplicate every project in the tree.
 const AGENT_WORKTREE_SEGMENTS = [".claude", "worktrees"] as const;
+
+/** The same as one path, which counts wherever its two names follow each other. */
+export const AGENT_WORKTREES_DIR = AGENT_WORKTREE_SEGMENTS.join("/");
 
 export const isAgentWorktreePath = (path: string): boolean => {
     if (!path.includes(AGENT_WORKTREE_SEGMENTS[1])) {

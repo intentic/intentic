@@ -1,0 +1,254 @@
+/// A file's bytes: whole for a page that shows it, in ranges for a player, and as text for the editor.
+namespace filesd.read
+
+/// From this size on the bytes go to the client's own connection, past netd, where it has a plain one.
+priv const HAND_FROM: u64 = 1 << 20
+
+/// Opens what was found, to read it. None where it is no file.
+fn open(mut c: filesd.call.Call, found: filesd.call.Found) -> Option<(i32, filesd.native.Stat)> needs { filesd.native.Native } fails { filesd.call.Stop } {
+    if found.place.missing.len() > 0 || found.place.stat.kind != .File { return .None }
+    let fd: i32 = c.desk.keep(filesd.native.Native.reopen(found.place.fd(), 0)) catch { filesd.native.Bad { .. } => fail .Node }
+    .Some((fd, filesd.native.stat(fd, "") catch { filesd.native.Bad { .. } => fail .Node }))
+}
+
+/// Sends a file or a part of one, or offers to where that saves the bytes a way through netd.
+priv fn send(
+    mut c: filesd.call.Call, gates: filesd.mounts.Gates, status: u16, fields: [(str, str)], fd: i32, offset: u64, len: u64,
+) needs { filesd.native.Native, std.sys.Clock } fails { filesd.call.Stop } {
+    if c.mode is .Offer && len >= HAND_FROM {
+        c.say(gates, netd_wire.FILES_LEFT, netd_wire.FILES_HAND)?
+        return
+    }
+    c.begin(gates, status, fields, .Some(len))?
+    c.door.send_file(c.desk, gates, fd, offset, len) catch { _ => fail .Gone }
+}
+
+/// `GET /workspace/raw`: any file as it is.
+pub fn raw(mut c: filesd.call.Call, gates: filesd.mounts.Gates) needs { filesd.native.Native, std.sys.Clock } fails { filesd.call.Stop } {
+    if !(c.pass.reach is .Person { .. }) || !c.query.only(["path"]) { fail .Node }
+    let .Some(path) = c.query.get("path") else { fail .Node }
+    let found: filesd.call.Found = c.find(gates, path, .Read)?
+    let .Some((fd, stat)) = open(mut c, found)? else {
+        c.refuse(gates, 404, "not found")?
+        return
+    }
+    let tag: str = tag_of(stat)
+    let fields: Vec<(str, str)> = [
+        ("content-type", filesd.tables.type_of(filesd.path.extension(path))), ("etag", tag.clone()), ("cache-control", "private, no-cache"),
+    ]
+    for held in std.text.split(c.request.headers.text("if-none-match") ?? "", ",") {
+        if std.text.trim(held) == tag {
+            c.begin(gates, 304, fields, .Some(0))?
+            return
+        }
+    }
+    send(mut c, gates, 200, fields, fd, 0, stat.size)?
+}
+
+/// Moves whenever the bytes may have: the file's number, its size and the microsecond it last changed. The daemon works it out in
+/// floating point, and so does this, to the last bit.
+pub fn tag_of(stat: filesd.native.Stat) -> str {
+    "W/\"${base36(stat.ino)}-${base36(stat.size)}-${base36(rounded(changed_ms(stat) * 1000.0))}\""
+}
+
+/// When a file last changed, in milliseconds since 1970, as Node's `mtimeMs` has it.
+pub fn changed_ms(stat: filesd.native.Stat) -> f64 {
+    stat.changed.to_f64() * 1000.0 + stat.beyond.to_f64() / 1_000_000.0
+}
+
+/// As `Math.round` has it, held above zero and to what fits: a disk may say anything of when a file changed.
+pub fn rounded(value: f64) -> u64 { if value <= 0.0 { 0 } else { std.f64.floor(std.num.min(value, 18_000_000_000_000_000_000.0) + 0.5).to_u64() } }
+
+priv fn base36(number: u64) -> str {
+    let digits: Vec<u8> = []
+    let left: u64 = number
+    loop {
+        let digit: u8 = (left % 36).to_u8()
+        digits.push(if digit < 10 { '0' + digit } else { 'a' + (digit - 10) })
+        left = left / 36
+        if left == 0 { break }
+    }
+    digits.reverse()
+    std.text.from_utf8_lossy(digits)
+}
+
+/// `GET /workspace/media`: a file for a player, which asks for it in ranges. Its ticket opens this one file.
+pub fn media(mut c: filesd.call.Call, gates: filesd.mounts.Gates) needs { filesd.native.Native, std.sys.Clock } fails { filesd.call.Stop } {
+    let .File { path: opened, .. } = c.pass.reach.clone() else { fail .Node }
+    if !c.query.only(["path", "ticket", "download"]) { fail .Node }
+    let .Some(path) = c.query.get("path") else { fail .Node }
+    if path != opened { fail .Node }
+    let found: filesd.call.Found = c.find(gates, path, .Read)?
+    let .Some((fd, stat)) = open(mut c, found)? else {
+        if found.place.missing.len() == 0 { fail .Node }
+        c.refuse(gates, 404, "not found")?
+        return
+    }
+    let fields: Vec<(str, str)> = [
+        ("content-type", filesd.tables.type_of(filesd.path.extension(path))), ("accept-ranges", "bytes"), ("cache-control", "no-store"),
+    ]
+    if c.query.has("download") { fields.push(("content-disposition", attachment(filesd.path.last(path)))) }
+    match range_of(c.request.headers.text("range"), stat.size) {
+        .Beyond => c.begin(gates, 416, [("content-range", "bytes */${stat.size}")], .Some(0))?,
+        .Whole => send(mut c, gates, 200, fields, fd, 0, stat.size)?,
+        .Part { from, to } => {
+            fields.push(("content-range", "bytes $from-$to/${stat.size}"))
+            send(mut c, gates, 206, fields, fd, from, to - from + 1)?
+        },
+    }
+}
+
+/// The browser is told to save it, under this name.
+pub fn attachment(name: str) -> str {
+    let text: str = "attachment; filename*=UTF-8''"
+    let bytes: [u8] = name
+    for byte in bytes {
+        let plain: bool = (byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z') || (byte >= '0' && byte <= '9') || byte == '-' || byte == '_' || byte == '.'
+            || byte == '!' || byte == '~' || byte == '*' || byte == '\'' || byte == '(' || byte == ')'
+        if plain {
+            text.push_byte(byte)
+        } else {
+            text.push_byte('%')
+            text.push(std.text.fmt_hex_u64_upper(byte.to_u64(), 2))
+        }
+    }
+    text
+}
+
+@derive(Copy, Eq, Show)
+pub enum Range {
+    Whole
+    /// Both ends counted in.
+    Part { from: u64, to: u64 }
+    Beyond
+}
+
+/// One range, as `Range: bytes=…` says it. Several at once, or anything else, is answered with the whole file.
+pub fn range_of(header: Option<str>, size: u64) -> Range {
+    let .Some(text) = header else { return .Whole }
+    let trimmed: str = std.text.trim(text)
+    if !trimmed.starts_with("bytes=") { return .Whole }
+    let ends: [u8] = trimmed[6..]
+    let dash: u64 = std.bytes.find_byte(ends, 0, ends.len(), '-')
+    if dash >= ends.len() { return .Whole }
+    let (from, to): ([u8], [u8]) = (ends[..dash], ends[dash + 1..])
+    if !are_digits(from) || !are_digits(to) { return .Whole }
+    if from.len() == 0 {
+        let count: u64 = number_of(to)
+        if to.len() == 0 || count == 0 { return .Beyond }
+        if size == 0 { return .Beyond }
+        return .Part { from: size.saturating_sub(count), to: size - 1 }
+    }
+    let start: u64 = number_of(from)
+    if start >= size { return .Beyond }
+    let end: u64 = if to.len() == 0 { size - 1 } else { std.num.min(number_of(to), size - 1) }
+    if end < start { return .Beyond }
+    .Part { from: start, to: end }
+}
+
+priv fn are_digits(text: [u8]) -> bool {
+    for byte in text {
+        if byte < '0' || byte > '9' { return false }
+    }
+    true
+}
+
+/// More than any file has once it no longer fits.
+priv fn number_of(digits: [u8]) -> u64 {
+    let number: u64 = 0
+    for digit in digits { number = number.saturating_mul(10).saturating_add((digit - '0').to_u64()) }
+    number
+}
+
+/// The most text one answer holds.
+priv const WINDOW: u64 = 4 << 20
+
+@derive(jsonx.Json)
+@jsonx.Json(rename_all: "camelCase")
+priv struct Text {
+    present: bool
+    path: str
+    shared: bool
+    content: str
+    size: u64
+    offset: u64
+    bytes: u64
+}
+
+@derive(jsonx.Json)
+priv struct NoText {
+    present: bool
+    path: str
+}
+
+/// `GET /workspace/file`: a window of a file's text, cut where a line ends. What is not UTF-8 is Node's to make sense of.
+pub fn text(mut c: filesd.call.Call, gates: filesd.mounts.Gates) needs { filesd.native.Native, std.sys.Clock } fails { filesd.call.Stop } {
+    if !(c.pass.reach is .Person { .. }) || !c.query.only(["path", "offset", "limit"]) { fail .Node }
+    let .Some(path) = c.query.get("path") else { fail .Node }
+    let offset: i64 = number(c.query.get("offset"), 0, true)?
+    let limit: i64 = number(c.query.get("limit"), WINDOW.to_i64(), false)?
+    if limit < 1 { fail .Node }
+    let found: filesd.call.Found = c.find(gates, path, .Read)?
+    let .Some((fd, stat)) = open(mut c, found)? else {
+        c.json(gates, 200, jsonx.encode(NoText { present: false, path }), [])?
+        return
+    }
+    let size: u64 = stat.size
+    let from: u64 = if offset < 0 { size.saturating_sub((0 - offset).to_u64()) } else { std.num.min(offset.to_u64(), size) }
+    let mark: Vec<u8> = read_at(fd, 0, 2)?
+    if mark.len() == 2 && ((mark[0] == 0xff && mark[1] == 0xfe) || (mark[0] == 0xfe && mark[1] == 0xff)) { fail .Node }
+    // One byte before the window tells whether it starts a line.
+    let probe: u64 = if from > 0 { 1 } else { 0 }
+    let bytes: Vec<u8> = read_at(fd, from - probe, std.num.min(std.num.min(limit.to_u64(), WINDOW), size - from) + probe)?
+    if bytes.len() < probe { fail .Node }
+    let slice: [u8] = bytes[probe..]
+    let (start, end): (u64, u64) = trimmed(slice, probe == 0 || bytes[0] == '\n', from + slice.len() >= size)
+    let content: str = slice[start..end].to_str() catch { _ => fail .Node }
+    c.json(gates, 200, jsonx.encode(Text { present: true, path, shared: true, content, size, offset: from + start, bytes: end - start }), [])?
+}
+
+fn number(text: Option<str>, otherwise: i64, signed: bool) -> i64 fails { filesd.call.Stop } {
+    let .Some(said) = text else { return otherwise }
+    let .Some(value) = filesd.query.whole(said, signed) else { fail .Node }
+    value
+}
+
+/// As many bytes from `offset` as there are, up to `len`.
+pub fn read_at(fd: i32, offset: u64, len: u64) -> Vec<u8> needs { filesd.native.Native } fails { filesd.call.Stop } {
+    let room: Vec<u8> = Vec.zeroed_u8(len)
+    let have: u64 = 0
+    while have < len {
+        let count: u64 = filesd.native.got64(filesd.native.Native.read(fd, mut room[have..], (offset + have).to_i64())) catch { filesd.native.Bad { .. } => fail .Node }
+        if count == 0 { break }
+        have += count
+    }
+    room.truncate(have)
+    room
+}
+
+/// Where a window's clean text starts and ends (`trimUtf8Window` in base/utf8-text.ts): no part of a character and no part of a line at
+/// an end that is not the file's own, unless the window is one long line.
+pub fn trimmed(bytes: [u8], at_start: bool, at_end: bool) -> (u64, u64) {
+    let start: u64 = 0
+    let end: u64 = bytes.len()
+    if !at_start {
+        while start < end && is_inside(bytes[start]) { start += 1 }
+        let line: u64 = std.bytes.find_byte(bytes, start, end, '\n')
+        if line < end { start = line + 1 }
+    }
+    if !at_end && end > 0 {
+        let line: u64 = end
+        while line > start && bytes[line - 1] != '\n' { line -= 1 }
+        if line > start { return (start, line) }
+        if end > start {
+            let lead: u64 = end - 1
+            while lead > start && is_inside(bytes[lead]) { lead -= 1 }
+            let wants: u64 = if bytes[lead] >= 0xf0 { 4 } else if bytes[lead] >= 0xe0 { 3 } else if bytes[lead] >= 0xc0 { 2 } else { 1 }
+            if end - lead < wants { end = lead }
+        }
+    }
+    (start, end)
+}
+
+/// The middle of a character.
+priv fn is_inside(byte: u8) -> bool { byte & 0xc0 == 0x80 }

@@ -52,6 +52,7 @@ import { allowedOriginsOf } from "../auth/browser-origins.js";
 import type { BootPhase } from "./boot-phase.js";
 import { OPERATORS } from "../push/push-audience.js";
 import { readSecond } from "../system/standby/second.js";
+import { type FilesBeside, filesCarried, serveFilesBeside } from "../workspace/filesd/files-beside.js";
 import { hostWords, standbyNotice } from "../system/standby/standby.js";
 import { noteOwnLink } from "../system/listeners/own-link.js";
 
@@ -469,6 +470,8 @@ export const startNetdDoor = async (phase: BootPhase, host: string, { controlPat
     let stopping = false;
     // Set as soon as the link is up; a report before that has no registry to reach yet, and netd repeats it after hello.
     const runnersHeard: RunnersHeard = {};
+    // Set before netd is told to ask, so no question finds it absent.
+    const files: { beside?: FilesBeside } = {};
     const link = await connectNetd({
         path: controlPath,
         answer: async (question: NetdAsks): Promise<Answer> => {
@@ -482,6 +485,9 @@ export const startNetdDoor = async (phase: BootPhase, host: string, { controlPat
                 // A person's view of one of this sandbox's runners, admitted only by a ticket minted for it.
                 case "runnerView":
                     return runnerViewTickets.redeem(question);
+                // Whose a credential shown on a file route is, and what of the workspace it opens (workspace/filesd/).
+                case "files":
+                    return files.beside === undefined ? { answer: "files" } : files.beside.answer(question);
             }
         },
         // So netd tells a daemon that is up and serves nothing from one that is well (its vitals).
@@ -503,6 +509,7 @@ export const startNetdDoor = async (phase: BootPhase, host: string, { controlPat
         onDeviceUplinks: (report) => services.remoteAccess.heard(report),
         onRunnerUplinks: (report) => runnersHeard.current?.(report),
         onParentUplink: (report) => parentUplink.heard(report),
+        onFiles: (report) => files.beside?.heard(report),
         onFault: (error) => logger.warn({ err: error }, "netd link: fault on the control socket"),
         // The link closing unasked: netd dropped it (a frame it could not read) or is going away. Either way this daemon
         // cannot serve without it, and exits for a fresh start; netd going down takes no notice of the code.
@@ -552,6 +559,11 @@ export const startNetdDoor = async (phase: BootPhase, host: string, { controlPat
 
     await handListen(phase, host, link);
     await handCertificate(phase, link);
+    if (filesCarried()) {
+        files.beside = serveFilesBeside(services, { tell: (message) => link.tell(message), fetchApp: (request) => app.fetch(request) });
+        shutdown.push(files.beside.stop);
+        logger.info("files are served beside the daemon: netd's filesd carries them for whoever the daemon says may have them");
+    }
     const door = handTunnel(phase, link);
     const generation = generationOf(process.env);
     link.tell({ kind: "hello", build: buildId(), pid: process.pid, ...(generation === undefined ? {} : { generation }) });

@@ -15,7 +15,7 @@ export const daemonFrozen = faultCase({
     checks: {
         vitals: { expect: "netd goes on answering for the sandbox", today: "holds" },
         programs: { expect: "a server in the owner's terminal goes on serving", today: "holds" },
-        files: { expect: "files stay readable", today: "fails", because: FILES_ARE_THE_DAEMONS },
+        files: { expect: "files stay readable", today: "fails", because: FILES_ARE_THE_DAEMONS, holdsWith: ["filesd"] },
         recovers: { expect: `the same daemon answers again within ${seconds(RECOVERS_WITHIN_MS)} of moving`, today: "holds" },
     },
     run: async (bench) => {
@@ -56,7 +56,12 @@ export const daemonKilled = faultCase({
     checks: {
         ready: { expect: `it is ready again within ${seconds(READY_WITHIN_MS)}`, today: "holds" },
         programs: { expect: "a server in the owner's terminal goes on serving", today: "holds" },
-        files: { expect: `no read of a file waits longer than ${seconds(NOTICED_MS)}`, today: "fails", because: FILES_ARE_THE_DAEMONS },
+        files: {
+            expect: `no read of a file waits longer than ${seconds(NOTICED_MS)}`,
+            today: "fails",
+            because: FILES_ARE_THE_DAEMONS,
+            holdsWith: ["filesd"],
+        },
     },
     run: async (bench) => {
         const box = await readyBox(bench, "daemon-killed");

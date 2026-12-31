@@ -1,0 +1,80 @@
+namespace filesd.rules
+
+pub fn rules() -> netd_wire.FilesRules {
+    netd_wire.FilesRules {
+        state: ".intentic",
+        locked: [".git", ".intentic/identity/owner.json", ".intentic/secrets/auth", ".intentic/records/sessions", ".intentic/claude.json"],
+        unlocked: [".intentic/records/sessions/claude/plans"],
+        attachments: ".intentic/records/artifacts/attachments",
+        ignored_names: ["node_modules", ".git"],
+        ignored_folders: ["/refs", ".claude/worktrees", ".intentic/local/browser"],
+    }
+}
+
+pub fn pass(root: str, reach: netd_wire.FilesReach) -> netd_wire.FilesPass {
+    netd_wire.FilesPass { version: netd_wire.FILES_PASS_VERSION, root: root.clone(), rules: rules(), reach: reach.clone(), headers: [] }
+}
+
+pub fn person(read: netd_wire.FilesFence, edit: netd_wire.FilesFence) -> netd_wire.FilesReach {
+    .Person { read: read.clone(), edit: edit.clone(), reads: true, writes: true, attaches: true }
+}
+
+test "what the sandbox keeps for itself is refused to its owner too" {
+    let owner: netd_wire.FilesPass = pass("/work", person(.Everything, .Everything))
+    for path in [
+        ".git", ".git/config", ".GIT/config", ".intentic/identity/owner.json", ".intentic/Identity/Owner.json", ".intentic/secrets/auth/google",
+        ".intentic/records/sessions/claude/x.jsonl", ".intentic/claude.json",
+    ] {
+        assert !may_read(owner, path)
+        assert !may_list(owner, path)
+        assert !may_write(owner, path)
+    }
+    for path in [".gitignore", "a/.git/config", ".intentic/settings.json", ".intentic/records/sessions/claude/plans/p.md", ".intentic/claude.json2"] {
+        assert may_read(owner, path)
+    }
+}
+
+test "a person kept to folders sees those, and the way down to them in a listing" {
+    let member: netd_wire.FilesPass = pass("/work", person(.Folders { folders: ["web/shop", "docs"] }, .Folders { folders: ["docs"] }))
+    for path in ["web/shop", "web/shop/a.ts", "docs/x", ".intentic/records/artifacts/attachments/1/a.png"] { assert may_read(member, path) }
+    for path in ["web", "web/shop2/a", "web/other", "secret", "Docs/x", ".intentic/records/artifacts/attachments", ".intentic/settings.json"] {
+        assert !may_read(member, path)
+    }
+    assert may_list(member, "web")
+    assert may_name(member, "web")
+    assert !may_name(member, "web/other")
+    assert !may_list(member, "secret")
+    assert may_write(member, "docs/new.md")
+    assert !may_write(member, "web/shop/a.ts")
+    assert may_write(member, ".intentic/records/artifacts/attachments/1/a.png")
+}
+
+test "a fence of no folders is no fence left open" {
+    let nobody: netd_wire.FilesPass = pass("/work", person(.Folders { folders: [] }, .Folders { folders: [] }))
+    assert !may_read(nobody, "a")
+    assert !may_list(nobody, "a")
+    assert !may_write(nobody, "a")
+    let odd: netd_wire.FilesPass = pass("/work", person(.Folders { folders: [""] }, .Folders { folders: [""] }))
+    assert !may_read(odd, "a")
+    assert !may_list(odd, "a")
+    assert !may_write(odd, "a")
+}
+
+test "a role reads, writes and attaches only where it does" {
+    let everything: netd_wire.FilesFence = .Everything
+    let reader: netd_wire.FilesPass = pass("/work", .Person { read: .Everything, edit: .Everything, reads: true, writes: false, attaches: true })
+    assert may_read(reader, "a")
+    assert !may_write(reader, "a")
+    assert may_write(reader, ".intentic/records/artifacts/attachments/1/a.png")
+    let blind: netd_wire.FilesPass = pass("/work", .Person { read: .Everything, edit: .Everything, reads: false, writes: false, attaches: false })
+    assert !may_read(blind, "a")
+    assert !may_list(blind, "a")
+    assert !may_write(blind, ".intentic/records/artifacts/attachments/1/a.png")
+    let owner: netd_wire.FilesPass = pass("/work", person(everything, everything))
+    assert !may_write(owner, ".intentic/settings.json")
+    assert !may_write(owner, ".intentic")
+    assert !may_write(owner, "")
+    let ticket: netd_wire.FilesPass = pass("/work", .File { path: "a.mp4", read: .Folders { folders: ["b"] } })
+    assert !may_read(ticket, "a.mp4")
+    assert !may_write(ticket, "b/x")
+}

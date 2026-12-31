@@ -43,6 +43,7 @@ pub shareable extern service Native {
     priv fn ed25519_public(secret: [u8], mut public_key: [u8]) -> i32 = "itc_ed25519_public";
     priv fn ed25519_sign(secret: [u8], message: [u8], mut signature: [u8]) -> i32 = "itc_ed25519_sign";
     priv fn ed25519_verify(public_key: [u8], message: [u8], signature: [u8]) -> i32 = "itc_ed25519_verify";
+    priv fn p256_verify(x: [u8], y: [u8], message: [u8], signature: [u8]) -> i32 = "itc_p256_verify";
     priv fn mldsa87_verify(public_key: [u8], message: [u8], signature: [u8]) -> i32 = "itc_mldsa87_verify";
     priv fn pem_first(pem: [u8], label: [u8], mut out: [u8], mut wrote: u64) -> i32 = "itc_pem_first";
     priv fn certificate_dates(der: [u8], mut from: i64, mut until: i64) -> i32 = "itc_certificate_dates";
@@ -191,6 +192,10 @@ pub fn ed25519_sign(secret: [u8], message: [u8]) -> [u8; 64] needs { Native } fa
 pub fn ed25519_verify(public_key: [u8], message: [u8], signature: [u8]) -> bool needs { Native } {
     Native.ed25519_verify(public_key, message, signature) == 1
 }
+
+/// Whether `signature` (r and s, 32 bytes each) over `message` is ECDSA with SHA-256 by the P-256 key at `x`, `y`: what a browser's
+/// WebCrypto signs with a key no script can read.
+pub fn p256_verify(x: [u8], y: [u8], message: [u8], signature: [u8]) -> bool needs { Native } { Native.p256_verify(x, y, message, signature) == 1 }
 
 /// FIPS 204's pure signature with an empty context.
 pub fn mldsa87_verify(public_key: [u8], message: [u8], signature: [u8]) -> bool needs { Native } {

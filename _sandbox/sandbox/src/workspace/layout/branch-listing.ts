@@ -1,3 +1,4 @@
+import type { Fence } from "@intentic/sandbox-contract/policy/fence-paths";
 import { compareListed } from "@intentic/sandbox-contract/schemas/workspace/name-order";
 import type { WorkspaceChildren, WorkspaceTree, WorkspaceTreeEntry } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
 import { type BranchRegion, branchRegion, branchScopeOf, branchViewRoot, type ReadScope } from "./branch-view.js";
@@ -10,7 +11,12 @@ import { childrenForRead, type WorkspaceScopeDeps, workspaceRootFor } from "./wo
 // taken from the side that answers for its path.
 
 type Walk = (root: string) => Promise<WorkspaceTree>;
-type List = (root: string, relPath: string, options?: { depth?: number }) => Promise<WorkspaceChildren>;
+interface ListOptions {
+    readonly depth?: number;
+    // The caller's, asked of where each folder really is (workspace-tree.ts).
+    readonly fence?: Fence;
+}
+type List = (root: string, relPath: string, options?: ListOptions) => Promise<WorkspaceChildren>;
 
 const listedOrder = (left: WorkspaceTreeEntry, right: WorkspaceTreeEntry): number =>
     compareListed({ name: left.name, dir: left.type === "dir" }, { name: right.name, dir: right.type === "dir" });
@@ -88,7 +94,7 @@ const pathOrder = (left: WorkspaceTreeEntry, right: WorkspaceTreeEntry): number 
 };
 
 /** A folder's listing in a scope, an archive's included. For a branch, from the side that answers for the folder. */
-export const scopedChildren = async (deps: WorkspaceScopeDeps, list: List, scope: ReadScope, relPath: string, options?: { depth?: number }): Promise<WorkspaceChildren> => {
+export const scopedChildren = async (deps: WorkspaceScopeDeps, list: List, scope: ReadScope, relPath: string, options?: ListOptions): Promise<WorkspaceChildren> => {
     const branch = branchScopeOf(scope);
     const root = await workspaceRootFor(deps, scope);
     const region = branch === undefined ? undefined : await branchRegion(deps.main, branch.repo);

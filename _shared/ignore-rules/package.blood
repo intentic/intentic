@@ -1,0 +1,7 @@
+/// What a `.gitignore` says of a path, for the programs that walk a workspace: netd's change feed and filesd's listings.
+Package {
+    name: "ignore_rules"
+    src: "src"
+    caps: []
+    test_caps: [.Clock]
+}

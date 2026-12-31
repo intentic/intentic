@@ -68,6 +68,25 @@ test("a taken proof is forgotten only once its time is long past good", async ()
     expect(() => proofs.check(key, "token", { proof: sent, again: true })).toThrow("taken once");
 });
 
+test("a proof taken by netd opens nothing here, and one taken here is told to it", async () => {
+    const { key, proof } = await device();
+    const proofs = createSessionProofs(() => NOW);
+    const heard: string[] = [];
+    const stop = proofs.onTaken((nonce) => heard.push(nonce));
+    const [theirs, ours, later] = [
+        await proof("token", NOW, "a".repeat(22)),
+        await proof("token", NOW, "b".repeat(22)),
+        await proof("token", NOW, "c".repeat(22)),
+    ];
+    proofs.takenElsewhere("a".repeat(22));
+    expect(() => proofs.check(key, "token", { proof: theirs })).toThrow(SessionProofError);
+    proofs.check(key, "token", { proof: ours });
+    proofs.check(key, "token", { proof: ours, again: true });
+    stop();
+    proofs.check(key, "token", { proof: later });
+    expect(heard).toEqual(["b".repeat(22)]);
+});
+
 test("a key that is no point on the curve signs nothing", async () => {
     const { proof } = await device();
     const nowhere: DeviceKey = { kty: "EC", crv: "P-256", x: "A".repeat(43), y: "A".repeat(43) };

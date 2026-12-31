@@ -5670,6 +5670,44 @@
     {
       "anchors": [
         {
+          "path": "_sandbox/filesd/src/serve.blood",
+          "what": ": the routes."
+        },
+        {
+          "path": "_sandbox/filesd/src/rules.blood",
+          "what": ": who may do what, by the pass."
+        },
+        {
+          "path": "_sandbox/filesd/src/desk.blood",
+          "what": ": how a path is followed."
+        },
+        {
+          "path": "_sandbox/filesd/src/mounts.blood",
+          "what": ": the gates."
+        },
+        {
+          "path": "_sandbox/netd/crates/netd/src/filesd",
+          "what": ": grants, proofs, and filesd's process."
+        },
+        {
+          "path": "_sandbox/sandbox/src/workspace/filesd",
+          "what": ": what a pass says."
+        }
+      ],
+      "behind": 0,
+      "component": "workspace",
+      "dir": "_sandbox/filesd",
+      "files": 27,
+      "hasTests": true,
+      "loc": 3148,
+      "oneLiner": "Carries the bytes of the workspace's files, so that reading, saving and downloading them goes on while the Node daemon is busy, stuck or starting again.",
+      "readmeRev": "",
+      "stale": false,
+      "updatedAt": 0
+    },
+    {
+      "anchors": [
+        {
           "path": "_sandbox/gate/src/cli.ts",
           "what": ": the command."
         },
@@ -5823,6 +5861,10 @@
         {
           "path": "_sandbox/netd/crates/netd/src/dials.blood",
           "what": ": holds the tunnels to the edge."
+        },
+        {
+          "path": "_sandbox/netd/crates/netd/src/filesd/carry.blood",
+          "what": ": sends requests for files to filesd, and to Node what filesd leaves."
         },
         {
           "path": "_sandbox/netd/crates/netd/src/uplinks.blood",
@@ -6576,6 +6618,24 @@
       "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
       "stale": false,
       "updatedAt": 1798122965000
+    },
+    {
+      "anchors": [
+        {
+          "path": "_shared/ignore-rules/src/ignore_rules.blood",
+          "what": ": the rules, read as ripgrep's ignore crate reads them."
+        }
+      ],
+      "behind": 0,
+      "component": "workspace",
+      "dir": "_shared/ignore-rules",
+      "files": 3,
+      "hasTests": true,
+      "loc": 615,
+      "oneLiner": "What a .gitignore says of a path, for the Blood programs that walk a workspace: netd's change feed and filesd's folder listings.",
+      "readmeRev": "",
+      "stale": false,
+      "updatedAt": 0
     },
     {
       "anchors": [
@@ -8083,5 +8143,7 @@
   ],
   "orphans": [],
   "repo": "intentic",
-  "undocumented": ["_hosts/os/base/program"]
+  "undocumented": [
+    "_hosts/os/base/program"
+  ]
 }

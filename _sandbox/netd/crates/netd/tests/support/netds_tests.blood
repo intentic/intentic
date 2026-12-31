@@ -153,6 +153,7 @@ priv fn Netd.answer(mut n: Netd, question: netd_wire.Question) -> netd_wire.Answ
             }
             .RunnerView { allowed: false, member: .None, reason: .Some("no such ticket") }
         },
+        .Files { .. } => .Files { grant: .None },
     }
 }
 

@@ -24,8 +24,10 @@ pub fn manifest() -> str {
             ("instance", text(netd_wire.INSTANCE_ENV)),
             ("generation", text(netd_wire.GENERATION_ENV)),
             ("tmuxServers", text(netd_wire.TMUX_SERVERS_ENV)),
+            ("files", text(netd_wire.FILES_ENV)),
         ])),
         ("askPatienceMs", number(netd_wire.ASK_PATIENCE_MS)),
+        ("filesPassVersion", number(netd_wire.FILES_PASS_VERSION.to_u64())),
         ("frame", jsonx.object([
             ("lengthBytes", number(netd_wire.LENGTH_BYTES)),
             ("maxBytes", number(netd_wire.MAX_FRAME_BYTES)),

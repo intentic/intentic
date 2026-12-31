@@ -1,0 +1,23 @@
+/// The process that carries the bytes of the workspace's files. See README.md.
+Package {
+    name: "filesd"
+    src: "src"
+    caps: [.Net, .Env, .Stdio, .Random, .Clock, .Scheduler]
+    entry: "filesd.main"
+    deps: [
+        Dep { name: "reactor", source: .Path { path: "../../_shared/reactor" }, allow_ffi: true, caps: [.Net] },
+        Dep { name: "jsonx", source: .Path { path: "../../_shared/jsonx" } },
+        Dep { name: "awslc", source: .Path { path: "../../_shared/awslc" }, allow_ffi: true },
+        Dep { name: "ignore_rules", source: .Path { path: "../../_shared/ignore-rules" } },
+        Dep { name: "netd_wire", source: .Path { path: "../netd/crates/netd-wire" } },
+    ]
+    test_caps: [.Fs, .Clock, .Env, .Process, .Random, .Net]
+    ffi: Ffi {
+        symbols: ["itf_*"]
+        common: Link {
+            c_sources: ["shim/shim.c"]
+            include_dirs: ["shim"]
+            c_flags: ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O2"]
+        }
+    }
+}

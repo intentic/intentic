@@ -9,6 +9,8 @@ pub enum Place {
     Upstream { host: str, port: u16, secure: bool }
     /// A window's castd, which takes nothing but upgrades.
     Window { path: str }
+    /// filesd, at the socket of the one that runs now.
+    Files { path: str }
 }
 
 pub fn of_upstream(upstream: netd_wire.Upstream) -> Place {
@@ -79,7 +81,7 @@ pub fn Pools.count(p: Pools) -> u64 { p.spare.len() }
 pub fn Pools.dial(p: Pools, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, tls: netd.tls.Tls, place: Place, who: netd.who.Who) -> reactor.Stream needs { reactor.System, std.Log } {
     let stream: reactor.Stream = match place {
         .Node => l.connect(.Local { path: p.node.clone() }, who, DIAL_PATIENCE),
-        .Window { path } => l.connect(.Local { path: path.clone() }, who, DIAL_PATIENCE),
+        .Window { path } | .Files { path } => l.connect(.Local { path: path.clone() }, who, DIAL_PATIENCE),
         .Upstream { host, port, .. } => l.dial(host, port, who, DIAL_PATIENCE),
     }
     if place is .Upstream { host, secure: true, .. } {

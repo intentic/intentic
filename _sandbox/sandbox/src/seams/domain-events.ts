@@ -82,6 +82,10 @@ export interface DomainEventMap {
         // back what it did end.
         readonly ended?: ((ending: Promise<AccessEnded>) => void) | undefined;
     };
+    // A request that can change who may reach what, or what of it is recorded, was served (audit/audit-http.ts
+    // AUDITED_CHANGES), whether it changed that or not: told before its answer leaves, for whoever goes by what it
+    // was told earlier (workspace/filesd/files-grants.ts).
+    readonly "access.touched": { readonly route: string };
     // That same turn ended, exactly once; `error` only for a real failure, a stop ends it clean.
     readonly "turn.finished": {
         readonly conversationId: string;
@@ -141,6 +145,7 @@ export const createDomainEvents = (failed: (name: DomainEventName, error: unknow
         "card.settled": new Set(),
         "need.settled": new Set(),
         "access.revoked": new Set(),
+        "access.touched": new Set(),
         "turn.finished": new Set(),
         "tree.changed": new Set(),
         "tree.written": new Set(),

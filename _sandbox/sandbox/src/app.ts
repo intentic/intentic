@@ -28,7 +28,7 @@ import { orgLocks } from "./org/org-locks.middleware.js";
 import { admitByGrant, grantsOf, routedPath } from "./auth/grants.js";
 import type { Services } from "./composition.js";
 import { type AppEnv, buildOrpcContext } from "./app-env.js";
-import { auditRequests } from "./audit/audit-http.js";
+import { AUDITED_CHANGES, auditRequests } from "./audit/audit-http.js";
 import { commitConfigWrites } from "./seams/config-commits/config-write-commits.js";
 import { agentPresses } from "./manage/manage-gate.js";
 import { opt } from "./opt.js";
@@ -193,6 +193,16 @@ export const createApp = (services: Services): Hono<AppEnv> => {
     // an accepted one, and inside the boot gate, so nothing is recorded against half-built state.
     const audited = auditRequests(services.audit);
     app.use("*", (c, next) => (c.get("bootHold") === undefined ? audited(c, next) : next()));
+
+    // Said before the answer leaves, so what goes by who may reach what (netd, workspace/filesd/files-grants.ts) has heard of a
+    // change by the time whoever made it has.
+    app.use("*", async (c, next) => {
+        await next();
+        const route = c.req.method === "OPTIONS" ? undefined : resolvedRouteOf(c)?.name;
+        if (route !== undefined && AUDITED_CHANGES.has(route)) {
+            services.events.publish("access.touched", { route });
+        }
+    });
 
     // CORS is emitted in every auth mode, from the same allowlist the authorizer would use.
     // The local profile needs it too: its host serves the app from its own origin, so the browser preflights loopback

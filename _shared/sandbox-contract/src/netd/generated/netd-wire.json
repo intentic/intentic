@@ -1,12 +1,14 @@
 {
   "askPatienceMs": 5000,
   "env": {
+    "files": "INTENTIC_NETD_FILES",
     "generation": "INTENTIC_NODE_GENERATION",
     "instance": "INTENTIC_INSTANCE",
     "netdSocket": "INTENTIC_NETD_SOCKET",
     "nodeSocket": "INTENTIC_NODE_SOCKET",
     "tmuxServers": "INTENTIC_NETD_TMUX_SERVERS"
   },
+  "filesPassVersion": 1,
   "frame": {
     "lengthBytes": 4,
     "maxBytes": 67108864
@@ -105,6 +107,29 @@
               "allowed"
             ],
             "type": "object"
+          },
+          {
+            "description": "What this credential may do beside Node. Without a grant every request that brings it is Node's, whatever the reason:\na credential Node refuses, one of another kind, or reads that are being written down one by one.",
+            "properties": {
+              "answer": {
+                "const": "files",
+                "type": "string"
+              },
+              "grant": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/FilesGrant"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "answer"
+            ],
+            "type": "object"
           }
         ]
       },
@@ -167,6 +192,305 @@
         "required": [
           "host",
           "port"
+        ],
+        "type": "object"
+      },
+      "FilesFence": {
+        "description": "Some folders of the workspace, or all of it. An empty list is none of it.",
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "const": "everything",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "folders": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "kind": {
+                "const": "folders",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "folders"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "FilesGrant": {
+        "description": "Node's answer about one credential.",
+        "properties": {
+          "key": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/FilesKey"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The key of the device the session belongs to: each request carries a proof it signed, which netd checks before\nanything else and takes once. Absent for a session no key was named for, and for a ticket."
+          },
+          "member": {
+            "description": "Whose it is, lowercased, as `FromNode::Revoke` names them. Absent for a daemon without auth.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pass": {
+            "$ref": "#/$defs/FilesPass"
+          },
+          "until": {
+            "description": "When the credential itself runs out, in milliseconds since 1970.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pass",
+          "until"
+        ],
+        "type": "object"
+      },
+      "FilesHeader": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "value"
+        ],
+        "type": "object"
+      },
+      "FilesItem": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "name"
+        ],
+        "type": "object"
+      },
+      "FilesKey": {
+        "description": "The two coordinates of a P-256 key, each base64url as a JWK has them.",
+        "properties": {
+          "x": {
+            "type": "string"
+          },
+          "y": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "x",
+          "y"
+        ],
+        "type": "object"
+      },
+      "FilesPass": {
+        "additionalProperties": false,
+        "description": "Everything filesd needs to know to answer one person's request for a file. What it does not allow, filesd leaves to Node.",
+        "properties": {
+          "headers": {
+            "description": "The header fields Node puts on every answer to this page: its hardening and what CORS says.",
+            "items": {
+              "$ref": "#/$defs/FilesHeader"
+            },
+            "type": "array"
+          },
+          "reach": {
+            "$ref": "#/$defs/FilesReach"
+          },
+          "root": {
+            "description": "The workspace's folder. Every other path here is relative to it, with forward slashes and no slash at either end.",
+            "type": "string"
+          },
+          "rules": {
+            "$ref": "#/$defs/FilesRules"
+          },
+          "version": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "root",
+          "rules",
+          "reach",
+          "headers"
+        ],
+        "type": "object"
+      },
+      "FilesReach": {
+        "description": "What this one request may be about.",
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "description": "A person who is signed in: the folders they see and those they change, and whether their role reads files, writes\nthem, and puts attachments beside a message.",
+            "properties": {
+              "as": {
+                "const": "person",
+                "type": "string"
+              },
+              "attaches": {
+                "type": "boolean"
+              },
+              "edit": {
+                "$ref": "#/$defs/FilesFence"
+              },
+              "read": {
+                "$ref": "#/$defs/FilesFence"
+              },
+              "reads": {
+                "type": "boolean"
+              },
+              "writes": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "as",
+              "read",
+              "edit",
+              "reads",
+              "writes",
+              "attaches"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "The one file a media element's ticket opens, for somebody who saw `read` when it was made.",
+            "properties": {
+              "as": {
+                "const": "file",
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "read": {
+                "$ref": "#/$defs/FilesFence"
+              }
+            },
+            "required": [
+              "as",
+              "path",
+              "read"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "The files and folders a download's ticket names, each with the name it has in the archive, for the same.",
+            "properties": {
+              "as": {
+                "const": "selection",
+                "type": "string"
+              },
+              "filename": {
+                "type": "string"
+              },
+              "items": {
+                "items": {
+                  "$ref": "#/$defs/FilesItem"
+                },
+                "type": "array"
+              },
+              "read": {
+                "$ref": "#/$defs/FilesFence"
+              }
+            },
+            "required": [
+              "as",
+              "items",
+              "filename",
+              "read"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "FilesRules": {
+        "additionalProperties": false,
+        "description": "What holds for everybody, the owner included.",
+        "properties": {
+          "attachments": {
+            "description": "Where the files a person puts in front of an agent go: open to a person kept to other folders.",
+            "type": "string"
+          },
+          "ignoredFolders": {
+            "description": "Folders that count as such by where they are: one that starts with a slash at the workspace's root alone, another\nwherever its names follow each other in a path.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "ignoredNames": {
+            "description": "The folders whose name alone says that tooling made what is in them.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "locked": {
+            "description": "Files and folders of that state, and folders beside it, that nobody reads or writes, with all that is in them.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "state": {
+            "description": "The folder the sandbox keeps its own state in. Nothing in it is written here but attachments.",
+            "type": "string"
+          },
+          "unlocked": {
+            "description": "Folders inside those that are read like any other.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "state",
+          "locked",
+          "unlocked",
+          "attachments",
+          "ignoredNames",
+          "ignoredFolders"
         ],
         "type": "object"
       },
@@ -922,6 +1246,49 @@
           "runner"
         ],
         "type": "object"
+      },
+      {
+        "description": "The workspace's files are carried by filesd, and this Node answers `Question::Files` (2026-12-31). Said before each\nhello: under a Node that says hello without it, filesd is stopped and every file is Node's to serve. Send this and\nthe two below only to a netd that told `FILES_ENV`: an older one closes the link on a kind it does not know.",
+        "properties": {
+          "kind": {
+            "const": "files",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      },
+      {
+        "description": "Something about who may do what has changed: every grant netd holds is asked for again before it is used again.",
+        "properties": {
+          "kind": {
+            "const": "filesRecheck",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      },
+      {
+        "description": "Node took a session's proof on a request netd did not see it on (inside a window's socket of channels), so netd takes\nit no more. `nonce` as the proof names it.",
+        "properties": {
+          "kind": {
+            "const": "filesProofTaken",
+            "type": "string"
+          },
+          "nonce": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "nonce"
+        ],
+        "type": "object"
       }
     ],
     "title": "FromNode"
@@ -930,7 +1297,8 @@
     "x-intentic-preview",
     "x-intentic-preview-unreachable",
     "x-intentic-listener",
-    "x-intentic-runner-port"
+    "x-intentic-runner-port",
+    "x-intentic-files"
   ],
   "toNode": {
     "$defs": {
@@ -948,6 +1316,22 @@
         "required": [
           "device",
           "connected"
+        ],
+        "type": "object"
+      },
+      "FilesTicket": {
+        "description": "A request that brings its credential in its address: a media element's, or a browser's own download.",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "query": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "query"
         ],
         "type": "object"
       },
@@ -1043,6 +1427,51 @@
               "runner",
               "path",
               "query"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Who asks for a file, and what they may do with the workspace's files: asked once for a credential and again whenever\nthe answer may have changed (2026-12-31). Only of a Node that said `FromNode::Files`.",
+            "properties": {
+              "bearer": {
+                "description": "The bearer as the request had it, or none, which a daemon without auth admits.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "listener": {
+                "description": "Which way it came in, as `NetdHeader::Listener` would tell it.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "origin": {
+                "description": "The page that asks, which CORS answers.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "question": {
+                "const": "files",
+                "type": "string"
+              },
+              "ticket": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/FilesTicket"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The path and query of a request that brings a ticket in its address instead, for the routes that take one."
+              }
+            },
+            "required": [
+              "question"
             ],
             "type": "object"
           },
@@ -1316,6 +1745,36 @@
         "required": [
           "kind",
           "uplinks"
+        ],
+        "type": "object"
+      },
+      {
+        "description": "filesd wrote into the workspace for a person since the last time this was said, for the version history. Told once\nfor what was written while no Node was there. Only to a Node that said `FromNode::Files`.",
+        "properties": {
+          "kind": {
+            "const": "filesWritten",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      },
+      {
+        "description": "netd took a session's proof for a request Node never saw, so Node takes it no more.",
+        "properties": {
+          "kind": {
+            "const": "filesProofTaken",
+            "type": "string"
+          },
+          "nonce": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "nonce"
         ],
         "type": "object"
       }

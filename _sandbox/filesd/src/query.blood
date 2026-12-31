@@ -1,0 +1,67 @@
+/// What a request's address says, read the one way every program reads it. Anything said oddly is Node's to make sense of.
+namespace filesd.query
+
+pub struct Query {
+    priv names: Vec<str>
+    priv values: Vec<str>
+}
+
+pub fn Query.none() -> Query { Query { names: [], values: [] } }
+
+/// None for an address with a name twice, an escape that is none, or bytes that are no text.
+pub fn Query.of(target: str) -> Option<Query> {
+    let bytes: [u8] = target
+    let found: Query = Query { names: [], values: [] }
+    let at: u64 = std.bytes.find_byte(bytes, 0, bytes.len(), '?') + 1
+    while at < bytes.len() {
+        let end: u64 = std.bytes.find_byte(bytes, at, bytes.len(), '&')
+        let equals: u64 = std.bytes.find_byte(bytes, at, end, '=')
+        if end > at {
+            let name: str = decoded(bytes[at..equals])?
+            let value: str = if equals < end { decoded(bytes[equals + 1..end])? } else { "" }
+            if found.has(name) { return .None }
+            found.names.push(move name)
+            found.values.push(move value)
+        }
+        at = end + 1
+    }
+    .Some(found)
+}
+
+priv fn decoded(text: [u8]) -> Option<str> {
+    let bytes: Vec<u8> = (try std.enc.percent_decode_form_bytes(text)).ok()?
+    (try bytes.to_str()).ok()
+}
+
+pub fn Query.has(q: Query, name: str) -> bool { q.names.contains(name) }
+
+pub fn Query.get(q: Query, name: str) -> Option<str> {
+    for i in 0u64..q.names.len() {
+        if q.names[i] == name { return .Some(q.values[i].clone()) }
+    }
+    .None
+}
+
+/// Whether it names nothing but these. A name this program does not know could change what is asked for.
+pub fn Query.only(q: Query, known: [str]) -> bool {
+    for name in q.names {
+        let found: bool = false
+        for one in known { found = found || name == one }
+        if !found { return false }
+    }
+    true
+}
+
+/// A whole number written plainly: up to fifteen digits, with a minus before them where `signed` says.
+pub fn whole(text: str, signed: bool) -> Option<i64> {
+    let bytes: [u8] = text
+    let negative: bool = signed && bytes.len() > 0 && bytes[0] == '-'
+    let digits: [u8] = if negative { bytes[1..] } else { bytes }
+    if digits.len() == 0 || digits.len() > 15 { return .None }
+    let number: i64 = 0
+    for digit in digits {
+        if digit < '0' || digit > '9' { return .None }
+        number = number * 10 + (digit - '0').to_i64()
+    }
+    .Some(if negative { 0 - number } else { number })
+}

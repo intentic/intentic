@@ -24,13 +24,16 @@ export const createWorkspaceTicketRoutes = (services: Services) => {
             if ((await services.files.size(target)) === undefined) {
                 throw new ORPCError("NOT_FOUND", { message: "not found" });
             }
-            return services.mediaTickets.mint(target, undefined, context.identity?.email);
+            return services.mediaTickets.mint(target, undefined, context.identity?.email, { fence: await fenceFor(context) });
         }),
         // Every path resolved now, so the plan the ticket carries names only what this caller could already open, in
         // the copy they asked for.
         downloadTicket: i.downloadTicket.handler(async ({ input, context }) => {
             const plan = await downloadPlan(services, context, input, input.paths);
-            return { ...services.mediaTickets.mint(downloadBinding(plan), DOWNLOAD_TICKET_TTL_MS, context.identity?.email), filename: plan.filename };
+            return {
+                ...services.mediaTickets.mint(downloadBinding(plan), DOWNLOAD_TICKET_TTL_MS, context.identity?.email, { fence: plan.fence }),
+                filename: plan.filename,
+            };
         }),
         // The page resolved in the copy asked for, and the folder it may read, the caller's fence and the page's unsaved
         // text fixed now (files/workspace-preview.ts).

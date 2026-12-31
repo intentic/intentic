@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Box, type BoxOptions } from "./box.js";
-import { dockerWithInput, labelOf } from "./docker.js";
+import { builtInside } from "./docker.js";
 import type { Flooded } from "./hand.js";
 
 // A sandbox whose disk takes 300 ms longer over every sync, and a meter on its daemon's main loop. The disk is healthy
@@ -11,23 +11,8 @@ export const SLOW_SYNC_MS = 300;
 
 const source = (name: string): string => readFileSync(join(import.meta.dirname, name), "utf8");
 
-// Built with the image's own compiler, against the C library it will be loaded into.
 const builtLibrary = (image: string, run: string): Promise<Buffer> =>
-    dockerWithInput(
-        [
-            "run",
-            "-i",
-            "--rm",
-            "--label",
-            labelOf(run),
-            "--entrypoint",
-            "sh",
-            image,
-            "-c",
-            "gcc -shared -fPIC -O2 -x c -o /tmp/slow.so - -ldl && cat /tmp/slow.so",
-        ],
-        source("slow-sync.c"),
-    );
+    builtInside(image, run, "gcc -shared -fPIC -O2 -x c -o /tmp/built - -ldl", source("slow-sync.c"));
 
 export const slowDiskBox = async (options: BoxOptions): Promise<Box> =>
     Box.ready({

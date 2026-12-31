@@ -5,6 +5,7 @@ import type { ControlScope } from "./tokens/control-tokens.js";
 import { memoryDoorTokens } from "./tokens/door-tokens.testing.js";
 import { createMediaTickets } from "./tokens/media-tickets.js";
 import { createWsTickets } from "./tokens/ws-tickets.js";
+import { createSessionProofs } from "./proofs/session-proof.js";
 import type { AuthSlice } from "./auth-slice.js";
 import { memoryAccessRequests } from "./members/access-requests.testing.js";
 import { memoryAccountConnectors } from "./members/account-connectors.testing.js";
@@ -116,6 +117,7 @@ export const authSliceFake = ({ auth }: AuthFakeOverrides, passkeys: AuthSlice["
                 ? undefined
                 : {
                       authorize: rejectAuth,
+                      authorizeSession: rejectAuth,
                       authorizeProven: rejectAuth,
                       authorizeOwner: rejectAuth,
                       authorizeRetirement: rejectAuth,
@@ -129,6 +131,7 @@ export const authSliceFake = ({ auth }: AuthFakeOverrides, passkeys: AuthSlice["
                           throw new Error("auth.disableBrowserAccess was called, and this test did not stub it");
                       },
                       connections: createAuthConnections(),
+                      sessionProofs: createSessionProofs(),
                       ...auth,
                   },
     } satisfies Partial<AuthSlice>;

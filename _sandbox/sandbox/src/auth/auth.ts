@@ -31,6 +31,7 @@ import { heldRow, memberRow } from "./members/member-row.js";
 import { memberCaller, sameEmail } from "./members/member-caller.js";
 import type { DeviceKey } from "@intentic/sandbox-contract/policy/session-proof";
 import type { Presented, SessionProofs } from "./proofs/session-proof.js";
+import type { Listener } from "./proofs/listener.js";
 import { assertChannel, meetsPasskeyPolicy } from "./proofs/proof-methods.js";
 import type { AssertionVerifier } from "./platform/platform-proofs.js";
 
@@ -382,6 +383,10 @@ export interface Authorizer {
     authorizeOwner(bearer: string, presented?: Presented): Promise<void>;
     // The account-deletion endpoint's idempotent check; usable even after access is disabled, to disable it again.
     authorizeRetirement(bearer: string, presented?: Presented): Promise<void>;
+    // Who a session of this daemon's belongs to now, for netd to serve files to while this daemon is busy or gone
+    // (workspace/filesd/files-grants.ts): all that `authorize` asks of a session but the proof its device signs for each
+    // request, which netd asks for itself where the answer names a `key`. Any other bearer throws, a first sign-in's too.
+    authorizeSession(bearer: string, listener: Listener): Promise<ProvenCaller>;
     // The recovery-code door: the bearer must be the owner, and the policy is not asked, since this is how an owner
     // with no passkey left gets back to registering one.
     authorizeRecovery(bearer: string, presented?: Presented): Promise<ProvenCaller>;
@@ -450,6 +455,18 @@ export const createAuthorizer = (deps: {
         }
         return { ...(await deps.identityAssertion(bearer)), methods: ["email"] };
     };
+    // The daemon's own session a bearer names, as far as it stands without the request it came with; undefined for a bearer
+    // that is none.
+    const standingSession = async (bearer: string, listener: Listener): Promise<Proof | undefined> => {
+        const session = deps.session === undefined ? undefined : await deps.session(bearer).catch(() => undefined);
+        if (session?.credentialId !== undefined && deps.passkeys !== undefined && !(await deps.passkeys.exists(session.credentialId))) {
+            throw new Error("the passkey this session came from has been removed");
+        }
+        if (session !== undefined) {
+            assertChannel(session.methods, listener);
+        }
+        return session;
+    };
     // The bearer's verified proof: the platform's identity assertion, its own session if the token parses as one, else a
     // Google ID token. A session from a passkey that has since been removed is refused: the session outlived the
     // credential behind it. So is one whose proof stands on another channel than this request's (listener.ts),
@@ -459,14 +476,10 @@ export const createAuthorizer = (deps: {
         if (assertion !== undefined) {
             return assertion;
         }
-        const session = deps.session === undefined ? undefined : await deps.session(bearer).catch(() => undefined);
+        const session = await standingSession(bearer, presented.listener);
         if (session === undefined) {
             return { ...(await deps.verify(bearer)), methods: ["google"] };
         }
-        if (session.credentialId !== undefined && deps.passkeys !== undefined && !(await deps.passkeys.exists(session.credentialId))) {
-            throw new Error("the passkey this session came from has been removed");
-        }
-        assertChannel(session.methods, presented.listener);
         if (session.key !== undefined) {
             if (deps.sessionProofs === undefined) {
                 throw new Error("this session is bound to a device, and nothing here checks its proof");
@@ -578,6 +591,17 @@ export const createAuthorizer = (deps: {
             }
             const caller = await enforce(ticket ?? (await identify(bearer, options)), owner);
             await requirePasskey(caller, options.enrolment === true);
+            return caller;
+        },
+        authorizeSession: async (bearer, listener) => {
+            await requireBrowserAccess();
+            const session = await standingSession(bearer, listener);
+            const owner = await deps.owner.read();
+            if (session === undefined || owner === undefined) {
+                throw new Error("not a session of this sandbox's");
+            }
+            const caller = await enforce(session, owner);
+            await requirePasskey(caller, false);
             return caller;
         },
         authorizeProven: async (proof) => {

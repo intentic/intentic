@@ -86,7 +86,7 @@ priv struct Walk {
     /// Which of them hold for what is in a directory a walk began under.
     entered: std.SecureMap<Vec<u8>, Option<u64>>
     /// The rules that stand in no directory: the repository's own, then the person's.
-    outer: Vec<netd.feed.ignores.Rules>
+    outer: Vec<ignore_rules.Rules>
     visited: std.Set<i32>
     /// Where this walk goes over what was watched before, and lets go of what it does not come by any more.
     again: Vec<Vec<u8>> = []
@@ -99,7 +99,7 @@ priv struct Step { path: Vec<u8>, level: Option<u64> }
 
 priv struct Tracks { from: Vec<u8>, at: u64, end: u64 }
 
-priv struct Level { rules: netd.feed.ignores.Rules, base: u64, above: Option<u64> }
+priv struct Level { rules: ignore_rules.Rules, base: u64, above: Option<u64> }
 
 /// A directory renamed out of its parent, until the next event says where it went.
 priv struct Leaving { cookie: u32, id: u64, path: Vec<u8> }
@@ -644,7 +644,7 @@ priv fn begin(mut c: Checkout, key: std.crypto.SipKey) -> Walk needs { std.sys.F
     let from: Vec<Vec<u8>> = std.mem.replace(mut c.owed, [])
     if c.head is .Unread { c.head = netd.feed.head.read(c.git_dir, c.common_dir) }
     if c.index_owed || c.tracked is .Unread { c.tracked = read_index(c.git_dir) }
-    let outer: Vec<netd.feed.ignores.Rules> = []
+    let outer: Vec<ignore_rules.Rules> = []
     // Named from the common dir: in a linked worktree, or a repository whose git dir stands elsewhere, `<checkout>/.git` is a pointer
     // file (2026-12-22: the workspace root's own `/.intentic/*` went unread, so about 30,000 directories of the daemon's state were
     // watched, and every write to one counted as a change of the root checkout). An index nobody can read leaves it out, and those
@@ -702,7 +702,7 @@ priv fn enter(root: str, mut walk: Walk, path: Vec<u8>) needs { std.sys.Fs } {
 /// The rules in `dir` on top of those at `above`.
 priv fn add_level(root: str, mut walk: Walk, dir: [u8], above: Option<u64>) -> Option<u64> needs { std.sys.Fs } {
     let path: Vec<u8> = netd.feed.paths.full(root, dir)
-    let rules: netd.feed.ignores.Rules = netd.feed.files.rules(netd.feed.paths.join(path.view_of(), ".gitignore").view_of())
+    let rules: ignore_rules.Rules = netd.feed.files.rules(netd.feed.paths.join(path.view_of(), ".gitignore").view_of())
     if rules.is_empty() { return above }
     walk.levels.push(Level { rules, base: if dir.is_empty() { 0 } else { dir.len() + 1 }, above })
     .Some(walk.levels.len() - 1)

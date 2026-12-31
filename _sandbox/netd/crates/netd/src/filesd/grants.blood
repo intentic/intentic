@@ -1,0 +1,223 @@
+/// What Node said each credential may do with files. netd goes by an answer for `FRESH` without a word, then asks again before it goes
+/// by it. When Node does not answer, because it restarts or hangs, the last answer stands for `STANDS`: only Node changes who may do
+/// what, so nothing can have changed while there is no Node to change it.
+///
+/// Why fifteen minutes: a daemon that starts over is back within two, one that hangs is ended by netd within five and starts then, and
+/// a machine that is short of memory has been seen to take ten over both. Past that somebody has to look at the sandbox anyway, and a
+/// session that was ended by hand in its files, with no Node to hear of it, lives no longer than this.
+namespace netd.filesd.grants
+
+pub const FRESH: u64 = 10 * netd.span.SECOND
+pub const STANDS: u64 = 15 * netd.span.MINUTE
+
+/// How long a question is waited for when an earlier answer would do as well.
+pub const IMPATIENCE: u64 = netd.span.SECOND
+
+/// The longest pass that is sent along with each request. A longer one comes of a selection of very many files, which Node carries.
+priv const PASS_MOST: u64 = 32 * 1024
+
+/// Credentials held at once. A refused one is held apart, so that a stranger with many of them takes no place from those that count.
+priv const GRANTED_MOST: u64 = 1024
+priv const REFUSED_MOST: u64 = 256
+
+/// Credentials asked about again of netd's own accord once Node says that something changed: those used within `LATELY`.
+priv const ASKED_MOST: u64 = 64
+priv const LATELY: u64 = 2 * netd.span.MINUTE
+
+/// What may be carried without Node, ready to be sent on.
+@derive(Eq, Show)
+pub struct Leave {
+    pub pass: str
+    pub member: Option<str>
+    pub key: Option<netd_wire.FilesKey>
+}
+
+@derive(Eq, Show)
+pub enum Verdict {
+    /// Node has to say, and `ask` when nobody has asked it yet. `leave` holds in case it does not answer.
+    Ask { ask: bool, leave: Option<Leave> }
+    /// Every file is Node's for this one.
+    Node
+    Go { leave: Leave }
+}
+
+priv struct Held {
+    question: netd_wire.Question
+    /// None when Node serves it itself.
+    leave: Option<Leave>
+    /// When the credential itself is over, by the clock on the wall.
+    until_ms: u64
+    said: u64
+    used: u64
+    /// Since when a question about it is out.
+    asked: Option<u64> = .None
+    /// Node said since that something changed: not to be used before it has answered again.
+    is_doubtful: bool = false
+}
+
+pub struct Grants {
+    priv granted: std.SecureMap<str, Held>
+    priv refused: std.SecureMap<str, Held>
+    /// Questions out about a credential nothing is known of.
+    priv unknown: std.SecureMap<str, netd_wire.Question>
+}
+
+pub fn Grants.new(key: std.crypto.SipKey) -> Grants {
+    Grants { granted: std.SecureMap.with_key(key), refused: std.SecureMap.with_key(key), unknown: std.SecureMap.with_key(key) }
+}
+
+pub fn Grants.count(g: Grants) -> u64 { g.granted.len() }
+
+/// What becomes of a request with this credential. `answers` says whether Node is there and quick.
+pub fn Grants.look(mut g: Grants, key: str, question: netd_wire.Question, now: u64, wall_ms: u64, answers: bool) -> Verdict {
+    if g.granted.index_of_str_opt(key) is .Some(i) {
+        let verdict: Option<Verdict> = .None
+        g.granted.with_value_mut(i) { mut held => verdict = judge(mut held, now, wall_ms, answers) }
+        if verdict is .Some(found) { return found }
+        let _ = g.granted.remove(key)
+    }
+    if g.refused.index_of_str_opt(key) is .Some(i) {
+        let verdict: Option<Verdict> = .None
+        g.refused.with_value_mut(i) { mut held => verdict = judge(mut held, now, wall_ms, answers) }
+        if verdict is .Some(found) { return found }
+        let _ = g.refused.remove(key)
+    }
+    if g.unknown.contains_str(key) { return .Ask { ask: false, leave: .None } }
+    // Without Node nobody can say who this is, and its request waits for Node like any other.
+    if !answers || g.unknown.len() >= REFUSED_MOST { return .Node }
+    g.unknown.insert(key.clone(), question.clone())
+    .Ask { ask: true, leave: .None }
+}
+
+/// What an answer that has just come allows. None too for one that has run out by now, or that nobody here knows a question to.
+pub fn Grants.allows(g: Grants, key: str, now: u64, wall_ms: u64) -> Option<Leave> {
+    let held: view Held = g.granted.get_view(key)?
+    if held.is_doubtful || now.saturating_sub(held.said) >= STANDS || wall_ms >= held.until_ms { .None } else { held.leave.clone() }
+}
+
+// None for an answer that has run out.
+priv fn judge(mut held: Held, now: u64, wall_ms: u64, answers: bool) -> Option<Verdict> {
+    let age: u64 = now.saturating_sub(held.said)
+    if age >= STANDS || wall_ms >= held.until_ms { return .None }
+    held.used = now
+    let is_slow: bool = held.asked is .Some(since) && now.saturating_sub(since) >= IMPATIENCE
+    if held.is_doubtful || (age >= FRESH && answers && !is_slow) {
+        let ask: bool = held.asked is .None
+        if ask { held.asked = .Some(now) }
+        return .Some(.Ask { ask, leave: if held.is_doubtful { .None } else { held.leave.clone() } })
+    }
+    .Some(if held.leave is .Some(leave) { .Go { leave: leave.clone() } } else { .Node })
+}
+
+/// What Node answered. `grant` is none for a credential whose files Node serves itself.
+pub fn Grants.learn(mut g: Grants, key: str, grant: Option<netd_wire.FilesGrant>, now: u64) {
+    let question: Option<netd_wire.Question> = g.unknown.remove(key)
+    let used: u64 = now
+    for table in [Table.Granted, Table.Refused] {
+        let was: Option<Held> = g.take(table, key)
+        if was is .Some(held) {
+            question = .Some(held.question)
+            used = held.used
+        }
+    }
+    let .Some(asked) = question else { return }
+    let pass: str = if grant is .Some(given) { in_ascii(jsonx.encode(given.pass)) } else { "" }
+    if grant is .Some(given) && pass.len() <= PASS_MOST {
+        let leave: Leave = Leave { pass, member: given.member.clone(), key: given.key.clone() }
+        make_room(mut g.granted, GRANTED_MOST)
+        g.granted.insert(key.clone(), Held { question: asked, leave: .Some(leave), until_ms: given.until, said: now, used })
+    } else {
+        make_room(mut g.refused, REFUSED_MOST)
+        g.refused.insert(key.clone(), Held { question: asked, leave: .None, until_ms: std.u64.MAX, said: now, used })
+    }
+}
+
+@derive(Copy)
+priv enum Table { Granted, Refused }
+
+priv fn Grants.take(mut g: Grants, table: Table, key: str) -> Option<Held> {
+    match table {
+        .Granted => g.granted.remove(key),
+        .Refused => g.refused.remove(key),
+    }
+}
+
+/// JSON that a header's value can hold: what is not ASCII by its number.
+priv fn in_ascii(json: [u8]) -> str {
+    let out: str = ""
+    for letter in std.text.from_utf8_lossy(json).chars() {
+        let code: u32 = letter
+        if code < 0x80 {
+            out.push_byte(code.to_u8())
+        } else if code < 0x1_0000 {
+            out.push("\\u${std.text.fmt_hex_u64(code.to_u64(), 4)}")
+        } else {
+            let beyond: u64 = (code - 0x1_0000).to_u64()
+            out.push("\\u${std.text.fmt_hex_u64(0xd800 + (beyond >> 10), 4)}\\u${std.text.fmt_hex_u64(0xdc00 + (beyond & 0x3ff), 4)}")
+        }
+    }
+    out
+}
+
+/// Lets go of whoever was used longest ago.
+priv fn make_room(mut table: std.SecureMap<str, Held>, most: u64) {
+    if table.len() < most { return }
+    let oldest: u64 = std.u64.MAX
+    for held in table.values_view() { if held.used < oldest { oldest = held.used } }
+    table.retain { _, held => held.used != oldest }
+}
+
+/// Node had no answer. What it said before stands, unless it said since that something changed.
+pub fn Grants.unanswered(mut g: Grants, key: str) {
+    let _ = g.unknown.remove(key)
+    if g.granted.index_of_str_opt(key) is .Some(i) { g.granted.with_value_mut(i) { mut held => held.asked = .None } }
+    if g.refused.index_of_str_opt(key) is .Some(i) { g.refused.with_value_mut(i) { mut held => held.asked = .None } }
+}
+
+/// The question about a credential once more, where there is still one to ask it for.
+pub fn Grants.again(mut g: Grants, key: str, now: u64) -> Option<netd_wire.Question> {
+    if g.unknown.index_of_str_opt(key) is .Some(i) { return .Some(g.unknown.values_view()[i].clone()) }
+    let question: Option<netd_wire.Question> = .None
+    if g.granted.index_of_str_opt(key) is .Some(i) {
+        g.granted.with_value_mut(i) { mut held => {
+            held.asked = .Some(now)
+            question = .Some(held.question.clone())
+        } }
+    }
+    question
+}
+
+/// Something about who may do what has changed: nothing said before counts until it is said again. What is to be asked at once, so that
+/// a Node that is gone a moment later has said it.
+pub fn Grants.doubt(mut g: Grants, now: u64) -> Vec<(str, netd_wire.Question)> {
+    g.refused.clear()
+    let again: Vec<(str, netd_wire.Question)> = []
+    for i in 0..g.granted.len() {
+        let key: str = g.granted.keys_view()[i].clone()
+        g.granted.with_value_mut(i) { mut held => {
+            held.is_doubtful = true
+            // One that is out already may have been answered before the change, so there is another either way.
+            held.asked = .None
+            if again.len() < ASKED_MOST && now.saturating_sub(held.used) < LATELY {
+                held.asked = .Some(now)
+                again.push((key.clone(), held.question.clone()))
+            }
+        } }
+    }
+    again
+}
+
+/// Another Node is there. What it would say of a credential nobody else asks about, it is asked anew.
+pub fn Grants.renew(mut g: Grants) {
+    g.unknown.clear()
+    for i in 0..g.granted.len() { g.granted.with_value_mut(i) { mut held => held.asked = .None } }
+    g.refused.clear()
+}
+
+/// Forgets what a member may do, or every member.
+pub fn Grants.revoke(mut g: Grants, member: Option<str>) {
+    g.granted.retain { _, held => !(held.leave is .Some(leave) && is_theirs(leave.member, member)) }
+}
+
+/// Whether something of `whose` falls to a revocation of `member`, or of everybody.
+pub fn is_theirs(whose: Option<str>, member: Option<str>) -> bool { whose is .Some(theirs) && (member is .None || member == .Some(theirs.clone())) }

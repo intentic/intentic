@@ -66,6 +66,22 @@ pub struct Places {
     pub devices: str
     /// The programs a release can be switched to without a new container (`netd.switching`).
     pub programs: netd.switching.Paths
+    pub run_dir: str
+}
+
+/// Another filesd than the one beside this netd: a test's, a developer's.
+priv const FILESD_ENV: str = "INTENTIC_FILESD"
+
+/// filesd's program, which the image has beside this one. None for a netd that has none.
+pub fn filesd() -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    let named: Option<str> = std.sys.Env.var(FILESD_ENV)
+    let path: str = if named is .Some(given) { given.clone() } else {
+        let own: str = (try std.sys.Fs.read_link("/proc/self/exe")).ok()?
+        let end: u64 = own.len()
+        while end > 0 && own.byte(end - 1) != '/' { end -= 1 }
+        "${own[..end]}intentic-filesd"
+    }
+    if (try std.sys.Fs.stat(path)) is .Ok(_) { .Some(path) } else { .None }
 }
 
 pub fn places(run_dir: str) -> Places needs { std.sys.Env } {
@@ -86,6 +102,7 @@ pub fn places(run_dir: str) -> Places needs { std.sys.Env } {
             word: netd.files.join(run_dir, netd.switching.WORD_FILE),
             root: if own { "" } else { netd.files.join(run_dir, "root") },
         },
+        run_dir: run_dir.clone(),
     }
 }
 
@@ -132,14 +149,16 @@ fn instance_id() -> str needs { std.sys.Random, std.sys.Clock, std.sys.Process }
     std.text.fmt_hex_u64(number, 16)
 }
 
-/// What Node is started with beside netd's own environment.
-pub fn environment(places: Places, instance: str) -> Vec<str> {
-    [
+/// What Node is started with beside netd's own environment. `carries` when there is a filesd to carry files.
+pub fn environment(places: Places, instance: str, carries: bool = false) -> Vec<str> {
+    let told: Vec<str> = [
         "${netd_wire.NETD_SOCKET_ENV}=${places.control}",
         "${netd_wire.NODE_SOCKET_ENV}=${places.http}",
         "${netd_wire.INSTANCE_ENV}=$instance",
         "${netd_wire.TMUX_SERVERS_ENV}=1",
     ]
+    if carries { told.push("${netd_wire.FILES_ENV}=1") }
+    told
 }
 
 /// netd's own exit code for Node's: one that is no exit code is a plain failure.

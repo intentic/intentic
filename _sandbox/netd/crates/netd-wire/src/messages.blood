@@ -80,6 +80,17 @@ pub enum FromNode {
     RunnerWithdraw {
         runner: str
     }
+    /// The workspace's files are carried by filesd, and this Node answers `Question::Files` (2026-12-31). Said before each
+    /// hello: under a Node that says hello without it, filesd is stopped and every file is Node's to serve. Send this and
+    /// the two below only to a netd that told `FILES_ENV`: an older one closes the link on a kind it does not know.
+    Files
+    /// Something about who may do what has changed: every grant netd holds is asked for again before it is used again.
+    FilesRecheck
+    /// Node took a session's proof on a request netd did not see it on (inside a window's socket of channels), so netd takes
+    /// it no more. `nonce` as the proof names it.
+    FilesProofTaken {
+        nonce: str
+    }
 }
 
 /// Everything netd sends Node.
@@ -134,6 +145,13 @@ pub enum ToNode {
     RunnerUplinks {
         uplinks: Vec<RunnerUplinkState>
     }
+    /// filesd wrote into the workspace for a person since the last time this was said, for the version history. Told once
+    /// for what was written while no Node was there. Only to a Node that said `FromNode::Files`.
+    FilesWritten
+    /// netd took a session's proof for a request Node never saw, so Node takes it no more.
+    FilesProofTaken {
+        nonce: str
+    }
 }
 
 /// The tunnel is held.
@@ -158,6 +176,18 @@ pub enum Question {
         runner: str
         path: str
         query: str
+    }
+    /// Who asks for a file, and what they may do with the workspace's files: asked once for a credential and again whenever
+    /// the answer may have changed (2026-12-31). Only of a Node that said `FromNode::Files`.
+    Files {
+        /// The bearer as the request had it, or none, which a daemon without auth admits.
+        @jsonx.Json(omit: true) bearer: Option<str>
+        /// The path and query of a request that brings a ticket in its address instead, for the routes that take one.
+        @jsonx.Json(omit: true) ticket: Option<FilesTicket>
+        /// Which way it came in, as `NetdHeader::Listener` would tell it.
+        @jsonx.Json(omit: true) listener: Option<str>
+        /// The page that asks, which CORS answers.
+        @jsonx.Json(omit: true) origin: Option<str>
     }
     /// Whether Node's event loop turns, and how fast: answered `pong` at once, by the link itself. netd sends one
     /// every 2 s once the previous one is answered, and reports the round trip as the vitals' lag. An older Node answers
@@ -199,6 +229,11 @@ pub enum Answer {
         allowed: bool
         @jsonx.Json(omit: true) member: Option<str>
         @jsonx.Json(omit: true) reason: Option<str>
+    }
+    /// What this credential may do beside Node. Without a grant every request that brings it is Node's, whatever the reason:
+    /// a credential Node refuses, one of another kind, or reads that are being written down one by one.
+    Files {
+        @jsonx.Json(omit: true) grant: Option<FilesGrant>
     }
 }
 

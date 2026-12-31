@@ -23,6 +23,7 @@ import { classifyWorkspace } from "./deps/classify.js";
 import { readModules } from "./deps/modules.js";
 import { discoverRepos, isValidRepoName, ROOT_REPO } from "./layout/repo-discovery.js";
 import { type ReferenceView, resolveReference } from "./files/resolve-reference.js";
+import { opt } from "../opt.js";
 import { createCheckoutOverlays, NO_OVERLAY, overlaidView, searchIn } from "./files/checkout-overlay.js";
 import { type IsolatedAgent, isIsolated, type RepoRecord } from "../conversations/registry/agents-store.js";
 import { agentRepoChanges } from "../conversations/land/agent-changes.js";
@@ -178,7 +179,7 @@ export const createWorkspaceRoutes = (services: Services) => {
             // `finance/reports`, and the listing below is pruned to what leads somewhere.
             const fence = await fenceFor(context);
             refuseUnlistable(fence, input.path);
-            const options = input.depth === undefined ? undefined : { depth: input.depth };
+            const options = { ...opt("depth", input.depth), fence };
             const listed = await scopedChildren(scope, services.workspaceChildren, input, input.path, options);
             return fencedChildren(fence, listed);
         }),

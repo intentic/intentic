@@ -12,6 +12,7 @@ Package {
         Dep { name: "browser_wire", source: .Path { path: "../browser-wire" } },
         Dep { name: "netd_wire", source: .Path { path: "../netd-wire" } },
         Dep { name: "jsonx", source: .Path { path: "../../../../_shared/jsonx" } },
+        Dep { name: "ignore_rules", source: .Path { path: "../../../../_shared/ignore-rules" } },
         Dep { name: "awslc", source: .Path { path: "../../../../_shared/awslc" }, allow_ffi: true },
     ]
     test_caps: [.Fs, .Clock, .Env, .Process, .Random]

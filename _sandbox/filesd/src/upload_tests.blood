@@ -1,0 +1,56 @@
+namespace filesd.upload
+
+/// What the files of a folder are called and what they hold.
+priv fn holds(folder: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let all: Vec<str> = []
+    for entry in std.sys.Fs.list(folder)? { all.push("${entry.name}=${std.text.from_utf8(std.sys.Fs.read("$folder/${entry.name}")?) ?? ""}") }
+    all.sort()
+    all
+}
+
+test "what is written has no name until it is whole, and never takes one from a file that has it" {
+    provide { std.sys.Host, filesd.native.Native } {
+        let root: str = "/tmp/filesd-upload-${std.sys.Process.pid()}"
+        assert (try std.sys.Fs.make_dir_all(root)) is .Ok(_)
+        defer std.sys.Fs.remove_tree(root) catch { _ => () }
+        let gates: filesd.mounts.Gates = filesd.mounts.Gates.open()
+        defer gates.close()
+        let c: filesd.call.Call = filesd.call.Call.new(-1)
+        let folder: i32 = c.desk.keep(filesd.native.Native.look_up(-1, root))?
+        // With and without the disk's own way of having a file without a name.
+        for named in [false, true] {
+            let first: Target = c.stage(folder, "new.txt", 0o666)?
+            if named {
+                first.staged = ".new.txt.1.tmp"
+                first.fd = c.desk.keep(filesd.native.Native.create(folder, first.staged, 0o666))?
+            }
+            assert filesd.native.Native.write(first.fd, std.bytes.of_str("first, and longer"), 0) == 0
+            assert (try std.sys.Fs.exists("$root/new.txt")) is .Ok(false)
+            // The same file, sent again before the first is through.
+            let again: Target = c.stage(folder, "new.txt", 0o666)?
+            assert filesd.native.Native.write(again.fd, std.bytes.of_str("again"), 0) == 0
+            let landed: i32 = c.land(again, 5)?
+            assert filesd.native.stat(landed, "")?.size == 5
+            if named {
+                let _ = c.land(first, 17)?
+                assert holds(root)? == ["new.txt=first, and longer"]
+            } else {
+                first.drop()
+                assert holds(root)? == ["new.txt=again"]
+            }
+            assert filesd.native.Native.remove(folder, "new.txt") == 0
+        }
+        // A browser may say anything of when a file changed.
+        let dated: i32 = c.desk.keep(filesd.native.Native.create(folder, "dated", 0o666))?
+        for ms in [999_999_999_999_999i64, 1_700_000_000_123, 0] {
+            assert filesd.native.Native.set_changed(dated, ms) == 0
+            let _ = filesd.read.tag_of(filesd.native.stat(dated, "")?)
+        }
+        assert filesd.native.stat(dated, "")?.changed == 0
+        // Nothing is written into what is no file.
+        assert filesd.native.Native.make_folder(folder, "taken") == 0
+        let late: Target = c.stage(folder, "taken", 0o666)?
+        assert (try c.land(late, 0)) is .Err(_)
+        c.desk.clear(gates)
+    }
+}

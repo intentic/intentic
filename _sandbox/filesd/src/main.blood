@@ -1,0 +1,23 @@
+namespace filesd
+
+priv const USAGE: str = "usage: intentic-filesd SOCKET"
+
+/// netd starts this with the socket it will come to, and `BLOOD_THREADS` set to how many threads there may be.
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks, filesd.native.Native, awslc.Native } {
+        let args: Vec<str> = std.os.args()
+        if args.len() != 1 {
+            std.sys.Stdio.eprintln(USAGE)
+            return 2
+        }
+        filesd.native.Native.settle()
+        let listener: i32 = filesd.native.Native.listen(args[0])
+        if listener < 0 {
+            std.sys.Stdio.eprintln("intentic-filesd: could not listen at ${args[0]} (errno ${0 - listener})")
+            return 1
+        }
+        let errno: i32 = filesd.serve.listen(listener)
+        std.sys.Stdio.eprintln("intentic-filesd: stopped listening (errno $errno)")
+        1
+    }
+}

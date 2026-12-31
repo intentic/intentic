@@ -2,7 +2,7 @@
     "format": 1,
     "inputs": {
         "entrypoint": "206be8dc30c55a4e",
-        "netd": "a27de75d975db0ea",
+        "netd": "4af061a4f274ccd9",
         "runtime": "07d5d510dd866b4b",
         "tools": "0a80850f65e91c9b"
     },
@@ -12,6 +12,13 @@
             "date": "2026-12-31",
             "why": "the first system part with an identity: netd can switch the program",
             "needed": true,
+            "urgent": false
+        },
+        {
+            "revision": 2,
+            "date": "2026-12-31",
+            "why": "netd can start filesd, which serves the workspace's files beside the daemon while it restarts or hangs",
+            "needed": false,
             "urgent": false
         }
     ]

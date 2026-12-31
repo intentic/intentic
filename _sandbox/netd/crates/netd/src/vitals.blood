@@ -117,6 +117,9 @@ pub fn Heartbeat.link(mut h: Heartbeat, up: Option<u64>) {
 /// once.
 pub fn Heartbeat.answered(mut h: Heartbeat, connection: u64, now: u64) { h.ping.replied(connection, now) }
 
+/// Since when a ping has been out that Node has not answered.
+pub fn Heartbeat.waiting_since(h: Heartbeat) -> Option<u64> { h.ping.waiting_since }
+
 /// The supervisor started a Node, or the one it ran ended.
 pub fn Heartbeat.node(mut h: Heartbeat, pid: Option<u32>, now: u64) {
     h.unheard = if pid is .Some(number) { .Some(Unheard { pid: number, since: now, before: h.up }) } else { .None }

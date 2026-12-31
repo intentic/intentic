@@ -1,0 +1,254 @@
+/// One request on its way through: what is asked, what its credential allows, and the answers every route gives alike.
+namespace filesd.call
+
+/// Why a route stopped before it answered.
+@derive(Copy, Eq, Show)
+pub enum Stop {
+    /// Node's to answer. Nothing was sent yet.
+    Node
+    /// The disk is likely gone. Nothing was sent yet.
+    Busy
+    /// The client, or a promise made to him that no longer holds: the connection ends as it is.
+    Gone
+}
+
+@derive(Copy, Eq, Show)
+pub enum Mode {
+    Serve
+    /// An upload whose body has not been taken from the client yet.
+    Trial
+    /// Large answers may go to the client directly.
+    Offer
+}
+
+pub struct Call {
+    pub door: filesd.door.Door
+    pub desk: filesd.desk.Desk
+    pub request: reactor.http1.Request
+    pub query: filesd.query.Query
+    pub pass: netd_wire.FilesPass
+    pub mode: Mode
+    /// A head has left: whatever happens now, this answer is the one.
+    pub begun: bool
+}
+
+pub fn Call.new(from: i32) -> Call {
+    Call {
+        door: filesd.door.Door.new(from),
+        desk: filesd.desk.Desk.new(),
+        request: reactor.http1.Request.new("GET", "/"),
+        query: filesd.query.Query.none(),
+        pass: NO_PASS(),
+        mode: .Serve,
+        begun: false,
+    }
+}
+
+/// Allows nothing.
+priv fn NO_PASS() -> netd_wire.FilesPass {
+    netd_wire.FilesPass {
+        version: 0,
+        root: "",
+        rules: netd_wire.FilesRules { state: "", locked: [], unlocked: [], attachments: "", ignored_names: [], ignored_folders: [] },
+        reach: .Person { read: .Folders { folders: [] }, edit: .Folders { folders: [] }, reads: false, writes: false, attaches: false },
+        headers: [],
+    }
+}
+
+/// Takes in a request with the pass netd put on it.
+pub fn Call.take(mut c: Call, move request: reactor.http1.Request) fails { Stop } {
+    c.begun = false
+    c.pass = NO_PASS()
+    c.request = move request
+    let word: str = c.request.headers.text(netd_wire.NetdHeader.Files.name()) ?? ""
+    let gap: u64 = std.bytes.find_byte(word, 0, word.len(), ' ')
+    if gap >= word.len() { fail .Node }
+    let how: str = word[..gap].clone()
+    c.mode = if how == netd_wire.FILES_SERVE {
+        .Serve
+    } else if how == netd_wire.FILES_TRIAL {
+        .Trial
+    } else if how == netd_wire.FILES_OFFER {
+        .Offer
+    } else {
+        fail .Node
+    }
+    let pass: netd_wire.FilesPass = jsonx.decode<netd_wire.FilesPass>(word[gap + 1..]) catch { _ => fail .Node }
+    if pass.version != netd_wire.FILES_PASS_VERSION || !pass.root.starts_with("/") { fail .Node }
+    let .Some(query) = filesd.query.Query.of(c.request.target) else { fail .Node }
+    c.query = move query
+    c.pass = move pass
+}
+
+/// Where a path the request may read leads.
+pub struct Found {
+    /// The workspace's folder.
+    pub home: Vec<filesd.desk.Step>
+    pub place: filesd.desk.Place
+    /// The path as it really is, relative to that folder.
+    pub real: str
+}
+
+/// Which question a path is asked of the pass.
+@derive(Copy)
+pub enum Wish { Read, List, Write }
+
+priv fn Call.may(c: Call, wish: Wish, path: str) -> bool {
+    match wish {
+        .Read => filesd.rules.may_read(c.pass, path),
+        .List => filesd.rules.may_list(c.pass, path),
+        .Write => filesd.rules.may_write(c.pass, path),
+    }
+}
+
+/// The path the request names, found on the disk. It is asked about as it is spelled, before anything is touched, and as it turned out to
+/// be, before anything of it is told: a link inside a folder somebody may see leads nowhere else for him.
+pub fn Call.find(mut c: Call, gates: filesd.mounts.Gates, path: str, wish: Wish) -> Found needs { filesd.native.Native } fails { Stop } {
+    if !filesd.path.is_clean(path) || !c.may(wish, path) { fail .Node }
+    let home: Vec<filesd.desk.Step> = c.desk.home(gates, c.pass.root) catch { miss => fail stop_of(miss) }
+    let place: filesd.desk.Place = c.desk.reach(gates, home, path) catch { miss => fail stop_of(miss) }
+    if !filesd.desk.within(home, place) { fail .Node }
+    let real: str = place.real(home.len())
+    if !c.may(wish, real) { fail .Node }
+    Found { home, place, real }
+}
+
+pub fn stop_of(miss: filesd.desk.Miss) -> Stop {
+    match miss {
+        .Busy => .Busy,
+        .Absent | .Short | .Node => .Node,
+    }
+}
+
+/// An answer that leaves before the request's body was read is the last on its connection: what follows is that body.
+priv fn Call.settle_end(mut c: Call) { if !c.door.is_read() { c.door.last = true } }
+
+/// The head of an answer. `len` is its body's, or None for one whose end shows only once it is there.
+pub fn Call.begin(mut c: Call, gates: filesd.mounts.Gates, status: u16, fields: [(str, str)], len: Option<u64>)
+    needs { filesd.native.Native, std.sys.Clock } fails { Stop }
+{
+    let headers: reactor.http1.Headers = reactor.http1.Headers.new()
+    for field in c.pass.headers {
+        if (try headers.add(field.name, field.value)) is .Err(_) { fail .Node }
+    }
+    for (name, value) in fields {
+        if (try headers.add(name, value)) is .Err(_) { fail .Node }
+    }
+    if c.request.headers.get("x-intentic-request-id") is .Some(id) {
+        if (try headers.set("x-intentic-request-id", id)) is .Err(_) { fail .Node }
+    }
+    c.settle_end()
+    let out: reactor.Buffer = reactor.Buffer.new()
+    out.push_str("HTTP/1.1 $status ${reactor.http1.reason(status)}\r\n")
+    headers.encode(mut out)
+    out.push_str("date: ${std.time.format_civil(std.time.utc(std.sys.Clock.wall()), "%a, %d %b %Y %H:%M:%S GMT")}\r\n")
+    match len {
+        .Some(bytes) => if status != 304 && status != 204 { out.push_str("content-length: $bytes\r\n") },
+        .None => out.push_str("transfer-encoding: chunked\r\n"),
+    }
+    if c.door.last { out.push_str("connection: close\r\n") }
+    out.push_str("\r\n")
+    c.begun = true
+    c.door.send(c.desk, gates, out.view(), (len ?? 1) > 0) catch { _ => fail .Gone }
+}
+
+pub fn Call.send(c: Call, gates: filesd.mounts.Gates, bytes: [u8], more: bool) needs { filesd.native.Native } fails { Stop } {
+    c.door.send(c.desk, gates, bytes, more) catch { _ => fail .Gone }
+}
+
+/// A word to netd and nothing else.
+pub fn Call.say(mut c: Call, gates: filesd.mounts.Gates, status: u16, word: str) needs { filesd.native.Native } fails { Stop } {
+    c.begun = true
+    c.settle_end()
+    let end: str = if c.door.last { "connection: close\r\n" } else { "" }
+    let length: str = if status == 204 { "" } else { "content-length: 0\r\n" }
+    c.send(gates, "HTTP/1.1 $status ${reactor.http1.reason(status)}\r\n${netd_wire.NetdHeader.Files.name()}: $word\r\n$length$end\r\n", false)?
+}
+
+/// Below this an answer fits a packet or two either way.
+priv const WORTH_PACKING: u64 = 1024
+
+/// A JSON answer, packed as the browser takes it.
+pub fn Call.json(mut c: Call, gates: filesd.mounts.Gates, status: u16, body: [u8], move fields: Vec<(str, str)>)
+    needs { filesd.native.Native, std.sys.Clock } fails { Stop }
+{
+    fields.push(("content-type", "application/json"))
+    let coding: Option<Coding> = coding_for(c.request.headers)
+    if coding is .Some(_) { fields.push(("vary", "accept-encoding")) }
+    if coding is .Some(kind) && body.len() >= WORTH_PACKING {
+        let packed: Vec<u8> = []
+        match kind {
+            .Zstd => {
+                let encoder: std.compress.zstd.Encoder = std.compress.zstd.Encoder.new()
+                encoder.push(body, mut packed)
+                if (try encoder.finish_reuse(mut packed)) is .Err(_) { fail .Node }
+            },
+            .Gzip => { let _ = std.compress.gzip.compress_into(body, mut packed) },
+        }
+        fields.push(("content-encoding", if kind is .Zstd { "zstd" } else { "gzip" }))
+        c.begin(gates, status, fields, .Some(packed.len()))?
+        c.send(gates, packed, false)?
+        return
+    }
+    c.begin(gates, status, fields, .Some(body.len()))?
+    c.send(gates, body, false)?
+}
+
+/// A refusal in the words of the daemon's.
+pub fn Call.refuse(mut c: Call, gates: filesd.mounts.Gates, status: u16, why: str) needs { filesd.native.Native, std.sys.Clock } fails { Stop } {
+    c.json(gates, status, jsonx.encode(Refusal { error: why.clone() }), [])?
+}
+
+@derive(jsonx.Json)
+priv struct Refusal { error: str }
+
+@derive(Copy, Eq, Show)
+pub enum Coding { Zstd, Gzip }
+
+/// How the answer may be packed for whoever asked. One on this machine gains nothing by it.
+pub fn coding_for(headers: reactor.http1.Headers) -> Option<Coding> {
+    let accepted: str = std.text.ascii_lower_str(headers.text("accept-encoding") ?? "")
+    if accepted == "" || is_direct(headers) { return .None }
+    let gzip: bool = false
+    for entry in std.text.split(accepted, ",") {
+        let parts: Vec<str> = std.text.split(entry, ";")
+        if parts.len() > 1 && is_none(parts[1]) { continue }
+        match std.text.trim(parts[0]) {
+            "zstd" => return .Some(.Zstd),
+            "gzip" => gzip = true,
+            _ => (),
+        }
+    }
+    if gzip { .Some(.Gzip) } else { .None }
+}
+
+/// `q=0`, however it is written.
+priv fn is_none(quality: str) -> bool {
+    let text: Vec<u8> = []
+    let bytes: [u8] = quality
+    for byte in bytes {
+        if byte != ' ' && byte != '\t' { text.push(byte) }
+    }
+    if text.len() < 3 || text[0] != 'q' || text[1] != '=' || text[2] != '0' { return false }
+    for i in 3u64..text.len() {
+        if text[i] != (if i == 3 { '.' } else { '0' }) { return false }
+    }
+    true
+}
+
+priv fn is_direct(headers: reactor.http1.Headers) -> bool {
+    for name in ["x-forwarded-for", "cf-ray", "cf-connecting-ip", "forwarded"] {
+        if headers.has(name) { return false }
+    }
+    let host: str = std.text.ascii_lower_str(headers.text("host") ?? "")
+    for name in ["127.0.0.1", "localhost", "[::1]"] {
+        if host == name { return true }
+        if host.starts_with("$name:") && host.len() > name.len() + 1 {
+            let rest: [u8] = host[name.len() + 1..]
+            let digits: bool = true
+            for byte in rest { digits = digits && byte >= '0' && byte <= '9' }
+            return digits
+        }
+    }
+    false
+}

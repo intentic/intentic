@@ -40,6 +40,11 @@ export class SessionProofError extends Error {
 export interface SessionProofs {
     // Throws SessionProofError unless `presented` carries a proof for `token` that `key` signed just now, not seen before.
     readonly check: (key: DeviceKey, token: string, presented: Presented) => void;
+    // A proof somebody else in front of the same doors took: netd, for a file it served without this daemon
+    // (workspace/filesd/files-grants.ts). It opens nothing here either.
+    readonly takenElsewhere: (nonce: string) => void;
+    // Hears every proof taken here, for whoever could be shown it next.
+    readonly onTaken: (listener: (nonce: string) => void) => () => void;
 }
 
 // How long a taken proof is remembered: past the last moment its time could still be good, and as long as a request may
@@ -51,6 +56,8 @@ const KEYS_KEPT = 256;
 export const createSessionProofs = (now: () => number = Date.now): SessionProofs => {
     // Nonces in the order they were taken, so the old ones are at the front.
     const taken = new Map<string, number>();
+    const elsewhere = new Map<string, number>();
+    const listeners = new Set<(nonce: string) => void>();
     const keys = new Map<string, KeyObject>();
     const imported = (key: DeviceKey): KeyObject => {
         const id = `${key.x}.${key.y}`;
@@ -74,12 +81,12 @@ export const createSessionProofs = (now: () => number = Date.now): SessionProofs
             return false;
         }
     };
-    const forget = (before: number): void => {
-        for (const [nonce, at] of taken) {
+    const forget = (nonces: Map<string, number>, before: number): void => {
+        for (const [nonce, at] of nonces) {
             if (at > before) {
                 return;
             }
-            taken.delete(nonce);
+            nonces.delete(nonce);
         }
     };
     return {
@@ -89,9 +96,10 @@ export const createSessionProofs = (now: () => number = Date.now): SessionProofs
                 throw new SessionProofError("this session answers only to requests its device signed");
             }
             const clock = now();
-            forget(clock - REMEMBERED_MS);
+            forget(taken, clock - REMEMBERED_MS);
+            forget(elsewhere, clock - REMEMBERED_MS);
             const id = `${key.x}.${proof.nonce}`;
-            if (presented.again === true ? !taken.has(id) : taken.has(id)) {
+            if (presented.again === true ? !taken.has(id) : taken.has(id) || elsewhere.has(proof.nonce)) {
                 throw new SessionProofError("a session proof is taken once");
             }
             if (presented.again !== true && Math.abs(proof.at - clock) > SESSION_PROOF_SKEW_MS) {
@@ -102,7 +110,20 @@ export const createSessionProofs = (now: () => number = Date.now): SessionProofs
             }
             if (presented.again !== true) {
                 taken.set(id, clock);
+                for (const listener of listeners) {
+                    listener(proof.nonce);
+                }
             }
+        },
+        takenElsewhere: (nonce) => {
+            // Last again if it is told twice, so the oldest stay at the front.
+            forget(elsewhere, now() - REMEMBERED_MS);
+            elsewhere.delete(nonce);
+            elsewhere.set(nonce, now());
+        },
+        onTaken: (listener) => {
+            listeners.add(listener);
+            return () => listeners.delete(listener);
         },
     };
 };

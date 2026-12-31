@@ -1,0 +1,269 @@
+/// `GET /workspace/children`: what is in a folder, or in it and some way below, as one flat list. What git ignores is named and marked,
+/// what somebody may not see is not named.
+namespace filesd.listing
+
+/// The most entries one answer holds; the rest are counted.
+priv const MOST: u64 = 50_000
+
+/// The most a folder's rules may be. Longer ones are Node's to read.
+priv const RULES_MOST: u64 = 4 << 20
+
+@derive(jsonx.Json)
+@jsonx.Json(rename_all: "camelCase")
+priv struct Link {
+    to: str
+    @jsonx.Json(omit: true) state: Option<str>
+}
+
+@derive(jsonx.Json)
+@jsonx.Json(rename_all: "camelCase")
+priv struct Entry {
+    name: str
+    path: str
+    @jsonx.Json(rename: "type") kind: str
+    @jsonx.Json(omit: true) size: Option<u64>
+    @jsonx.Json(omit: true) mtime: Option<u64>
+    @jsonx.Json(omit: true) ignored: Option<bool>
+    @jsonx.Json(omit: true) link: Option<Link>
+}
+
+@derive(jsonx.Json)
+priv struct Children {
+    entries: Vec<Entry>
+    hidden: u64
+}
+
+/// The rules of the folders above one, each with the folder they stand in. The nearest that has a word on a path has the last.
+priv struct Layer {
+    base: str
+    rules: ignore_rules.Rules
+}
+
+/// A folder still to be listed.
+priv struct Job {
+    /// As the request spells it, and as it really is, both relative to the workspace.
+    path: str
+    real: str
+    /// How many of the layers are over it, and which those are by their numbers.
+    layers: Vec<u64>
+    ignored: bool
+    level: i64
+}
+
+/// One entry of a folder, looked at.
+priv struct Seen {
+    name: str
+    key: filesd.order.Key
+    folder: bool
+    stat: Option<filesd.native.Stat>
+    link: Option<Link>
+    /// Where it can be opened to go into, for a folder.
+    real: str
+}
+
+pub fn children(mut c: filesd.call.Call, gates: filesd.mounts.Gates) needs { filesd.native.Native, std.sys.Clock } fails { filesd.call.Stop } {
+    if !(c.pass.reach is .Person { .. }) || !c.query.only(["path", "depth"]) { fail .Node }
+    let .Some(path) = c.query.get("path") else { fail .Node }
+    let depth: i64 = filesd.read.number(c.query.get("depth"), 1, false)?
+    if depth < 1 || depth > 5 { fail .Node }
+    let found: filesd.call.Found = c.find(gates, path, .List)?
+    if found.place.missing.len() > 0 || found.place.stat.kind != .Folder { fail .Node }
+
+    let layers: Vec<Layer> = []
+    let above: Vec<u64> = []
+    let ignored: bool = false
+    let names: Vec<str> = []
+    filesd.path.push_names(mut names, path)
+    // The rules on the way down are read by the names the request spells, as the walk that made the tree came by them.
+    let on_way: str = ""
+    let at: i32 = found.home[found.home.len() - 1].fd
+    while (try names.pop()) is .Ok(name) {
+        c.layer(gates, found.home, at, on_way, mut layers, mut above)?
+        on_way = filesd.path.join(on_way, name)
+        ignored = ignored || is_ignored(c.pass.rules, layers, above, name, on_way, true)
+        if names.len() == 0 { break }
+        let next: filesd.desk.Place = c.desk.find(gates, found.home, on_way) catch { miss => fail filesd.call.stop_of(miss) }
+        at = next.fd()
+    }
+
+    let answer: Children = Children { entries: [], hidden: 0 }
+    let jobs: Vec<Job> = [Job { path: path.clone(), real: found.real.clone(), layers: above, ignored, level: 1 }]
+    let next: u64 = 0
+    // Counted before anything is left out for this person, as Node counts.
+    let left: u64 = MOST
+    while next < jobs.len() && left > 0 {
+        let (here, real, over, dimmed, level): (str, str, Vec<u64>, bool, i64) =
+            (jobs[next].path.clone(), jobs[next].real.clone(), jobs[next].layers.clone(), jobs[next].ignored, jobs[next].level)
+        let held: u64 = c.desk.mark()
+        let fd: i32 = if next == 0 { found.place.fd() } else { c.enter(gates, found.home, real)? }
+        next += 1
+        c.layer(gates, found.home, fd, here, mut layers, mut over)?
+        let seen: Vec<Seen> = c.look(gates, found.home, fd, real)?
+        for i in 0u64..seen.len() {
+            let entry: view Seen = seen.get_view(i) ?? break
+            if left == 0 {
+                answer.hidden += seen.len() - i
+                break
+            }
+            left -= 1
+            let below: str = filesd.path.join(here, entry.name)
+            let dim: bool = dimmed || is_ignored(c.pass.rules, layers, over, entry.name, below, entry.folder)
+            if !filesd.rules.may_name(c.pass, below) { continue }
+            if entry.folder && level < depth && may_enter(c.pass, below, entry, real)? {
+                jobs.push(Job { path: below.clone(), real: entry.real.clone(), layers: over.clone(), ignored: dim, level: level + 1 })
+            }
+            answer.entries.push(Entry {
+                name: entry.name.clone(),
+                path: below,
+                kind: if entry.folder { "dir" } else { "file" },
+                size: if entry.stat is .Some(stat) { .Some(stat.size) } else { .None },
+                mtime: if entry.stat is .Some(stat) { .Some(filesd.read.rounded(filesd.read.changed_ms(stat))) } else { .None },
+                ignored: if dim { .Some(true) } else { .None },
+                link: if entry.link is .Some(link) { .Some(Link { to: link.to.clone(), state: link.state.clone() }) } else { .None },
+            })
+        }
+        c.desk.release(held)
+    }
+    let body: std.bytes.Bytes = std.bytes.Bytes.new()
+    jsonx.encode_into(answer, mut body)
+    c.json(gates, 200, body, [])?
+}
+
+/// Whether the walk goes into a folder it named: not through a link that leads out of the workspace, back up, or to where this person
+/// may not look. Node lets a link lead to an installed package that is outside a person's folders, so it is left to list one.
+priv fn may_enter(pass: netd_wire.FilesPass, path: str, entry: Seen, real: str) -> bool fails { filesd.call.Stop } {
+    if !filesd.rules.may_list(pass, path) { return false }
+    if !filesd.rules.may_list(pass, entry.real) {
+        if entry.link is .Some(_) && std.text.contains("/${entry.real}/", "/node_modules/") { fail .Node }
+        return false
+    }
+    let .Some(link) = entry.link else { return true }
+    link.state is .None && !filesd.path.inside(entry.real, real)
+}
+
+/// Opens a folder the walk saw, by where it really is.
+priv fn filesd.call.Call.enter(mut c: filesd.call.Call, gates: filesd.mounts.Gates, home: Vec<filesd.desk.Step>, real: str) -> i32
+    needs { filesd.native.Native } fails { filesd.call.Stop }
+{
+    let place: filesd.desk.Place = c.desk.find(gates, home, real) catch { miss => fail filesd.call.stop_of(miss) }
+    if place.stat.kind != .Folder || place.real(home.len()) != real { fail .Node }
+    place.fd()
+}
+
+/// Reads the `.gitignore` of the folder `fd`, when it has one, and lays it over what is already there. Rules that are there and cannot
+/// be read leave everything below unknown, which Node has an answer for.
+priv fn filesd.call.Call.layer(
+    mut c: filesd.call.Call, gates: filesd.mounts.Gates, home: Vec<filesd.desk.Step>, fd: i32, base: str, mut layers: Vec<Layer>, mut over: Vec<u64>,
+) needs { filesd.native.Native } fails { filesd.call.Stop } {
+    let looked: filesd.native.Stat = filesd.native.stat(fd, ".gitignore") catch {
+        filesd.native.Bad { errno } => {
+            if errno == std.os.ENOENT { return }
+            fail .Node
+        },
+    }
+    if !(looked.kind is .File) || looked.size > RULES_MOST { fail .Node }
+    let seen: i32 = c.desk.keep(filesd.native.Native.look_up(fd, ".gitignore")) catch { filesd.native.Bad { .. } => fail .Node }
+    let file: i32 = c.desk.keep(filesd.native.Native.reopen(seen, 0)) catch { filesd.native.Bad { .. } => fail .Node }
+    let text: Vec<u8> = filesd.read.read_at(file, 0, looked.size)?
+    c.desk.shut(file)
+    c.desk.shut(seen)
+    layers.push(Layer { base: base.clone(), rules: ignore_rules.Rules.parse(text) })
+    over.push(layers.len() - 1)
+}
+
+/// Whether an entry is no part of what somebody works on: tooling made it, or git was told to leave it out.
+priv fn is_ignored(rules: netd_wire.FilesRules, layers: Vec<Layer>, over: Vec<u64>, name: str, path: str, folder: bool) -> bool {
+    if folder && rules.ignored_names.contains(name) { return true }
+    for place in rules.ignored_folders {
+        if place.starts_with("/") {
+            if filesd.path.inside(place[1..], path) { return true }
+        } else if holds_names(path, place) {
+            return true
+        }
+    }
+    let i: u64 = over.len()
+    while i > 0 {
+        i -= 1
+        let layer: view Layer = layers.get_view(over[i]) ?? return false
+        let below: str = if layer.base.len() == 0 { path.clone() } else { path[layer.base.len() + 1..].clone() }
+        match layer.rules.verdict(below, folder) {
+            .Some(.Ignored) => return true,
+            .Some(.Kept) => return false,
+            .None => (),
+        }
+    }
+    false
+}
+
+/// Whether the names `wanted` follow each other somewhere in `path`.
+priv fn holds_names(path: str, wanted: str) -> bool {
+    let at: u64 = 0
+    let bytes: [u8] = path
+    loop {
+        if filesd.path.inside(wanted, path[at..]) { return true }
+        at = std.bytes.find_byte(bytes, at, bytes.len(), '/') + 1
+        if at >= bytes.len() { return false }
+    }
+}
+
+/// What is in the folder `fd`, folders first and each kind in its order. A name filesd cannot place in it leaves the whole folder to Node.
+priv fn filesd.call.Call.look(mut c: filesd.call.Call, gates: filesd.mounts.Gates, home: Vec<filesd.desk.Step>, fd: i32, real: str) -> Vec<Seen>
+    needs { filesd.native.Native } fails { filesd.call.Stop }
+{
+    let seen: Vec<Seen> = []
+    let opened: i32 = c.desk.keep(filesd.native.Native.reopen_folder(fd)) catch { filesd.native.Bad { .. } => fail .Node }
+    let room: Vec<u8> = Vec.zeroed_u8(16384)
+    loop {
+        let count: u64 = filesd.native.got64(filesd.native.Native.entries(opened, mut room[..])) catch { filesd.native.Bad { .. } => fail .Node }
+        if count == 0 { break }
+        let at: u64 = 0
+        while at < count {
+            let kind: u8 = room[at]
+            let end: u64 = std.bytes.find_byte(room[..count], at + 1, count, 0)
+            let name: str = room[at + 1..end].to_str() catch { _ => fail .Node }
+            at = end + 1
+            let .Some(key) = filesd.order.Key.of(name) else { fail .Node }
+            let below: str = filesd.path.join(real, name)
+            if kind == 'd' {
+                seen.push(Seen { name, key, folder: true, stat: .None, link: .None, real: below })
+            } else if kind == 'l' {
+                seen.push(c.follow(gates, home, fd, name, key, real)?)
+            } else {
+                // Gone since it was named: listed as Node lists it, without a size.
+                let stat: Option<filesd.native.Stat> = (try filesd.native.stat(fd, name)).ok()
+                seen.push(Seen { name, key, folder: false, stat, link: .None, real: below })
+            }
+        }
+    }
+    c.desk.shut(opened)
+    seen.sort_by { a, b =>
+        if a.folder != b.folder { if a.folder { .Less } else { .Greater } } else { filesd.order.compare(a.key, a.name, b.key, b.name) }
+    }
+    seen
+}
+
+/// A link is listed as what it leads to. Where that is out of the workspace, or nowhere, it says so.
+priv fn filesd.call.Call.follow(
+    mut c: filesd.call.Call, gates: filesd.mounts.Gates, home: Vec<filesd.desk.Step>, fd: i32, name: str, key: filesd.order.Key, real: str,
+) -> Seen needs { filesd.native.Native } fails { filesd.call.Stop } {
+    let to: str = filesd.desk.link_text(fd, name) catch { filesd.native.Bad { .. } => fail .Node }
+    let held: u64 = c.desk.mark()
+    defer c.desk.release(held)
+    let found: Result<filesd.desk.Place, filesd.desk.Miss> = try c.desk.find(gates, home, filesd.path.join(real, name))
+    if found is .Err(.Busy) { fail .Busy }
+    if found is .Err(.Short) { fail .Node }
+    let .Ok(there) = found else {
+        return Seen { name: name.clone(), key: key.clone(), folder: false, stat: .None, link: .Some(Link { to, state: .Some("broken") }), real: "" }
+    }
+    // A link to the workspace itself leads nowhere else, and no walk goes into it.
+    let inside: bool = filesd.desk.within(home, there) || filesd.desk.is_home(home, there)
+    let folder: bool = there.stat.kind is .Folder
+    Seen {
+        name: name.clone(),
+        key: key.clone(),
+        folder,
+        stat: if folder { .None } else { .Some(there.stat) },
+        link: .Some(Link { to, state: if inside { .None } else { .Some("outside") } }),
+        real: if inside { there.real(home.len()) } else { "" },
+    }
+}

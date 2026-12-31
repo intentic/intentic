@@ -29,6 +29,8 @@ pub linear struct Netd {
     pub terminals: netd.term.sockets.Sockets
     pub supervisor: netd.supervise.Supervisor
     pub start: Start
+    /// What filesd carries past Node.
+    pub files: netd.filesd.carry.Files
     pub desk: netd.feed.desk.Desk = netd.feed.desk.Desk.new()
     /// What the feed is asked by number, and what the Node on the link calls it. Another Node's questions are its own.
     pub counting: Vec<(u32, u32)> = []
@@ -92,11 +94,12 @@ pub fn Netd.open(
     mut l: reactor.Loop<netd.who.Who, netd.who.Told>, invocation: netd.startup.Invocation, places: netd.startup.Places, identity: tunnel.Identity, move children: netd.children.Children, move tls: netd.tls.Tls, leaves: Option<netd.cgroup.Leaves>,
     is_mounted: bool, move helpers: netd.helpers.Helpers,
 ) -> Netd needs { All } {
+    let filesd: Option<str> = netd.startup.filesd()
     let container: str = if leaves is .Some(found) { found.container.clone() } else { netd.cgroup.CGROUP_ROOT }
     Netd {
         places: places.clone(),
         command: invocation.node.clone(),
-        environment: netd.startup.environment(places, identity.instance),
+        environment: netd.startup.environment(places, identity.instance, filesd is .Some(_)),
         link: netd.link.Link.open(mut l, places.control),
         tls: move tls,
         pools: netd.connect.Pools.new(places.http),
@@ -110,6 +113,7 @@ pub fn Netd.open(
         children,
         supervisor: netd.supervise.Supervisor.new(netd.supervise.Container { cgroup: container, holds_restarts: places.own }),
         start: Start { mounted: is_mounted, gate: netd.gate.Gate.new(places.http) },
+        files: netd.filesd.carry.Files.new(a_key(), filesd, places.run_dir),
         helpers: move helpers,
     }
 }

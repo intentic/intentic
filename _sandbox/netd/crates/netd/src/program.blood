@@ -191,7 +191,7 @@ priv fn due(n: netd.state.Netd) -> Option<u64> {
     let first: Option<u64> = .None
     for at in [
         n.link.due(), n.proxy.due(), n.vitals.due(), n.vitals.heart.due(), n.supervisor.due(), n.desk.due(), n.terminals.due(), n.lanes.due(), n.quic.due(), n.parent.due(),
-        n.start.until, n.start.gate.due(), n.leaving.until, if n.start.trial is .Some(trial) { .Some(trial.due()) } else { .None },
+        n.start.until, n.start.gate.due(), n.files.due(), n.leaving.until, if n.start.trial is .Some(trial) { .Some(trial.due()) } else { .None },
     ] { first = netd.waits.sooner(first, at) }
     first
 }
@@ -207,6 +207,7 @@ priv fn follow_up(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd
     let now: u64 = l.now()
     n.link.turn(now)
     n.proxy.turn(mut l)
+    netd.filesd.carry.turn(mut n, mut l)
     n.terminals.turn(mut l, mut n.children)
     n.lanes.turn(mut n.vitals.tunnel, mut l, mut n.tls)
     n.quic.turn(mut n.vitals.tunnel, mut l, mut n.tls)
@@ -349,6 +350,7 @@ priv fn hear(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.
             n.link.tell(mut l, n.parent.report())
             let _ = n.helpers.watch(.Reset)
             n.start.gate.said_hello(mut l)
+            netd.filesd.carry.node_is_up(mut n, mut l)
             netd.proxy.node_is_up(mut n, mut l)
         },
         .Down => n.vitals.link(.None, l.now()),
@@ -365,6 +367,7 @@ priv fn hear(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.
                 },
                 _ => n.vitals.ponged(connection, .None, l.now()),
             },
+            .Files { key, since } => netd.filesd.carry.replied(mut n, mut l, key, since, move reply),
             _ => netd.proxy.replied(mut n, mut l, asked, move reply),
         },
         .Said(message) => said(mut n, mut l, message),
@@ -401,7 +404,11 @@ priv fn said(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.
         .Revoke { member } => {
             n.terminals.revoke(mut l, member)
             netd.proxy.revoke_views(mut n, mut l, member)
+            netd.filesd.carry.revoke(mut n, mut l, member)
         },
+        .Files => n.files.offered(),
+        .FilesRecheck => netd.filesd.carry.recheck(mut n, mut l),
+        .FilesProofTaken { nonce } => n.files.taken_by_node(nonce, l.now()),
         .Watch { checkout } => { let _ = n.helpers.watch(.Watch(checkout.clone())) },
         .Unwatch { dir } => { let _ = n.helpers.watch(.Unwatch(dir.clone())) },
         .DeviceUplink { device, token_sha256 } => n.devices.register(mut l, device, token_sha256),
@@ -446,6 +453,10 @@ priv fn take(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.
         },
         .Opened { who, stream } => match who {
             .Far { near } => netd.proxy.opened(mut n, near, stream),
+            .FilesCheck => {
+                l.close(stream)
+                n.files.keeper.checked(true, l.now())
+            },
             .Gate => n.start.gate.opened(stream),
             _ => (),
         },
@@ -456,6 +467,10 @@ priv fn take(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.
             .Gate | .Health => n.start.gate.readable(mut l, stream),
             .Quic => n.quic.found(mut n.vitals.tunnel, mut l, mut n.tls, stream),
             .Name { .. } => named(mut n, mut l, stream),
+            .Handed => if l.is_ended(stream) {
+                l.reset(stream)
+                netd.filesd.carry.handed_back(mut n.files, stream)
+            },
             _ => (),
         },
         .Writable { who, .. } => match who {
@@ -468,9 +483,15 @@ priv fn take(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.
         .Request { who, stream, request } => if who is .Near { listener } { netd.proxy.handle(mut n, mut l, listener, stream, move request) },
         .Response { who, stream, response } => match who {
             .Far { near } => netd.proxy.answered(mut n, mut l, near, stream, move response),
+            .File { near } => netd.filesd.carry.answered(mut n, mut l, near, stream, move response),
             _ => dialled(mut n, mut l, who, stream, .Answered { response }),
         },
-        .Exchanged { who, stream, reusable } => if who is .Far { near } { netd.proxy.exchanged(mut n, mut l, near, stream, reusable) },
+        .Exchanged { who, stream, reusable } => match who {
+            .Far { near } => netd.proxy.exchanged(mut n, mut l, near, stream, reusable),
+            .File { near } => netd.filesd.carry.exchanged(mut n, mut l, near, stream, reusable),
+            .Settling => netd.filesd.carry.settled(mut n, mut l, stream, reusable),
+            _ => (),
+        },
         .Message { who, kind, bytes, .. } => if who is .Terminal { id } { n.terminals.message(mut l, id, kind, bytes) },
         .Farewell { who, stream, code, reason } => match who {
             .Uplink { kind, id } => uplink_ended(mut n, mut l, kind, id, tunnel.Ended.of_farewell(code, reason)),
@@ -479,8 +500,14 @@ priv fn take(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.
         .Carry { stream, .. } => n.quic.carry(mut l, stream),
         .Closed { who, stream, cause } => match who {
             .Link { connection } => n.link.closed(mut l, connection),
-            .Near { .. } => n.proxy.forget(mut l, stream),
+            .Near { .. } => {
+                n.proxy.forget(mut l, stream)
+                n.files.forget(mut l, stream)
+            },
             .Far { near } => netd.proxy.broke(mut n, mut l, near, stream, cause),
+            .File { near } => netd.filesd.carry.broke(mut n, mut l, near, stream, cause),
+            .FilesCheck => n.files.keeper.checked(false, l.now()),
+            .Handed => netd.filesd.carry.handed_back(mut n.files, stream),
             .Spare => n.pools.gone(stream),
             .Uplink { kind, id } => uplink_ended(mut n, mut l, kind, id, tunnel.Ended.of_cause(cause)),
             .Terminal { .. } | .Tmux { .. } | .Tail { .. } => n.terminals.closed(mut l, who),
@@ -496,7 +523,9 @@ priv fn take(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.
         },
         .Ready { who, .. } => match who {
             .Quic => n.quic.hear(l),
-            .Children => for ending in n.children.turn() { let _ = n.supervisor.ended(mut n.children, ending, l.now()) },
+            .Children => for ending in n.children.turn() {
+                if !n.files.keeper.ended(mut n.children, ending, l.now()) { let _ = n.supervisor.ended(mut n.children, ending, l.now()) }
+            },
             _ => (),
         },
         .Exited { who, child, how } => n.terminals.exited(mut l, mut n.children, who, child, how),

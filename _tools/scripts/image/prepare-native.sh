@@ -18,12 +18,12 @@ valid() (
     sha256sum "$@" | cmp -s - SHA256SUMS
 )
 
-rm -f "$out/netd/intentic-netd" "$out/netd/intentic-run-holder"
-if [[ -n "$cache" && ${IMAGE_BLOOD_HIT:-} == true ]] && valid "$cache/blood" intentic-netd intentic-run-holder castd castd-bench; then
+rm -f "$out/netd/intentic-netd" "$out/netd/intentic-run-holder" "$out/netd/intentic-filesd"
+if [[ -n "$cache" && ${IMAGE_BLOOD_HIT:-} == true ]] && valid "$cache/blood" intentic-netd intentic-run-holder intentic-filesd castd castd-bench; then
     blood="$cache/blood"
-    echo "Reusing netd, run-holder, castd and castd-bench"
+    echo "Reusing netd, run-holder, filesd, castd and castd-bench"
     mkdir -p "$out/netd"
-    cp "$blood/intentic-netd" "$blood/intentic-run-holder" "$out/netd/"
+    cp "$blood/intentic-netd" "$blood/intentic-run-holder" "$blood/intentic-filesd" "$out/netd/"
 else
     bash _tools/scripts/image/build-netd.sh "$out/netd"
 fi
@@ -42,7 +42,7 @@ stage() (
         cd "$dir" && sha256sum "${@##*/}" > SHA256SUMS
 )
 if [[ -n "$cache" && -z "$blood" ]]; then
-    stage blood "$out/netd/intentic-netd" "$out/netd/intentic-run-holder" "$bin/castd" "$bin/castd-bench" || echo "Skipping Blood cache save" >&2
+    stage blood "$out/netd/intentic-netd" "$out/netd/intentic-run-holder" "$out/netd/intentic-filesd" "$bin/castd" "$bin/castd-bench" || echo "Skipping Blood cache save" >&2
 fi
 if [[ -n "$cache" && -z "$xvfb" ]]; then
     stage xvfb "$bin/Xvfb" || echo "Skipping Xvfb cache save" >&2

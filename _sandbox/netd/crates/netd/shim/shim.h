@@ -71,4 +71,8 @@ int32_t itn_echo_off(const uint8_t *path, size_t path_len);
 // Keeps the pages of a mapping in memory once they are used: 1. Where that is refused it is read a page at a time: 2.
 int32_t itn_hold(uint64_t start, uint64_t length);
 
+// Connects to the Unix socket at `path` and sends it `head` with the descriptor `client`: the connection, which does not
+// block. -EIO when only a part of it went, and then the other end may hold `client` already.
+int32_t itn_hand(const uint8_t *path, size_t path_len, const uint8_t *head, size_t head_len, int32_t client);
+
 #endif

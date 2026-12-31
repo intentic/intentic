@@ -1,0 +1,152 @@
+/// One connection of netd's: requests in, answers out, one after another. A thread stands at each, and waits here for whoever
+/// is slow.
+///
+/// A connection may bring the client's own socket with its first bytes. Then the request in them is answered on that socket, and the
+/// connection stays only to say how long: netd lets go of it to have the answer stopped, and sees it end when the answer has.
+namespace filesd.door
+
+/// The other end is gone, or does not speak HTTP. The connection is over.
+@derive(Copy, Eq, Show)
+pub struct Gone {}
+
+/// How long the other end may take nothing before it counts as gone. A download somebody paused looks like that.
+priv const PATIENCE_MS: i32 = 600_000
+/// How long a connection waits for its next request, and for the rest of a head or a body that has begun.
+priv const IDLE_MS: i32 = 120_000
+
+/// The most the kernel is asked to send at once: the disk is read inside this call, and the gate held.
+priv const SEND: u64 = 4 << 20
+
+pub struct Door {
+    /// The connection netd made.
+    priv from: i32
+    /// Where the answer goes.
+    priv to: i32
+    /// The connection to hold on to while answering elsewhere, or -1.
+    priv holder: i32
+    priv waiting: reactor.Buffer
+    priv body: reactor.http1.BodyReader
+    /// The connection carries no request after this one.
+    pub last: bool
+}
+
+pub fn Door.new(from: i32) -> Door {
+    Door { from, to: from, holder: -1, waiting: reactor.Buffer.new(), body: reactor.http1.BodyReader.none(), last: false }
+}
+
+/// Whether the answer goes straight to the client.
+pub fn Door.is_handed(d: Door) -> bool { d.to != d.from }
+
+pub fn Door.close(mut d: Door) needs { filesd.native.Native } {
+    if d.is_handed() {
+        // A client that is still sending would have its answer torn away by a plain close.
+        let _ = filesd.native.Native.done(d.to)
+        let room: Vec<u8> = Vec.zeroed_u8(4096)
+        for _ in 0u64..64 {
+            if filesd.native.Native.wait(d.to, 0, d.holder, 2_000) != 1 { break }
+            if filesd.native.Native.receive(d.to, mut room[..]) <= 0 { break }
+        }
+        let _ = filesd.native.Native.close(d.to)
+    }
+    let _ = filesd.native.Native.close(d.from)
+}
+
+/// The next request, or None once there is no more.
+pub fn Door.next(mut d: Door) -> Option<reactor.http1.Request> needs { filesd.native.Native } fails { Gone } {
+    if d.last { return .None }
+    // What is left of a body nobody read would be taken for a request.
+    if !d.body.is_done() { return .None }
+    let limits: reactor.http1.Limits = reactor.http1.Limits {}
+    let scan: reactor.http1.HeadScan = reactor.http1.HeadScan.new()
+    let room: Vec<u8> = []
+    loop {
+        if scan.is_fresh() { d.waiting.skip(reactor.http1.leading_blank(d.waiting.view())) }
+        let found: Option<u64> = scan.find(d.waiting.view(), limits) catch { _ => fail Gone {} }
+        if found is .Some(end) {
+            let request: reactor.http1.Request = reactor.http1.Request.parse(d.waiting.range(0, end), limits) catch { _ => fail Gone {} }
+            d.waiting.skip(end)
+            d.last = d.is_handed() || !reactor.http1.keeps_alive(request.headers, request.minor)
+            d.body = match request.body {
+                .Empty => reactor.http1.BodyReader.none(),
+                .Sized { bytes } => reactor.http1.BodyReader.sized(bytes),
+                .Streamed => reactor.http1.BodyReader.chunked(),
+            }
+            return .Some(request)
+        }
+        if room.len() == 0 { room = Vec.zeroed_u8(16384) }
+        // An idle connection holds no memory while it waits.
+        if d.waiting.is_empty() { d.waiting.rest() }
+        if filesd.native.Native.wait(d.from, 0, -1, IDLE_MS) != 1 { return .None }
+        let passed: i32 = -1
+        let count: i64 = filesd.native.Native.take(d.from, mut room[..], mut passed)
+        if passed >= 0 {
+            if d.is_handed() { let _ = filesd.native.Native.close(passed) } else {
+                d.to = passed
+                d.holder = d.from
+            }
+        }
+        if count <= 0 { return .None }
+        d.waiting.push(room[..count.to_u64()])
+    }
+}
+
+/// Moves what has arrived of the request's body into `into`, waiting for some. 0 once it is all there.
+pub fn Door.take(mut d: Door, desk: filesd.desk.Desk, gates: filesd.mounts.Gates, mut into: reactor.Buffer, room: u64) -> u64 needs { filesd.native.Native } fails { Gone } {
+    let bytes: Vec<u8> = []
+    loop {
+        let count: u64 = d.body.read(mut d.waiting, mut into, room) catch { _ => fail Gone {} }
+        if count > 0 || d.body.is_done() { return count }
+        if bytes.len() == 0 { bytes = Vec.zeroed_u8(65536) }
+        // The client sends when he likes. Meanwhile the disk is anybody's.
+        desk.step_out(gates)
+        let ready: i32 = filesd.native.Native.wait(d.from, 0, -1, IDLE_MS)
+        desk.step_in(gates)
+        if ready != 1 { fail Gone {} }
+        let got: i64 = filesd.native.Native.receive(d.from, mut bytes[..])
+        if got == (0 - std.os.EAGAIN).to_i64() { continue }
+        if got <= 0 { fail Gone {} }
+        d.waiting.push(bytes[..got.to_u64()])
+    }
+}
+
+/// Whether the request's body has been read to its end.
+pub fn Door.is_read(d: Door) -> bool { d.body.is_done() }
+
+/// Sends all of `bytes`. `more` says that something follows at once.
+pub fn Door.send(d: Door, desk: filesd.desk.Desk, gates: filesd.mounts.Gates, bytes: [u8], more: bool) needs { filesd.native.Native } fails { Gone } {
+    let at: u64 = 0
+    while at < bytes.len() {
+        let count: i64 = filesd.native.Native.send(d.to, bytes[at..], if more { 1 } else { 0 })
+        if count == (0 - std.os.EAGAIN).to_i64() {
+            d.wait(desk, gates)?
+            continue
+        }
+        if count <= 0 { fail Gone {} }
+        at += count.to_u64()
+    }
+}
+
+/// Sends `len` bytes of a file, from `offset`, without them ever being here. A file that has become shorter ends the connection: the
+/// client was promised more.
+pub fn Door.send_file(d: Door, desk: filesd.desk.Desk, gates: filesd.mounts.Gates, file: i32, offset: u64, len: u64)
+    needs { filesd.native.Native } fails { Gone }
+{
+    let done: u64 = 0
+    while done < len {
+        let count: i64 = filesd.native.Native.send_file(d.to, file, (offset + done).to_i64(), std.num.min(len - done, SEND))
+        if count == (0 - std.os.EAGAIN).to_i64() {
+            d.wait(desk, gates)?
+            continue
+        }
+        if count <= 0 { fail Gone {} }
+        done += count.to_u64()
+    }
+}
+
+/// Until the client takes more. Meanwhile the disk is anybody's.
+priv fn Door.wait(d: Door, desk: filesd.desk.Desk, gates: filesd.mounts.Gates) needs { filesd.native.Native } fails { Gone } {
+    desk.step_out(gates)
+    let ready: i32 = filesd.native.Native.wait(d.to, 1, d.holder, PATIENCE_MS)
+    desk.step_in(gates)
+    if ready != 1 { fail Gone {} }
+}

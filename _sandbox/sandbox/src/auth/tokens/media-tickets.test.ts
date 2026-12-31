@@ -23,3 +23,16 @@ test("revoking one person drops the tickets they minted and nobody else's; revok
     expect(tickets.valid(kept, FILM)).toBe(false);
     expect(tickets.bound(nameless)).toBeUndefined();
 });
+
+// What netd is told about a ticket: only one for the workspace's own files, with the folders it was given for, and only while it lives.
+test("a ticket for the workspace's own files says whose it is and which folders they held", () => {
+    const tickets = createMediaTickets();
+    const { ticket, expiresAt } = tickets.mint(FILM, undefined, "Viewer@Example.com", { fence: ["films"] });
+    expect(tickets.workspaceTicket(ticket)).toEqual({ path: FILM, expiresAt, email: "viewer@example.com", fence: ["films"] });
+    expect(tickets.workspaceTicket(tickets.mint(FILM, undefined, undefined, { fence: undefined }).ticket)?.fence).toBeUndefined();
+    expect(tickets.workspaceTicket(tickets.mint(FILM, undefined, "viewer@example.com").ticket)).toBeUndefined();
+    expect(tickets.workspaceTicket(tickets.mint(FILM, -1, "viewer@example.com", { fence: undefined }).ticket)).toBeUndefined();
+    expect(tickets.workspaceTicket("made-up")).toBeUndefined();
+    tickets.revoke("viewer@example.com");
+    expect(tickets.workspaceTicket(ticket)).toBeUndefined();
+});

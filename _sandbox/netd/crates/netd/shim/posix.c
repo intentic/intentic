@@ -18,9 +18,11 @@
 #include <sys/mman.h>
 #include <sys/prctl.h>
 #include <sys/resource.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/types.h>
+#include <sys/un.h>
 #include <sys/wait.h>
 #include <termios.h>
 #include <unistd.h>
@@ -424,6 +426,41 @@ int32_t itn_hold(uint64_t start, uint64_t length) {
   if (syscall(SYS_mlock2, (void *)(uintptr_t)start, (size_t)length, MLOCK_ONFAULT) == 0) return 1;
 #endif
   return madvise((void *)(uintptr_t)start, (size_t)length, MADV_RANDOM) == 0 ? 2 : -errno;
+}
+
+int32_t itn_hand(const uint8_t *path, size_t path_len, const uint8_t *head, size_t head_len, int32_t client) {
+  struct sockaddr_un at = {.sun_family = AF_UNIX};
+  if (path_len >= sizeof at.sun_path || head_len == 0) return -EINVAL;
+  memcpy(at.sun_path, path, path_len);
+  int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+  if (fd < 0) return -errno;
+  // A Unix connection stands at once or not at all.
+  if (connect(fd, (struct sockaddr *)&at, sizeof at) < 0) goto failed;
+  union {
+    char room[CMSG_SPACE(sizeof(int))];
+    struct cmsghdr align;
+  } control;
+  memset(&control, 0, sizeof control);
+  struct iovec from = {.iov_base = (void *)(uintptr_t)head, .iov_len = head_len};
+  struct msghdr message = {.msg_iov = &from, .msg_iovlen = 1, .msg_control = control.room, .msg_controllen = sizeof control.room};
+  struct cmsghdr *passed = CMSG_FIRSTHDR(&message);
+  passed->cmsg_level = SOL_SOCKET;
+  passed->cmsg_type = SCM_RIGHTS;
+  passed->cmsg_len = CMSG_LEN(sizeof(int));
+  memcpy(CMSG_DATA(passed), &client, sizeof(int));
+  ssize_t put;
+  do put = sendmsg(fd, &message, MSG_NOSIGNAL);
+  while (put < 0 && errno == EINTR);
+  if (put < 0) goto failed;
+  if ((size_t)put != head_len) {
+    close(fd);
+    return -EIO;
+  }
+  return fd;
+failed:;
+  int why = errno;
+  close(fd);
+  return -why;
 }
 #else
 // netd is a Linux container's; nothing here has a meaning elsewhere.

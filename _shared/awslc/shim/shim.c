@@ -3,8 +3,11 @@
 #include <string.h>
 
 #include <openssl/aead.h>
+#include <openssl/bn.h>
 #include <openssl/curve25519.h>
 #include <openssl/digest.h>
+#include <openssl/ec_key.h>
+#include <openssl/ecdsa.h>
 #include <openssl/err.h>
 #include <openssl/evp.h>
 #include <openssl/hkdf.h>
@@ -201,6 +204,29 @@ int32_t itc_ed25519_verify(const uint8_t *public_key, size_t public_len, const u
                            const uint8_t *signature, size_t signature_len) {
   if (public_len != ED25519_PUBLIC_KEY_LEN || signature_len != ED25519_SIGNATURE_LEN) return 0;
   return answer(ED25519_verify(message, message_len, signature, public_key));
+}
+
+int32_t itc_p256_verify(const uint8_t *x, size_t x_len, const uint8_t *y, size_t y_len, const uint8_t *message,
+                        size_t message_len, const uint8_t *signature, size_t signature_len) {
+  if (x_len != 32 || y_len != 32 || signature_len != 64) return 0;
+  uint8_t digest[SHA256_DIGEST_LENGTH];
+  SHA256(message, message_len, digest);
+  EC_KEY *key = EC_KEY_new_by_curve_name(NID_X9_62_prime256v1);
+  BIGNUM *at_x = BN_bin2bn(x, x_len, NULL), *at_y = BN_bin2bn(y, y_len, NULL);
+  BIGNUM *r = BN_bin2bn(signature, 32, NULL), *s = BN_bin2bn(signature + 32, 32, NULL);
+  ECDSA_SIG *both = ECDSA_SIG_new();
+  int ok = key != NULL && at_x != NULL && at_y != NULL && r != NULL && s != NULL && both != NULL;
+  // From here on the signature owns its two numbers.
+  if (ok && ECDSA_SIG_set0(both, r, s)) r = s = NULL;
+  else ok = 0;
+  ok = ok && EC_KEY_set_public_key_affine_coordinates(key, at_x, at_y) && ECDSA_do_verify(digest, sizeof digest, both, key) == 1;
+  ECDSA_SIG_free(both);
+  BN_free(r);
+  BN_free(s);
+  BN_free(at_x);
+  BN_free(at_y);
+  EC_KEY_free(key);
+  return answer(ok);
 }
 
 int32_t itc_mldsa87_verify(const uint8_t *public_key, size_t public_len, const uint8_t *message, size_t message_len,

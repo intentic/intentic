@@ -8,7 +8,7 @@ member?: string, } | { "answer": "pong",
 /**
  * Absent once every area is open, and from an older Node, which says nothing of them.
  */
-boot?: BootReport, } | { "answer": "runnerView", allowed: boolean, member?: string, reason?: string, };
+boot?: BootReport, } | { "answer": "runnerView", allowed: boolean, member?: string, reason?: string, } | { "answer": "files", grant?: FilesGrant, };
 
 /**
  * Which of the daemon's areas are still closed, and what they wait for. Said with every pong until all of them are open: a
@@ -45,6 +45,91 @@ connected: boolean, };
 export type Endpoint = { host: string, port: number, };
 
 /**
+ * Some folders of the workspace, or all of it. An empty list is none of it.
+ */
+export type FilesFence = { "kind": "everything" } | { "kind": "folders", folders: Array<string>, };
+
+/**
+ * Node's answer about one credential.
+ */
+export type FilesGrant = { pass: FilesPass, 
+/**
+ * Whose it is, lowercased, as `FromNode::Revoke` names them. Absent for a daemon without auth.
+ */
+member?: string, 
+/**
+ * When the credential itself runs out, in milliseconds since 1970.
+ */
+until: number, 
+/**
+ * The key of the device the session belongs to: each request carries a proof it signed, which netd checks before
+ * anything else and takes once. Absent for a session no key was named for, and for a ticket.
+ */
+key?: FilesKey, };
+
+export type FilesHeader = { name: string, value: string, };
+
+export type FilesItem = { path: string, name: string, };
+
+/**
+ * The two coordinates of a P-256 key, each base64url as a JWK has them.
+ */
+export type FilesKey = { x: string, y: string, };
+
+/**
+ * Everything filesd needs to know to answer one person's request for a file. What it does not allow, filesd leaves to Node.
+ */
+export type FilesPass = { version: number, 
+/**
+ * The workspace's folder. Every other path here is relative to it, with forward slashes and no slash at either end.
+ */
+root: string, rules: FilesRules, reach: FilesReach, 
+/**
+ * The header fields Node puts on every answer to this page: its hardening and what CORS says.
+ */
+headers: Array<FilesHeader>, };
+
+/**
+ * What this one request may be about.
+ */
+export type FilesReach = { "as": "person", read: FilesFence, edit: FilesFence, reads: boolean, writes: boolean, attaches: boolean, } | { "as": "file", path: string, read: FilesFence, } | { "as": "selection", items: Array<FilesItem>, filename: string, read: FilesFence, };
+
+/**
+ * What holds for everybody, the owner included.
+ */
+export type FilesRules = { 
+/**
+ * The folder the sandbox keeps its own state in. Nothing in it is written here but attachments.
+ */
+state: string, 
+/**
+ * Files and folders of that state, and folders beside it, that nobody reads or writes, with all that is in them.
+ */
+locked: Array<string>, 
+/**
+ * Folders inside those that are read like any other.
+ */
+unlocked: Array<string>, 
+/**
+ * Where the files a person puts in front of an agent go: open to a person kept to other folders.
+ */
+attachments: string, 
+/**
+ * The folders whose name alone says that tooling made what is in them.
+ */
+ignoredNames: Array<string>, 
+/**
+ * Folders that count as such by where they are: one that starts with a slash at the workspace's root alone, another
+ * wherever its names follow each other in a path.
+ */
+ignoredFolders: Array<string>, };
+
+/**
+ * A request that brings its credential in its address: a media element's, or a browser's own download.
+ */
+export type FilesTicket = { path: string, query: string, };
+
+/**
  * Everything Node sends netd.
  */
 export type FromNode = { "kind": "hello", build: string, pid: number, generation?: number, } | { "kind": "listen", config: ListenConfig, } | { "kind": "certificate", certificate?: Certificate, } | { "kind": "tunnel", tunnel?: TunnelConfig, 
@@ -53,7 +138,7 @@ export type FromNode = { "kind": "hello", build: string, pid: number, generation
  * run it (2026-11-11). netd dials nothing until Node sends a tunnel again, and tells Node `Superseded` rather than
  * a plain "off". A netd older than it reads the frame as a bare stand-down, which stops dialling all the same.
  */
-superseded?: string, } | { "kind": "ask", id: number, question: NetdQuestion, } | { "kind": "answer", id: number, answer: Answer, } | { "kind": "refused", id: number, message: string, } | { "kind": "revoke", member?: string, } | { "kind": "watch", checkout: WatchedCheckout, } | { "kind": "unwatch", dir: string, } | { "kind": "deviceUplink", device: string, tokenSha256: string, } | { "kind": "deviceWithdraw", device: string, } | { "kind": "parentUplink", uplink?: ParentUplinkConfig, } | { "kind": "runnerUplink", runner: string, tokenSha256: string, } | { "kind": "runnerWithdraw", runner: string, };
+superseded?: string, } | { "kind": "ask", id: number, question: NetdQuestion, } | { "kind": "answer", id: number, answer: Answer, } | { "kind": "refused", id: number, message: string, } | { "kind": "revoke", member?: string, } | { "kind": "watch", checkout: WatchedCheckout, } | { "kind": "unwatch", dir: string, } | { "kind": "deviceUplink", device: string, tokenSha256: string, } | { "kind": "deviceWithdraw", device: string, } | { "kind": "parentUplink", uplink?: ParentUplinkConfig, } | { "kind": "runnerUplink", runner: string, tokenSha256: string, } | { "kind": "runnerWithdraw", runner: string, } | { "kind": "files" } | { "kind": "filesRecheck" } | { "kind": "filesProofTaken", nonce: string, };
 
 /**
  * Every port netd binds, as Node's config names them; an absent one is not bound.
@@ -88,7 +173,7 @@ export type NetdAnswer = { "answer": "sync", generations: Array<number | null>, 
  * Request headers only netd sets on what it forwards to Node; it strips them from everything arriving outside.
  * Exported as a literal type, so a Node constant naming one that drifts from this spelling fails to compile.
  */
-export type NetdHeader = "x-intentic-preview" | "x-intentic-preview-unreachable" | "x-intentic-listener" | "x-intentic-runner-port";
+export type NetdHeader = "x-intentic-preview" | "x-intentic-preview-unreachable" | "x-intentic-listener" | "x-intentic-runner-port" | "x-intentic-files";
 
 /**
  * A question Node asks netd.
@@ -145,7 +230,23 @@ export type PreviewRoute = { "to": "upstream", upstream: Upstream, } | { "to": "
 /**
  * A question netd asks Node.
  */
-export type Question = { "question": "preview", host: string, probe: boolean, } | { "question": "terminal", query: string, } | { "question": "runnerView", runner: string, path: string, query: string, } | { "question": "ping" };
+export type Question = { "question": "preview", host: string, probe: boolean, } | { "question": "terminal", query: string, } | { "question": "runnerView", runner: string, path: string, query: string, } | { "question": "files", 
+/**
+ * The bearer as the request had it, or none, which a daemon without auth admits.
+ */
+bearer?: string, 
+/**
+ * The path and query of a request that brings a ticket in its address instead, for the routes that take one.
+ */
+ticket?: FilesTicket, 
+/**
+ * Which way it came in, as `NetdHeader::Listener` would tell it.
+ */
+listener?: string, 
+/**
+ * The page that asks, which CORS answers.
+ */
+origin?: string, } | { "question": "ping" };
 
 /**
  * A registered runner's uplink as a parent's netd holds it.
@@ -162,7 +263,7 @@ export type TerminalPlan = { "plan": "session", name: string, createIn?: string,
 /**
  * Everything netd sends Node.
  */
-export type ToNode = { "kind": "ask", id: number, question: Question, } | { "kind": "answer", id: number, answer: NetdAnswer, } | { "kind": "refused", id: number, message: string, } | { "kind": "tunnel", connected: boolean, reason?: string, refused?: TunnelRefusal, } | { "kind": "hiddenLine", session: string, prompt: string, value: string, } | { "kind": "deviceUplinks", uplinks: Array<DeviceUplinkState>, } | { "kind": "parentUplink", connected: boolean, reason?: string, } | { "kind": "runnerUplinks", uplinks: Array<RunnerUplinkState>, };
+export type ToNode = { "kind": "ask", id: number, question: Question, } | { "kind": "answer", id: number, answer: NetdAnswer, } | { "kind": "refused", id: number, message: string, } | { "kind": "tunnel", connected: boolean, reason?: string, refused?: TunnelRefusal, } | { "kind": "hiddenLine", session: string, prompt: string, value: string, } | { "kind": "deviceUplinks", uplinks: Array<DeviceUplinkState>, } | { "kind": "parentUplink", connected: boolean, reason?: string, } | { "kind": "runnerUplinks", uplinks: Array<RunnerUplinkState>, } | { "kind": "filesWritten" } | { "kind": "filesProofTaken", nonce: string, };
 
 /**
  * The ingress tunnel's door, the reachability grant it presents there, and the daemon's transfer routes it announces

@@ -21,6 +21,7 @@ It is the container's main process: `docker-entrypoint.sh` starts it with Node's
 - [src/memguard/guard.blood](src/memguard/guard.blood): kills a runaway process before the kernel picks one.
 - [src/feed.blood](src/feed.blood): tells the daemon which files of the checkouts changed.
 - [src/dials.blood](src/dials.blood): holds the tunnels to the edge.
+- [src/filesd/carry.blood](src/filesd/carry.blood): sends requests for files to [filesd](../../../filesd), and to Node what filesd leaves.
 - [src/uplinks.blood](src/uplinks.blood): the uplinks of connected computers.
 
 ## Commands

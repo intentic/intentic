@@ -1,0 +1,88 @@
+/// A connection of netd's from its first request to its last, and the listener they come in on.
+namespace filesd.serve
+
+/// How many connections are served at once, a thread each. The rest wait where netd's next one would.
+priv const MOST: u64 = 240
+
+/// Serves until the listener itself is gone. What that was.
+pub fn listen(listener: i32) -> i32 needs { filesd.native.Native, awslc.Native, std.sys.Clock, std.sys.Random, std.tasks.Tasks } {
+    let gates: filesd.mounts.Gates = filesd.mounts.Gates.open()
+    let places: std.sync.Semaphore = std.sync.Semaphore.new(MOST)
+    let failed: i32 = 0
+    scope {
+        let running: Vec<std.tasks.Task<(), std.tasks.NoError>> = []
+        // allow(product-polling): the pause below comes after the kernel refused a connection for want of memory, whose end it tells nobody of
+        loop {
+            let i: u64 = 0
+            while i < running.len() {
+                if running[i].is_finished() {
+                    if (try running.swap_remove(i)) is .Ok(done) { done.join_ok() }
+                } else {
+                    i += 1
+                }
+            }
+            places.acquire(1)
+            let fd: i32 = filesd.native.Native.accept(listener)
+            if fd == 0 - std.os.EBADF || fd == 0 - std.os.EINVAL {
+                failed = 0 - fd
+                break
+            }
+            if fd < 0 {
+                // The machine is short of something, which passes.
+                places.release(1)
+                std.time.sleep(std.time.millis(20))
+                continue
+            }
+            running.push(fork {
+                attend(fd, gates)
+                places.release(1)
+            })
+        }
+        for task in move running { task.join_ok() }
+    }
+    gates.close()
+    failed
+}
+
+/// One connection.
+fn attend(from: i32, gates: filesd.mounts.Gates) needs { filesd.native.Native, awslc.Native, std.sys.Clock, std.sys.Random } {
+    let c: filesd.call.Call = filesd.call.Call.new(from)
+    while (try c.door.next()) is .Ok(.Some(request)) {
+        gates.refresh()
+        let went: Result<(), filesd.call.Stop> = try answer(mut c, gates, move request)
+        let over: bool = if went is .Err(stop) { c.begun || !excuse(mut c, gates, stop) } else { false }
+        c.desk.clear(gates)
+        if over { break }
+    }
+    c.desk.clear(gates)
+    c.door.close()
+}
+
+priv fn answer(mut c: filesd.call.Call, gates: filesd.mounts.Gates, move request: reactor.http1.Request)
+    needs { filesd.native.Native, awslc.Native, std.sys.Clock, std.sys.Random } fails { filesd.call.Stop }
+{
+    c.take(move request)?
+    let target: str = c.request.path()
+    let route: str = target[..std.bytes.find_byte(target, 0, target.len(), '?')].clone()
+    match "${c.request.method} $route" {
+        "GET /workspace/raw" => filesd.read.raw(mut c, gates)?,
+        "GET /workspace/media" => filesd.read.media(mut c, gates)?,
+        "GET /workspace/file" => filesd.read.text(mut c, gates)?,
+        "GET /workspace/children" => filesd.listing.children(mut c, gates)?,
+        "GET /workspace/download" => filesd.download.download(mut c, gates)?,
+        "POST /workspace/upload" => filesd.upload.upload(mut c, gates)?,
+        _ => fail .Node,
+    }
+}
+
+/// Says why nothing was answered, while nothing has been. False when the connection is of no more use.
+priv fn excuse(mut c: filesd.call.Call, gates: filesd.mounts.Gates, stop: filesd.call.Stop) -> bool needs { filesd.native.Native, std.sys.Clock } {
+    if stop is .Gone { return false }
+    let said: Result<(), filesd.call.Stop> = if stop is .Node && !c.door.is_handed() {
+        try c.say(gates, netd_wire.FILES_LEFT, netd_wire.FILES_NODE)
+    } else {
+        // On the client's own connection nobody is left to ask, and the same request finds its way another time.
+        try c.json(gates, 503, "{\"error\":\"the disk this is on is not answering\"}", [("retry-after", "2")])
+    }
+    said is .Ok(_)
+}

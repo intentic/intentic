@@ -23,13 +23,16 @@ const ENTRYPOINT = "_sandbox/sandbox/docker-entrypoint.sh";
 const POLICY = "_sandbox/sandbox/claude-policy";
 const RUNTIME_STAGE = "FROM tools AS runtime";
 
-// What netd is built of: its own package, the ones it depends on (package.blood), and the toolchain's pins and scripts.
+// What netd, and filesd beside it, are built of: their own packages, the ones they depend on (package.blood), and the toolchain's pins
+// and scripts.
 const NETD_PACKAGES = [
+    "_sandbox/filesd",
     "_sandbox/netd/crates/netd",
     "_sandbox/netd/crates/netd-wire",
     "_sandbox/netd/crates/browser-wire",
     "_sandbox/netd/crates/tunnel",
     "_shared/awslc",
+    "_shared/ignore-rules",
     "_shared/jsonx",
     "_shared/quic",
     "_shared/reactor",
@@ -151,7 +154,7 @@ export const systemInputs = (root, dockerfile = composedDockerfile(root)) => {
 
 export const INPUT_WORDS = {
     entrypoint: `the start script (${ENTRYPOINT})`,
-    netd: "netd, a package it is built of, or the Blood toolchain",
+    netd: "netd or filesd, a package they are built of, or the Blood toolchain",
     runtime: `what the \`runtime\` stage of ${DOCKERFILE} runs or sets, or ${POLICY}`,
     tools: `the \`tools\` stage of ${DOCKERFILE}, a standard pack, or a file it copies`,
 };

@@ -1,0 +1,151 @@
+/// filesd's own process: started once a Node says that it may carry files, started again when it ends, stopped for a Node that does not
+/// say so. netd serves nothing in its stead: while there is none, every file is Node's to serve.
+namespace netd.filesd.keeper
+
+/// How soon it is looked at again whether a filesd just started listens, and how long it has for that before it counts as failed.
+priv const LOOK: u64 = 5 * netd.span.MILLISECOND
+priv const LISTENS_WITHIN: u64 = 10 * netd.span.SECOND
+
+/// How many threads it may have: one stands at each connection, and netd opens no more of them than `netd.filesd.carry` lets it.
+priv const THREADS: u64 = 256
+
+priv enum Stands {
+    /// None is wanted, or there is none to start.
+    Off
+    /// Its next start is due.
+    Waiting { until: u64 }
+    /// It runs and has not listened yet.
+    Starting { pid: u32, since: u64, look: u64 }
+    Up { pid: u32, since: u64 }
+}
+
+pub struct Keeper {
+    /// The program, when this netd has one.
+    priv program: Option<str>
+    priv run_dir: str
+    priv stands: Stands = .Off
+    priv pause: relay.Backoff
+    /// Each start has a socket of its own, so that nobody is taken for the one before.
+    priv number: u64 = 0
+    /// That files are Node's was said, and is not said again before it was otherwise.
+    priv is_said: bool = false
+    /// Those told to end that have not yet.
+    priv ending: Vec<u32> = []
+}
+
+pub fn Keeper.new(program: Option<str>, run_dir: str) -> Keeper {
+    Keeper { program: program.clone(), run_dir: run_dir.clone(), pause: relay.Backoff.new(200 * netd.span.MILLISECOND, 30 * netd.span.SECOND, netd.span.MINUTE) }
+}
+
+/// Where a filesd that listens is asked.
+pub fn Keeper.socket(k: Keeper) -> Option<str> { if k.stands is .Up { .. } { .Some(k.path()) } else { .None } }
+
+/// Its process, which its memory is read by.
+pub fn Keeper.pid(k: Keeper) -> Option<u32> {
+    match k.stands {
+        .Starting { pid, .. } | .Up { pid, .. } => .Some(pid),
+        .Off | .Waiting { .. } => .None,
+    }
+}
+
+priv fn Keeper.path(k: Keeper) -> str { netd.files.join(k.run_dir, "filesd-${k.number}.sock") }
+
+/// A Node said hello: whether it wants files carried.
+pub fn Keeper.want(mut k: Keeper, mut children: netd.children.Children, wanted: bool, now: u64) needs { std.sys.Fs, std.Log, netd.native.Native } {
+    if !wanted {
+        if k.pid() is .Some(pid) {
+            std.Log.info("the daemon serves the workspace's files itself: filesd is stopped")
+            k.ending.push(pid)
+            children.signal(pid, netd.native.SIGTERM)
+            let _ = try std.sys.Fs.remove(k.path())
+        }
+        k.stands = .Off
+        return
+    }
+    if k.program is .Some(_) && k.stands is .Off { k.stands = .Waiting { until: now } }
+}
+
+pub fn Keeper.due(k: Keeper) -> Option<u64> {
+    match k.stands {
+        .Waiting { until } => .Some(until),
+        .Starting { look, .. } => .Some(look),
+        .Off | .Up { .. } => .None,
+    }
+}
+
+/// Starts it when that is due, and asks one that was started whether it listens.
+pub fn Keeper.turn(mut k: Keeper, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, mut children: netd.children.Children)
+    needs { reactor.System, std.sys.Fs, std.sys.Random, std.Log, netd.native.Native }
+{
+    let now: u64 = l.now()
+    match k.stands {
+        .Waiting { until } => if now >= until { k.start(mut children, now) },
+        .Starting { pid, since, look } => if now >= look {
+            if now.saturating_sub(since) >= LISTENS_WITHIN {
+                k.failed("it did not listen within ${netd.span.show(LISTENS_WITHIN)}")
+                k.ending.push(pid)
+                children.signal(pid, netd.native.SIGKILL)
+                k.wait(now, 0)
+                return
+            }
+            // `Opened` says that it does, and `Closed` that it does not yet.
+            k.stands = .Starting { pid, since, look: now.saturating_add(LISTENS_WITHIN) }
+            let _ = l.connect(.Local { path: k.path() }, .FilesCheck, LISTENS_WITHIN)
+        },
+        .Off | .Up { .. } => (),
+    }
+}
+
+priv fn Keeper.start(mut k: Keeper, mut children: netd.children.Children, now: u64) needs { std.sys.Fs, std.sys.Random, std.Log, netd.native.Native } {
+    let .Some(program) = k.program else { return }
+    k.number += 1
+    let path: str = k.path()
+    let _ = try std.sys.Fs.remove(path)
+    let arguments: Vec<std.bytes.Bytes> = [std.bytes.Bytes.from_vec(std.bytes.of_str(program)), std.bytes.Bytes.from_vec(std.bytes.of_str(path))]
+    match try children.start(arguments, ["BLOOD_THREADS=$THREADS"]) {
+        .Ok(pid) => k.stands = .Starting { pid, since: now, look: now.saturating_add(LOOK) },
+        .Err(why) => {
+            k.failed(netd.native.worded(why.code))
+            k.wait(now, 0)
+        },
+    }
+}
+
+priv fn Keeper.wait(mut k: Keeper, now: u64, lived: u64) needs { std.sys.Random } { k.stands = .Waiting { until: now.saturating_add(k.pause.after(lived)) } }
+
+/// One line for however many times it fails in a row.
+priv fn Keeper.failed(mut k: Keeper, why: str) needs { std.Log } {
+    if k.is_said { std.Log.debug("filesd is down again", [.Str("error", why)]) } else { std.Log.warn("filesd is down: the daemon serves the workspace's files until it is back", [.Str("error", why)]) }
+    k.is_said = true
+}
+
+/// What came of asking whether it listens.
+pub fn Keeper.checked(mut k: Keeper, listens: bool, now: u64) needs { std.Log } {
+    let .Starting { pid, since, .. } = k.stands else { return }
+    if !listens {
+        k.stands = .Starting { pid, since, look: now.saturating_add(LOOK) }
+        return
+    }
+    k.stands = .Up { pid, since }
+    k.is_said = false
+    std.Log.info("filesd carries the workspace's files", [.Uint("pid", pid.to_u64())])
+}
+
+/// A child of netd's ended. False when it was none of these.
+pub fn Keeper.ended(mut k: Keeper, mut children: netd.children.Children, ending: netd.children.Ending, now: u64) -> bool needs { std.sys.Fs, std.sys.Random, std.Log, netd.native.Native } {
+    if k.ending.contains(ending.pid) {
+        k.ending.retain { pid => pid != ending.pid }
+        children.release(ending.pid)
+        return true
+    }
+    if k.pid() != .Some(ending.pid) { return false }
+    let since: u64 = match k.stands {
+        .Starting { since, .. } | .Up { since, .. } => since,
+        .Off | .Waiting { .. } => now,
+    }
+    children.release(ending.pid)
+    let _ = try std.sys.Fs.remove(k.path())
+    k.failed("it ended with ${ending.code}")
+    k.wait(now, now.saturating_sub(since))
+    true
+}

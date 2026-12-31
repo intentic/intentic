@@ -49,7 +49,7 @@ pub fn runner_port(listener: netd.route.Listener, headers: reactor.http1.Headers
 /// Whether a request carries the LAN door's mark, read BEFORE `relay.for_next_hop`: a client may name the mark in its `Connection`
 /// header, which makes it hop-by-hop, and the strip would take it off before `stamp` could see it, so that the request reached Node
 /// stamped as the machine's own.
-priv fn through_lan_door(headers: reactor.http1.Headers) -> bool { headers.has(LAN_DOOR_HEADER) }
+fn through_lan_door(headers: reactor.http1.Headers) -> bool { headers.has(LAN_DOOR_HEADER) }
 
 // Says which way a request came in, to Node and castd: `loopback` from the machine-published loopback port, `parent` down a runner's
 // uplink, nothing otherwise. Said only by netd, which stripped any copy the request arrived with. The LAN door's mark is put back for

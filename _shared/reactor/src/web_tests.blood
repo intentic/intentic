@@ -276,3 +276,60 @@ test "a head that fills what the stream may hold is refused, whatever its limit"
         assert given_up == .Some(.TooLarge)
     }
 }
+
+test "a connection with one whole request on it can be left to somebody else who holds it" {
+    provide { std.sys.Host, Native, awslc.tls.Native } {
+        let b: Bench = Bench.open()?
+        defer b.shut()
+        b.say("GET /big HTTP/1.1\r\nHost: h\r\n\r\n")
+        let served: Option<Stream> = .None
+        while served is .None {
+            assert b.turn()?
+            for event in move std.mem.take(mut b.events) { if event is .Request { stream, .. } { served = .Some(stream) } }
+        }
+        let .Some(near) = served else { assert false }
+        assert (b.l.lendable(near) ?? -1) > 2
+        b.l.leave_behind(near)
+        assert !b.l.is_open(near) && b.l.lendable(near) is .None
+        // Nobody else holds this one, so the client hears that it is over, and hears nothing else. The loop itself says no more of it.
+        let ended: bool = false
+        while !ended {
+            assert b.turn()?
+            for event in move std.mem.take(mut b.events) { match move event {
+                .Closed { stream, .. } => {
+                    assert stream != near
+                    ended = true
+                },
+                .Readable { stream, .. } => ended = b.l.is_ended(stream),
+                _ => assert false,
+            } }
+        }
+        assert b.got.len() == 0
+    }
+}
+
+test "a connection with anything else on it is not lent" {
+    provide { std.sys.Host, Native, awslc.tls.Native } {
+        for (sent, lent) in [
+            ("GET / HTTP/1.1\r\nHost: h\r\n\r\n", true),
+            ("GET / HTTP/1.0\r\nHost: h\r\n\r\n", false),
+            ("GET / HTTP/1.1\r\nHost: h\r\n\r\nGET /next HTTP/1.1\r\nHost: h\r\n\r\n", false),
+            ("POST / HTTP/1.1\r\nHost: h\r\nContent-Length: 5\r\n\r\nhel", false),
+        ] {
+            let b: Bench = Bench.open()?
+            defer b.shut()
+            b.say(sent)
+            let served: Option<Stream> = .None
+            while served is .None {
+                assert b.turn()?
+                for event in move std.mem.take(mut b.events) { if event is .Request { stream, .. } { served = .Some(stream) } }
+            }
+            let .Some(near) = served else { assert false }
+            assert b.l.lendable(near).is_some() == lent
+            // Nor once an answer has begun.
+            let answer: http1.Response = http1.Response.new(200)
+            answer.body = .Streamed
+            assert b.l.respond(near, answer) && b.l.lendable(near) is .None
+        }
+    }
+}

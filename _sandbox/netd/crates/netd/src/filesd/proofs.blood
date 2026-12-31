@@ -1,0 +1,102 @@
+/// A session bound to a device's key: each of its requests carries a proof that key signed, good once. Node checks them, and netd does
+/// for the requests Node never sees, by the same rules (the contract's policy/session-proof.ts, the daemon's
+/// auth/proofs/session-proof.ts). What either has taken, the other does not take again.
+namespace netd.filesd.proofs
+
+/// How far a proof's time may be from this machine's.
+priv const SKEW_MS: u64 = 90_000
+/// How long one is remembered, which is past the last moment it could still be good.
+priv const REMEMBERED: u64 = 4 * netd.span.MINUTE
+/// Past this many none is taken here any more: Node takes them. Of the ones that only passed by, anybody can make some.
+priv const TAKEN_MOST: u64 = 16384
+priv const PASSED_MOST: u64 = 4096
+
+@derive(Eq, Show)
+pub struct Proof { pub at: u64, pub nonce: str, pub signature: Vec<u8> }
+
+/// What is known of a proof.
+@derive(Copy, Eq, Show)
+pub enum Known { New, Taken, Passed }
+
+pub struct Proofs {
+    /// Taken here, for a request Node did not see.
+    priv taken: std.SecureMap<str, u64>
+    /// Seen on its way to Node.
+    priv passed: std.SecureMap<str, u64>
+    priv swept: u64 = 0
+    /// When one last went by that was not written down, for want of room.
+    priv missed: Option<u64> = .None
+}
+
+pub fn Proofs.new(key: std.crypto.SipKey) -> Proofs { Proofs { taken: std.SecureMap.with_key(key), passed: std.SecureMap.with_key(key) } }
+
+/// `<ms>.<nonce>.<signature>`, or none for anything else.
+pub fn read(header: str) -> Option<Proof> {
+    let parts: Vec<str> = std.text.split(header, ".")
+    if parts.len() != 3 || parts[0].len() < 1 || parts[0].len() > 15 || parts[1].len() != 22 || parts[2].len() != 86 { return .None }
+    let at: u64 = 0
+    let digits: [u8] = parts[0]
+    for byte in digits {
+        if byte < '0' || byte > '9' { return .None }
+        at = at * 10 + (byte - '0').to_u64()
+    }
+    if !is_url_safe(parts[1]) { return .None }
+    let signature: Vec<u8> = unpacked(parts[2])?
+    if signature.len() != 64 { return .None }
+    .Some(Proof { at, nonce: parts[1].clone(), signature })
+}
+
+priv fn is_url_safe(text: str) -> bool {
+    let bytes: [u8] = text
+    for byte in bytes {
+        let is_letter: bool = (byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z') || (byte >= '0' && byte <= '9') || byte == '-' || byte == '_'
+        if !is_letter { return false }
+    }
+    true
+}
+
+priv fn unpacked(text: str) -> Option<Vec<u8>> {
+    if !is_url_safe(text) { return .None }
+    // The last letter may carry bits that mean nothing, which Node does not mind either.
+    (try std.enc.base64_decode_vec_with(text, .UrlNoPad, .Lenient)).ok()
+}
+
+/// Whether `key` signed this proof for `token` just now.
+pub fn Proof.is_good(p: Proof, key: netd_wire.FilesKey, token: str, wall_ms: u64) -> bool needs { awslc.Native } {
+    let apart: u64 = if p.at > wall_ms { p.at - wall_ms } else { wall_ms - p.at }
+    if apart > SKEW_MS { return false }
+    let .Some(x) = unpacked(key.x) else { return false }
+    let .Some(y) = unpacked(key.y) else { return false }
+    awslc.p256_verify(x, y, "intentic-session-proof/1\n${p.at}\n${p.nonce}\n$token", p.signature)
+}
+
+pub fn Proofs.known(p: Proofs, nonce: str) -> Known {
+    if p.taken.contains_str(nonce) { .Taken } else if p.passed.contains_str(nonce) { .Passed } else { .New }
+}
+
+/// Whether one may be taken here: there is room to write it down, and every one that went to Node and could still be good is written down.
+pub fn Proofs.has_room(p: Proofs, now: u64) -> bool {
+    p.taken.len() < TAKEN_MOST && p.passed.len() < PASSED_MOST && !(p.missed is .Some(at) && now.saturating_sub(at) < REMEMBERED)
+}
+
+pub fn Proofs.take(mut p: Proofs, nonce: str, now: u64) {
+    p.sweep(now)
+    p.taken.insert(nonce.clone(), now)
+}
+
+/// It goes to Node after all, or went there.
+pub fn Proofs.pass(mut p: Proofs, nonce: str, now: u64) {
+    p.sweep(now)
+    let _ = p.taken.remove(nonce)
+    if p.passed.len() < PASSED_MOST { p.passed.insert(nonce.clone(), now) } else { p.missed = .Some(now) }
+}
+
+/// What this netd took lately, for a Node that has just started and knows none of it.
+pub fn Proofs.lately(p: Proofs) -> Vec<str> { p.taken.keys() }
+
+priv fn Proofs.sweep(mut p: Proofs, now: u64) {
+    if now.saturating_sub(p.swept) < 10 * netd.span.SECOND { return }
+    p.swept = now
+    p.taken.retain { _, at => now.saturating_sub(at) < REMEMBERED }
+    p.passed.retain { _, at => now.saturating_sub(at) < REMEMBERED }
+}

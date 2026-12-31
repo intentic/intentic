@@ -9,6 +9,7 @@
 !_shared/awslc
 !_shared/dbus-wire
 !_shared/fetch
+!_shared/ignore-rules
 !_shared/jsonx
 !_shared/pq-suite
 !_shared/quic
@@ -22,6 +23,7 @@
 !_sandbox/castd
 !_sandbox/netd
 !_sandbox/run-holder
+!_sandbox/filesd
 **/node_modules
 **/target
 **/dist
