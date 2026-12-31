@@ -1,10 +1,10 @@
 import { execFile } from "node:child_process";
-import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { pollUntil } from "@intentic/base/async";
+import { parseProcStat } from "@intentic/base/proc-stat";
 import { packageRoot } from "@intentic/constants/node";
 import { TMUX_SERVERS_ENV } from "@intentic/sandbox-contract/netd-wire";
 import { requires } from "@intentic/testing/requires";
@@ -31,6 +31,11 @@ const pidOf = async (server: TmuxServer): Promise<number> => Number((await tmuxO
 const sessions = async (server: TmuxServer): Promise<string[]> =>
     (await tmuxOn(server, ["list-sessions", "-F", "#{session_name}"]).catch(() => ({ stdout: "" }))).stdout.split("\n").filter(Boolean).toSorted();
 const until = (what: () => Promise<boolean>): Promise<unknown> => pollUntil(what, { intervalMs: 25, timeoutMs: 8_000 });
+// Gone, or a zombie PID 1 has not collected: CI's container has one that never does.
+const hasEnded = async (pid: number): Promise<boolean> => {
+    const stat = await readFile(`/proc/${String(pid)}/stat`, "utf8").catch(() => undefined);
+    return stat === undefined || parseProcStat(stat)?.zombie === true;
+};
 
 // An agent's command as its hook runs it, output unfiltered.
 const agentRuns = async (
@@ -92,7 +97,7 @@ afterEach(async () => {
         const pid = await pidOf(server).catch(() => undefined);
         await tmuxOn(server, ["kill-server"]).catch(() => undefined);
         // It answers before the server is gone, and a client that comes meanwhile gets a session that goes with it.
-        await until(async () => pid === undefined || !existsSync(`/proc/${String(pid)}`));
+        await until(async () => pid === undefined || (await hasEnded(pid)));
     }
     delete process.env[TMUX_SERVERS_ENV];
     delete process.env[AGENTS_TMUX_ENV];

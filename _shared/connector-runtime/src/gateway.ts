@@ -382,9 +382,20 @@ const openGateway = async <TConfig extends { readonly provider: string }, THandl
         // The features say what this build does that an older one did not, for a daemon newer than this gateway.
         await daemon.status({ connections, ...hooks.statusExtras?.(), features: [DELIVER_ID_FEATURE] });
     };
+    // The posts on their way: a stop waits for them, so none reaches the daemon after the next gateway's first.
+    const posting = new Set<Promise<void>>();
+    const post = async (): Promise<void> => {
+        const sent = postStatus();
+        posting.add(sent);
+        try {
+            await sent;
+        } finally {
+            posting.delete(sent);
+        }
+    };
     const cadence = gatewayCadence({
         reconcile: reconcileNow,
-        post: postStatus,
+        post,
         unsettled,
         leaseMs: spec.statusMs ?? STATUS_MS,
     });
@@ -467,7 +478,7 @@ const openGateway = async <TConfig extends { readonly provider: string }, THandl
                     await Promise.allSettled(held.map(async ([slotId, slot]) => hooks.close(slotId, slot.handle, "shutdown")));
                 }
             };
-            await within(wind, SHUTDOWN_TIMEOUT_MS, undefined);
+            await within(async () => void (await Promise.all([wind(), Promise.allSettled(posting)])), SHUTDOWN_TIMEOUT_MS, undefined);
             runtime.close();
             server.closeAllConnections();
         },

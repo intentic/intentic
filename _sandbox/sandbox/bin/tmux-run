@@ -423,11 +423,20 @@ fi
 # Except for a background job (-b), where the SIGTERM that arrives is the turn's own CLI exiting, not a
 # timeout: killing the pane there is what made `run_in_background` a promise the sandbox could not keep. The
 # capture dir stays too — the daemon reads the status file out of it long after this process is gone.
+# Whether a process has ended: no entry in /proc, or a zombie, which keeps its entry until its parent (PID 1, for one
+# orphaned) collects it, and a container whose PID 1 never does keeps it for good. Builtins only: asked four times a second.
+procgone() {
+    local stat=""
+    { read -r stat <"/proc/$1/stat"; } 2>/dev/null
+    stat="${stat##*) }"
+    case "$stat" in '' | [ZX]*) return 0 ;; esac
+    return 1
+}
 # The server the pane was on has gone, and the pane with it: the server started in its place numbers its panes from the start,
 # so a question about this one there would be answered about somebody else's.
 servergone() {
     case "${serverpid:-}" in '' | *[!0-9]*) return 1 ;; esac
-    [ ! -d "/proc/$serverpid" ]
+    procgone "$serverpid"
 }
 endpane() {
     servergone && return
@@ -456,7 +465,7 @@ panealive() {
         case "$panepid" in *[!0-9]*) panepid="" ;; esac
     fi
     pane_ticks=$((pane_ticks + 1))
-    [ -n "$panepid" ] && [ -d "/proc/$panepid" ] && [ $((pane_ticks % PANE_ASK_TICKS)) -ne 0 ] && return 0
+    [ -n "$panepid" ] && ! procgone "$panepid" && [ $((pane_ticks % PANE_ASK_TICKS)) -ne 0 ] && return 0
     if [ -n "$door" ]; then
         [ "$(doorcall --get --data-urlencode "pane=$pane" http://pane/dead 2>/dev/null)" = "0" ]
         return
