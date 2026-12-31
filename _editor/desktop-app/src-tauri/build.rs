@@ -6,6 +6,14 @@ fn main() {
         .unwrap_or_else(|| "0.0.0".to_string());
     println!("cargo:rustc-env=INTENTIC_VERSION={version}");
     println!("cargo:rerun-if-env-changed=INTENTIC_VERSION");
+    // The post-quantum key updates are held to (src/update/pq.rs): the committed one, but in the updater drill, which signs
+    // its own release with a key it throws away (verify-desktop-update.sh). Built in, so no running app takes another.
+    let key = std::env::var("INTENTIC_RELEASE_PQ_KEY_FILE")
+        .ok()
+        .filter(|path| !path.is_empty())
+        .unwrap_or_else(|| concat!(env!("CARGO_MANIFEST_DIR"), "/release-pq-key.json").to_string());
+    println!("cargo:rustc-env=RELEASE_PQ_KEY_FILE={key}");
+    println!("cargo:rerun-if-env-changed=INTENTIC_RELEASE_PQ_KEY_FILE");
     // Every command this app registers (lib.rs), listed so each is a permission a capability must grant rather than
     // something any window may call. The local windows (the main one and each folder's, local.rs) are granted the
     // commands their shell and This device call (capabilities/local.json) and nothing else; the documents they draw

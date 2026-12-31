@@ -26,6 +26,8 @@ Releases get a second signature that survives a quantum computer. Until the key 
 
 Replacing a key needs `--replace`, and apps already built with the old key must first learn both.
 
+The nightly updater drill makes a key of its own each run (`--out`), so it needs neither the seed nor a committed key.
+
 ## The harness ledger
 
 `ledger/ledger.mjs` measures what each automatic check, hook and note costs an agent and what it catches, into `.intentic/records/harness-ledger/`. A check that cannot show both gets cheaper or goes. A new note appears as "Unclassified" until added to `ledger/catalog.mjs`.

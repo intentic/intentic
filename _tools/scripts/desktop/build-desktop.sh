@@ -229,6 +229,8 @@ fi
 # `releases/latest` runs a CLI from a different release than its own bundled scripts, and the two then
 # disagree about a protocol neither of them mentions out loud.
 export INTENTIC_VERSION="$VERSION"
+# What is built here ships, so it holds updates to the committed key: the override is the updater drill's (build.rs).
+unset INTENTIC_RELEASE_PQ_KEY_FILE
 
 # A configured pubkey + createUpdaterArtifacts makes `tauri build` demand the private key — so when the CI
 # variable is absent, updater artifacts must be switched off for the build to succeed at all.

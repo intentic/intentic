@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Nightly hermetic updater drill: build two AppImages with a throwaway signing key and loopback endpoint, then serve a signed update.
+# Nightly hermetic updater drill: build two AppImages with throwaway signing keys and loopback endpoint, then serve a signed update.
 # Assert automatic download/verification, banner-triggered install, exact replacement bytes, relaunch and current-version status.
 # Override key/endpoint only at build time; runtime overrides would expose test hooks in shipped apps. Never use the release key here.
 # Costs two release-profile Tauri builds; released-artifact installation is covered by the separate install smoke tests.
@@ -34,6 +34,13 @@ export TAURI_SIGNING_PRIVATE_KEY="$(tr -d '\n' <"$WORK/updater.key")"
 # The signer prints "Signing without password." and then BLOCKS on a prompt when this is absent — a build that
 # hangs rather than one that fails. The same trap build-desktop.sh documents.
 export TAURI_SIGNING_PRIVATE_KEY_PASSWORD=""
+
+# The release's second key (src-tauri/src/update/pq.rs), required of the version served: both builds refuse an update
+# without its signature, as every shipped app will once the owner's key and cut-over are committed. Made for this run, so
+# the drill needs neither that key's seed nor to know whether there is one yet.
+echo "==> making a throwaway post-quantum release key"
+PQ_KEY="$WORK/release-pq-key.json"
+PQ_SEED="$(cd "$ROOT" && pnpm exec bun --conditions=@intentic/src _tools/scripts/release/release-pq-keygen.mjs --out "$PQ_KEY" --from "$TO_VERSION")"
 
 # The app's own pages once, for both builds — `tauri build` would otherwise re-run vue-tsc and vite per pass over
 # bytes the first pass already produced, which is the same saving build-desktop.sh makes for the same reason.
@@ -78,7 +85,7 @@ build_at() {
     # As in build-desktop.sh, keep linuxdeploy's diagnostics and retry its packaging step (appimage_build_retrying);
     # a persistent failure still fails the drill.
     appimage_build_retrying "$TARGET_DIR/release/bundle" "AppImage v${version} bundling" \
-        env INTENTIC_VERSION="$version" pnpm --filter @intentic/desktop-app exec tauri build --verbose \
+        env INTENTIC_VERSION="$version" INTENTIC_RELEASE_PQ_KEY_FILE="$PQ_KEY" pnpm --filter @intentic/desktop-app exec tauri build --verbose \
         --config "{\"version\":\"${version}\",\"build\":{\"beforeBuildCommand\":\"\"},\"bundle\":{${LINUX_MEMBERS}},\"plugins\":{\"updater\":{\"pubkey\":\"${PUBKEY}\",\"endpoints\":[\"${ENDPOINT}\"],\"dangerousInsecureTransportProtocol\":true}}}" \
         --bundles appimage || return 1
     cp "$TARGET_DIR"/release/bundle/appimage/*.AppImage "$out"
@@ -103,6 +110,8 @@ cat >"$WORK/latest.json" <<MANIFEST
     }
 }
 MANIFEST
+# Its post-quantum signature, by the script that signs a real release's.
+(cd "$ROOT" && RELEASE_PQ_SIGNING_SEED="$PQ_SEED" pnpm exec bun --conditions=@intentic/src _tools/scripts/release/release-pq-sign.mjs desktop "$TO_VERSION" "$WORK/latest.json" --key "$PQ_KEY")
 
 echo "==> building the smoke image"
 buildkit_retry docker build -q -t "$IMAGE" "$CONTEXT" >/dev/null

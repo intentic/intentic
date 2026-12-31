@@ -1,13 +1,14 @@
 #!/usr/bin/env bun
 // pnpm exec bun --conditions=@intentic/src _tools/scripts/release/release-pq-sign.mjs sums <version>
-// pnpm exec bun --conditions=@intentic/src _tools/scripts/release/release-pq-sign.mjs desktop <version> <latest.json>
+// pnpm exec bun --conditions=@intentic/src _tools/scripts/release/release-pq-sign.mjs desktop <version> <latest.json> [--key <file>]
 //
 // THE RELEASE'S SECOND, POST-QUANTUM SIGNATURE, made with the seed in RELEASE_PQ_SIGNING_SEED (base64url, 128 bytes; release-pq-keygen.mjs makes
 // it). The formats, and what each signs, are the agents' own module's (_devices/machine/src/release/release-pq-signature.ts):
 // - `sums` writes SHA256SUMS.slh.sig beside the SHA256SUMS release-checksums.mjs just wrote and signed, so the sums never
 //   list it, and checks it with that module against the committed key (release-pq-key.ts) the way every agent will.
 // - `desktop` adds `pqSignature` to each platform of latest.json, over the installer beside it, which a new desktop app
-//   checks after the download (src-tauri/src/update/pq.rs) and an installed one ignores.
+//   checks after the download (src-tauri/src/update/pq.rs) and an installed one ignores. `--key` names the key file its
+//   seed must be of in place of the committed key: the updater drill's own (release-pq-keygen.mjs --out).
 // Without the seed it says so and signs nothing, so a release goes on as before; in CI that is refused once a key is
 // committed, since agents built with the key check what the release carries. Bun, because the crypto suites are
 // TypeScript importing each other by `.js` names, which Node does not map back. SLH-DSA takes seconds per signature.
@@ -81,7 +82,16 @@ export const plan = ({ seed, publicKey, requiredFrom, version, ci }) => {
 /** The committed post-quantum key and cut-over, read from the agents' module (it imports nothing, so Node and Bun read it as it is). */
 export const committedKey = async (root) => {
     const { PQ_SIGNED_SUMS_FROM, RELEASE_PQ_PUBLIC_KEY } = await import(pathToFileURL(join(root, KEY_MODULE)).href);
-    return { publicKey: RELEASE_PQ_PUBLIC_KEY, requiredFrom: PQ_SIGNED_SUMS_FROM };
+    return { publicKey: RELEASE_PQ_PUBLIC_KEY, requiredFrom: PQ_SIGNED_SUMS_FROM, file: KEY_MODULE };
+};
+
+/** The key in a file release-pq-keygen.mjs --out wrote. Throws on one that holds none: what it signs could not be held to it. */
+export const keyInFile = (file) => {
+    const { publicKey, requiredFrom } = JSON.parse(readFileSync(file, "utf8"));
+    if (typeof publicKey !== "string") {
+        throw new Error(`${file} holds no post-quantum key`);
+    }
+    return { publicKey, requiredFrom, file };
 };
 
 /** The file an installer's latest.json entry downloads, staged beside latest.json under the URL's last segment. */
@@ -96,15 +106,16 @@ const writeWhole = (path, text) => {
     renameSync(`${path}.tmp`, path);
 };
 
-// The key pair, refused when it is not the committed key: a release signed by another key would be refused by every agent.
-const keysOf = async (root, seed, publicKey) => {
+// The key pair, refused when it is not the key in `file`, the committed one: a release signed by another would be refused
+// by every agent.
+const keysOf = async (root, seed, { publicKey, file }) => {
     const crypto = await import(pathToFileURL(join(root, CRYPTO)).href);
     const agents = await import(pathToFileURL(join(root, SIGNATURE_MODULE)).href);
     const keys = crypto.hsigKeyPairFromSeed(SUITE, seed);
     const own = base64url(crypto.hsigPublicToBytes(keys.public));
     if (publicKey !== null && own !== publicKey) {
         throw new Error(
-            `${SEED_ENV} is not the seed of the committed post-quantum key (${KEY_MODULE}): the release would carry a signature no agent accepts`,
+            `${SEED_ENV} is not the seed of the post-quantum key in ${file}: the release would carry a signature nothing built with that key accepts`,
         );
     }
     return { crypto, agents, keys, publicKey: own, keyId: agents.pqKeyId(crypto.hsigPublicToBytes(keys.public)) };
@@ -112,7 +123,7 @@ const keysOf = async (root, seed, publicKey) => {
 
 const signSums = async (root, version, seed, committed) => {
     const file = join(root, SUMS_DIR, "SHA256SUMS");
-    const { crypto, agents, keys, publicKey, keyId } = await keysOf(root, seed, committed.publicKey);
+    const { crypto, agents, keys, publicKey, keyId } = await keysOf(root, seed, committed);
     const sums = readFileSync(file);
     const sig = crypto.hsigSign(agents.RELEASE_SUMS_DOMAIN, agents.releaseSumsMessage(version, sums), keys);
     const text = `${JSON.stringify({ suite: SUITE, domain: agents.RELEASE_SUMS_DOMAIN, keyId, version, sig: base64url(crypto.hsigSigToBytes(sig)) })}\n`;
@@ -123,12 +134,12 @@ const signSums = async (root, version, seed, committed) => {
     console.log(`==> ${PQ_SUMS}: signed for ${version} by post-quantum key ${keyId}, and verified against ${against}`);
 };
 
-const signDesktop = async (root, version, latestPath, seed, committed) => {
+const signDesktop = async (root, version, latestPath, seed, held) => {
     const manifest = JSON.parse(readFileSync(latestPath, "utf8"));
     if (manifest.version !== version) {
         throw new Error(`${latestPath} is for ${manifest.version}, not ${version}`);
     }
-    const { crypto, agents, keys, publicKey, keyId } = await keysOf(root, seed, committed.publicKey);
+    const { crypto, agents, keys, publicKey, keyId } = await keysOf(root, seed, held);
     const key = crypto.hsigPublicFromBytes(SUITE, Buffer.from(publicKey, "base64url"));
     for (const [platform, entry] of Object.entries(manifest.platforms)) {
         const installer = installerOf(latestPath, entry.url);
@@ -147,15 +158,17 @@ const signDesktop = async (root, version, latestPath, seed, committed) => {
 };
 
 const main = async () => {
-    const [mode, version, latestPath] = process.argv.slice(2);
-    if ((mode !== "sums" && mode !== "desktop") || !/^\d+\.\d+\.\d+$/u.test(version ?? "") || (mode === "desktop" && !latestPath)) {
-        console.error("usage: release-pq-sign.mjs sums <version> | desktop <version> <latest.json>");
+    const [mode, version, latestPath, flag, keyFile] = process.argv.slice(2);
+    const reads =
+        mode === "sums" ? latestPath === undefined : mode === "desktop" && latestPath && (flag === undefined || (flag === "--key" && keyFile));
+    if (!reads || !/^\d+\.\d+\.\d+$/u.test(version ?? "")) {
+        console.error("usage: release-pq-sign.mjs sums <version> | desktop <version> <latest.json> [--key <file>]");
         process.exit(2);
     }
     const root = repoRoot(import.meta.url);
-    const committed = await committedKey(root);
+    const held = keyFile === undefined ? await committedKey(root) : keyInFile(keyFile);
     const secret = process.env[SEED_ENV] ?? "";
-    const decided = plan({ seed: secret.trim() !== "", ...committed, version, ci: process.env.GITHUB_ACTIONS === "true" });
+    const decided = plan({ seed: secret.trim() !== "", ...held, version, ci: process.env.GITHUB_ACTIONS === "true" });
     if (mode === "sums") {
         // An earlier run's signature is over other sums: never left beside these.
         rmSync(join(root, SUMS_DIR, PQ_SUMS), { force: true });
@@ -169,7 +182,7 @@ const main = async () => {
         return;
     }
     const seed = parseSeed(secret);
-    await (mode === "sums" ? signSums(root, version, seed, committed) : signDesktop(root, version, latestPath, seed, committed));
+    await (mode === "sums" ? signSums(root, version, seed, held) : signDesktop(root, version, latestPath, seed, held));
 };
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {

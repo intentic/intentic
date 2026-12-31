@@ -23,8 +23,8 @@ use sha2::{Digest, Sha256};
 const SUITE: &str = "hsig-root/1";
 const DOMAIN: &str = "intentic-desktop-update";
 
-/// The release's post-quantum key, as built into this copy.
-const KEY_FILE: &str = include_str!("../../release-pq-key.json");
+/// The release's post-quantum key, as built into this copy: release-pq-key.json, which build.rs names.
+const KEY_FILE: &str = include_str!(env!("RELEASE_PQ_KEY_FILE"));
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]

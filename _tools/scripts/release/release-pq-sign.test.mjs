@@ -2,12 +2,13 @@
 // generator writes the key the verifiers read (release-pq-keygen.mjs). Signing itself needs the crypto suites, which this
 // job (node --test, no node_modules) does not have: the agents' release-verify.integration.test.ts signs and verifies.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { repoRoot } from "../../constants/src/node.mjs";
 import { DESKTOP_KEY, desktopKeyJson, KEY_MODULE, keyIn, withKey } from "./release-pq-keygen.mjs";
-import { before, committedKey, installerOf, parseSeed, plan, SEED_ENV } from "./release-pq-sign.mjs";
+import { before, committedKey, installerOf, keyInFile, parseSeed, plan, SEED_ENV } from "./release-pq-sign.mjs";
 
 const root = repoRoot(import.meta.url);
 
@@ -70,4 +71,16 @@ test("writes the key and its cut-over into the agents' module and nothing else o
 test("the desktop app's key file is the agents' key, as the generator writes it", async () => {
     const { publicKey, requiredFrom } = await committedKey(root);
     assert.equal(readFileSync(join(root, DESKTOP_KEY), "utf8"), desktopKeyJson(publicKey, requiredFrom));
+});
+
+// The updater drill signs with a key of its own (verify-desktop-update.sh). A file with none would let any seed sign.
+test("a drill's key is read from the file the generator writes for the desktop app, and must be there", (t) => {
+    const dir = mkdtempSync(join(tmpdir(), "pq-key-"));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const file = join(dir, "release-pq-key.json");
+    const key = "A".repeat(128);
+    writeFileSync(file, desktopKeyJson(key, "9.9.10"));
+    assert.deepEqual(keyInFile(file), { publicKey: key, requiredFrom: "9.9.10", file });
+    writeFileSync(file, desktopKeyJson(null, null));
+    assert.throws(() => keyInFile(file), /holds no post-quantum key/u);
 });

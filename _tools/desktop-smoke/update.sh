@@ -184,6 +184,11 @@ if ! until_true 120 "the update downloaded on its own, and its signature verifie
     cat /tmp/releases.log >&2 || true
 fi
 
+# The app says so once the release's post-quantum signature held too, before it stages anything (update.rs `pq_checked`).
+# An app built without that key checks nothing and downloads just the same, so the line is what tells the two apart.
+until_true 5 "its post-quantum signature verified" \
+    grep -Fq "intentic: update v$EXPECTED_VERSION: post-quantum signature verified" /tmp/intentic-app.log || app_log
+
 # 2. the app offers it to the page
 #
 # AND THIS ORDER IS THE WHOLE POINT. The staged file appears when the write OPENS it, which is a

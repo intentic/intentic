@@ -61,6 +61,10 @@ priv fn take(mut w: reactor.Loop<End, u8>, mut held: Held) {
     if w.is_ended(held.stream) { held.ended = true }
 }
 
+/// Whether a connection's first bytes are nobody's of the test. An Intentic sandbox asks each new port of a program in its
+/// workspace for `/`, by the port's own address, and then over TLS; it asks the door too, which passes the question on.
+priv fn uninvited(first: [u8]) -> bool { first.starts_with(b"GET / HTTP/1.1\r\nHost: 127.0.0.1:") || first.starts_with(b"\x16") }
+
 /// Both loops a little further.
 priv fn Scene.turn(mut s: Scene) needs { reactor.System } fails { reactor.Failed } {
     s.house.turn(std.time.millis(1))?
@@ -68,9 +72,12 @@ priv fn Scene.turn(mut s: Scene) needs { reactor.System } fails { reactor.Failed
     s.w.wait(mut events, .Some(1_000_000))?
     for event in events {
         match event {
-            .Accepted { stream, .. } => {
-                s.w.rename(stream, .Box { at: s.boxes.len() })
+            .Readable { who: .Port, stream } => {
+                if uninvited(s.w.input(stream)) { s.w.reset(stream); continue }
+                let at = s.boxes.len()
+                s.w.rename(stream, .Box { at })
                 s.boxes.push(Held { stream })
+                take(mut s.w, mut s.boxes[at])
             },
             .Readable { who: .Client { at }, .. } => take(mut s.w, mut s.clients[at]),
             .Readable { who: .Box { at }, .. } => take(mut s.w, mut s.boxes[at]),
@@ -91,7 +98,8 @@ priv fn Scene.until(mut s: Scene, there: |Scene| -> bool) -> bool needs { reacto
     true
 }
 
-/// Goes on for a while in which nothing is expected.
+/// Goes on for a while in which nothing is expected. What is expected is waited for with [[Scene.until]]: on a busy
+/// computer the while can pass in one turn, which carries nothing from one side to the other.
 priv fn Scene.on(mut s: Scene, ms: u64) needs { reactor.System } fails { reactor.Failed } {
     let until = std.sys.Clock.now() + ms * 1_000_000
     while std.sys.Clock.now() < until { s.turn()? }
@@ -173,6 +181,7 @@ test "a second request pipelined behind the first never reaches the sandbox" {
         s.on(200)?
         let _ = s.w.write(s.clients[0].stream, b"GET /third HTTP/1.1\r\nHost: s\r\n\r\n")
         s.says(0, OK, false)
+        assert s.until({ s => s.answer(0) == OK })?
         s.on(200)?
         assert s.answer(0) == OK
         assert s.received(0).ends_with("\r\n\r\nabc")
