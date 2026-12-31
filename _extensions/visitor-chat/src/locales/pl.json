@@ -29,16 +29,16 @@
         "openAgent": "Otwórz czat agenta",
         "press": {
             "takeOver": "Przejmij",
-            "tryAgain": "Niech agent spróbuje ponownie",
+            "tryAgain": "Niech spróbuje ponownie",
             "answerMyself": "Odpowiem",
             "letAgent": "Niech odpowie agent"
         },
         "send": "Wyślij",
         "standing": {
             "writing": "Agent odpowiada…",
-            "failed": "Agent nie zdołał na to odpowiedzieć.",
+            "failed": "Agent nie zdołał odpowiedzieć.",
             "counting": "Agent odpowie za {left}.",
-            "person": "Na ten czat odpowiadasz Ty. Agent się nie włącza.",
+            "person": "Na ten czat odpowiadasz Ty.",
             "agent": "Na ten czat odpowiada agent."
         },
         "team": "Twój zespół",

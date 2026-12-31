@@ -9,9 +9,10 @@ import { countdown, drawn, pressFor, type Standing, standingOf } from "./standin
 import { chatQuery, forget, pressOn, visitorName, type VisitorPress } from "./visitors";
 
 // ONE VISITOR'S CONVERSATION, read and answered: on the Contacts page under its bar, or in the side panel. What they wrote
-// stands on the left, what went back on the right under whoever wrote it, the agent or one of the owner's people. Over the
-// composer one line says who has the chat and what changes that: until 2026-12-31 a visitor's chat was the agent's alone,
-// read in its own conversation, where nobody could answer in its place.
+// stands on the left, what went back on the right under whoever wrote it, the agent or one of the owner's people. The
+// composer is a contact's own (the editor's ChatComposer.vue): the words, and along the foot what holds for them, here who
+// has the chat and what changes that, with Send at its end. Until 2026-12-31 that stood on a line over a one-row box, whose
+// filled press outweighed Send and whose Send, smaller than every other composer's, hung low in the row.
 //
 // Whoever writes here has the chat: the agent stays out from the first letter while its clock runs, since an answer half
 // written that it overtakes is one the visitor reads twice.
@@ -62,16 +63,19 @@ const ready = computed(() => text.value.trim() !== `` && busy.value !== `reply`)
 const send = async (): Promise<void> => {
     if (ready.value && (await act({ verb: `reply`, text: text.value.trim() }))) {
         text.value = ``;
-        await nextTick();
-        grow();
     }
 };
-const grow = (): void => {
-    if (field.value !== undefined) {
-        field.value.style.height = `auto`;
-        field.value.style.height = `${field.value.scrollHeight}px`;
-    }
-};
+// As tall as its words up to its cap, from the moment it is drawn.
+watch(
+    [field, text],
+    () => {
+        if (field.value !== undefined) {
+            field.value.style.height = `auto`;
+            field.value.style.height = `${field.value.scrollHeight}px`;
+        }
+    },
+    { flush: `post` },
+);
 const onEnter = (event: KeyboardEvent): void => {
     if (!event.shiftKey && !event.isComposing) {
         event.preventDefault();
@@ -197,21 +201,7 @@ const presses = computed(() => ({
             <div v-if="chat && standing" class="shrink-0 px-(--ui-page-padding) pt-1 pb-(--ui-page-padding)">
                 <div class="mx-auto flex w-full flex-col gap-2" :style="COLUMN">
                     <Notice v-if="problem" :of="noticeOf(problem)" />
-                    <div class="flex min-h-7 items-center gap-3 px-1 text-xs" :data-standing="standing">
-                        <p class="flex min-w-0 flex-1 items-baseline gap-2" :class="standing === `failed` ? `text-danger` : `text-muted`">
-                            <Icon v-if="standing === `writing`" name="spinner" spin class="shrink-0 text-2xs text-info" aria-hidden="true" />
-                            <span class="min-w-0 tabular-nums">{{ words[standing] }}</span>
-                        </p>
-                        <Button
-                            :label="presses[standing]"
-                            size="small"
-                            tier="boring"
-                            :loading="busy === `take` || busy === `hand`"
-                            :data-hands-over="pressFor[standing]"
-                            @click="act({ verb: pressFor[standing] })"
-                        />
-                    </div>
-                    <form class="ui-field-shell composer-frame flex items-end gap-2 rounded-2xl border-line-strong bg-overlay py-1.5 pr-1.5 pl-4 shadow-sm" data-reply @submit.prevent="send">
+                    <form class="ui-field-shell composer-frame flex flex-col rounded-2xl border-line-strong bg-overlay shadow-sm" data-reply @submit.prevent="send">
                         <textarea
                             ref="field"
                             v-model="text"
@@ -219,13 +209,30 @@ const presses = computed(() => ({
                             :maxlength="VISITOR_TEXT_MAX"
                             :placeholder="t(`visitors.writeTo`, { name })"
                             :aria-label="t(`visitors.writeTo`, { name })"
-                            class="field-bare block max-h-40 min-w-0 flex-1 resize-none py-1.5 leading-relaxed md:text-xs"
-                            @input="grow"
+                            class="field-bare block max-h-40 w-full resize-none px-4 pt-3 pb-2 leading-relaxed md:text-xs"
                             @keydown.enter="onEnter"
                         />
-                        <Button type="submit" tier="accent" size="small" :disabled="!ready" :loading="busy === `reply`" :aria-label="t(`visitors.send`)" v-tooltip.top="t(`visitors.send`)" data-send>
-                            <template #icon><Icon name="send" /></template>
-                        </Button>
+                        <div class="flex items-center gap-3 pr-2 pb-2 pl-4 text-2xs" :data-standing="standing">
+                            <!-- In a narrow pane the press goes under the words, beside a Send about as tall as the two. -->
+                            <div class="flex min-w-0 flex-wrap items-baseline gap-x-3">
+                                <p class="flex min-w-0 items-baseline gap-2" :class="standing === `failed` ? `text-danger` : `text-muted`">
+                                    <Icon v-if="standing === `writing`" name="spinner" spin class="shrink-0 text-info" aria-hidden="true" />
+                                    <span class="min-w-0 tabular-nums">{{ words[standing] }}</span>
+                                </p>
+                                <button
+                                    type="button"
+                                    :class="ui.textButton({ size: `xs` }, `touch-target font-medium`)"
+                                    :disabled="busy === `take` || busy === `hand`"
+                                    :data-hands-over="pressFor[standing]"
+                                    @click="act({ verb: pressFor[standing] })"
+                                >
+                                    {{ presses[standing] }}
+                                </button>
+                            </div>
+                            <Button type="submit" tier="accent" class="composer-send ml-auto shrink-0 self-end" :disabled="!ready" :aria-label="t(`visitors.send`)" v-tooltip.top="t(`visitors.send`)" data-send>
+                                <Icon :name="busy === `reply` ? `spinner` : `send`" :spin="busy === `reply`" class="text-sm" />
+                            </Button>
+                        </div>
                     </form>
                 </div>
             </div>

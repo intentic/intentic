@@ -29,16 +29,16 @@
         "openAgent": "Ouvrir le chat de l'agent",
         "press": {
             "takeOver": "Prendre la main",
-            "tryAgain": "Laisser l'agent réessayer",
+            "tryAgain": "Le laisser réessayer",
             "answerMyself": "Je réponds",
             "letAgent": "Laisser l'agent répondre"
         },
         "send": "Envoyer",
         "standing": {
             "writing": "L'agent répond…",
-            "failed": "L'agent n'a pas pu répondre à ce message.",
+            "failed": "L'agent n'a pas pu répondre.",
             "counting": "L'agent répond dans {left}.",
-            "person": "C'est vous qui répondez ici. L'agent n'intervient pas.",
+            "person": "C'est vous qui répondez ici.",
             "agent": "L'agent répond à ce chat."
         },
         "team": "Votre équipe",

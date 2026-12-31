@@ -29,16 +29,16 @@
         "openAgent": "Abrir el chat del agente",
         "press": {
             "takeOver": "Tomar el chat",
-            "tryAgain": "Que el agente lo intente de nuevo",
+            "tryAgain": "Que lo intente de nuevo",
             "answerMyself": "Respondo yo",
             "letAgent": "Que responda el agente"
         },
         "send": "Enviar",
         "standing": {
             "writing": "El agente está respondiendo…",
-            "failed": "El agente no pudo responder a esto.",
+            "failed": "El agente no pudo responder.",
             "counting": "El agente responde en {left}.",
-            "person": "Este chat lo respondes tú. El agente no interviene.",
+            "person": "Este chat lo respondes tú.",
             "agent": "El agente responde este chat."
         },
         "team": "Tu equipo",

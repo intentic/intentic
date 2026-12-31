@@ -136,6 +136,17 @@ test(`the press beside who has the chat hands it to the other, and the agent's i
     expect(pressed).toEqual([`hand`, `take`]);
 });
 
+test(`handing the chat over from inside the message box sends nothing written there, and keeps it`, async () => {
+    const { agentAt: _none, ...person } = CHAT;
+    const { find, type, standing, pressed } = await mount({ ...person, unread: 0 });
+    await type(`We do, and`);
+    const handsOver = find<HTMLButtonElement>(`[data-reply] [data-hands-over]`);
+    handsOver?.click();
+    await waitFor(() => expect(standing()).toBe(`writing`));
+    expect(pressed).toEqual([`hand`]);
+    expect(find<HTMLTextAreaElement>(`[data-reply] textarea`)?.value).toBe(`We do, and`);
+});
+
 test(`a chat behind another tab is not called read`, async () => {
     Object.defineProperty(Element.prototype, `checkVisibility`, { configurable: true, value: () => false });
     const { pressed } = await mount();

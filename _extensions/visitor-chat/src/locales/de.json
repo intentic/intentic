@@ -29,16 +29,16 @@
         "openAgent": "Chat des Agenten öffnen",
         "press": {
             "takeOver": "Übernehmen",
-            "tryAgain": "Agent noch einmal versuchen lassen",
+            "tryAgain": "Noch einmal versuchen lassen",
             "answerMyself": "Ich antworte",
             "letAgent": "Agent antworten lassen"
         },
         "send": "Senden",
         "standing": {
             "writing": "Der Agent antwortet…",
-            "failed": "Der Agent konnte darauf nicht antworten.",
+            "failed": "Der Agent konnte nicht antworten.",
             "counting": "Der Agent antwortet in {left}.",
-            "person": "Du beantwortest diesen Chat. Der Agent hält sich heraus.",
+            "person": "Du beantwortest diesen Chat.",
             "agent": "Der Agent beantwortet diesen Chat."
         },
         "team": "Dein Team",
