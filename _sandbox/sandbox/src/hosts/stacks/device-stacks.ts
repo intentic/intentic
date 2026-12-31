@@ -37,6 +37,8 @@ import {
     DEVICE_FEATURE_STACKS,
     DEVICE_FEATURE_STACKS_INSPECT,
     DEVICE_FEATURE_STACKS_MANAGED,
+    DEVICE_FEATURE_STACKS_OPERATIONS,
+    deviceSupports,
 } from "@intentic/sandbox-contract/schemas/hosts";
 import { ORPCError } from "@orpc/server";
 import { z } from "zod";
@@ -104,7 +106,7 @@ const pollsOf = ({ hostHub }: Pick<StackServices, "hostHub">): StackPolls => {
 };
 
 // Something done to a computer's stacks: no listing read before it ended is given after it, however it ended.
-const changingStacks = async <T>(services: StackServices, id: string, change: () => Promise<T>): Promise<T> => {
+export const changingStacks = async <T>(services: StackServices, id: string, change: () => Promise<T>): Promise<T> => {
     const { stacks } = pollsOf(services);
     stacks.forget(id);
     try {
@@ -216,6 +218,10 @@ export const managedStackClient = (services: StackServices, id: string): HostCli
     return client;
 };
 
+// (2026-12-31) The same computer, asked whether it finishes a deploy by itself (`stackOperation`): one connected and able to
+// take a managed stack may still be deployed to a step at a time, as before.
+export const carriesOperations = (services: StackServices, id: string): boolean => deviceSupports(services.hostHub.state(id).facts, DEVICE_FEATURE_STACKS_OPERATIONS);
+
 // What the managed deploy hands the machine besides the tree: the managed fields of deploy_stack's args, rendered already.
 export type ManagedStackFields = Omit<DeployStackToolArgs, "source" | "name" | "composeFile" | "commit">;
 
@@ -230,6 +236,14 @@ export interface ManagedStackDeploy {
     readonly fields: ManagedStackFields;
 }
 
+// The commit's tree in the machine's staging, and all of deploy_stack's arguments for it.
+export const stagedDeploy = async (services: StackServices, input: ManagedStackDeploy): Promise<{ readonly client: HostClient; readonly args: DeployStackToolArgs }> => {
+    const client = managedStackClient(services, input.id);
+    const dir = await repoFolder(services.workspace.root, input.repo);
+    const source = await withPackedTree(dir, input.repo, input.commit, (packed) => staged(client, input.id, input.name, packed));
+    return { client, args: { source, name: input.name, composeFile: input.composeFile, commit: input.commit, ...input.fields } };
+};
+
 // The commit's tree, carried into the machine's staging (a tree it already holds is not sent again) and run there by
 // `deploy_stack` with the managed fields, over `input.id`'s own connection throughout, as `deployDeviceStack` is. How it
 // can end, by status, so a caller tells a refusal from a broken stack (the Deployments extension rolls back only on
@@ -239,10 +253,7 @@ export interface ManagedStackDeploy {
 // deploy failed there (compose, a hook, health). `mask` puts every value the deploy carried back as its reference in
 // whatever the machine said, the failure included.
 export const deployManagedStack = async (services: StackServices, input: ManagedStackDeploy, mask: (text: string) => string): Promise<DeployStackToolResult> => {
-    const client = managedStackClient(services, input.id);
-    const dir = await repoFolder(services.workspace.root, input.repo);
-    const source = await withPackedTree(dir, input.repo, input.commit, (packed) => staged(client, input.id, input.name, packed));
-    const args: DeployStackToolArgs = { source, name: input.name, composeFile: input.composeFile, commit: input.commit, ...input.fields };
+    const { args } = await stagedDeploy(services, input);
     let text: string;
     try {
         text = await changingStacks(services, input.id, () => relayTool(services, input.id, "deploy_stack", args, DEPLOY_DEADLINE_MS));

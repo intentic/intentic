@@ -22,6 +22,7 @@ import { readChannelSlugs } from "../device/sandbox-rounds/swap-records.js";
 import { fleet } from "../device/tools/sandboxes.js";
 import { takeOverCommandLedger } from "../device/tools/command-ledger.js";
 import { stopRunningCommands } from "../device/tools/shell.js";
+import { machineStackOperations } from "../device/tools/stacks/operations/operations.js";
 import { readActiveEngine, syncEngineEnv } from "../engine-env.js";
 import { type Children, superviseChildren } from "../environments/children.js";
 import { type AutoUpgrade, startAutoUpgrade } from "../environments/auto-upgrade.js";
@@ -401,8 +402,9 @@ const runtimeOf = (supervised: boolean, trial: Trial, kept: KeptCheck, lease: Pi
         for (const held of connections.values()) {
             held.peer.stop();
         }
-        // Its supervisor no longer takes them down with it (KillMode=process): this agent's own commands end here.
-        await stopRunningCommands();
+        // Its supervisor no longer takes them down with it (KillMode=process): this agent's own commands end here. A stack's
+        // deploy handed over whole stops where its file says it is, and the next agent finishes or undoes it from there.
+        await Promise.all([stopRunningCommands(), machineStackOperations(log).stop()]);
         // remoted is left running for the next agent to adopt, so people's terminals outlive this restart; one that is
         // this agent's own child (before sign-in, or a remoted from before adoption) is stopped.
         await machineRemote(log).shutdown();
@@ -441,7 +443,8 @@ const keepLease = async (runtime: Runtime, lease: PidRecord, log: Log): Promise<
 // Whether this agent has nothing left to do here: nothing linked, paired or kept, and no sync half still winding down.
 // An agent that keeps no sandboxes (a boot agent on Docker Desktop, begin says why) is done once nothing is linked.
 const doneServing = async (runtime: Runtime, now: Served, log: Log): Promise<boolean> => {
-    if (!nothingToServe(now)) {
+    // A stack's deploy is finished or undone here even once the sandbox that handed it over is unlinked.
+    if (!nothingToServe(now) || machineStackOperations(log).busy()) {
         return false;
     }
     return !runtime.keepsSandboxes || (runtime.sync.running === undefined && !(await stillKeeping(runtime.kept, log)));
@@ -513,7 +516,7 @@ const begin = async (
     }
     // Asked only of an agent with nothing else to serve, which is the one it decides for; any other has not asked yet.
     const kept: KeptCheck = nothingToServe(served) ? { at: Date.now(), kept: await keptSandboxes() } : { at: Number.NEGATIVE_INFINITY, kept: [] };
-    if (nothingToServe(served) && kept.kept.length === 0) {
+    if (nothingToServe(served) && kept.kept.length === 0 && !(await machineStackOperations(log).left())) {
         if (beforeSignIn) {
             // The login entry is the signed-in session's to put right, as below: a boot agent with nothing to keep leaves quietly.
             await release();
@@ -533,6 +536,9 @@ const begin = async (
     await holdPidFile(runPidPath, baseDir, lease);
     await sweepBin();
     await takeOverCommandLedger(log);
+    // After the ledger, which ends the compose an agent that died was running, and before any link is dialled: a stack's
+    // unfinished deploy has its stack's turn before anybody can ask for anything else of it.
+    await machineStackOperations(log).start();
     return { served, lease, kept };
 };
 

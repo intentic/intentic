@@ -313,6 +313,137 @@ export const DeployStackToolResultSchema = z.object({
 });
 export type DeployStackToolResult = z.infer<typeof DeployStackToolResultSchema>;
 
+// ---- (2026-12-31) a deploy handed over whole: the computer finishes or undoes it without the sandbox ------------------
+// A deploy driven a call at a time left the stack wherever it stood when the sandbox, the link or the agent stopped. An
+// OPERATION is the whole of one deploy given to the computer's agent at once: what to run (deploy_stack's own arguments,
+// rendered), what to go back to when it fails, how long it may take, and an id the sandbox chose. The agent writes it
+// down before it touches anything, carries it out, checks health, goes back by itself, and keeps how it ended until the
+// sandbox has collected it (_devices/machine device/tools/stacks/operations/). Asked by the daemon over the link's own
+// procedure (`stackOperation`), never a tool, and only on an agent advertising `stacks-operations`.
+
+// Chosen by the sandbox, one per deploy: beginning one the computer already knows starts nothing and answers how it stands.
+export const StackOperationIdSchema = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/, "letters, digits, dash and underscore, at most 100");
+
+export const STACK_OPERATION_LIMIT_MAX_S = 60 * 60;
+const StackOperationLimitSchema = z.number().int().min(30).max(STACK_OPERATION_LIMIT_MAX_S);
+
+// What a failed operation goes back to: the last deploy that came up, as the sandbox knows it. The agent goes back to what
+// it found in the stack's folder and running before it began (the files, the `.env`, the logins, each image by digest),
+// so it needs neither the sandbox nor a secret again; `commit` (and `envDigest`, when known) say that this IS that deploy.
+// Where it is not (the last deploy there failed, or somebody else's), the agent leaves the stack on the new version, says
+// nothing of having gone back, and the sandbox decides, as it does with an agent that has no operations.
+export const StackOperationBackSchema = z
+    .object({
+        commit: z.string().regex(/^[0-9a-f]{40,64}$/),
+        envDigest: z.string().max(100).optional(),
+        // How that version says it is up, and the hooks it runs: read at its own commit, not at the one that failed.
+        health: StackHealthSchema.optional(),
+        hooks: StackHooksSchema.optional(),
+        // The images it ran, for a service with no container left to read its image from.
+        pins: StackImagePinsSchema.optional(),
+    })
+    .strict();
+export type StackOperationBack = z.infer<typeof StackOperationBackSchema>;
+
+// The longest one read waits for something to change before it answers how things stand.
+export const STACK_OPERATION_WAIT_MAX_S = 50;
+const StackOperationRefSchema = z.object({ id: StackOperationIdSchema, name: StackNameSchema });
+export const StackOperationAskSchema = z.discriminatedUnion("op", [
+    z
+        .object({
+            op: z.literal("begin"),
+            id: StackOperationIdSchema,
+            deploy: DeployStackToolArgsSchema,
+            back: StackOperationBackSchema.optional(),
+            // From when it is taken: past it, whatever is still going has failed.
+            limitSeconds: StackOperationLimitSchema,
+            // The keyed mark of each secret value as it went (never a value), handed back with the result: after a
+            // restart the sandbox could otherwise only mark what its store holds by then.
+            secretMarks: z.record(z.string(), z.string().max(200)).optional(),
+        })
+        .strict(),
+    // `seen`: the revision the asker already has; the answer waits up to `waitSeconds` for a later one.
+    StackOperationRefSchema.extend({
+        op: z.literal("read"),
+        seen: z.number().int().nonnegative().optional(),
+        waitSeconds: z.number().int().min(0).max(STACK_OPERATION_WAIT_MAX_S).optional(),
+    }).strict(),
+    // The sandbox has kept how it ended: the computer forgets everything but that this id ran.
+    StackOperationRefSchema.extend({ op: z.literal("collect") }).strict(),
+]);
+export type StackOperationAsk = z.infer<typeof StackOperationAskSchema>;
+
+// `running` and `going-back` are still going; `succeeded` is the new version up and healthy; `failed` is over, on the old
+// version when `back` says it went back, else on the new one as far as it came.
+export const StackOperationStateSchema = z.enum(["running", "going-back", "succeeded", "failed"]);
+export type StackOperationState = z.infer<typeof StackOperationStateSchema>;
+
+// How going back came out. `ok`: the stack is on the version before, up and healthy (or was never moved off it).
+export const StackOperationWentBackSchema = z.object({
+    ok: z.boolean(),
+    commit: z.string(),
+    output: z.string().optional(),
+    error: z.string().optional(),
+    digests: StackImageDigestsSchema.optional(),
+    envDigest: z.string().optional(),
+    healthySeconds: z.number().optional(),
+});
+export type StackOperationWentBack = z.infer<typeof StackOperationWentBackSchema>;
+
+export const StackOperationSchema = z.object({
+    id: StackOperationIdSchema,
+    name: StackNameSchema,
+    commit: z.string(),
+    state: StackOperationStateSchema,
+    // Where it stands, for a log or a person: accepted, saving, placing, placed, preDeploy, pull, up, health, postDeploy, finishing.
+    step: z.string(),
+    // One higher at every change.
+    revision: z.number(),
+    startedAt: z.number(),
+    deadlineAt: z.number(),
+    endedAt: z.number().optional(),
+    // deploy_stack's own answer, as far as it got: the folder, what was printed, and what a deploy that came up ran.
+    path: z.string(),
+    output: z.string(),
+    digests: StackImageDigestsSchema.optional(),
+    envDigest: z.string().optional(),
+    healthySeconds: z.number().optional(),
+    // Why it failed, in the words deploy_stack would have failed with.
+    error: z.string().optional(),
+    back: StackOperationWentBackSchema.optional(),
+    secretMarks: z.record(z.string(), z.string()).optional(),
+});
+export type StackOperation = z.infer<typeof StackOperationSchema>;
+// No `operation`: this computer holds none by that id for the asking sandbox, so nothing it asked for happened.
+export const StackOperationAnswerSchema = z.object({ operation: StackOperationSchema.optional() });
+export type StackOperationAnswer = z.infer<typeof StackOperationAnswerSchema>;
+
+// (2026-12-31) A managed deploy carried out as an operation on the computer (StackOperationAskSchema above). `start` hands
+// it over, or joins it when the computer already has it; `follow` only asks how it stands, and starts nothing; `collect`
+// says the caller has kept how it ended. The answer comes when it is over, or earlier with how it stands (`running`,
+// `going-back`): ask again with `follow`. A computer whose agent has no operations deploys as it always did under `start`,
+// and the answer then carries no `operation`.
+export const ManagedOperationAskSchema = z.enum(["start", "follow", "collect"]);
+export const ManagedOperationInputSchema = z
+    .object({
+        id: StackOperationIdSchema,
+        ask: ManagedOperationAskSchema,
+        back: StackOperationBackSchema.optional(),
+        limitSeconds: StackOperationLimitSchema.optional(),
+    })
+    .strict();
+export type ManagedOperationInput = z.infer<typeof ManagedOperationInputSchema>;
+
+export const ManagedOperationResultSchema = z.object({
+    id: StackOperationIdSchema,
+    // `unknown`: the computer holds no such operation, so nothing of it happened there. `collected`: it forgot it, as asked.
+    state: z.enum([...StackOperationStateSchema.options, "unknown", "collected"]),
+    step: z.string().optional(),
+    error: z.string().optional(),
+    back: StackOperationWentBackSchema.optional(),
+});
+export type ManagedOperationResult = z.infer<typeof ManagedOperationResultSchema>;
+
 // ---- (2026-11-25) the managed deploy route: the core primitive the Deployments extension's engine stands on ----------
 // The extension holds the policy (its stacks manifest, queue, history, triggers, rollback); the daemon holds what no
 // extension may: secret VALUES. The extension sends `env` and registry passwords with `{{secret:NAME}}` references in
@@ -341,6 +472,8 @@ export const DeviceStackManagedDeployInputSchema = z
         adopt: z.boolean().optional(),
         // One line for the secret-use log: what started it ("CI job images-platform", "by a@b.c").
         reason: z.string().max(200).optional(),
+        // (2026-12-31) Absent from an extension that drives the deploy itself, which goes as it always did.
+        operation: ManagedOperationInputSchema.optional(),
     })
     .strict();
 export type DeviceStackManagedDeployInput = z.infer<typeof DeviceStackManagedDeployInputSchema>;
@@ -353,6 +486,9 @@ export const DeviceStackManagedDeployResultSchema = DeployStackToolResultSchema.
     // SecretMarksResponseSchema): what lets the extension tell later that one changed in the store, never holding it.
     secretNames: z.array(z.string()),
     secretMarks: z.record(z.string(), z.string()),
+    // (2026-12-31) Only for a deploy asked for with an `operation` and carried out as one: how it stands or ended. A failed
+    // one is answered here, with 200, rather than as the 422 a deploy without one fails with.
+    operation: ManagedOperationResultSchema.optional(),
 });
 export type DeviceStackManagedDeployResult = z.infer<typeof DeviceStackManagedDeployResultSchema>;
 

@@ -94,7 +94,7 @@ test("a deploy adds and overwrites, deletes nothing, never touches a .env, recor
     expect(statSync(join(dir, "bin", "entrypoint.sh")).mode & 0o777).toBe(0o755);
     expect(existsSync(join(dir, COMPLETE))).toBe(false);
     const record: unknown = JSON.parse(readFileSync(join(dir, DEPLOY_RECORD), "utf8"));
-    expect(record).toEqual({ commit: COMMIT, composeFile: "compose.yaml", deployedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/), owner: SANDBOX });
+    expect(record).toEqual({ commit: COMMIT, composeFile: "compose.yaml", deployedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/), owner: SANDBOX, cameUp: true });
     expect(calls.at(-1)).toEqual({ args: ["compose", "-p", "shop", "-f", join(dir, "compose.yaml"), "up", "-d", "--build", "--remove-orphans"], cwd: dir });
 });
 

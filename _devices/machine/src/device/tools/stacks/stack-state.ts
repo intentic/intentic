@@ -17,9 +17,9 @@ import { STACK_STATE_DIR } from "./stack-folder.js";
    every file holding one is 0600 in a 0700 folder. The machine's own docker config is never touched: a stack's logins
    reach compose as DOCKER_CONFIG for that stack's commands alone. */
 
-const ENV_FILE = ".env";
-const PINS_FILE = "pins.yaml";
-const DOCKER_DIR = "docker";
+export const ENV_FILE = ".env";
+export const PINS_FILE = "pins.yaml";
+export const DOCKER_DIR = "docker";
 const SECRET_FILE_MODE = 0o600;
 const SECRET_DIR_MODE = 0o700;
 
@@ -40,7 +40,7 @@ const ownFolder = async (path: string): Promise<void> => {
 };
 
 // The stack's state folder, made when `make` asks; undefined when it is not there and nothing is to be written into it.
-const stateDir = async (dir: string, make: boolean): Promise<string | undefined> => {
+export const stateDir = async (dir: string, make: boolean): Promise<string | undefined> => {
     const path = join(dir, STACK_STATE_DIR);
     if (!make && (await lstat(path).catch(undefinedIfMissing)) === undefined) {
         return undefined;
@@ -55,7 +55,7 @@ const stateDir = async (dir: string, make: boolean): Promise<string | undefined>
 // swapped in between a look and a read); undefined for anything else under the name (a link, where the platform can
 // refuse to follow one, or a folder), "missing" for nothing there.
 const NOT_A_FILE = new Set(["ELOOP", "EISDIR"]);
-const envDigestAt = async (path: string): Promise<string | undefined | "missing"> => {
+export const envDigestAt = async (path: string): Promise<string | undefined | "missing"> => {
     let handle: Awaited<ReturnType<typeof open>>;
     try {
         handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
@@ -180,9 +180,16 @@ export const stackDockerConfig = async (dir: string): Promise<string | undefined
 
 // ---- image pins --------------------------------------------------------------------------------------------------
 
-// The pins as a compose override. JSON is YAML, so a service name or a reference is never quoted by hand.
+// The pins as a compose override, and read back out of one (an operation adds to them when it goes back). JSON is YAML, so a service name or a reference is never quoted by hand.
 const pinsOverride = (pins: StackImagePins): string =>
     `${JSON.stringify({ services: Object.fromEntries(Object.entries(pins).map(([service, image]) => [service, { image }])) }, undefined, 2)}\n`;
+
+const PinsOverrideSchema = z.object({ services: z.record(z.string(), z.object({ image: z.string() })) });
+export const readPins = async (path: string): Promise<StackImagePins | undefined> => {
+    const text = await readFile(path, "utf8").catch(undefinedIfMissing);
+    const read = text === undefined ? undefined : parseJsonWith(text, PinsOverrideSchema);
+    return read === undefined ? undefined : Object.fromEntries(Object.entries(read.services).map(([service, { image }]) => [service, image]));
+};
 
 // The pins file handed to compose after the stack's own (`-f`), or, with no pins, none, and a stale one removed.
 export const writePins = async (dir: string, pins: StackImagePins | undefined): Promise<string | undefined> => {
@@ -217,6 +224,20 @@ export const secretsOf = (args: { readonly env?: string | undefined; readonly re
     const logins = (args.registries ?? []).flatMap((login) => [login.password, Buffer.from(`${login.username}:${login.password}`, "utf8").toString("base64")]);
     const values = [...envValues(args.env ?? ""), ...logins].filter((value) => value.length >= SHORTEST_HIDDEN);
     return [...new Set(values)].toSorted((a, b) => b.length - a.length);
+};
+
+const DockerAuthsSchema = z.object({ auths: z.record(z.string(), z.object({ auth: z.string() })).optional() });
+// (2026-12-31) The same, read back from where a deploy wrote them, for an agent that took up a deploy another began: its
+// `.env` when it is the one with `envDigest`, and its registry logins.
+export const secretsIn = async (dir: string, envDigest: string | undefined): Promise<string[]> => {
+    // what cannot be read is not hidden, and was not printed by anything that read it from here either
+    const env = await readFile(join(dir, ENV_FILE), "utf8").catch(() => "");
+    const config = await readFile(join(dir, STACK_STATE_DIR, DOCKER_DIR, "config.json"), "utf8").catch(() => "{}");
+    const registries = Object.entries(parseJsonWith(config, DockerAuthsSchema)?.auths ?? {}).map(([host, { auth }]) => {
+        const [username = "", ...password] = Buffer.from(auth, "base64").toString("utf8").split(":");
+        return { host, username, password: password.join(":") };
+    });
+    return secretsOf({ env: envDigest !== undefined && envDigestOf(env) === envDigest ? env : undefined, registries });
 };
 
 export const hideSecrets = (text: string, secrets: readonly string[]): string => secrets.reduce((hidden, secret) => hidden.replaceAll(secret, "[hidden]"), text);

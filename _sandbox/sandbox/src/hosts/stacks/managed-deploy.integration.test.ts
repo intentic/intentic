@@ -1,15 +1,16 @@
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { DeviceStackManagedDeployInput, DeviceStacks } from "@intentic/sandbox-contract/schemas/device-stacks";
+import type { DeviceStackManagedDeployInput, DeviceStacks, StackOperation, StackOperationAnswer, StackOperationAsk } from "@intentic/sandbox-contract/schemas/device-stacks";
 import type { DeviceFeature } from "@intentic/sandbox-contract/schemas/hosts";
 import type { StackGrant } from "@intentic/sandbox-contract/schemas/stack-grants";
+import { ORPCError } from "@orpc/server";
 import { gitOut } from "../../harness/route-fakes.testing.js";
 import { markerFor } from "../../secrets/marks/secret-marks.js";
 import type { SecretUse } from "../../secrets/secret-uses.js";
 import { memoryGrants } from "../../grants/grants.js";
 import { deviceStacks } from "./device-stacks.js";
-import { STACK_DEVICE, stackDevice, type ToolAnswer, type ToolCall } from "./device-stacks.testing.js";
+import { STACK_DEVICE, stackDevice, type StackDeviceOptions, type ToolAnswer, type ToolCall } from "./device-stacks.testing.js";
 import { deployManaged, type ManagedDeployDeps } from "./managed-deploy.js";
 
 // A managed deploy against real git and the fake computer (device-stacks.testing.ts): the grant checked before anything
@@ -55,13 +56,17 @@ const machine =
         return { text: "" };
     };
 
-const fixture = (options: { readonly tool?: (call: ToolCall) => Promise<ToolAnswer>; readonly grants?: readonly StackGrant[] } = {}) => {
-    const computer = stackDevice({ root, features: MANAGED, tool: options.tool ?? machine() });
+interface FixtureOptions extends Pick<StackDeviceOptions, "online" | "features" | "stage" | "operation" | "tool"> {
+    readonly grants?: readonly StackGrant[];
+}
+const fixture = ({ grants, ...device }: FixtureOptions = {}) => {
+    const computer = stackDevice({ root, features: MANAGED, tool: machine(), ...device });
+    const logged: string[] = [];
     const uses: SecretUse[] = [];
     const fetched: string[] = [];
     const deps: ManagedDeployDeps = {
         device: computer.services,
-        grants: memoryGrants(undefined, (options.grants ?? [{ repo: "shop", stack: "web", device: STACK_DEVICE, secrets: ["DB_PASSWORD", "REGISTRY_PAT"] }]).map((grant) => ({ kind: "stack", ...grant }))),
+        grants: memoryGrants(undefined, (grants ?? [{ repo: "shop", stack: "web", device: STACK_DEVICE, secrets: ["DB_PASSWORD", "REGISTRY_PAT"] }]).map((grant) => ({ kind: "stack", ...grant }))),
         secrets: { own: async (name) => HELD.get(name), heldElsewhere: async () => undefined, gates: async () => [] },
         marks: { marker: async () => markerFor(MARK_KEY) },
         uses: {
@@ -74,8 +79,10 @@ const fixture = (options: { readonly tool?: (call: ToolCall) => Promise<ToolAnsw
             return "it has no remote";
         },
         now: () => 1_700_000_000_000,
+        log: (message) => void logged.push(message),
+        pace: { callMs: 400, readSeconds: 1, retryMs: 5 },
     };
-    return { ...computer, deps, uses, fetched };
+    return { ...computer, deps, uses, fetched, logged };
 };
 
 const INPUT: DeviceStackManagedDeployInput = {
@@ -183,4 +190,284 @@ test("whose stack it would replace is read off the computer now, not off the boa
     await boards();
     await boards();
     expect(tools.map((call) => call.tool)).toEqual(["list_stacks", "list_stacks", "deploy_stack", "list_stacks"]);
+});
+
+// ---- handed over whole ---------------------------------------------------------------------------------------------
+
+// The computer's agent, holding what was handed to it in memory: `next` is what each read answers, the last one for good.
+// `lose` makes one call's request or its answer go missing with the link.
+const holding = (next: readonly Partial<StackOperation>[]) => {
+    const held = new Map<string, StackOperation>();
+    let reads = 0;
+    const link: { lose?: { readonly op: StackOperationAsk["op"]; readonly what: "request" | "answer" } | undefined } = {};
+    const answerTo = (ask: StackOperationAsk): StackOperationAnswer => {
+        const found = held.get(ask.id);
+        if (ask.op === "begin") {
+            const taken: StackOperation = found ?? {
+                id: ask.id,
+                name: ask.deploy.name,
+                commit: ask.deploy.commit,
+                state: "running",
+                step: "accepted",
+                revision: 1,
+                startedAt: 1,
+                deadlineAt: 2,
+                path: "/home/me/.intentic/stacks/web",
+                output: "",
+                ...(ask.secretMarks === undefined ? {} : { secretMarks: ask.secretMarks }),
+            };
+            held.set(ask.id, taken);
+            return { operation: taken };
+        }
+        if (found === undefined) {
+            return {};
+        }
+        if (ask.op === "collect") {
+            held.delete(ask.id);
+            return {};
+        }
+        const now = { ...found, ...next[Math.min(reads, next.length - 1)], revision: found.revision + 1 };
+        reads += 1;
+        held.set(ask.id, now);
+        return { operation: now };
+    };
+    const operation = async (ask: StackOperationAsk): Promise<StackOperationAnswer> => {
+        const { lose } = link;
+        const lost = lose?.op === ask.op;
+        if (lost) {
+            link.lose = undefined;
+        }
+        if (lost && lose.what === "request") {
+            throw new Error("the socket closed");
+        }
+        const answer = answerTo(ask);
+        if (lost) {
+            throw new Error("the socket closed");
+        }
+        return answer;
+    };
+    return { operation, held, link };
+};
+
+const OPERATED: readonly DeviceFeature[] = [...MANAGED, "stacks-operations"];
+const BACK = { commit: "1".repeat(40) };
+const operatedAs = (ask: "start" | "follow" | "collect"): DeviceStackManagedDeployInput => ({
+    ...INPUT,
+    commit: head,
+    operation: { id: "dep-1", ask, ...(ask === "start" ? { back: BACK, limitSeconds: 600 } : {}) },
+});
+const CAME_UP: Partial<StackOperation> = {
+    state: "succeeded",
+    step: "finishing",
+    endedAt: 2,
+    output: `logged in with ${STORED.REGISTRY_PAT}`,
+    digests: { web: "ghcr.io/o/web@sha256:1" },
+    envDigest: "abc",
+    healthySeconds: 4,
+};
+
+test("a deploy handed over whole is taken once, waited for, and answered with the names and marks it went with", async () => {
+    const agent = holding([{ step: "up" }, CAME_UP]);
+    const { deps, tools, operations, uses } = fixture({ features: OPERATED, operation: agent.operation });
+
+    const answer = await deployManaged(deps, operatedAs("start"));
+
+    const mark = markerFor(MARK_KEY);
+    const secretMarks = { DB_PASSWORD: mark("DB_PASSWORD", STORED.DB_PASSWORD), REGISTRY_PAT: mark("REGISTRY_PAT", STORED.REGISTRY_PAT) };
+    expect(answer).toEqual({
+        stack: "web",
+        commit: head,
+        path: "/home/me/.intentic/stacks/web",
+        output: "logged in with {{secret:REGISTRY_PAT}}",
+        digests: { web: "ghcr.io/o/web@sha256:1" },
+        envDigest: "abc",
+        healthySeconds: 4,
+        secretNames: ["DB_PASSWORD", "REGISTRY_PAT"],
+        secretMarks,
+        operation: { id: "dep-1", state: "succeeded", step: "finishing" },
+    });
+    expect(tools.map((call) => call.tool)).toEqual(["list_stacks"]);
+    expect(operations.filter((ask) => ask.op === "begin")).toEqual([
+        {
+            op: "begin",
+            id: "dep-1",
+            deploy: expect.objectContaining({ name: "web", commit: head, mode: "images", env: expect.stringContaining("pw-Zq8"), health: INPUT.health }),
+            back: BACK,
+            limitSeconds: 600,
+            secretMarks,
+        },
+    ]);
+    expect(uses.map(({ name }) => name)).toEqual(["DB_PASSWORD", "REGISTRY_PAT"]);
+
+    // Asked again, by a daemon that restarted meanwhile or by one that did not: joined, with nothing filled or carried.
+    const later = fixture({ features: OPERATED, operation: agent.operation, grants: [] });
+    expect(await deployManaged(later.deps, operatedAs("start"))).toEqual(answer);
+    expect([later.staging, later.uses, later.operations.map(({ op }) => op)]).toEqual([[], [], ["read"]]);
+});
+
+test("a failed one is answered as it ended, gone back or not, with every value put back as its reference", async () => {
+    const agent = holding([
+        { state: "failed", endedAt: 2, step: "health", error: `web said ${STORED.DB_PASSWORD}`, back: { ok: true, commit: BACK.commit, output: STORED.DB_PASSWORD } },
+    ]);
+    const { deps } = fixture({ features: OPERATED, operation: agent.operation });
+    const answer = await deployManaged(deps, operatedAs("start"));
+    expect(answer.operation).toEqual({
+        id: "dep-1",
+        state: "failed",
+        step: "health",
+        error: "web said {{secret:DB_PASSWORD}}",
+        back: { ok: true, commit: BACK.commit, output: "{{secret:DB_PASSWORD}}" },
+    });
+    noValueIn(JSON.stringify(answer));
+});
+
+test("one that begins to go back is said at once, and followed to its end by the next call", async () => {
+    const agent = holding([{ step: "health" }, { state: "going-back", error: "web is unhealthy" }, { state: "failed", endedAt: 2, back: { ok: true, commit: BACK.commit } }]);
+    const { deps } = fixture({ features: OPERATED, operation: agent.operation });
+    expect((await deployManaged(deps, operatedAs("start"))).operation).toEqual({ id: "dep-1", state: "going-back", step: "health", error: "web is unhealthy" });
+    expect((await deployManaged(deps, operatedAs("follow"))).operation).toMatchObject({ state: "failed", back: { ok: true } });
+});
+
+// THE LINK STOPPED AT EACH CALL OF A HAND-OVER: what the caller reads, and what its next call finds. In none of them is
+// the deploy begun twice.
+describe("the link stops", () => {
+    const begins = (operations: readonly StackOperationAsk[]): number => operations.filter(({ op }) => op === "begin").length;
+
+    test("before the computer is asked anything: refused as offline, and nothing is filled or carried", async () => {
+        const { deps, uses, staging } = fixture({ features: OPERATED, online: false });
+        await expect(deployManaged(deps, operatedAs("start"))).rejects.toMatchObject({ code: "CONFLICT" });
+        expect([uses, staging]).toEqual([[], []]);
+    });
+
+    test("while it is asked whether it has the operation: no answer, and nothing is filled or carried", async () => {
+        const agent = holding([CAME_UP]);
+        agent.link.lose = { op: "read", what: "answer" };
+        const { deps, uses, staging, operations } = fixture({ features: OPERATED, operation: agent.operation });
+        await expect(deployManaged(deps, operatedAs("start"))).rejects.toMatchObject({ code: "BAD_GATEWAY" });
+        expect([uses, staging, begins(operations)]).toEqual([[], [], 0]);
+    });
+
+    test("while the repository is carried: no answer, and nothing was handed over", async () => {
+        const agent = holding([CAME_UP]);
+        const { deps, operations } = fixture({
+            features: OPERATED,
+            operation: agent.operation,
+            stage: async (op) => {
+                if (op.op === "chunk") {
+                    throw new Error("the socket closed");
+                }
+                return {};
+            },
+        });
+        await expect(deployManaged(deps, operatedAs("start"))).rejects.toMatchObject({ code: "BAD_GATEWAY" });
+        expect(begins(operations)).toBe(0);
+        expect((await deployManaged(deps, operatedAs("follow"))).operation).toEqual({ id: "dep-1", state: "unknown" });
+    });
+
+    test("before the hand-over arrives: the computer says it has none, which is the caller's leave to begin it again", async () => {
+        const agent = holding([CAME_UP]);
+        agent.link.lose = { op: "begin", what: "request" };
+        const { deps } = fixture({ features: OPERATED, operation: agent.operation });
+        expect((await deployManaged(deps, operatedAs("start"))).operation).toEqual({ id: "dep-1", state: "unknown" });
+        expect((await deployManaged(deps, operatedAs("start"))).operation?.state).toBe("succeeded");
+    });
+
+    test("after it arrived and before its answer came: found by its id and waited for", async () => {
+        const agent = holding([{ step: "up" }, CAME_UP]);
+        agent.link.lose = { op: "begin", what: "answer" };
+        const { deps, operations } = fixture({ features: OPERATED, operation: agent.operation });
+        expect((await deployManaged(deps, operatedAs("start"))).operation?.state).toBe("succeeded");
+        expect(begins(operations)).toBe(1);
+    });
+
+    test("while it is waited for, and back before the call is over: waited out inside it", async () => {
+        const agent = holding([{ step: "up" }, CAME_UP]);
+        let online = true;
+        const { deps, operations } = fixture({
+            features: OPERATED,
+            online: () => online,
+            operation: async (ask) => {
+                const answer = await agent.operation(ask);
+                if (ask.op === "read" && answer.operation?.step === "up") {
+                    online = false;
+                    setTimeout(() => {
+                        online = true;
+                    }, 50);
+                }
+                return answer;
+            },
+        });
+        expect((await deployManaged(deps, operatedAs("start"))).operation?.state).toBe("succeeded");
+        expect(begins(operations)).toBe(1);
+    });
+
+    test("while it is waited for, and away longer: said as it last stood, then refused as offline until it is back", async () => {
+        const agent = holding([{ step: "up" }]);
+        let online = true;
+        const { deps } = fixture({
+            features: OPERATED,
+            online: () => online,
+            operation: async (ask) => {
+                const answer = await agent.operation(ask);
+                online = answer.operation?.step !== "up";
+                return answer;
+            },
+        });
+        expect((await deployManaged(deps, operatedAs("start"))).operation).toEqual({ id: "dep-1", state: "running", step: "up" });
+        await expect(deployManaged(deps, operatedAs("follow"))).rejects.toMatchObject({ code: "CONFLICT" });
+    });
+});
+
+test("an operation the computer forgot is said to be unknown, and following it never starts it", async () => {
+    const agent = holding([{ step: "saving" }]);
+    const { deps, operations } = fixture({
+        features: OPERATED,
+        operation: async (ask) => {
+            const answer = await agent.operation(ask);
+            // The agent stopped before it had changed anything, and the next one threw it away.
+            agent.held.clear();
+            return answer;
+        },
+    });
+    expect((await deployManaged(deps, operatedAs("start"))).operation).toEqual({ id: "dep-1", state: "unknown" });
+    expect((await deployManaged(deps, operatedAs("follow"))).operation).toEqual({ id: "dep-1", state: "unknown" });
+    expect(operations.map(({ op }) => op)).toEqual(["read", "begin", "read", "read"]);
+});
+
+test("the computer's refusal to take one is passed on in its words, and one still going is not collected", async () => {
+    const off = fixture({
+        features: OPERATED,
+        operation: async (ask) => {
+            if (ask.op === "begin") {
+                throw new ORPCError("FORBIDDEN", { message: 'Refused: "Run commands" is off' });
+            }
+            return {};
+        },
+    });
+    await expect(deployManaged(off.deps, operatedAs("start"))).rejects.toMatchObject({ code: "FORBIDDEN", message: 'Refused: "Run commands" is off' });
+    const busy = fixture({
+        features: OPERATED,
+        operation: async () => {
+            throw new ORPCError("BAD_REQUEST", { message: "The deploy dep-1 is still going" });
+        },
+    });
+    await expect(deployManaged(busy.deps, operatedAs("collect"))).rejects.toMatchObject({ code: "CONFLICT" });
+
+    const agent = holding([CAME_UP]);
+    const done = fixture({ features: OPERATED, operation: agent.operation });
+    await deployManaged(done.deps, operatedAs("start"));
+    expect((await deployManaged(done.deps, operatedAs("collect"))).operation).toEqual({ id: "dep-1", state: "collected" });
+    expect(agent.held.size).toBe(0);
+});
+
+test("a computer whose agent has no operations is deployed to as before, said in one line, and holds none to follow", async () => {
+    const { deps, tools, operations, logged } = fixture();
+    const answer = await deployManaged(deps, operatedAs("start"));
+    expect(answer).toMatchObject({ stack: "web", envDigest: "abc" });
+    expect(answer.operation).toBeUndefined();
+    expect(tools.map((call) => call.tool)).toEqual(["list_stacks", "deploy_stack"]);
+    expect(operations).toEqual([]);
+    expect(logged).toEqual([expect.stringContaining("this sandbox drives it, as before")]);
+    await expect(deployManaged(deps, operatedAs("follow"))).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(tools).toHaveLength(2);
 });

@@ -187,7 +187,12 @@
             "entry": ["src/cli.ts", "src/**/*.test.{ts,mts,mjs}"]
         },
         "_devices/machine": {
-            "entry": ["src/cli.ts", "src/**/*.test.{ts,mts,mjs}"]
+            "entry": [
+                "src/cli.ts",
+                // Started by path, as a process of its own to be killed, by operations-docker.integration.test.ts beside it.
+                "src/device/tools/stacks/operations/operations-agent-testing.ts",
+                "src/**/*.test.{ts,mts,mjs}"
+            ]
         },
         "_sandbox/gate-action": {
             "entry": ["src/main.ts", "src/**/*.test.{ts,mts,mjs}"]

@@ -396,6 +396,10 @@ export const DeviceFeatureSchema = z.enum([
     // (2026-12-28) `listFolder` and `findFiles`: the folders this computer allows, looked through by a person in the editor
     // (schemas/computer-files.ts), and `get-open` with a `from`, a file read from the middle as a player asks for it.
     "file-browse",
+    // (2026-12-31) `stackOperation`: a stack's deploy handed over whole, recorded before anything is touched, carried out,
+    // undone on failure and kept until collected, across restarts of the sandbox, the agent and the computer
+    // (schemas/device-stacks.ts StackOperationAskSchema). An agent without it is deployed to with `deploy_stack`, as before.
+    "stacks-operations",
 ]);
 export type DeviceFeature = z.infer<typeof DeviceFeatureSchema>;
 export const DEVICE_FEATURE_RESHAPE_LATER: DeviceFeature = "reshape-later";
@@ -423,6 +427,7 @@ export const DEVICE_FEATURE_POWER: DeviceFeature = "power";
 export const DEVICE_FEATURE_ADMIN_RUN: DeviceFeature = "admin-run";
 export const DEVICE_FEATURE_STACKS_MANAGED: DeviceFeature = "stacks-managed";
 export const DEVICE_FEATURE_STACKS_INSPECT: DeviceFeature = "stacks-inspect";
+export const DEVICE_FEATURE_STACKS_OPERATIONS: DeviceFeature = "stacks-operations";
 export const DEVICE_FEATURE_HOST_STATS: DeviceFeature = "host-stats";
 export const DEVICE_FEATURE_WSL_MEMORY: DeviceFeature = "wsl-memory";
 export const DEVICE_FEATURE_POWER_RESTART: DeviceFeature = "power-restart";

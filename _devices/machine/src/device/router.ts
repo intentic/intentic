@@ -8,6 +8,7 @@ import type { ProjectDelivery, ProjectDeliveryResult } from "@intentic/sandbox-c
 import type { FindFiles, FolderListing, FoundFiles, ListFolder } from "@intentic/sandbox-contract/schemas/computer-files";
 import type { CopyFile, CopyFileResult } from "@intentic/sandbox-contract/schemas/device-files";
 import type { StageArtifact, StageArtifactResult } from "@intentic/sandbox-contract/schemas/device-artifacts";
+import type { StackOperationAnswer, StackOperationAsk } from "@intentic/sandbox-contract/schemas/device-stacks";
 import { implement, ORPCError } from "@orpc/server";
 import { audit } from "./audit.js";
 import { ciDisk } from "./ci-disk/ci-disk.js";
@@ -53,6 +54,7 @@ import { roomLedger } from "./sandbox-rounds/room-ledger/room-ledger.js";
 import { runAgentOp } from "./tools/agent.js";
 import { backupFlow, isBackupOp } from "./tools/backup/sandbox-backup.js";
 import { moveSandbox } from "./tools/move/sandbox-move.js";
+import { machineStackOperations } from "./tools/stacks/operations/operations.js";
 import type { LineSink } from "./tools/ic-run.js";
 import {
     createSandbox,
@@ -294,6 +296,25 @@ const stageOverLink = async (runtime: HostRuntime, input: StageArtifact): Promis
     }
 };
 
+// (2026-12-31) A STACK'S DEPLOY HANDED OVER WHOLE (tools/stacks/operations/): this computer finishes or undoes it whatever
+// becomes of the link. Not a tool, so no agent can call it; the daemon does, for a managed deploy. Begun behind the switches
+// deploy_stack needs, for the sandbox on this link's other end. Audited where one begins and is collected, never what it
+// carries: its `.env` and its logins are secrets.
+const operateOverLink = async (runtime: HostRuntime, input: StackOperationAsk): Promise<StackOperationAnswer> => {
+    const name = input.op === "begin" ? input.deploy.name : input.name;
+    const said = `${input.op} ${name} ${input.id}${input.op === "begin" ? ` at ${input.deploy.commit.slice(0, 12)}` : ""}`;
+    try {
+        const answer = await machineStackOperations(runtime.log).ask(input, runtime.scopes(), runtime.sandboxUrl);
+        if (input.op !== "read") {
+            void audit({ tool: "stackOperation", ok: true, detail: said });
+        }
+        return answer;
+    } catch (error) {
+        void audit({ tool: "stackOperation", ok: false, detail: `${said}: ${error instanceof ScopeError ? "refused" : "failed"}: ${errorMessage(error)}` });
+        throw linkError(error);
+    }
+};
+
 // A FILE OR A FOLDER COPIED TO OR FROM A PATH THE SANDBOX NAMES (tools/copy/file-copy.ts, `devices copy`), a chunk per call.
 // Behind the file tools' own rules, read per chunk; audited where a copy opens and where it lands, and wherever one fails,
 // since a copy is a thousand pieces.
@@ -510,5 +531,6 @@ export const createHostRouter = (runtime: HostRuntime) => {
         // call says. Behind no switch: neither reaches anything on this computer, and each answers in totals alone.
         roomLedger: os.roomLedger.handler(({ input }) => roomLedger().exchange(runtime.sandboxUrl, input)),
         phoneLease: os.phoneLease.handler(({ input }) => machinePhoneLeases().ask(runtime.sandboxUrl, input)),
+        stackOperation: os.stackOperation.handler(async ({ input }) => await operateOverLink(runtime, input)),
     });
 };

@@ -1,4 +1,5 @@
 import type { StageArtifact, StageArtifactResult } from "@intentic/sandbox-contract/schemas/device-artifacts";
+import { type StackOperationAnswer, type StackOperationAsk, StackOperationAskSchema } from "@intentic/sandbox-contract/schemas/device-stacks";
 import type { DeviceFacts, DeviceFeature } from "@intentic/sandbox-contract/schemas/hosts";
 import { unstubbed } from "@intentic/testing";
 import { z } from "zod";
@@ -46,10 +47,12 @@ const freshStaging = async (op: StageArtifact): Promise<StageArtifactResult> =>
 const silent = async (): Promise<ToolAnswer> => ({ text: "" });
 
 export interface StackDeviceOptions {
-    readonly online?: boolean;
+    readonly online?: boolean | (() => boolean);
     readonly features?: readonly DeviceFeature[];
     readonly tool?: (call: ToolCall) => Promise<ToolAnswer>;
     readonly stage?: (op: StageArtifact) => Promise<StageArtifactResult>;
+    // What its agent answers of a deploy handed over whole, for one that takes them (`stacks-operations`).
+    readonly operation?: (ask: StackOperationAsk) => Promise<StackOperationAnswer>;
     // The workspace a deploy resolves its repository in.
     readonly root?: string;
 }
@@ -57,20 +60,27 @@ export interface StackDeviceOptions {
 export const stackDevice = (over: StackDeviceOptions = {}) => {
     const tools: ToolCall[] = [];
     const staging: StageArtifact[] = [];
-    const online = over.online ?? true;
+    const operations: StackOperationAsk[] = [];
+    const online = (): boolean => (typeof over.online === "function" ? over.online() : (over.online ?? true));
     const client = unstubbed<HostClient>("client", {
         stageArtifact: async (op: StageArtifact) => {
             staging.push(op);
             return await (over.stage ?? freshStaging)(op);
         },
+        stackOperation: async (sent: Parameters<HostClient["stackOperation"]>[0]) => {
+            // Read as the agent's router reads it: defaults filled, anything it does not know refused.
+            const ask = StackOperationAskSchema.parse(sent);
+            operations.push(ask);
+            return (await over.operation?.(ask)) ?? {};
+        },
     });
     const services: StackServices = {
         workspace: workspacePaths(over.root ?? "/nowhere"),
         hostHub: unstubbed<StackServices["hostHub"]>("hostHub", {
-            client: (id) => (online && id === STACK_DEVICE ? client : undefined),
-            online: (id) => online && id === STACK_DEVICE,
+            client: (id) => (online() && id === STACK_DEVICE ? client : undefined),
+            online: (id) => online() && id === STACK_DEVICE,
             offline: (id) => `"${id}" is not connected right now: the device is asleep, offline, or its agent isn't running.`,
-            state: () => ({ online, facts: { ...FACTS, features: [...(over.features ?? ["stacks", "programs"])] } }),
+            state: () => ({ online: online(), facts: { ...FACTS, features: [...(over.features ?? ["stacks", "programs"])] } }),
             knownTools: () => undefined,
             mcp: async (device, payload, options) => {
                 const { name, arguments: args } = ToolRequestSchema.parse(payload).params;
@@ -81,5 +91,5 @@ export const stackDevice = (over: StackDeviceOptions = {}) => {
             },
         }),
     };
-    return { services, tools, staging };
+    return { services, tools, staging, operations };
 };

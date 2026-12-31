@@ -111,7 +111,7 @@ const familiarRepo = (repo: string): string => repo.replace(/^(?:docker\.io|inde
 
 // The repository an image reference names, without its tag or digest: `ghcr.io/o/api:main` is `ghcr.io/o/api`, and a
 // registry's port (`localhost:5000/app:1`) is no tag.
-const repoOf = (ref: string): string => {
+export const repoOf = (ref: string): string => {
     const named = ref.split("@")[0] ?? ref;
     const slash = named.lastIndexOf("/");
     const colon = named.lastIndexOf(":");
@@ -131,10 +131,17 @@ const printed = async (docker: Docker, args: readonly string[], timeoutMs: numbe
     return result.status === 0 ? result.stdout : "";
 };
 
-// service → pinned image for every container of the project, the first container of a scaled service answering for
-// it; undefined when docker could not say, which leaves the deploy's answer without digests rather than failing a stack
-// that is up.
-export const readDigests = async (name: string, docker: Docker, timeoutMs: number): Promise<StackImageDigests | undefined> => {
+// The image one service runs: the reference its container was made from, the image itself, and that image pinned.
+export interface ServiceImage {
+    readonly service: string;
+    readonly ref: string;
+    readonly id: string;
+    readonly pin: string;
+}
+
+// Which image each service of the project runs, the first container of a scaled service answering for it; undefined when
+// docker named none.
+export const readServiceImages = async (name: string, docker: Docker, timeoutMs: number): Promise<readonly ServiceImage[] | undefined> => {
     const containers = parseContainers(await printed(docker, projectContainersArgs(name), timeoutMs)).map(containerName);
     const services =
         containers.length === 0
@@ -146,11 +153,18 @@ export const readDigests = async (name: string, docker: Docker, timeoutMs: numbe
     }
     const images = jsonLines(await printed(docker, ["image", "inspect", "--format", IMAGE_DIGESTS_FORMAT, ...ids], timeoutMs), ImageSchema);
     const digests = new Map(images.map((image) => [image.id, image.repoDigests ?? []]));
-    const pinned = new Map<string, string>();
+    const pinned = new Map<string, ServiceImage>();
     for (const one of services.toSorted((a, b) => a.service.localeCompare(b.service))) {
         if (!pinned.has(one.service)) {
-            pinned.set(one.service, pinnedImage(one.ref, one.image, digests.get(one.image) ?? []));
+            pinned.set(one.service, { service: one.service, ref: one.ref, id: one.image, pin: pinnedImage(one.ref, one.image, digests.get(one.image) ?? []) });
         }
     }
-    return images.length === 0 ? undefined : Object.fromEntries(pinned);
+    return images.length === 0 ? undefined : [...pinned.values()];
+};
+
+// service → pinned image; undefined when docker could not say, which leaves the deploy's answer without digests rather
+// than failing a stack that is up.
+export const readDigests = async (name: string, docker: Docker, timeoutMs: number): Promise<StackImageDigests | undefined> => {
+    const images = await readServiceImages(name, docker, timeoutMs);
+    return images === undefined ? undefined : Object.fromEntries(images.map(({ service, pin }) => [service, pin]));
 };

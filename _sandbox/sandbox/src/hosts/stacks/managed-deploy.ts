@@ -12,7 +12,8 @@ import type { SecretMarks } from "../../secrets/marks/secret-marks.js";
 import { DETAIL_MAX, type SecretUse } from "../../secrets/secret-uses.js";
 import { stackGrantFor } from "../../secrets/stack-grants/stack-grants.js";
 import { committedStack, exactCommit, repoFolder, stackAtCommit } from "./device-stack-bundle.js";
-import { deployManagedStack, deviceStacks, type ManagedStackFields, managedStackClient, type StackServices } from "./device-stacks.js";
+import { carriesOperations, deployManagedStack, deviceStacks, type ManagedStackFields, managedStackClient, type StackServices } from "./device-stacks.js";
+import { operated, type OperationPace } from "./managed-operation.js";
 import { listedNames, maskedText, renderManaged, type RenderSources, secretNamesOf } from "./managed-render.js";
 
 /* A MANAGED DEPLOY (contracts/device-stacks.contract.ts `deployManagedDeviceStack`): the one door through which a
@@ -29,7 +30,11 @@ import { listedNames, maskedText, renderManaged, type RenderSources, secretNames
    and logins (device-stacks.ts `deployManagedStack`: 422 is the machine's word that the deploy failed, 502 a link that
    dropped). The answer names the secrets and marks each value (secrets/marks/secret-marks.ts) so the extension can tell
    later that one changed; no value is in it, in an error, or in a log, and whatever the machine printed has every value
-   put back as its reference. */
+   put back as its reference.
+
+   (2026-12-31) WITH AN `operation`, steps 1 to 5 are the same and the deploy is then handed to the computer whole, which
+   finishes or undoes it by itself (managed-operation.ts). A computer whose agent has no operations is deployed to as above,
+   and the answer says so by carrying none. */
 
 export interface ManagedDeployDeps {
     readonly device: StackServices;
@@ -40,6 +45,9 @@ export interface ManagedDeployDeps {
     // Fetches the repository's remote, for a commit the checkout lacks; answers why it failed, or nothing.
     readonly fetchRemote: (dir: string) => Promise<string | undefined>;
     readonly now: () => number;
+    readonly log: (message: string) => void;
+    // How an operation is waited for (managed-operation.ts), for a suite that will not wait a minute.
+    readonly pace?: OperationPace;
 }
 
 // The commit and the compose file in it: HEAD's when no commit is named.
@@ -94,13 +102,13 @@ const fieldsOf = (input: DeviceStackManagedDeployInput, env: string | undefined,
     ...opt("adopt", input.adopt),
 });
 
-export const deployManaged = async (deps: ManagedDeployDeps, input: DeviceStackManagedDeployInput): Promise<DeviceStackManagedDeployResult> => {
-    managedStackClient(deps.device, input.id);
+// Everything decided before the computer is given anything: each step of 2 to 5 above, or its refusal.
+const ready = async (deps: ManagedDeployDeps, input: DeviceStackManagedDeployInput) => {
     const dir = await repoFolder(deps.device.workspace.root, input.repo);
     const { commit, composeFile } = await resolved(deps, dir, input);
     // A grant is for the computer, by its card: every environment of it (a WSL distro) is the same computer.
     const device = parseHostConnection(input.id).card;
-    const spec = { env: input.env ?? {}, registries: input.registries ?? [] };
+    const spec = specOf(input);
     await refuseUngranted(deps, input, device, secretNamesOf(spec));
     const rendered = await renderManaged(spec, deps.secrets);
     if (!rendered.ok) {
@@ -114,12 +122,42 @@ export const deployManaged = async (deps: ManagedDeployDeps, input: DeviceStackM
     }
     const mark = await deps.marks.marker();
     const secretMarks = Object.fromEntries([...rendered.values].map(([name, value]) => [name, mark(name, value)]));
-    const result = await deployManagedStack(
-        deps.device,
-        { id: input.id, name: input.name, repo: input.repo, commit, composeFile, fields: fieldsOf(input, rendered.env, [...rendered.registries]) },
-        (text) => maskedText(text, rendered.values),
-    );
-    return { ...result, stack: input.name, commit, secretNames: [...rendered.secretNames], secretMarks };
+    const deploy = { id: input.id, name: input.name, repo: input.repo, commit, composeFile, fields: fieldsOf(input, rendered.env, [...rendered.registries]) };
+    return { deploy, commit, secretNames: [...rendered.secretNames], secretMarks, mask: (text: string) => maskedText(text, rendered.values) };
+};
+
+const specOf = (input: DeviceStackManagedDeployInput) => ({ env: input.env ?? {}, registries: input.registries ?? [] });
+
+// The values an operation another daemon handed over may have printed, for its text alone: none is sent anywhere, and one
+// that cannot be read any more was taken out by the computer already.
+const maskOfFollowed = async (deps: ManagedDeployDeps, input: DeviceStackManagedDeployInput): Promise<(text: string) => string> => {
+    const rendered = await renderManaged(specOf(input), deps.secrets);
+    return rendered.ok ? (text) => maskedText(text, rendered.values) : (text) => text;
+};
+
+export const deployManaged = async (deps: ManagedDeployDeps, input: DeviceStackManagedDeployInput): Promise<DeviceStackManagedDeployResult> => {
+    managedStackClient(deps.device, input.id);
+    const { operation } = input;
+    if (operation !== undefined && carriesOperations(deps.device, input.id)) {
+        return await operated(
+            {
+                device: deps.device,
+                pace: deps.pace,
+                ready: async () => await ready(deps, input),
+                maskOfFollowed: async () => await maskOfFollowed(deps, input),
+            },
+            { device: input.id, stack: input.name, commit: input.commit, secretNames: secretNamesOf(specOf(input)), operation },
+        );
+    }
+    if (operation !== undefined && operation.ask !== "start") {
+        throw new ORPCError("CONFLICT", { message: `The agent on "${input.id}" holds no deploys of its own, so how "${operation.id}" stands there cannot be asked: update it there, then ask again.` });
+    }
+    if (operation !== undefined) {
+        deps.log(`deploy of ${input.name} on ${input.id}: its agent does not finish a deploy by itself yet, so this sandbox drives it, as before`);
+    }
+    const { deploy, commit, secretNames, secretMarks, mask } = await ready(deps, input);
+    const result = await deployManagedStack(deps.device, deploy, mask);
+    return { ...result, stack: input.name, commit, secretNames, secretMarks };
 };
 
 // What holds a name this sandbox's own store does not, in a refusal's words; undefined for the store itself.
@@ -185,4 +223,5 @@ export const managedDeployDeps = (services: Services): ManagedDeployDeps => ({
     uses: services.secretUses,
     fetchRemote: fetchRemoteOf(services),
     now: Date.now,
+    log: (message) => services.logger.info(message),
 });

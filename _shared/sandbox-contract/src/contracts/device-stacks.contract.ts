@@ -136,7 +136,7 @@ export const deviceStackRoutes = {
             path: "/system/devices/{id}/stacks/{name}/deploy-managed",
             summary: "Deploy a managed stack to one of your devices",
             description:
-                "Deploys a workspace repository at a commit to a computer you connected as a Docker compose stack, writing its `.env` and registry logins there with the secret values the stack was granted, and waits for it to come up healthy. Refused, naming the secrets, when the stack's grant does not cover one it reads. Needs that computer's \"Run commands\" and \"Run programs this sandbox sends\" switches and an agent that manages stacks.",
+                "Deploys a workspace repository at a commit to a computer you connected as a Docker compose stack, writing its `.env` and registry logins there with the secret values the stack was granted, and waits for it to come up healthy. Refused, naming the secrets, when the stack's grant does not cover one it reads. With an `operation`, the whole deploy is handed to that computer, which finishes it or goes back to the version before by itself, and the answer says how it stands. Needs that computer's \"Run commands\" and \"Run programs this sandbox sends\" switches and an agent that manages stacks.",
         })
         .meta({ floor: "maintainer", panel: false })
         .input(DeviceStackManagedDeployInputSchema)

@@ -36,6 +36,8 @@ import {
    stack the Deployments extension manages (schemas/device-stacks.ts), also brings what the daemon rendered for it:
    its `.env`, its registry logins, hooks, a health wait and image pins, and it answers with the digests it ran.
    Every deploy records the sandbox that made it, which alone may deploy, drive or read the stack from then on.
+   (2026-12-31) A sandbox that can hands the whole of a managed deploy over instead (operations/), and what it runs is
+   made of the pieces exported here; this tool is what every other sandbox still deploys with.
 
    One deadline holds the whole of it, files to digests, since the daemon waits for a device call no longer than its
    ceiling: each step is given what is left of it, rather than ten minutes of its own. */
@@ -44,13 +46,13 @@ import {
 const DEPLOY_DEADLINE_MS = 14 * 60_000;
 
 // A hook, run by the machine's shell in the stack's folder.
-type HookRunner = (
+export type HookRunner = (
     script: string,
     options: { readonly cwd: string; readonly env: Readonly<Record<string, string>>; readonly timeoutMs: number },
 ) => Promise<ExecResult>;
 
 // `sh -c` where there is one; on Windows, run_command's own PowerShell (shell.ts), the shell a person there writes for.
-const hookShell = (): { readonly command: string; readonly args: (script: string) => string[] } =>
+export const hookShell = (): { readonly command: string; readonly args: (script: string) => string[] } =>
     platform() === "win32" ? shellFor("win32") : { command: "/bin/sh", args: (script) => ["-c", script] };
 
 const machineHook: HookRunner = async (script, { cwd, env, timeoutMs }) => {
@@ -65,7 +67,7 @@ export interface DeploySeams extends HealthSeams {
     readonly userDockerDir: () => string;
 }
 
-const machineDeploySeams: DeploySeams = { hook: machineHook, probe: machineProbe, sleep: async (ms) => await sleep(ms), now: Date.now, userDockerDir };
+export const machineDeploySeams: DeploySeams = { hook: machineHook, probe: machineProbe, sleep: async (ms) => await sleep(ms), now: Date.now, userDockerDir };
 
 // The fields only a managed deploy sends; a deploy with none of them answers as a plain one always has.
 const MANAGED_FIELDS = ["mode", "env", "registries", "hooks", "health", "pins", "adopt"] as const satisfies readonly (keyof DeployStackToolArgs)[];
@@ -73,7 +75,7 @@ const isManaged = (args: DeployStackToolArgs): boolean => MANAGED_FIELDS.some((f
 
 // What compose runs, in order. `images` pulls what the files name and never builds; `build` is every earlier deploy's.
 // `recreate` makes every container again from this folder, for a project another tool started (refuseTakeover).
-const deploySteps = (name: string, files: readonly string[], mode: StackDeployMode, recreate = false): string[][] => {
+export const deploySteps = (name: string, files: readonly string[], mode: StackDeployMode, recreate = false): string[][] => {
     const up = ["up", "-d", ...(mode === "images" ? [] : ["--build"]), ...(recreate ? ["--force-recreate"] : []), "--remove-orphans"];
     return mode === "images" ? [[...composeArgs(name, files), "pull"], [...composeArgs(name, files), ...up]] : [[...composeArgs(name, files), ...up]];
 };
@@ -110,16 +112,15 @@ export const refuseTakeover = (existing: DeviceStack | undefined, adopt: boolean
     );
 };
 
-// Where a deploy stands while it runs.
-interface DeployRun {
-    readonly owner: string;
+// What each command of a deploy, a hook included, needs: docker, the seams and the one deadline.
+export interface DeployRun {
     readonly docker: Docker;
     readonly seams: DeploySeams;
     readonly deadline: number;
 }
 
 // What the managed fields put in the stack's folder.
-interface Placed {
+export interface Placed {
     readonly envDigest: string | undefined;
     readonly env: Readonly<Record<string, string>> | undefined;
     readonly pins: string | undefined;
@@ -127,7 +128,7 @@ interface Placed {
 
 // The `.env` last, just before the record that vouches for it: a `.env` written and then left unrecorded by a refusal
 // after it would read to the next deploy as one a person put there.
-const placeState = async (dir: string, args: DeployStackToolArgs, seams: DeploySeams): Promise<Placed> => {
+export const placeState = async (dir: string, args: DeployStackToolArgs, seams: DeploySeams): Promise<Placed> => {
     const config = await writeRegistries(dir, args.registries ?? [], seams.userDockerDir());
     const pins = await writePins(dir, args.pins);
     const envDigest = args.env === undefined ? undefined : await writeEnv(dir, args.env);
@@ -135,21 +136,24 @@ const placeState = async (dir: string, args: DeployStackToolArgs, seams: DeployS
 };
 
 // The record a deploy leaves: the `.env` digest is the one it wrote, or, when it wrote none, the one there before (that
-// `.env` is still the agent's).
-const recordOf = (args: DeployStackToolArgs, owner: string, envDigest: string | undefined): DeployRecord => ({
+// `.env` is still the agent's). `cameUp` is false until the deploy has run to its end (recordDeploy again).
+export const recordOf = (args: Pick<DeployStackToolArgs, "commit" | "composeFile">, owner: string, envDigest: string | undefined): DeployRecord => ({
     commit: args.commit,
     composeFile: args.composeFile,
     deployedAt: new Date().toISOString(),
     owner,
     ...(envDigest === undefined ? {} : { envDigest }),
+    cameUp: false,
 });
 
-const HOOK_AFTER = {
+export type HookName = "preDeploy" | "postDeploy";
+// What a hook's failure leaves, said after how it failed.
+const HOOK_AFTER: Readonly<Record<HookName, string>> = {
     preDeploy: "so compose was not run: the containers that ran before still run, and the folder holds the new files",
     postDeploy: "after the stack came up",
-} as const;
+};
 
-const hookFailure = (which: keyof typeof HOOK_AFTER, result: ExecResult, timeoutMs: number): string => {
+const hookFailure = (which: HookName, after: string, result: ExecResult, timeoutMs: number): string => {
     const said = outputOf(result);
     const how =
         result.spawnCode === undefined
@@ -157,14 +161,21 @@ const hookFailure = (which: keyof typeof HOOK_AFTER, result: ExecResult, timeout
                 ? `did not finish: it was stopped at the deploy's deadline (${Math.round(timeoutMs / 1000)} s were left), or by a signal`
                 : `failed (exit ${result.status})`
             : `could not start (${result.spawnCode}): this device has no shell to run it with`;
-    return `The ${which} hook ${how}, ${HOOK_AFTER[which]}.${said === "" ? "" : `\n\n${clipped(said)}`}`;
+    return `The ${which} hook ${how}, ${after}.${said === "" ? "" : `\n\n${clipped(said)}`}`;
 };
 
-const runHook = async (which: keyof typeof HOOK_AFTER, script: string, dir: string, env: Readonly<Record<string, string>>, run: DeployRun): Promise<string> => {
+export const runHook = async (
+    which: HookName,
+    script: string,
+    dir: string,
+    env: Readonly<Record<string, string>>,
+    run: DeployRun,
+    after = HOOK_AFTER[which],
+): Promise<string> => {
     const timeoutMs = Math.max(run.deadline - run.seams.now(), 1_000);
     const result = await run.seams.hook(script, { cwd: dir, env, timeoutMs });
     if (result.status !== 0) {
-        throw new Error(hookFailure(which, result, timeoutMs));
+        throw new Error(hookFailure(which, after, result, timeoutMs));
     }
     return outputOf(result);
 };
@@ -178,17 +189,18 @@ const afterUp = async (args: DeployStackToolArgs, dir: string, hookEnv: Readonly
     return { healthySeconds, printed, digests };
 };
 
-const deployInto = async (args: DeployStackToolArgs, source: string, run: DeployRun): Promise<DeployStackToolResult> => {
+const deployInto = async (args: DeployStackToolArgs, source: string, owner: string, run: DeployRun): Promise<DeployStackToolResult> => {
     const dir = join(stacksRoot(), args.name);
     const record = await readDeployRecord(dir);
-    refuseOtherOwner(args.name, record, run.owner);
+    refuseOtherOwner(args.name, record, owner);
     const takingOver = refuseTakeover((await readStacks(run.docker)).stacks.find((stack) => stack.name === args.name), args.adopt === true);
     if (args.env !== undefined) {
         await refuseHandPlacedEnv(args.name, dir, record?.envDigest);
     }
     await copyIntoStack(source, dir);
     const placed = await placeState(dir, args, run.seams);
-    await recordDeploy(dir, recordOf(args, run.owner, placed.envDigest ?? record?.envDigest));
+    const written = recordOf(args, owner, placed.envDigest ?? record?.envDigest);
+    await recordDeploy(dir, written);
     const files = [await composeFileIn(dir, args.composeFile, "the stack's folder"), ...(placed.pins === undefined ? [] : [placed.pins])];
     // A hook's `docker compose` reaches the same project, files and registries as the deploy's own.
     const hookEnv = { ...placed.env, COMPOSE_PROJECT_NAME: args.name, COMPOSE_FILE: files.join(delimiter) };
@@ -198,9 +210,11 @@ const deployInto = async (args: DeployStackToolArgs, source: string, run: Deploy
     const what = (step: readonly string[]): string => `docker compose ${step.at(-1) === "pull" ? "pull" : "up"} for ${args.name} in ${dir}`;
     const composed = await runSteps(deploySteps(args.name, files, args.mode ?? "build", takingOver), steps, run.docker, what, before);
     if (!isManaged(args)) {
+        await recordDeploy(dir, { ...written, cameUp: true });
         return { path: dir, output: composed };
     }
     const { printed, digests, healthySeconds } = await afterUp(args, dir, hookEnv, run);
+    await recordDeploy(dir, { ...written, cameUp: true });
     return {
         path: dir,
         output: clipped([...before, composed, printed].filter((text) => text !== "").join("\n")),
@@ -227,7 +241,7 @@ export const deployStack = async (
     const secrets = secretsOf(args);
     return await inStackTurn(args.name, async () => {
         try {
-            const answer = await deployInto(args, source, { owner: sandboxUrl, docker, seams, deadline });
+            const answer = await deployInto(args, source, sandboxUrl, { docker, seams, deadline });
             return JSON.stringify({ ...answer, output: hideSecrets(answer.output, secrets) });
         } catch (error) {
             // A failure's words with every secret the deploy carried taken out, its kind kept (a refusal stays a refusal).

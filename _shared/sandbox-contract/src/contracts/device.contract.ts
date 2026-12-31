@@ -10,6 +10,7 @@ import { ProjectDeliveryResultSchema, ProjectDeliverySchema } from "../schemas/p
 import { DialLoopbackSchema, StageArtifactResultSchema, StageArtifactSchema } from "../schemas/device-artifacts.js";
 import { FindFilesSchema, FolderListingSchema, FoundFilesSchema, ListFolderSchema } from "../schemas/computer-files.js";
 import { CopyFileResultSchema, CopyFileSchema } from "../schemas/device-files.js";
+import { StackOperationAnswerSchema, StackOperationAskSchema } from "../schemas/device-stacks.js";
 import { RemoteServiceInputSchema, RemoteServiceResultSchema, RemoteStartInputSchema, RemoteStartResultSchema } from "../schemas/device-remote.js";
 import { ReachFixInputSchema, ReachFixResultSchema, ReachPlanInputSchema, ReachPlanSchema } from "../schemas/host-reach.js";
 import { PhoneLeaseAnswerSchema, PhoneLeaseAskSchema, RoomLedgerAnswerSchema, RoomLedgerAskSchema } from "../schemas/room-ledger.js";
@@ -135,4 +136,9 @@ export const deviceContract = {
     // only where the computer's daemon advertises `room-ledger` and `phone-lease`; each is keyed by the link it came in on.
     roomLedger: oc.input(RoomLedgerAskSchema).output(RoomLedgerAnswerSchema),
     phoneLease: oc.input(PhoneLeaseAskSchema).output(PhoneLeaseAnswerSchema),
+    // A compose stack's deploy handed over whole (2026-12-31, schemas/device-stacks.ts): begun, read while it goes, and
+    // collected once the sandbox has kept how it ended. Only the daemon calls it, for a managed deploy, never a tool, and
+    // only on an agent advertising `stacks-operations`; the machine holds a begin to the switches deploy_stack needs, and
+    // answers for the operations of the link it came in on alone. A begin carries rendered secrets, as deploy_stack does.
+    stackOperation: oc.input(StackOperationAskSchema).output(StackOperationAnswerSchema),
 };

@@ -21,6 +21,7 @@ import {
     DEVICE_FEATURE_STACKS,
     DEVICE_FEATURE_STACKS_MANAGED,
     DEVICE_FEATURE_STACKS_INSPECT,
+    DEVICE_FEATURE_STACKS_OPERATIONS,
     DEVICE_FEATURE_HOST_STATS,
     DEVICE_FEATURE_PHONE_LEASE,
     DEVICE_FEATURE_ROOM_LEDGER,
@@ -200,7 +201,7 @@ export const hostFacts = async (scopes: DeviceScopes, log: (message: string) => 
         ...(distros === undefined ? {} : { wslDistros: distros }),
         ...(links === undefined ? {} : { links }),
         // The installed ic reports its own features. This agent always advertises its compose stack tools, including
-        // managed deploys, stack_inspect and host_stats. A machine without Docker answers with Docker's own error.
+        // managed deploys, whole deploys it finishes by itself (stacks/operations/), stack_inspect and host_stats. A machine without Docker answers with Docker's own error.
         // The keyring is advertised only while it answers (keyring/feature.ts), remoted where it can be had
         // (remotedFeatures). The `power-stay-on` op on Windows' own side alone, the one environment whose power
         // plans the agent changes (power/apply.ts): a Linux or macOS fix needs root, and a WSL distro's are Windows'; so are the
@@ -219,6 +220,7 @@ export const hostFacts = async (scopes: DeviceScopes, log: (message: string) => 
             DEVICE_FEATURE_STACKS,
             DEVICE_FEATURE_STACKS_MANAGED,
             DEVICE_FEATURE_STACKS_INSPECT,
+            DEVICE_FEATURE_STACKS_OPERATIONS,
             DEVICE_FEATURE_HOST_STATS,
             DEVICE_FEATURE_ROOM_LEDGER,
             DEVICE_FEATURE_PHONE_LEASE,

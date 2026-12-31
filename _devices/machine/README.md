@@ -12,6 +12,7 @@ It only dials out. One resident process per environment serves device tools and 
 - Only the resident process creates sync sessions. File sync holds still while its sandbox is swapped here.
 - A sandbox's own state (`.intentic`) is copied here only when that sandbox says so, one copy at a time. Turning that off keeps the copy already made.
 - Never cut an `ic` swap short: stopping or upgrading the agent must leave it running.
+- A stack deploy handed over whole is finished or undone here, whatever stops: the sandbox, the link, this agent or the computer. Its record on disk never holds a secret, and is kept until the sandbox has collected how it ended.
 - Whatever a release stops installing gets an entry in the upkeep manifest, so old machines are cleaned up too.
 - On a Windows host it keeps a reserve free on the drive and removes runner sandboxes, heaviest first, when space falls under it.
 - It keeps what the sandboxes on this computer share: memory their gates admitted work into, and whose turn it is at a phone. A sandbox learns totals only, and every entry ends once its sandbox stops renewing it.
@@ -23,6 +24,7 @@ It only dials out. One resident process per environment serves device tools and 
 - [src/commands.ts](src/commands.ts): the command line.
 - [src/device/mcp.ts](src/device/mcp.ts): every tool a sandbox can call here.
 - [src/device/policy.ts](src/device/policy.ts): scope checks and the folder boundary.
+- [src/device/tools/stacks/operations/operations.ts](src/device/tools/stacks/operations/operations.ts): stack deploys carried out whole; the steps, and what a restart does at each, are in operation-run.ts beside it.
 - [src/sync/endpoint.ts](src/sync/endpoint.ts): how a pairing reaches its sandbox.
 - [src/resident/resident.ts](src/resident/resident.ts): the long-running process.
 - [src/upkeep/manifest.ts](src/upkeep/manifest.ts): what old installs get put right.

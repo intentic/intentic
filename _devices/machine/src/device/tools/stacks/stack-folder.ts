@@ -85,13 +85,13 @@ const neverCopied = (name: string, top: boolean): boolean => {
     return lower === ".env" || (top && (lower === COMPLETE || lower === DEPLOY_RECORD || lower === STACK_STATE_DIR));
 };
 
-type CopyStep =
+export type CopyStep =
     | { readonly kind: "folder"; readonly to: string }
     | { readonly kind: "file"; readonly from: string; readonly to: string }
     // A link in the repository replaces a link of the same name, never a file or a folder: a link is only a name.
     | { readonly kind: "link"; readonly target: string; readonly to: string; readonly replaces: boolean };
 
-interface CopyPlan {
+export interface CopyPlan {
     // In the order they are applied: each folder before what goes in it.
     readonly steps: readonly CopyStep[];
     // The paths whose kind in the stack's folder differs from the repository's, each with both; any one stops the copy
@@ -147,7 +147,7 @@ const planCopy = async (source: string, dest: string): Promise<CopyPlan> => {
     return { steps, clashes };
 };
 
-const applyStep = async (step: CopyStep): Promise<void> => {
+export const applyStep = async (step: CopyStep): Promise<void> => {
     if (step.kind === "folder") {
         await mkdir(step.to, { recursive: true });
         return;
@@ -163,8 +163,9 @@ const applyStep = async (step: CopyStep): Promise<void> => {
     await symlink(step.target, step.to);
 };
 
-// The pushed tree copied into the stack's folder, which is made when it is not there yet.
-export const copyIntoStack = async (source: string, dir: string): Promise<void> => {
+// What the pushed tree writes in the stack's folder, or a refusal naming what in the folder it would replace with
+// something of another kind. Nothing is written.
+export const copySteps = async (source: string, dir: string): Promise<readonly CopyStep[]> => {
     const plan = await planCopy(source, dir);
     if (plan.clashes.length > 0) {
         const shown = plan.clashes.slice(0, 10).join("; ");
@@ -174,8 +175,14 @@ export const copyIntoStack = async (source: string, dir: string): Promise<void> 
                 `and here the repository disagrees with it: ${shown}${more}. Move those aside on this device, or change the repository, and deploy again.`,
         );
     }
+    return plan.steps;
+};
+
+// The pushed tree copied into the stack's folder, which is made when it is not there yet.
+export const copyIntoStack = async (source: string, dir: string): Promise<void> => {
+    const steps = await copySteps(source, dir);
     await mkdir(dir, { recursive: true });
-    for (const step of plan.steps) {
+    for (const step of steps) {
         // in order: a folder is made before anything goes into it
         await applyStep(step);
     }
@@ -184,13 +191,17 @@ export const copyIntoStack = async (source: string, dir: string): Promise<void> 
 // (2026-11-25) The record also names the sandbox that deployed the stack (`owner`, from the link, never from the call's
 // arguments), which alone may deploy, drive or read it from then on, and the sha256 of the `.env` the last managed deploy
 // wrote (`envDigest`), so a `.env` changed since by hand is told from the agent's own. A record from before either is
-// ownerless, and the next deploy claims it.
+// ownerless, and the next deploy claims it. (2026-12-31) `cameUp` is whether the deploy that put these files here ran to
+// its end, and `operation` the id of the operation it was (operations/), each absent on a record from before them: what
+// tells an operation that this folder is the version it is to go back to, or still its own.
 const DeployRecordSchema = z.object({
     commit: z.string(),
     composeFile: z.string(),
     deployedAt: z.string(),
     owner: z.string().optional(),
     envDigest: z.string().optional(),
+    cameUp: z.boolean().optional(),
+    operation: z.string().optional(),
 });
 export type DeployRecord = z.infer<typeof DeployRecordSchema>;
 
