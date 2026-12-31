@@ -10,12 +10,13 @@ import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { useOperations } from "../../workbench/operations/operations";
 import InboxRow from "./InboxRow.vue";
-import { INBOX_FIXES, inboxRowsOf, inboxSectionsOf, inboxSources } from "./inboxSources";
+import { inboxRows } from "./inboxRows";
+import { INBOX_FIXES, inboxSectionsOf } from "./inboxSources";
 
 const t = useT();
 const now = useNow(true, 60_000);
 
-const rows = computed(() => inboxRowsOf(inboxSources()));
+const rows = computed(inboxRows);
 
 // One bright press on the page, the topmost trouble nobody is on: each source's board drew its own loud rows, and side by
 // side they would light half the list. The rest of the loud presses are quiet, as every other one is.

@@ -1,5 +1,5 @@
 import type { InboxFinding, InboxFixPress, InboxMove, InboxSource } from "@intentic/extension-api";
-import { ciFixTitle } from "@intentic/sandbox-contract/ids/conversation-ids";
+import { ciFixConversationId, ciFixTitle } from "@intentic/sandbox-contract/ids/conversation-ids";
 import type { FixStance } from "@intentic/sandbox-contract/state/fix-stance";
 import { type Breakage, toneOf } from "./attention";
 import { ciBreakages, moveWords, refreshCiAttention } from "./ciAttention";
@@ -80,6 +80,8 @@ export const findingOf = (breakage: Breakage): InboxFinding => {
     const stance = saidOf(breakage);
     const step = stepOf(breakage);
     const offered = (breakage.kind === `unowned` || breakage.kind === `handed-back`) && breakage.run !== undefined;
+    // A main line's one fix agent is named for the first run that failed, which the backend alone knows.
+    const starts = breakage.kind === `unowned` && !breakage.main ? breakage.run : undefined;
     return {
         id: breakageId(breakage),
         facet: `ci`,
@@ -94,6 +96,7 @@ export const findingOf = (breakage: Breakage): InboxFinding => {
         since: clears(breakage) ? breakage.agent?.updatedAt : breakage.since,
         clearing: clears(breakage) ? true : undefined,
         agent: breakage.agent === undefined || stance === undefined ? undefined : { conversationId: breakage.agent.id, stance: stance.kind, label: stance.label, hint: stance.hint },
+        startsAs: starts === undefined ? undefined : ciFixConversationId(starts.repo, starts.runId),
         fix: offered
             ? {
                   label: stance?.retry === true ? t(`mainFailure.continueFix`) : t(`mainFailure.fixWithAgent`),

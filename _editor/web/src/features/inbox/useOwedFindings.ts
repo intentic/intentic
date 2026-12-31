@@ -6,7 +6,8 @@ import type { BoardFilter } from "../../models/fleet/board/boardFilter";
 import { boardReader } from "../../models/fleet/boardReader";
 import { useFindings } from "../../models/fleet/batches/useFindings";
 import { finishedNeedsAction, fleet } from "../../models/fleet/useAgents-fleet";
-import { canWait, type InboxRow, inboxRowsOf, inboxSources } from "./inboxSources";
+import { inboxRows } from "./inboxRows";
+import { canWait, type InboxRow } from "./inboxSources";
 import { findingMatches, owedFindings } from "./owedFindings";
 
 /** Gathered from the sources' own module state, the night's list and the fleet, so the Agents tile counts it with the board closed. */
@@ -14,7 +15,7 @@ export const useOwedFindings = (): Readonly<Ref<readonly InboxRow[]>> => {
     // The Inbox is behind a guest's fence, and so is what it holds.
     const { isGuest } = useTier();
     const { findings: night } = useFindings();
-    const rows = computed(() => (isGuest.value ? [] : inboxRowsOf(inboxSources())));
+    const rows = computed(() => (isGuest.value ? [] : inboxRows()));
     const tonight = computed(() => new Set(night.value?.waiting.map(({ id }) => id)));
     // As one string, which stays equal to itself: the fleet is made anew at every step of every turn, and the rows are not.
     const asking = computed(() =>

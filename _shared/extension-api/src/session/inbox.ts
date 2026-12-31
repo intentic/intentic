@@ -76,8 +76,9 @@ export interface InboxFinding {
     readonly since?: number | undefined;
     readonly agent?: InboxAgent | undefined;
     // (2.109.0) The conversation an agent would run in, for one nobody is on: the id its problem has in the backend's `owed`
-    // (`api.problems`). A finding that waits for the night's agents is drawn on the board among what is up next, and by
-    // this the host does not draw it a second time as the reader's.
+    // (`api.problems`). By this the host knows a finding that waits for the night's agents, which the board draws among what
+    // is up next, and (2026-12-31) one whose agent has started since the source last read: it takes the finding off the
+    // reader as the agent starts, in every window, where a source's own poll would leave it standing until its next read.
     readonly startsAs?: string | undefined;
     // (2.106.0) Drawn whole under the row, where `owes` is one line that is cut: a step the reader is about to say yes to is
     // read first. A `step` is drawn in place of `owes`, which still carries it for an older host.

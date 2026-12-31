@@ -25,11 +25,12 @@ export interface InboxRow {
 const MOVE_RANK = { you: 0, agent: 1, others: 2 } as const;
 const SEVERITY_RANK = { danger: 0, warning: 1, info: 2 } as const;
 
-/** Every source's findings as one list: whose move first (the reader's, an agent's, others'), then how bad, then newest. */
-export const inboxRowsOf = (entries: readonly RegisteredSource<InboxSource>[]): InboxRow[] =>
+/** Every source's findings as one list: whose move first (the reader's, an agent's, others'), then how bad, then newest.
+ *  `asNow` puts right what a source has yet to read (inboxRows.ts). */
+export const inboxRowsOf = (entries: readonly RegisteredSource<InboxSource>[], asNow: (finding: InboxFinding) => InboxFinding = (finding) => finding): InboxRow[] =>
     entries
         .flatMap((entry) =>
-            rowsOf(entry, (source) => source.findings()).map((finding) => ({ key: `${entry.owner}\n${entry.source.view}\n${finding.id}`, owner: entry.owner, source: entry.source, finding })),
+            rowsOf(entry, (source) => source.findings()).map((finding) => ({ key: `${entry.owner}\n${entry.source.view}\n${finding.id}`, owner: entry.owner, source: entry.source, finding: asNow(finding) })),
         )
         .toSorted(
             (left, right) =>

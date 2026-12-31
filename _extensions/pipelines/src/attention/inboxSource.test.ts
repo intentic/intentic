@@ -36,6 +36,14 @@ it(`calls a failed version bump routine while no agent was tried on it, and main
     expect(findings({ runs: [pipelineRun({ runId: 1, branch: `feat/scrollback` })] })).toMatchObject([{ severity: `danger`, fix: { loud: true } }]);
 });
 
+// By this the host takes the row off the reader as its agent starts, or draws it once while it waits for the night's.
+it(`names the conversation an agent would start as, where nobody is on it and the browser can tell`, () => {
+    expect(findings({ runs: [failed] })).toMatchObject([{ startsAs: ciFixConversationId(failed.repo, failed.runId) }]);
+    expect(findings({ runs: [failed] }, [fixer(`error`)])).toMatchObject([{ startsAs: undefined }]);
+    const failures = [{ repo: failed.repo, branch: failed.branch, since: 1, runId: 1, jobs: [`unit`], decision: { kind: `reported` as const, at: 2 } }];
+    expect(findings({ runs: [failed], failures })).toMatchObject([{ startsAs: undefined }]);
+});
+
 it(`offers no second press where an agent works, or its fix has landed`, () => {
     expect(findings({ runs: [failed] }, [fixer(`running`)])).toMatchObject([
         { move: `agent`, severity: `warning`, agent: { stance: `working` }, owes: undefined, fix: undefined },

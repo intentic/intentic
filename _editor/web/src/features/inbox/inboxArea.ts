@@ -6,7 +6,8 @@ import { useCapabilities } from "../../models/capabilities/useCapabilities";
 import { usePanels } from "../../models/extensions/usePanels";
 import type { AreaPlace, AreaPlaces } from "../../workbench/area/areaPlaces";
 import { type ActiveExtension, detectActivations, extensionPath, INBOX_VIEW_ID } from "../../workbench/views/registry";
-import { type InboxRow, inboxClaims, inboxRowsOf, inboxSources, owedBadgeOf } from "./inboxSources";
+import { inboxRows } from "./inboxRows";
+import { type InboxRow, inboxClaims, inboxSources, owedBadgeOf } from "./inboxSources";
 
 /* THE INBOX AS AN AREA (2026-12-20): Everything, then each source's own board, in the column beside the rail on the Inbox
    and on every one of those boards (workbench/area/). Until then the column filtered the one list by facet (Issues & PRs,
@@ -97,7 +98,7 @@ export const useInboxPlaces = (view: () => { readonly view: string; readonly key
         if (!inInbox(open.view)) {
             return undefined;
         }
-        return inboxPlacesOf(inboxRowsOf(inboxSources()), inboxBoardsOf(detectActivations(panels.value, capabilities.value)), open, {
+        return inboxPlacesOf(inboxRows(), inboxBoardsOf(detectActivations(panels.value, capabilities.value)), open, {
             title: t(`inbox.title`),
             all: t(`inbox.all`),
             home: here(page.extension(INBOX_VIEW_ID)),
