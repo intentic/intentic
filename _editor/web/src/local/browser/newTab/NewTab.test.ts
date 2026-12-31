@@ -114,7 +114,7 @@ it(`leads to this PC's files and apps, then the web, and last to an agent`, () =
     tab.press(`Files`);
     tab.press(`Get apps`);
     tab.press(`Ask an agent`);
-    expect(tab.went).toEqual([`/s/own1/workspace`, `/s/own1/ext/run?get=apps`, `/s/own1/chat`]);
+    expect(tab.went).toEqual([`/s/own1/floating/files`, `/s/own1/ext/run?get=apps`, `/s/own1/chat`]);
 });
 
 it(`has the folders the person goes to beside this PC's files, and each opens where the files do`, () => {
