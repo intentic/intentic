@@ -26,15 +26,19 @@ useKnipCache(CACHE);
 rmSync(join(root, `node_modules/.cache/knip`), { recursive: true, force: true });
 const PRELOAD = pathToFileURL(join(import.meta.dirname, `lib/knip-preload.mjs`)).href;
 
+// The configs knip loads import workspace packages, whose builds a checkout that has only been installed (CI's preflight) does
+// not have: the condition reads them from their sources, as the test lanes do.
+// What loads the configs (jiti) keeps no copy of those sources on disk: an agent's checkout borrows the main tree's
+// node_modules, where a copy from before an edit cannot be written over, and the run would measure nothing.
 // knip loads prisma.config.ts, which refuses to load without a database URL; nothing connects to it.
 const ran = spawnSync(
     process.execPath,
-    [`--import`, PRELOAD, KNIP, `--reporter`, `json`, `--no-progress`, `--no-exit-code`, `--cache`, `--cache-location`, CACHE],
+    [`--conditions=@intentic/src`, `--import`, PRELOAD, KNIP, `--reporter`, `json`, `--no-progress`, `--no-exit-code`, `--cache`, `--cache-location`, CACHE],
     {
         cwd: root,
         encoding: `utf8`,
         maxBuffer: 256 * 1024 * 1024,
-        env: { ...process.env, DATABASE_URL: process.env.DATABASE_URL ?? `postgresql://knip@localhost/knip` },
+        env: { ...process.env, DATABASE_URL: process.env.DATABASE_URL ?? `postgresql://knip@localhost/knip`, JITI_FS_CACHE: `false` },
     },
 );
 // What the preload says of its own speed is no part of what knip said.
