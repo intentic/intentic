@@ -3,6 +3,7 @@ import { refusedWith, unlessRefused } from "../../http/refusal.js";
 import type { TurnTask } from "../../links/contacts/task-of-turn.js";
 import { opt } from "../../opt.js";
 import { mayUse, type S2sAsker } from "../askers.js";
+import { answersItsContact } from "../chats/chat-doors.js";
 import type { ContactRow } from "../contacts/contacts-store.js";
 import type { S2s } from "../s2s-service.js";
 import { firstSettle, watchSettles } from "./first-settle.js";
@@ -54,7 +55,8 @@ export const sendAs = async (s2s: S2s, deps: AskerSendDeps, asker: S2sAsker, inp
     // Only an agent's send is the guard's: a person's own, from the editor, is theirs.
     const turn = asker.kind === "turn" && row !== undefined && mayUse(asker, row.scope) ? { asker, row } : undefined;
     const task = turn === undefined ? undefined : await boundTask(deps, turn.asker.conversationId, turn.row);
-    const refused = turn === undefined ? undefined : await deps.guard.refusal(turn.asker.conversationId, turn.row.address, input, task !== undefined);
+    const toOrigin = turn !== undefined && (task !== undefined || answersItsContact(turn.asker.conversationId, turn.row));
+    const refused = turn === undefined ? undefined : await deps.guard.refusal(turn.asker.conversationId, turn.row.address, input, toOrigin);
     if (turn !== undefined && refused !== undefined) {
         deps.guard.record(turn.asker, turn.row, input.text, refused);
         return { state: "refused", reason: refused };

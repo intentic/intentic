@@ -11,7 +11,9 @@ import { grantsLine } from "../../../models/contacts/grantWords";
 import { useContactWrite } from "../../../models/contacts/contactWrites";
 import { noticeTone, unseenNotices, withGrants } from "../../../models/contacts/contactsView";
 import { partnerAvatar } from "../../../models/contacts/sandboxFace";
+import { followsServed } from "../../../models/contacts/chats/follows";
 import { attestationsServed, useContacts } from "../../../models/contacts/useMessages";
+import FollowingChats from "../chats/FollowingChats.vue";
 import GrantsEditor from "./GrantsEditor.vue";
 import TheirFiles from "./TheirFiles.vue";
 import VouchForm from "./VouchForm.vue";
@@ -20,7 +22,7 @@ import VouchForm from "./VouchForm.vue";
 // where the bar has room for a name alone (its address, whom it speaks for, when it was last heard from), what
 // is true of it now that asks for a look (a key that changed with no proof, held both ways until a person compares the new
 // fingerprint and trusts it; the notices not yet read: a rotation, a recovery, a key vouched for only by DNS, a move, a
-// removal), what it may do here (each grant changed where it is shown, a maintainer's) and what it lets this sandbox do
+// removal), what it may do here (each grant changed where it is shown, a maintainer's), the chats here that follow it, and what it lets this sandbox do
 // there, with the files it shares and the copy of them kept here (TheirFiles.vue), the key pinned for it, a vouch for a
 // sandbox speaking as itself (VouchForm.vue), and the two ways to end things: delete the history here, or remove the
 // contact. A sender that is no contact (from before contacts, or removed) has only its history.
@@ -165,6 +167,10 @@ const clear = async (): Promise<void> => {
                 <div class="flex flex-col gap-1.5">
                     <span class="text-2xs text-subtle">{{ t(`sandbox.contacts.contact.mayHere`) }}</span>
                     <GrantsEditor :grants="contact.grants" :personal="contact.scope.kind === `person`" :paired="contact.origin === `paired`" :disabled="!manages || busy" @change="changeGrants" />
+                </div>
+                <div v-if="followsServed() && contact.state === `accepted`" class="flex flex-col gap-1.5">
+                    <span class="text-2xs text-subtle">{{ t(`sandbox.contacts.follows.title`) }}</span>
+                    <FollowingChats :partner="{ ...partner, contact }" :threads="threads" />
                 </div>
                 <div v-if="contact.theirGrants" class="flex flex-col gap-1">
                     <span class="text-2xs text-subtle">{{ t(`sandbox.contacts.info.theyLet`) }}</span>

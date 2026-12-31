@@ -400,7 +400,7 @@ describe(`what arrives from other agents and sandboxes`, () => {
     });
 
     it(`says files sent alone by their count`, () => {
-        const note = sandboxNotePrompt({ sandbox: `ada-laptop`, person: `ada@example.com`, text: ``, files: 2, thread: `t1`, message: `m2` });
+        const note = sandboxNotePrompt({ sandbox: `ada-laptop`, from: { person: `ada@example.com` }, text: ``, files: 2, thread: `t1`, message: `m2`, why: `named` });
         expect(spaced(line(draw({ id: 12, ...asSandboxWords({ role: `user`, text: note }) }).element))).toContain(`2 files`);
     });
 

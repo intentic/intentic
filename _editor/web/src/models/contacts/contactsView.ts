@@ -95,6 +95,10 @@ export const withGrants = (grants: S2sGrants, change: S2sGrantsUpdate): S2sGrant
         operate: change.operate ?? grants.operate,
         wake: change.wake ?? grants.wake,
     };
+    const chats = change.chats ?? grants.chats;
+    if (chats !== undefined) {
+        next.chats = chats;
+    }
     const task = change.task === undefined ? grants.task : change.task;
     if (task !== null && task !== undefined) {
         next.task = task;

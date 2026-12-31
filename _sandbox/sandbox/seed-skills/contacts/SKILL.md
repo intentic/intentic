@@ -16,6 +16,8 @@ One command reaches all of them:
 |---|---|
 | who you can reach, what each may do here and lets you do there | `contacts` |
 | words and files to it | `contacts send <contact> [files…] --text "…"` |
+| the same to one chat over there | `contacts send <contact>/<chat> [files…] --text "…"` |
+| this chat to hear all it sends, or one thread | `contacts follow <contact> [--thread <id>] [--do "…"]`, ended by `contacts unfollow` |
 | work done there, with its repos, connections and credentials | `contacts task <contact> --description "…" '<task>'` |
 | a problem fixed by whichever sandbox owns a project | `contacts report <github.com/owner/repo> --title "…" [--detail "…"]` |
 | the person's message sent on to the sandbox it was meant for | `contacts forward <contact> --why "…"` or `contacts forward --project <repo> --why "…"` |
@@ -33,8 +35,19 @@ sandbox this one directs.
 ## Sending words and files
 
 `contacts send` delivers words and up to 20 files (10 MB). The outbox delivers and retries it for a week, so **never
-resend**. Replies come back as a thread (`messages show <thread>`; reply with `--thread <id>`). It starts no turn over
-there unless an automation listens on the `s2s` source.
+resend**. It is kept in a thread on both sides (`messages show <thread>`; write in it again with `--thread <id>`).
+
+**Which chats hear it.** A message is said into the chat over there that it names (`<contact>/<chat>`), else the one that
+last wrote in the thread; a new thread naming no chat only waits in their Contacts. The same holds here: a reply to what
+this chat wrote is said into this chat, and opens a turn when it is idle, so there is nothing to wait for or poll. Each
+message in `messages show` names the chat that sent it, which is what `<contact>/<chat>` takes, and the chats here that
+heard it. The other side's owner sets which chats this sandbox may reach: those that wrote to it (the default), any it
+names, or none. One it may not reach refuses the message in words. A contact's messages open at most 20 turns an hour;
+past that they wait in the thread.
+
+**Following.** `contacts follow` has this chat hear every message of a contact, or of one thread, beside the replies to
+its own; `--do` is what for, said with each. Any number of chats may follow one contact, each message names the others
+told, and `contacts` lists them. Only a chat's own turn, or a person in Contacts, sets it.
 
 The words are read there as markdown: tables and code are drawn, and a picture that names an attached file
 (`![chart](chart.png)`) stands where it is named. Nothing is fetched for the reader, so a picture at a web address shows
@@ -43,7 +56,7 @@ network: what it draws from is inside it or attached beside it.
 
 - To a sandbox the person is in that is no contact yet, it goes **as them**. The first time a card asks them (exit 3,
   nothing sent): carry on with what does not need it and send again once they allow it.
-- `--wake <conversation>` also says it into that person's own conversation there, only while a turn of it runs.
+- Over a contact scoped to a person, `/<chat>` names only that person's own chats there.
 
 ## Handing it work
 

@@ -1,6 +1,6 @@
 /// Another sandbox's words, read off a row the record holds as the prompt it was (sandbox-contract
 /// `events/arrivals/sandbox-words.ts`, whose header says why the record keeps it so): a contact's task, a follow-up to one, or a
-/// note queued into a running conversation. An agent over there wrote them, so the row is drawn as what arrived, never as
+/// message to the conversations that hear it. An agent over there wrote them, so the row is drawn as what arrived, never as
 /// the owner's own message. `golden/sandbox-words.json` holds this reader to the web's answers.
 namespace mobile.wire
 
@@ -25,7 +25,7 @@ struct Opening {
     whole: bool = true
 }
 
-priv const OPENINGS: [Opening; 8] = [
+priv const OPENINGS: [Opening; 9] = [
     Opening {
         sent: "task",
         before: "Task from \"",
@@ -54,6 +54,7 @@ priv const OPENINGS: [Opening; 8] = [
     Opening { sent: "followUp", before: "Follow-up from the sandbox \"", after: "\", acting for ", named: .Person, close: ":" },
     Opening { sent: "followUp", before: "Follow-up from the sandbox \"", after: "\", for ", named: .Person, close: ":" },
     Opening { sent: "followUp", before: "Follow-up from the linked sandbox \"", after: "\"", named: .Nobody, close: ":" },
+    Opening { sent: "note", before: "A message from the contact \"", after: "\" (", named: .Address, close: "):" },
     Opening { sent: "note", before: "A message from the sandbox \"", after: "\", sent as ", named: .Person, close: ":" },
 ]
 

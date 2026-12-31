@@ -1,3 +1,4 @@
+import { DropWakeSchema } from "@intentic/sandbox-contract/schemas/account-routes";
 import { type RandomBytes, uuidv7 } from "@intentic/sandbox-contract/s2s";
 import { S2S_MESSAGE_BYTES_MAX, type S2sMessageSend, type S2sMessageSendOutcome, type S2sPayload, type S2sSentBy } from "@intentic/sandbox-contract/schemas/s2s";
 import { opt } from "../../opt.js";
@@ -36,8 +37,13 @@ export const filesOf = (sent: S2sMessageSend["files"]): readonly StoredFile[] | 
 };
 
 // Who here sent it, kept on the message so its thread can say so: the conversation whose turn sent it, or the person.
-const sentBy = (asker: S2sAsker): S2sSentBy | undefined =>
-    asker.kind === "turn" ? { kind: "conversation", id: asker.conversationId } : asker.kind === "person" ? { kind: "person", email: asker.email } : undefined;
+const sentBy = (asker: S2sAsker): S2sSentBy | undefined => {
+    if (asker.kind === "person") {
+        return { kind: "person", email: asker.email };
+    }
+    // A drop queued before 2026-12-21 may name no conversation (account-routing/messages/drop-as-message.ts).
+    return asker.kind === "turn" && asker.conversationId !== "" ? { kind: "conversation", id: asker.conversationId } : undefined;
+};
 
 const isLarge = (file: StoredOne): file is StoredLarge => "large" in file;
 const rides = (file: StoredOne): file is StoredFile => !isLarge(file);
@@ -86,9 +92,6 @@ export const sendMessage = async (deps: SendDeps, asker: S2sAsker, input: S2sMes
     if (row.state === "blocked" || row.state === "pending-in") {
         return { state: "refused", reason: row.state === "blocked" ? `${row.address} is blocked here` : `${row.address} asked to be a contact: accept it first` };
     }
-    if (input.wake !== undefined && row.scope.kind !== "person") {
-        return { state: "refused", reason: `only a person's contact takes a message into a conversation, and ${row.address} is this sandbox's own contact: send it without wake` };
-    }
     const files = carried?.files ?? filesOf(input.files);
     if ("error" in files) {
         return files;
@@ -98,7 +101,9 @@ export const sendMessage = async (deps: SendDeps, asker: S2sAsker, input: S2sMes
         return { error: `no thread ${input.thread} with ${row.address} here`, status: 404 };
     }
     const sentAt = deps.now();
-    const words = { ...opt("subject", input.subject), text: input.text, ...opt("task", task) };
+    const by = sentBy(asker);
+    const chat = input.chat ?? input.wake;
+    const words = { ...opt("subject", input.subject), text: input.text, ...opt("task", task), ...opt("toChat", chat) };
     const message = {
         ...words,
         id: carried?.id ?? uuidv7(sentAt, deps.random),
@@ -107,10 +112,18 @@ export const sendMessage = async (deps: SendDeps, asker: S2sAsker, input: S2sMes
         ...opt("as", personOf(row)),
         ...opt("replyTo", input.replyTo),
         sentAt,
-        ...opt("by", sentBy(asker)),
+        ...opt("by", by),
     };
     const large = files.filter(isLarge).toSorted((a, b) => a.large - b.large).map(({ name, size }) => ({ name, size }));
-    const payload = { kind: "message" as const, ...words, attachments: [], ...opt("large", large.length === 0 ? undefined : large), ...opt("wake", input.wake) };
+    const payload = {
+        kind: "message" as const,
+        ...words,
+        attachments: [],
+        ...opt("large", large.length === 0 ? undefined : large),
+        ...opt("fromChat", by?.kind === "conversation" ? by.id : undefined),
+        // A build from before `toChat` reads this, over a person's contact alone; it refuses the whole message on any other.
+        ...opt("wake", row.scope.kind === "person" && DropWakeSchema.safeParse(chat).success ? chat : undefined),
+    };
     return fileAndQueue(deps, row, thread?.id, message, payload, files);
 };
 

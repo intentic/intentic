@@ -14,12 +14,14 @@ import type { ByLine } from "../../../models/contacts/conversations";
 import { BAR_REACTIONS, MESSAGE_REACTIONS, reactionsServed, SHEET_REACTIONS, useReactions } from "../../../models/contacts/live/messageChanges";
 import { pictureType } from "../../../models/contacts/messagePictures";
 import { useMessagesApi } from "../../../models/contacts/messagesApi";
-import { agentOn, giveToAgent } from "../../../models/contacts/messageAgent";
+import { agentOn, giveToAgent, giveToChat } from "../../../models/contacts/messageAgent";
 import { deliveryMark, givenToAgent } from "../../../models/contacts/contactsView";
 import { picturesNamed, writesMarkdown } from "../../../models/contacts/rich/messageMarkdown";
 import { useSaveFile } from "../../../models/contacts/rich/messageSaves";
 import { messageSend } from "../../../models/send-to/messageFiles";
 import { operationAt } from "../../../workbench/operations/operations";
+import ChatPick from "../chats/ChatPick.vue";
+import HeardBy from "../chats/HeardBy.vue";
 import AttestationMessage from "./AttestationMessage.vue";
 import MessageFiles from "./files/MessageFiles.vue";
 import MessageBar from "./MessageBar.vue";
@@ -46,7 +48,8 @@ import { useSwipeToReply } from "./useSwipeToReply";
 // is the reader's own, copy its words, give it to an agent, send its files on. The newest one received says two of those in
 // words under it, to answer it and to give it to an agent, since a received message starts nothing here by itself and that
 // is where the reading ends. One an agent has says how that agent stands, however old it is, and the same press opens its
-// chat rather than starting a second (messageAgent.ts). On a phone a long press opens the same list, and a drag to the
+// chat rather than starting a second (messageAgent.ts). It can go to a chat already here the same way, and where chats
+// heard it by themselves (it answers one, or one follows the contact) they are named under it. On a phone a long press opens the same list, and a drag to the
 // right answers.
 
 const props = defineProps<{
@@ -58,6 +61,8 @@ const props = defineProps<{
     /** Where it stands in its run: whose it is is said at the first, how it stands at the last. */
     opens: boolean;
     closes: boolean;
+    /** Which chats here heard it is said under it. */
+    heard: boolean;
     /** The message it answers, when that is not the one right before it. */
     answers: S2sThreadMessage | undefined;
     contactName: string;
@@ -151,6 +156,15 @@ const standing = computed(() => {
     return { ...meta, words: t(`sandbox.contacts.act.standing`, { state: meta.label }) };
 });
 const toAgent = (): void => giveToAgent(props.message, props.contactName);
+const reachedChat = computed(() => props.message.heardBy?.some(({ how }) => how !== `held`) === true);
+// Given to a chat already here: picked from a list that hangs off the press.
+const chatOpen = ref(false);
+const chatFrom = shallowRef<HTMLElement>();
+const pickChat = async (from: HTMLElement): Promise<void> => {
+    chatFrom.value = from;
+    await nextTick();
+    chatOpen.value = true;
+};
 const { copied, copy } = useCopied();
 
 // Reactions: a press on a chip, on the bar's few, or on one from the picker, which hangs off the press that opened it.
@@ -189,6 +203,7 @@ const actions = computed((): ActionItem[] => [
                   icon: `sparkles` as const,
                   run: toAgent,
               },
+              { id: `chat`, label: t(`sandbox.contacts.act.toChat`), note: t(`sandbox.contacts.act.note`), icon: `comments` as const, run: pickChat },
           ]
         : []),
     ...(words.value === ``
@@ -203,9 +218,11 @@ const actions = computed((): ActionItem[] => [
           ]),
     ...(sendFiles.value === undefined ? [] : [{ id: `send`, label: t(`sendTo.title`), icon: `send` as const, run: sendFiles.value }]),
 ]);
-// Said under the newest one: the two answers to it, less the agent's once one has it, whose standing takes that place.
+// Said under the newest one: the two answers to it, less the agent's once one has it or a chat heard it, which is said there.
 const offered = computed(() =>
-    props.newest ? actions.value.filter((action) => action.id === `reply` || (action.id === `agent` && standing.value === undefined)) : [],
+    props.newest
+        ? actions.value.filter((action) => action.id === `reply` || (action.id === `agent` && standing.value === undefined && !reachedChat.value))
+        : [],
 );
 
 // On a phone: the list as a sheet on a long press, and a drag to the right that answers.
@@ -282,14 +299,16 @@ const said = computed(() => saveFailure.value ?? resendNotice.value ?? reactFail
                 <p v-if="!out && opens" class="flex max-w-full min-w-0 items-baseline gap-2 text-2xs text-subtle" data-message-head>
                     <Avatar :size="18" :name="contactName" v-bind="face" class="self-center @md:hidden" />
                     <span class="truncate text-xs font-semibold text-content">{{ contactName }}</span>
+                    <span v-if="message.fromChat" class="min-w-0 truncate font-mono text-3xs" v-tooltip.top="t(`sandbox.contacts.follows.fromChat`)" data-from-chat>{{ message.fromChat }}</span>
                     <span v-if="message.as" class="truncate">{{ t(`sandbox.contacts.thread.as`, { person: message.as }) }}</span>
                     <span v-if="kindWord" class="shrink-0 font-medium text-muted">{{ kindWord }}</span>
                     <time class="shrink-0 tabular-nums" :title="formatDateTime(at)">{{ formatClock(at) }}</time>
                 </p>
-                <p v-else-if="out && (by || kindWord)" class="flex max-w-full items-baseline gap-2 px-1 text-2xs text-subtle">
+                <p v-else-if="out && (by || kindWord || (opens && message.toChat))" class="flex max-w-full items-baseline gap-2 px-1 text-2xs text-subtle">
                     <RouterLink v-if="by?.to" :to="by.to" class="truncate hover:text-content hover:underline" data-by>{{ by.text }}</RouterLink>
                     <span v-else-if="by" class="truncate" data-by>{{ by.text }}</span>
                     <span v-if="kindWord" class="shrink-0 font-medium text-muted">{{ kindWord }}</span>
+                    <span v-if="opens && message.toChat" class="min-w-0 truncate" data-to>{{ t(`sandbox.contacts.follows.to`, { chat: message.toChat }) }}</span>
                 </p>
                 <button v-if="answers" type="button" class="flex max-w-full min-w-0 cursor-pointer rounded-sm hover:[&_*]:text-content" :class="out ? `px-1` : ``" @click="emit(`find`, answers.id)">
                     <MessageQuote :message="answers" :contact-name="contactName" />
@@ -331,6 +350,7 @@ const said = computed(() => saveFailure.value ?? resendNotice.value ?? reactFail
                 </p>
                 <MessageChanges v-if="message.edited?.delivery || message.reactions?.ours" :message="message" :open="canReply" />
                 <Notice v-if="said" :of="said" />
+                <HeardBy v-if="heard && message.heardBy" :heard-by="message.heardBy" />
                 <p v-if="offered.length > 0 || standing" class="flex items-baseline gap-4 pt-0.5" data-message-offers>
                     <button
                         v-for="action in offered"
@@ -360,7 +380,7 @@ const said = computed(() => saveFailure.value ?? resendNotice.value ?? reactFail
             v-if="(actions.length > 0 || reacts) && !editing"
             :actions="actions"
             :reactions="reacts ? { quick: BAR_REACTIONS, worn } : undefined"
-            :held="!mobile && pickOpen"
+            :held="!mobile && (pickOpen || chatOpen)"
             @react="press"
             @pick="openPicker"
         />
@@ -383,5 +403,6 @@ const said = computed(() => saveFailure.value ?? resendNotice.value ?? reactFail
             </div>
         </ActionSheet>
         <ReactionPicker v-if="pickFrom" v-model="pickOpen" :anchor="pickFrom" :worn="worn" :emojis="MESSAGE_REACTIONS" cross="end" @pick="pick" />
+        <ChatPick v-if="chatFrom" v-model="chatOpen" :anchor="chatFrom" :header="t(`sandbox.contacts.act.toChat`)" cross="end" @pick="giveToChat($event, message, contactName)" />
     </article>
 </template>

@@ -393,6 +393,15 @@ export const S2sTaskGrantSchema = LinkTermsSchema.describe(
 );
 export type S2sTaskGrant = z.infer<typeof S2sTaskGrantSchema>;
 
+// A chat, by its id in the sandbox it is in (`alpaca-h93t`): what names one across two sandboxes. Never its title.
+export const S2sChatIdSchema = z.string().min(1).max(200);
+
+// (2026-12-31) Which chats here a contact's message is said into, beside being filed in its thread. A term of `message`, not a
+// grant of its own: a contact that may not write here reaches no chat either.
+export const S2S_CHATS_GRANTS = ["off", "replies", "named"] as const;
+export const S2sChatsGrantSchema = z.enum(S2S_CHATS_GRANTS);
+export type S2sChatsGrant = z.infer<typeof S2sChatsGrantSchema>;
+
 export const S2S_GRANT_KINDS = ["message", "report", "task", "records", "operate", "wake", "files"] as const;
 export const S2sGrantKindSchema = z.enum(S2S_GRANT_KINDS);
 export type S2sGrantKind = z.infer<typeof S2sGrantKindSchema>;
@@ -400,6 +409,9 @@ export type S2sGrantKind = z.infer<typeof S2sGrantKindSchema>;
 export const S2sGrantsSchema = z
     .object({
         message: z.boolean().default(true).describe("Send messages here. On by default once accepted."),
+        chats: S2sChatsGrantSchema.optional().describe(
+            "Which chats here its messages are said into, opening a turn when the chat is idle: `off` none, `replies` (absent) those that wrote to it, `named` any chat it names. A person's own contact names any chat of theirs unless this is `off`.",
+        ),
         report: z.boolean().default(false).describe("Report problems into this sandbox's issues inbox."),
         task: S2sTaskGrantSchema.optional().describe("Hand this sandbox tasks, under these terms; absent, none."),
         records: z.boolean().default(false).describe("Read this sandbox's records (its conversations, logs and diagnostics) by call, read-only."),
@@ -414,9 +426,13 @@ export const S2sGrantsSchema = z
 export type S2sGrants = z.infer<typeof S2sGrantsSchema>;
 export type S2sGrantsInput = z.input<typeof S2sGrantsSchema>;
 
+/** Which chats here a contact's messages reach under these grants: none while it may not write, else what they say, else its replies. */
+export const chatsGranted = (grants: Pick<S2sGrants, "message" | "chats">): S2sChatsGrant => (grants.message ? (grants.chats ?? "replies") : "off");
+
 // A change to the grants: whole fields replaced, the rest kept; `task: null` and `files: null` take those grants away.
 export const S2sGrantsUpdateSchema = z.object({
     message: z.boolean().optional(),
+    chats: S2sChatsGrantSchema.optional(),
     report: z.boolean().optional(),
     task: S2sTaskGrantSchema.nullable().optional(),
     records: z.boolean().optional(),

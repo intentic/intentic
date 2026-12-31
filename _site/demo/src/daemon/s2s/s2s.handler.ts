@@ -3,6 +3,7 @@ import { acceptAttestation, askVouch, attestationsList, issueVouch, removeAttest
 import { acceptContact, addContact, blockContact, changeContact, contactsList, pairHere, paired, removeContact, trustKey } from "./s2sContacts";
 import { listedOnAt, listingAt, listingConsent, saveListing, searchDirectory, unlistFrom } from "./s2sDirectory";
 import { checkDomain, claimDomain, dropDomain, meAt, mintRecovery, recover, rotate } from "./s2sIdentity";
+import { followContact, followsList, unfollowContact } from "./s2sFollows";
 import { contactTasks, decideTask } from "./s2sTasks";
 import { deleteThread, edit, markRead, mediaTicket, outbox, react, send, take, threadOf, threadsList, writing } from "./s2sThreads";
 
@@ -61,6 +62,9 @@ export const messagesDoors = {
     edit: ({ id, text }) => edit(id, text),
     typing: () => writing(),
     tellTyping: () => ({ ok: true as const }),
+    follows: () => followsList(),
+    follow: (follow) => followContact(follow),
+    unfollow: ({ id }) => unfollowContact(id),
     mediaTicket: (file) => mediaTicket(file),
     take: ({ id, ...asked }) => take(id, asked),
     outbox: () => outbox(),

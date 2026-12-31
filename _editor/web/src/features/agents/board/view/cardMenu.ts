@@ -3,6 +3,7 @@ import type { MenuItem } from "primevue/menuitem";
 import { computed, type Ref, ref } from "vue";
 import { unregistered } from "../../../../models/agent-status/agentStatus-standing";
 import { type AgentMenuActions, type AgentMenuFacts, agentMenuItems } from "../../../../models/fleet/presses/agentMenu";
+import { useChatContacts } from "../../../../models/contacts/chats/chatContacts";
 import { useAgentMenu } from "../../../../models/fleet/presses/useAgentMenu";
 import { boxNameOf, isRemote, openInSandbox } from "../../../../models/fleet/fleetScope";
 import type { FleetAgent } from "../../../../models/fleet/useAgents-fleet";
@@ -108,7 +109,7 @@ export const useCardMenu = (host: MenuHost) => {
     const menuPresses = ref<CardOwnPresses>();
     // The element pressed, whose own document the clipboard is asked of (clipboardOf), not this module's `navigator`.
     const menuAnchor = ref<Element>();
-    const shared = useAgentMenu(() => menuAnchor.value);
+    const shared = useAgentMenu(() => menuAnchor.value, useChatContacts());
     const { pressLand } = useAgentDrag();
     const act: MenuActions = {
         ...shared.act,

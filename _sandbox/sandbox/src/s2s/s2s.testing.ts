@@ -23,6 +23,7 @@ import { guardrailsAt } from "../guardrails/guardrails.testing.js";
 import { serveProcedures } from "../harness/route-client.testing.js";
 import type { ContactTasks } from "../links/contacts/contact-tasks.routes.js";
 import type { AskerDeps } from "./askers.js";
+import type { ChatDoors } from "./chats/chat-doors.js";
 import { callsRoutesOf } from "./calls/calls.routes.js";
 import { createContactsRoutes } from "./contacts/contacts.routes.js";
 import type { S2sHeard } from "./heard.js";
@@ -31,7 +32,6 @@ import { createS2sIdentity, type S2sIdentity } from "./identity/s2s-identity.js"
 import { createLiveRoutes } from "./live/live.routes.js";
 import { createMessagesRoutes, messageDoorsOf, type MessagesRouteDeps } from "./messages/messages.routes.js";
 import { sendAsk } from "./messages/send-guard.js";
-import type { MessageWake } from "./messages/message-wake.js";
 import type { S2sFetch } from "./messages/outbox.js";
 import { createS2s, type S2s } from "./s2s-service.js";
 import { hostUrl, identityFetcher } from "./s2s-wiring.js";
@@ -101,8 +101,8 @@ export interface S2sDaemonOptions {
     readonly procedures?: () => Readonly<Record<string, AnyRouter>>;
     // The contact's task a turn's conversation works on, which its sends are bound to (links/contacts/task-of-turn.ts).
     readonly taskOf?: MessagesRouteDeps["taskOf"];
-    // Says a message into a conversation here (messages/message-wake.ts); absent, a message asking it is refused.
-    readonly wake?: MessageWake;
+    // The chats here a contact's message is said into (chats/chat-doors.ts); absent, none is, and one naming a chat is refused.
+    readonly chats?: ChatDoors;
     // The DNS this daemon's TXT lookups see, both its own domain checks and the addresses it resolves (one fake shared by
     // the suite's daemons, as one internet is); absent, no name has a record.
     readonly txt?: (name: string) => Promise<TxtAnswer>;
@@ -216,7 +216,7 @@ export const s2sDaemon = async (name: string, options: S2sDaemonOptions): Promis
         changed: () => {
             hooks.changes += 1;
         },
-        wake: options.wake,
+        chats: options.chats,
         listedAt: options.listedAt,
     });
     announced();

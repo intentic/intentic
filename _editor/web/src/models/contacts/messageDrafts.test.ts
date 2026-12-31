@@ -19,6 +19,16 @@ it(`brings back the words, the subject and what they answer, and leaves the file
     expect(reloaded(`s1`, `bob`)).toBeUndefined();
 });
 
+it(`keeps the chat a message is for, picked before a word is written, and the chat it answers`, () => {
+    const from = { ...answered, text: `Which two?`, fromChat: `quiet-finch` };
+    keepMessageDraft({ sandbox: `s3`, contact: `ada` }, { text: ``, ...NONE, chat: `brisk-wren`, answers: from });
+    expect(reloaded(`s3`, `ada`)).toMatchObject({ chat: `brisk-wren`, answers: { fromChat: `quiet-finch` } });
+    keepMessageDraft({ sandbox: `s3`, contact: `ada` }, { text: ``, ...NONE, chat: `brisk-wren` });
+    expect(messageDraft({ sandbox: `s3`, contact: `ada` })?.chat).toBe(`brisk-wren`);
+    // A pick alone is nothing the list calls a draft.
+    expect(draftLine(messageDraft({ sandbox: `s3`, contact: `ada` }))).toBeUndefined();
+});
+
 it(`keeps another window's draft to another contact, and leaves nothing behind once all are sent`, () => {
     const ada = { sandbox: `s2`, contact: `ada` };
     keepMessageDraft(ada, { text: `Hello`, ...NONE });

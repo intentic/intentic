@@ -4,6 +4,7 @@ import { useT } from "@intentic/ui/i18n";
 import type { MenuItem } from "primevue/menuitem";
 import { computed, inject, type InjectionKey, provide, ref, shallowReactive } from "vue";
 import { useRouter } from "vue-router";
+import { useChatContacts } from "../../../models/contacts/chats/chatContacts";
 import { agentMenuItems, type SurfaceRows } from "../../../models/fleet/presses/agentMenu";
 import { landFromMenu } from "../../../models/fleet/presses/landPress";
 import { useAgentMenu } from "../../../models/fleet/presses/useAgentMenu";
@@ -187,7 +188,7 @@ export const createChatRowActions = (host: ChatRowHost) => {
     // The row's agent offers the one agent menu (models/fleet/presses/agentMenu.ts) its board card and its page draw too,
     // pressed the same way, except a land, which says its refusal as a toast since no board strip is here to carry it
     // (landFromMenu), and its review page, which this row leads to rather than into the chat it already is.
-    const shared = useAgentMenu(() => menuAnchor.value);
+    const shared = useAgentMenu(() => menuAnchor.value, useChatContacts());
     const router = useRouter();
     // The chats open in columns together, whose settings open with those of the one pressed.
     const beside = (id: string): readonly string[] => (split.value && showing(id) ? panes.value : []);

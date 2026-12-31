@@ -2,6 +2,9 @@ import { z } from "zod";
 import { procedure } from "../protocol/route-meta.js";
 import {
     S2sEditSchema,
+    S2sFollowSchema,
+    S2sFollowSetSchema,
+    S2sFollowsSchema,
     S2sMessageSendOutcomeSchema,
     S2sMessageSendSchema,
     S2sOutboxSchema,
@@ -25,6 +28,8 @@ const turnInbox = inbox.meta({ agent: true });
 // (2026-12-22) A person's reactions on a message, new words for one they sent, and who is writing. No agent token: an agent
 // answers in words of its own, which the owner's rules weigh.
 const inboxPress = inbox.meta({ panel: false });
+// (2026-12-31) What decides which chats a contact's messages start turns in is a collaborator's: they may write in those chats.
+const following = turnInbox.meta({ floor: "collaborator" });
 const ThreadIdSchema = z.object({ id: z.string() });
 
 export const messagesContract = {
@@ -107,6 +112,27 @@ export const messagesContract = {
             description: "Told at once and never retried.",
         })
         .input(S2sTypingInputSchema.extend({ id: z.string() }))
+        .output(OkSchema),
+    follows: turnInbox
+        .route({
+            method: "GET",
+            path: "/s2s/follows",
+            summary: "The chats that follow a contact",
+            description: "Each chat here that hears everything a contact sends, or everything in one of its threads, beside the chats its messages answer.",
+        })
+        .output(S2sFollowsSchema),
+    follow: following
+        .route({
+            method: "POST",
+            path: "/s2s/follows",
+            summary: "Have a chat follow a contact or a thread",
+            description: "From then on each message is said into that chat, opening a turn when it is idle. An agent's turn sets it for its own chat alone. Again for the same chat replaces what it is to do.",
+        })
+        .input(S2sFollowSetSchema)
+        .output(S2sFollowSchema),
+    unfollow: following
+        .route({ method: "DELETE", path: "/s2s/follows/{id}", summary: "Stop a chat following", description: "The chat still hears answers to what it wrote itself." })
+        .input(z.object({ id: z.string() }))
         .output(OkSchema),
     // Taking files writes into the workspace, so it is the collaborator's.
     take: turnInbox

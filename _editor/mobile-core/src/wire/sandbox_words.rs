@@ -1,6 +1,6 @@
 //! Another sandbox's words, read off a row the record holds as the prompt it was (sandbox-contract
 //! `events/arrivals/sandbox-words.ts`, whose header says why the record keeps it so): a contact's task, a follow-up to one, or a
-//! note queued into a running conversation. An agent over there wrote them, so the row is drawn as what arrived, never as
+//! message to the conversations that hear it. An agent over there wrote them, so the row is drawn as what arrived, never as
 //! the owner's own message. `golden/sandbox-words.json` holds this reader to the web's answers.
 
 use super::transcript::{AgentWords, Role, SandboxSender, Speaker, TranscriptRow};
@@ -24,7 +24,7 @@ struct Opening {
     whole: bool,
 }
 
-const OPENINGS: [Opening; 8] = [
+const OPENINGS: [Opening; 9] = [
     Opening {
         sent: "task",
         before: "Task from \"",
@@ -79,6 +79,14 @@ const OPENINGS: [Opening; 8] = [
         after: "\"",
         named: Named::Nobody,
         close: ":",
+        whole: true,
+    },
+    Opening {
+        sent: "note",
+        before: "A message from the contact \"",
+        after: "\" (",
+        named: Named::Address,
+        close: "):",
         whole: true,
     },
     Opening {

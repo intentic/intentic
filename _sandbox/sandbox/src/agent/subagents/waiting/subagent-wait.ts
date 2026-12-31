@@ -166,7 +166,7 @@ const SEND_WORDS =
     "on its provider, where a fresh spawn would start over.";
 
 const SEND_FIELDS = {
-    to: z.string().min(1).describe("A subagent's id, a conversation's handle (`agents find` searches), or a contact's name, address or id."),
+    to: z.string().min(1).describe("A subagent's id, a conversation's handle (`agents find` searches), or a contact's name, address or id, `/` and a chat's id after it for one chat over there."),
     message: z.string().min(1).describe("What to tell it, self-contained."),
     provider: AgentProviderSchema.optional().describe("Move the subagent to this provider for this turn; needs `model`."),
     model: z.string().min(1).optional().describe("The model on that provider; needs `provider`."),

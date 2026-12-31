@@ -103,6 +103,8 @@ export type TimelineEntry =
           readonly opens: boolean;
           /** It ends its run: how a sent run stands is said here. */
           readonly closes: boolean;
+          /** Which chats here heard it is said under it: once for messages in a row that the same ones heard. */
+          readonly heard: boolean;
           /** The message it answers, when that is not the one right before it. */
           readonly answers: S2sThreadMessage | undefined;
           /** For one sent: the contact has read it, or a later one. */
@@ -120,18 +122,23 @@ const RUN_GAP_MS = 10 * 60_000;
 
 // A report, a vouch or a key change says what it is at its head, so none of them runs on from the message before.
 const sameSender = (a: S2sThreadMessage, b: S2sThreadMessage): boolean =>
-    a.direction === b.direction && a.kind === `message` && b.kind === `message` && a.as === b.as && JSON.stringify(a.by ?? null) === JSON.stringify(b.by ?? null);
+    a.direction === b.direction && a.kind === `message` && b.kind === `message` && a.as === b.as && a.fromChat === b.fromChat && a.toChat === b.toChat && JSON.stringify(a.by ?? null) === JSON.stringify(b.by ?? null);
 
 // Whether a thread taking over from another is headed. One with a subject is, by it; one without only when it follows one
 // with, so its messages are not read as that topic's, and only where no other line already stands between them.
 const headsThread = (subject: string | undefined, before: string | undefined, last: TimelineEntry[`kind`] | undefined): boolean =>
     subject !== undefined || (before !== undefined && last !== `day` && last !== `unread`);
 
-// A run ends where the next entry is not its next message.
+// Who heard a message and whether it got there, as one word to compare two by.
+const hearersOf = ({ heardBy = [] }: S2sThreadMessage): string => heardBy.map(({ chat, how }) => `${chat}${how === `held` ? `!` : ``}`).join(` `);
+
+// A run ends where the next entry is not its next message; who heard it is said there, and wherever the next one had others.
 const withRunsClosed = (entries: readonly TimelineEntry[]): TimelineEntry[] =>
     entries.map((entry, at) => {
         const next = entries[at + 1];
-        return entry.kind === `message` && next?.kind === `message` && !next.opens ? { ...entry, closes: false } : entry;
+        return entry.kind === `message` && next?.kind === `message` && !next.opens
+            ? { ...entry, closes: false, heard: entry.heard && hearersOf(entry.message) !== hearersOf(next.message) }
+            : entry;
     });
 
 // The message one answers, when it is here and is not the one right above it, which needs no quote.
@@ -200,6 +207,7 @@ export const timelineOf = (threads: readonly S2sThread[], tasks: readonly S2sCon
             message,
             opens: opensRun(previous, message),
             closes: true,
+            heard: (message.heardBy ?? []).length > 0,
             answers: answeredBy(message, above, byId),
             read: message.direction === `out` && message.readAt !== undefined,
         });

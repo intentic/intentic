@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Avatar, Button, ui, useDevice } from "@intentic/ui";
+import type { S2sThreadSummary } from "@intentic/sandbox-contract/schemas/s2s";
 import { formatDayHeading, formatDayHeadingShort } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, watch } from "vue";
@@ -8,6 +9,7 @@ import { joinCall, mayCall, readyToCall, startCall, useCalls } from "../../../mo
 import type { ChatPartner } from "../../../models/contacts/conversations";
 import type { partnerAvatar } from "../../../models/contacts/sandboxFace";
 import { tipWithShortcut } from "../../../workbench/commands/useCommands";
+import FollowPress from "../chats/FollowPress.vue";
 
 // WHO THE CONVERSATION IS WITH, AND WHERE THE READER IS IN IT, on one line: the conversation's segment of the window's top bar (`.view-header`), blended,
 // at the height and on the centre line of the agent chat's own (ChatTabs.vue), which often stands right beside it. It keeps
@@ -35,6 +37,8 @@ const props = defineProps<{
     /** The day whose messages are at the top of the timeline; none while a day's own heading is there. */
     day?: number | undefined;
     infoOpen: boolean;
+    /** The contact's threads, where chats here can follow it; none where the sandbox is too old for it. */
+    threads?: readonly S2sThreadSummary[] | undefined;
 }>();
 const emit = defineEmits<{ back: []; find: []; info: [] }>();
 defineSlots<{ /** The search, while it is open. */ find?: () => unknown }>();
@@ -126,6 +130,8 @@ const findTip = computed(() => tipWithShortcut(t(`sandbox.contacts.chat.find`), 
                 >
                     <Icon name="search" />
                 </button>
+                <!-- On a phone these are Info's: the bar has no room for a fifth press. -->
+                <FollowPress v-if="!mobile && threads !== undefined && partner.contact !== undefined" :partner="partner" :threads="threads" :size="press" />
                 <!-- On a phone the name is the way to Info where calls take the room. -->
                 <button
                     v-if="!mobile || (!callable && going === undefined)"

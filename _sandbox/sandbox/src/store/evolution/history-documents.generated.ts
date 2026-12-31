@@ -95,6 +95,7 @@ export const HISTORY_DOCUMENT_FILES: readonly StateFile[] = [
     { path: "s2s-threads/", portability: "derived" },
     { path: "s2s/contact-tasks.json", portability: "carry" },
     { path: "s2s/contacts.json", portability: "identity", note: "Add your contacts again from the Contacts tab: the new sandbox has a key of its own." },
+    { path: "s2s/follows.json", portability: "identity" },
     { path: "s2s/identity-attestations.json", portability: "identity" },
     { path: "s2s/identity-domains.json", portability: "identity" },
     { path: "s2s/imported-files.json", portability: "derived" },

@@ -5,6 +5,9 @@ import type {
     S2sContactTasks,
     S2sContactsList,
     S2sDirectoryResults,
+    S2sFollow,
+    S2sFollows,
+    S2sFollowSet,
     S2sListingView,
     S2sGrantsInput,
     S2sMe,
@@ -57,6 +60,11 @@ export interface MessagesApi extends MessageFilesApi {
     readonly typing: () => Promise<S2sTyping>;
     /** Tells a contact the reader is writing to it, or stopped. */
     readonly tellTyping: (contact: string, on: boolean) => Promise<void>;
+    /** The chats here that hear everything a contact sends, or everything in one of its threads. */
+    readonly follows: () => Promise<S2sFollows>;
+    /** Has a chat follow a contact; again for the same chat replaces what it is to do. */
+    readonly follow: (follow: S2sFollowSet) => Promise<S2sFollow>;
+    readonly unfollow: (id: string) => Promise<void>;
     readonly outbox: () => Promise<S2sOutbox>;
     readonly contacts: () => Promise<S2sContactsList>;
     readonly addContact: (add: S2sContactAddInput) => Promise<S2sContact>;
@@ -121,6 +129,11 @@ export const sandboxMessagesApi: MessagesApi = {
     typing: () => sandboxRpc.messages.typing(),
     tellTyping: async (contact, on) => {
         await sandboxRpc.messages.tellTyping({ id: contact, on });
+    },
+    follows: () => sandboxRpc.messages.follows(),
+    follow: (follow) => sandboxRpc.messages.follow(follow),
+    unfollow: async (id) => {
+        await sandboxRpc.messages.unfollow({ id });
     },
     outbox: () => sandboxRpc.messages.outbox(),
     contacts: () => sandboxRpc.contacts.list(),

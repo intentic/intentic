@@ -133,6 +133,8 @@ export interface ThreadsStore {
     readonly markRead: (thread: string) => Promise<StoredMessage | undefined>;
     // The contact's thread `wire` names, when there is one.
     readonly byWire: (contact: string, wire: string) => Promise<ThreadRecord | undefined>;
+    // Whether a chat here ever sent this contact a message.
+    readonly wrote: (contact: string, chat: string) => Promise<boolean>;
     // The thread a message is in, by the message's id.
     readonly ofMessage: (message: string) => Promise<ThreadRecord | undefined>;
     // The same for a reader of that message alone: its thread may hold a thousand others, none of which is opened.
@@ -530,6 +532,15 @@ export const sqliteThreadsStore = (store: S2sDb, large?: LargeFiles): ThreadsSto
         },
         get,
         byWire: async (contact, wire) => read(reads.byWireRow(contact, wire)),
+        wrote: async (contact, chat) => {
+            const sealer = await store.sealer();
+            return reads
+                .messageRows("SELECT message.* FROM message JOIN thread ON thread.id = message.thread WHERE thread.contact = ? AND message.direction = 'out' ORDER BY message.sent_at DESC", contact)
+                .some((row) => {
+                    const by = messageOf(row, sealer)?.by;
+                    return by?.kind === "conversation" && by.id === chat;
+                });
+        },
         ofMessage: async (message) => {
             const row = reads.messageRow(message);
             return row === undefined ? undefined : get(row.thread);

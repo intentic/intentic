@@ -160,6 +160,24 @@ describe(`timelineOf`, () => {
         expect(entries[3]).toMatchObject({ opens: true });
     });
 
+    it(`opens a new run where another chat of the contact's speaks`, () => {
+        const entries = timelineOf(
+            [thread(`t1`, [message(`t1`, `in`, NOON, { fromChat: `finch` }), message(`t1`, `in`, NOON + MIN, { fromChat: `finch` }), message(`t1`, `in`, NOON + 2 * MIN, { fromChat: `wren` })])],
+            [],
+        );
+        expect(entries.flatMap((entry) => (entry.kind === `message` ? [entry.opens] : []))).toEqual([true, false, true]);
+    });
+
+    it(`says which chats heard a message once for those in a row that the same ones heard`, () => {
+        const by = (...chats: string[]) => ({ heardBy: chats.map((chat) => ({ chat, why: `follows` as const, how: `started` as const })) });
+        const held = { heardBy: [{ chat: `a1`, why: `follows` as const, how: `held` as const, reason: `20 turns this hour` }] };
+        const said = (...extras: Partial<S2sThreadMessage>[]) =>
+            timelineOf([thread(`t1`, extras.map((extra, at) => message(`t1`, `in`, NOON + at * MIN, extra)))], []).flatMap((entry) => (entry.kind === `message` ? [entry.heard] : []));
+        expect(said(by(`a1`), by(`a1`), by(`a1`, `a2`), {})).toEqual([false, true, true, false]);
+        // One it did not get into is said wherever that happened.
+        expect(said(by(`a1`), held)).toEqual([true, true]);
+    });
+
     it(`opens a new run on another side, another sender, or ten minutes later, and closes the one before`, () => {
         const agent = { kind: `conversation`, id: `brave-otter` } as const;
         const entries = timelineOf(

@@ -45,6 +45,7 @@ export const grantsAfter = (grants: S2sGrants, change: S2sGrantsUpdate): S2sGran
         records: change.records ?? grants.records,
         operate: change.operate ?? grants.operate,
         wake: change.wake ?? grants.wake,
+        ...opt("chats", change.chats ?? grants.chats),
     };
     if (change.task === null) {
         delete next.task;

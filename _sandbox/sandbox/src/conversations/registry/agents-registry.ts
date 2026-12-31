@@ -20,6 +20,7 @@ import { routingFor } from "./routing.js";
 import { settingsOf } from "./pick/profile-settings.js";
 import { openedOnPick, pickedEntry, repointedEntry } from "./pick/pick-entries.js";
 import { pickedRouting } from "./pick/standing-pick.js";
+import type { TurnProfile } from "@intentic/sandbox-contract/schemas/agent";
 import type { AgentPick } from "@intentic/sandbox-contract/schemas/agent-pick";
 import type { AutoApproveMark } from "@intentic/sandbox-contract/schemas/auto-approve";
 import type { JournalledTurn, TurnJournalRows } from "../../store/journals/turn-journal.js";
@@ -46,7 +47,7 @@ import { unfinishedOf } from "./unfinished-work.js";
 import { identityOf, peopleOfConversation, servicesOfConversation } from "../actor/identity-latch.js";
 import { activityLive, type ConversationState, NO_USAGE } from "../actor/conversation-state.js";
 import { conversationStatus, needsUndrawn, parkedKinds, permissionAskOf } from "../actor/conversation-status.js";
-import { type AgentsStore, type AgentTitleSource, type Composition, type Ending, endingStatus, isIsolated, type LeavingRunner, type LeftOpenHeld, type PersistedAgent, type Postures, profileOn, type Remover, type RepoRecord, type Social, type TitleReading } from "./agents-store.js";
+import { type AgentsStore, type AgentTitleSource, type Composition, conversationProfile, type Ending, endingStatus, isIsolated, type LeavingRunner, type LeftOpenHeld, type PersistedAgent, type Postures, profileOn, type Remover, type RepoRecord, type Social, type TitleReading } from "./agents-store.js";
 import type { LandOutcome } from "../land/land.js";
 import { openingPostures } from "../land/kept-separate.js";
 import { landingComes, landsItself } from "../land/lands-itself.js";
@@ -397,6 +398,9 @@ export interface AgentsRegistry {
     readonly get: (id: string) => AgentSummary | undefined;
     // The persisted entry, including the per-repo bases diff and land need.
     readonly entry: (id: string) => PersistedAgent | undefined;
+    // What a turn the daemon starts on it carries (agents-store.ts conversationProfile), for a layer below this one, which
+    // may not import it.
+    readonly profile: (id: string) => TurnProfile | undefined;
     // The entry once it exists: at once for one already there, else the moment it opens (a new conversation's record
     // opens a moment after its run starts), or undefined once `withinMs` passed without it.
     readonly entryOpened: (id: string, withinMs: number) => Promise<PersistedAgent | undefined>;
@@ -1332,6 +1336,10 @@ export const createFleet = (
             return entry === undefined ? undefined : cardOf(entry);
         },
         entry: entryOf,
+        profile: (id) => {
+            const entry = entryOf(id);
+            return entry === undefined ? undefined : conversationProfile(entry);
+        },
         entryOpened,
         standingOf: standingIn(entryOf, standings),
         recordWorktree: async (id, repos, composition, parent, branches) => {

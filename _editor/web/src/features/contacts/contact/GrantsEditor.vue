@@ -1,18 +1,19 @@
 <script setup lang="ts">
 import { isSandboxPath } from "@intentic/sandbox-contract/policy/fence-paths";
 import { LINK_TURNS_PER_HOUR_DEFAULT } from "@intentic/sandbox-contract/schemas/links";
-import { S2S_GRANT_KINDS, type S2sGrantKind, type S2sGrants, type S2sGrantsUpdate, type S2sTaskGrant } from "@intentic/sandbox-contract/schemas/s2s";
+import { S2S_GRANT_KINDS, type S2sChatsGrant, type S2sGrantKind, type S2sGrants, type S2sGrantsUpdate, type S2sTaskGrant } from "@intentic/sandbox-contract/schemas/s2s";
 import { Picker, type PickerOption, ToggleSwitch, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, watch } from "vue";
 import { useRoles } from "../../../models/sandbox/roles/useRoles";
-import { grantLabel } from "../../../models/contacts/grantWords";
+import { followsServed } from "../../../models/contacts/chats/follows";
+import { chatsGrantLabel, grantLabel } from "../../../models/contacts/grantWords";
 import GrantFace from "../../../parts/contacts/GrantFace.vue";
 import FolderPicker from "../../../parts/sandbox/FolderPicker.vue";
 import ServicePicker from "../../sandbox/access/profiles/ServicePicker.vue";
 
 // WHAT A CONTACT MAY DO HERE, one switch per grant, each its face (GrantFace: glyph, label, what it costs, the line saying
-// what it lets the contact do, all on the page) and its control. A task grant opens its own terms under it: whether each task waits for
+// what it lets the contact do, all on the page) and its control. Messages say under them which chats here they may reach. A task grant opens its own terms under it: whether each task waits for
 // a person here, how many turns an hour, the role they wear, and whom they act as (the owner, or a service where the
 // sandbox has one), and, for one of the reader's own sandboxes, whether what it asks counts as their own words. Every change goes out at once as the one field it
 // changed (`change`); the caller writes it, or keeps it as a draft for an Accept. Operating is for a contact that is a
@@ -68,6 +69,18 @@ const flip = (kind: S2sGrantKind, value: boolean): void => {
     change[kind] = value;
     emit(`change`, change);
 };
+
+// A person's contact reaches that person's own chats, whichever they are: only whether it does is a choice there.
+const chatOptions = computed((): readonly PickerOption<S2sChatsGrant>[] =>
+    (props.personal === true ? ([`replies`, `off`] as const) : ([`replies`, `named`, `off`] as const)).map((value) => ({
+        value,
+        ...chatsGrantLabel(value, props.personal === true),
+    })),
+);
+const chats = computed((): S2sChatsGrant => {
+    const held = props.grants.chats ?? `replies`;
+    return props.personal === true && held === `named` ? `replies` : held;
+});
 
 const task = computed(() => props.grants.task);
 const changeTask = (patch: Partial<S2sTaskGrant>): void => {
@@ -163,6 +176,19 @@ const writeTurns = (event: Event): void => {
                         @update:model-value="flip(kind, $event)"
                     />
                 </label>
+            </div>
+            <!-- Which chats its messages reach, under the messages grant while it is on. -->
+            <div v-if="kind === `message` && grants.message && followsServed()" class="flex items-center gap-1 pl-9.5 text-xs text-muted" data-grant-chats>
+                <span class="shrink-0">{{ t(`sandbox.contacts.grants.chats`) }}</span>
+                <Picker
+                    :model-value="chats"
+                    :options="chatOptions"
+                    :disabled="disabled"
+                    variant="ghost"
+                    :aria-label="t(`sandbox.contacts.grants.chats`)"
+                    class="min-w-0"
+                    @update:model-value="$event !== undefined && emit(`change`, { chats: $event })"
+                />
             </div>
             <!-- Why operating is held, said where it is held rather than behind a hover. -->
             <p v-if="kind === `operate` && personal" class="pl-9.5 text-xs text-muted" data-grant-held>{{ t(`sandbox.contacts.grants.operateSandboxOnly`) }}</p>

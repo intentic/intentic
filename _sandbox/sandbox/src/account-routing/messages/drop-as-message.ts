@@ -34,13 +34,9 @@ export interface DropAsMessageDeps {
 
 const NO_PERSON =
     "This conversation acts for no one person here, and this sandbox holds no contact of its own by that name (`contacts` lists them). Nothing was sent.";
-const WAKE_AS_NOBODY = "Only a person's own conversation takes a note into its turn, and this conversation acts for no one person: send it without --wake.";
 
 // The sandbox's own contact, for a send as no one person: only a turn acting for a maintainer uses it (askers.ts mayUse).
 const sandboxReach = async (deps: DropAsMessageDeps, asker: Turn, ask: DropSend): Promise<PersonReach> => {
-    if (ask.wake !== undefined) {
-        return { refused: WAKE_AS_NOBODY };
-    }
     const contact = asker.maintainer ? await contactFor(deps.s2s, { kind: "sandbox" }, (await deps.locateForOwner(ask.sandbox)) ?? ask.sandbox) : undefined;
     return contact === undefined ? { refused: NO_PERSON } : { contact };
 };
@@ -53,7 +49,7 @@ const send = async (deps: Pick<DropAsMessageDeps, "s2s">, asker: Turn, row: Cont
     return sendMessage(
         { contacts: s2s.contacts, threads: s2s.threads, outbox: s2s.outbox, now: Date.now },
         asker,
-        { to: row.id, text: ask.note ?? "", files: ask.files, ...opt("wake", ask.wake) },
+        { to: row.id, text: ask.note ?? "", files: ask.files, ...opt("chat", ask.wake) },
     );
 };
 
@@ -70,7 +66,7 @@ export const sendDrop = async (deps: DropAsMessageDeps, asker: Turn, person: str
     const text = ask.note ?? "";
     const { guard, s2s } = deps;
     // The files and the conversation too: a yes for the note alone is never spent on more than it (send-guard.ts).
-    const held = await guard.refusal(asker.conversationId, row.address, { text, files: ask.files, ...opt("wake", ask.wake) });
+    const held = await guard.refusal(asker.conversationId, row.address, { text, files: ask.files, ...opt("chat", ask.wake) });
     if (held !== undefined) {
         guard.record(asker, row, text, held);
         return { state: "refused", reason: held };

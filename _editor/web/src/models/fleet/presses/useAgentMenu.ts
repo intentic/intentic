@@ -11,7 +11,7 @@ import { useSandboxSharedAccess } from "../../sandbox/useSandboxSharedAccess";
 import { agentWork, assignAgent, tellWhenDone } from "../agentActions";
 import { draftFreshSession } from "../freshSession";
 import { useAgents } from "../useAgents";
-import { type AgentMenuActions, type AgentMenuFacts, copySessionName, type MenuRoute } from "./agentMenu";
+import { type AgentMenuActions, type AgentMenuFacts, type ChatContacts, copySessionName, type MenuRoute } from "./agentMenu";
 import { askConversationSettings } from "./conversationSettings";
 import { pressStopFamily } from "./familyStop";
 import { draftFollowUp } from "./followUp";
@@ -25,7 +25,7 @@ import { menuAccounts } from "./menuAccounts";
 // its refusal a receipt through the ledger (startOperation).
 
 /** The facts and presses every agent menu shares; `anchor` is the element pressed, whose document the clipboard is asked of. */
-export const useAgentMenu = (anchor: () => Element | undefined) => {
+export const useAgentMenu = (anchor: () => Element | undefined, chats?: ChatContacts) => {
     const { canShip } = useTier();
     const { can } = useAccess();
     const { user } = useAuth();
@@ -36,13 +36,14 @@ export const useAgentMenu = (anchor: () => Element | undefined) => {
     // An action stays out until the reader's access is known (useAccess), as every other offer of one does.
     const may = (route: MenuRoute): boolean => supportsRoute(route) && can(route);
     const facts = computed(
-        (): Pick<AgentMenuFacts, `canShip` | `may` | `me` | `shared` | `proceedsByDefault` | `computer` | `accounts`> => ({
+        (): Pick<AgentMenuFacts, `canShip` | `may` | `me` | `shared` | `proceedsByDefault` | `computer` | `accounts` | `contacts`> => ({
             canShip: canShip.value,
             may,
             me: user.value?.email,
             shared: sharedAccess.value,
             computer: computerAgents.value,
             accounts: menuAccounts,
+            contacts: chats?.contacts,
             proceedsByDefault: guardrails.decide(`agents.questions`)?.rule === `allow`,
         }),
     );
@@ -74,6 +75,7 @@ export const useAgentMenu = (anchor: () => Element | undefined) => {
                 failed: t(`agents.agentSessionMenu.notifyFailed`),
                 task: () => tellWhenDone(agent.id, on, agent.sandboxId),
             }),
+        follow: chats?.follow,
         sendBooked: (agent) => pressSendBooked(agent),
         stopAll: (agent) => pressStopFamily(agent),
         stopWatching: (id) => void stopWatching(id),

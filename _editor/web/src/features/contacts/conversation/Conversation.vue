@@ -15,6 +15,7 @@ import { editsServed, mayEdit } from "../../../models/contacts/live/messageChang
 import { provideMessageBytes } from "../../../models/contacts/rich/messageBytes";
 import { showTimeline } from "../../../models/contacts/messageReads";
 import { givenToAgent, tasksOfContact } from "../../../models/contacts/contactsView";
+import { followsServed } from "../../../models/contacts/chats/follows";
 import { useContactTasks, useConversation, useWriting } from "../../../models/contacts/useMessages";
 import { useAgents } from "../../../models/fleet/useAgents";
 import { chatParked } from "../../../models/conversations/panel/chatPanelLayout";
@@ -238,6 +239,7 @@ const sent = (): void => {
                 :finding="finding"
                 :day="dayAtTop"
                 :info-open="infoOpen"
+                :threads="followsServed() ? summaries : undefined"
                 @back="emit(`closed`)"
                 @find="openFind"
                 @info="toggleInfo"
@@ -283,6 +285,7 @@ const sent = (): void => {
                                     :by="entry.opens && entry.message.direction === `out` ? byLine(entry.message.by) : undefined"
                                     :opens="entry.opens"
                                     :closes="entry.closes"
+                                    :heard="entry.heard"
                                     :answers="entry.answers"
                                     :contact-name="partner.name"
                                     :face="face"
@@ -335,7 +338,7 @@ const sent = (): void => {
 
             <div v-show="!composerAside" class="shrink-0 px-(--ui-page-padding) pt-1" data-writing-place :class="pillBelow ? `pb-[calc(var(--ui-page-padding)+2rem)]` : `pb-(--ui-page-padding)`">
                 <div class="mx-auto w-full max-w-[44.5rem]">
-                    <ChatComposer v-if="canReply" ref="composer" :to="partner.id" :thread="replyThread(summaries)" :contact-name="partner.name" @sent="sent" @edit-last="editLast" />
+                    <ChatComposer v-if="canReply" ref="composer" :to="partner.id" :thread="replyThread(summaries)" :threads="threads" :contact-name="partner.name" @sent="sent" @edit-last="editLast" />
                     <!-- Nothing can be written now: why, and the step that changes it, where the writing would be. -->
                     <div v-else class="flex min-h-12 flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-2xl px-4 py-2.5 text-xs" :class="barred.fill" :data-barred="contact?.state ?? `gone`">
                         <p class="flex min-w-0 flex-1 basis-72 items-baseline gap-2.5">

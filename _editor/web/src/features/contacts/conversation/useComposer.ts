@@ -95,6 +95,7 @@ const sameDraft = (one: MessageDraft, other: MessageDraft): boolean =>
     one.text === other.text &&
     one.subject === other.subject &&
     one.answers?.id === other.answers?.id &&
+    one.chat === other.chat &&
     one.files.length === other.files.length &&
     one.files.every((file, at) => file === other.files[at]);
 
@@ -108,13 +109,17 @@ const outgoing = async (to: string, thread: string | undefined, written: Message
     const attachments: S2sAttachment[] = await Promise.all(held.map(async (file) => ({ name: file.name, data: await base64Of(file) })));
     return { to, text: written.text, files: attachments, ...placeOf(thread, written) };
 };
-// Where in the conversation it goes.
-const placeOf = (thread: string | undefined, { answers, subject }: MessageDraft): Pick<S2sMessageSendInput, `thread` | `replyTo` | `subject`> => {
+// Where in the conversation it goes, and the chat over there it is for when one was picked.
+const placeOf = (
+    thread: string | undefined,
+    { answers, subject, chat }: MessageDraft,
+): Pick<S2sMessageSendInput, `thread` | `replyTo` | `subject` | `chat`> => {
+    const to = chat === undefined ? {} : { chat };
     if (answers !== undefined) {
-        return { thread: answers.thread, replyTo: answers.id };
+        return { thread: answers.thread, replyTo: answers.id, ...to };
     }
     const titled = subject.trim();
-    return thread !== undefined ? { thread } : titled === `` ? {} : { subject: titled };
+    return { ...(thread !== undefined ? { thread } : titled === `` ? {} : { subject: titled }), ...to };
 };
 
 // The same with files past what a message holds: what is on this computer goes into the sandbox first, which then puts all
@@ -215,6 +220,7 @@ export const useComposer = (target: MaybeRefOrGetter<ComposerTarget>, draft?: Dr
     const subject = field(`subject`);
     const files = field(`files`);
     const answers = field(`answers`);
+    const chat = field(`chat`);
 
     // The send to this contact, whoever pressed it: going, or how it ended until read and left.
     const run = useOperation<SendResult, NoticeModel, number>(() => sendKey(toValue(target).to ?? ``));
@@ -246,6 +252,7 @@ export const useComposer = (target: MaybeRefOrGetter<ComposerTarget>, draft?: Dr
         subject,
         files,
         answers,
+        chat,
         sending: run.busy,
         progress: run.progress,
         result: run.value,

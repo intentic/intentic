@@ -66,6 +66,19 @@ it(`sends an answer to one message into that message's own thread, and the next 
     ]);
 });
 
+it(`names the chat over there a message is for once one was picked, for that message alone`, async () => {
+    const { composer, sent } = composerWith(undefined, draftTo(`c-chat`), THREAD);
+    composer.chat.value = `quiet-finch`;
+    composer.text.value = `For you`;
+    await composer.send();
+    composer.text.value = `For whoever is answering`;
+    await composer.send();
+    expect(sent).toEqual([
+        { to: `c-research`, text: `For you`, thread: THREAD, chat: `quiet-finch`, files: [] },
+        { to: `c-research`, text: `For whoever is answering`, thread: THREAD, files: [] },
+    ]);
+});
+
 it(`keeps an unsent draft under its own name, through a refusal, for the next composer of that name`, async () => {
     const refusal = { state: `refused`, reason: `They no longer take messages from this sandbox.` } as const;
     const first = composerWith(() => refusal, draftTo(`c-research`));

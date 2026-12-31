@@ -10,8 +10,8 @@ import { messageDraftsKey, removeStoredValue, storedJson, storeJson } from "../.
 // to an agent never does. The files alone still go with the page, being the browser's to hand over again. The contact list
 // says which contacts have one (ContactList).
 
-/** The message being answered, as far as its quote and its thread need it. */
-export type AnsweredMessage = Pick<S2sThreadMessage, `id` | `thread` | `direction` | `text` | `attachments`>;
+/** The message being answered, as far as its quote, its thread and the chat that sent it need it. */
+export type AnsweredMessage = Pick<S2sThreadMessage, `id` | `thread` | `direction` | `text` | `attachments` | `fromChat`>;
 
 /** A file for a message that is somewhere the sandbox reads it from: a connected computer. Nothing of it passes through here. */
 export interface FileElsewhere {
@@ -27,6 +27,8 @@ export interface MessageDraft {
     readonly files: readonly DraftFile[];
     /** The message it answers, whose thread it goes into whatever the conversation's latest is. */
     readonly answers?: AnsweredMessage | undefined;
+    /** The chat over there it is for, picked by name; none sends it to the one it answers. */
+    readonly chat?: string | undefined;
 }
 
 /** Whose draft it is: a contact's, in the sandbox its conversation is with. */
@@ -41,7 +43,8 @@ const StoredSchema = z.record(
         .object({
             text: z.string(),
             subject: z.string(),
-            answers: S2sThreadMessageSchema.pick({ id: true, thread: true, direction: true, text: true, attachments: true }).optional().catch(undefined),
+            answers: S2sThreadMessageSchema.pick({ id: true, thread: true, direction: true, text: true, attachments: true, fromChat: true }).optional().catch(undefined),
+            chat: z.string().optional().catch(undefined),
         })
         .optional()
         .catch(undefined),
@@ -67,7 +70,8 @@ const foundIn = (sandbox: string): Stored => {
     return known;
 };
 
-const holdsNothing = (draft: MessageDraft): boolean => draft.text === `` && draft.subject === `` && draft.files.length === 0 && draft.answers === undefined;
+const holdsNothing = (draft: MessageDraft): boolean =>
+    draft.text === `` && draft.subject === `` && draft.files.length === 0 && draft.answers === undefined && draft.chat === undefined;
 
 /** The unsent message to a contact, or undefined for none. */
 export const messageDraft = (place: DraftPlace): MessageDraft | undefined => {
@@ -82,15 +86,25 @@ export const messageDraft = (place: DraftPlace): MessageDraft | undefined => {
 };
 
 // What a reload may bring back of a draft: all but its files, and undefined where that is nothing.
-const storable = ({ text, subject, answers }: MessageDraft): Stored[string] =>
-    holdsNothing({ text, subject, answers, files: NO_FILES })
+const storable = ({ text, subject, answers, chat }: MessageDraft): Stored[string] =>
+    holdsNothing({ text, subject, answers, chat, files: NO_FILES })
         ? undefined
         : {
               text,
               subject,
+              ...(chat === undefined ? {} : { chat }),
               ...(answers === undefined
                   ? {}
-                  : { answers: { id: answers.id, thread: answers.thread, direction: answers.direction, text: answers.text.slice(0, QUOTED_CHARS), attachments: answers.attachments } }),
+                  : {
+                        answers: {
+                            id: answers.id,
+                            thread: answers.thread,
+                            direction: answers.direction,
+                            text: answers.text.slice(0, QUOTED_CHARS),
+                            attachments: answers.attachments,
+                            ...(answers.fromChat === undefined ? {} : { fromChat: answers.fromChat }),
+                        },
+                    }),
           };
 
 /** Keeps what is being written to a contact; one holding nothing, or undefined, lets it go. */

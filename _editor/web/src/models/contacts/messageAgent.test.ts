@@ -3,7 +3,7 @@ import { nextTick } from "vue";
 import { freshChat, open, openDrafts, settle } from "../../testing/mountedChatList";
 import { useChat } from "../conversations/run/useChat";
 import { composeAgent, draftStrayAsk, startAgent } from "../fleet/agentActions";
-import { agentOn, giveToAgent, messageAgentId } from "./messageAgent";
+import { agentOn, giveToAgent, giveToChat, messageAgentId } from "./messageAgent";
 
 // What a press that fills a composer may do to words already in one: nothing. The owner lost a message prepared for other
 // work to "Act with agent" (2026-12-25), since the chat it stood in had sent nothing yet and so passed for an empty one.
@@ -27,6 +27,17 @@ it(`gives each message a draft of its own, beside the words being written for ot
     expect(held[messageAgentId(TOTAL)]!.split(`\n`)[0]).toBe(`From ada-laptop: “Tell me if the total should stay past 'payment'.”`);
     expect(held[messageAgentId(HEADER)]!.split(`\n`)[0]).toBe(`From ada-laptop: “The header is in. A still, the flow recorded end to end…”`);
     expect(chat.activeId.value).toBe(messageAgentId(HEADER));
+});
+
+it(`gives a message to a chat already here after the words being written in it, and shows that chat`, () => {
+    const agent = open(`a1`);
+    agent.draft.value = `Also rename the tab`;
+    giveToChat(`a1`, TOTAL, `ada-laptop`);
+    const [kept, , from, ask] = agent.draft.value.split(`\n`);
+    expect([kept, from]).toEqual([`Also rename the tab`, `From ada-laptop: “Tell me if the total should stay past 'payment'.”`]);
+    expect(ask).toContain(`messages show t-logos`);
+    expect(chat.activeId.value).toBe(`a1`);
+    expect(agentOn(TOTAL)).toBeUndefined();
 });
 
 it(`opens the same draft on a second press, as the reader left it, closed or not`, async () => {

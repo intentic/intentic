@@ -71,12 +71,12 @@ export const createSendsRoutes = (services: SendsRoutesDeps, way: SandboxWay = s
                         large: services.s2s.large,
                         historyRoot: services.config.historyRoot,
                         now: Date.now,
-                        send: async ({ contact, text, thread, subject, replyTo }, carried) =>
+                        send: async ({ contact, text, thread, subject, replyTo, chat }, carried) =>
                             sendAs(
                                 services.s2s,
                                 messages,
                                 await askerOf(messages.askers, context),
-                                { to: contact, text, thread, subject, replyTo, files: [] },
+                                { to: contact, text, thread, subject, replyTo, chat, files: [] },
                                 carried,
                             ),
                     },

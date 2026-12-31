@@ -21,12 +21,12 @@ import type { ContactRow } from "../contacts/contacts-store.js";
 const S2S_SEND_ACTION = { provider: "messages", type: "message.send" } as const;
 
 // What of a send the guard weighs: everything that leaves, not only its words.
-export type GuardedSend = Pick<S2sMessageSend, "text" | "subject" | "thread" | "replyTo" | "files" | "wake">;
+export type GuardedSend = Pick<S2sMessageSend, "text" | "subject" | "thread" | "replyTo" | "files" | "chat" | "wake">;
 
 export interface SendGuard {
     // The owner's guardrail on an agent's send from one conversation to one contact: the refusal (never, queued, a
     // declined card, the approvals queue where no card can go up), else undefined. `toOrigin`: the contact handed this
-    // conversation the task it works on.
+    // conversation the task it works on, or its own message is what the turn answers (chats/chat-doors.ts answersItsContact).
     readonly refusal: (conversationId: string, contact: string, message: GuardedSend, toOrigin?: boolean) => Promise<string | undefined>;
     // The Activity row for an agent's send, refused or queued.
     readonly record: (asker: Extract<S2sAsker, { kind: "turn" }>, row: ContactRow, text: string, refused: string | undefined) => void;
@@ -34,16 +34,17 @@ export interface SendGuard {
 
 /**
  * A send as the outward gate holds it: the question names the contact; the key the owner's yes is kept under is the whole
- * send (its words, subject, thread, the conversation it is said into and every file by its name and a digest of its bytes),
+ * send (its words, subject, thread, the chat it is for and every file by its name and a digest of its bytes),
  * so a yes for a message is never spent on the same words with a file added; and a queued need shows all of it but the files' bytes. Pure.
  */
 export const sendAsk = (conversationId: string, contact: string, message: GuardedSend, toOrigin = false): OutwardAsk => {
     const files = message.files.map((file) => ({ name: file.name, bytes: Buffer.byteLength(file.data, "base64"), sha256: createHash("sha256").update(file.data).digest("hex") }));
-    const key = canonicalJson({ contact, text: message.text, subject: message.subject ?? null, thread: message.thread ?? null, replyTo: message.replyTo ?? null, files, ...opt("wake", message.wake) });
+    const chat = message.chat ?? message.wake;
+    const key = canonicalJson({ contact, text: message.text, subject: message.subject ?? null, thread: message.thread ?? null, replyTo: message.replyTo ?? null, files, ...opt("chat", chat) });
     const shown = [
         `To ${contact}`,
         ...(message.subject === undefined ? [] : [`Subject: ${message.subject}`]),
-        ...(message.wake === undefined ? [] : [`Said into the conversation ${message.wake} there, if it is running`]),
+        ...(chat === undefined ? [] : [`For the chat ${chat} there`]),
         "",
         message.text,
         ...(files.length === 0 ? [] : ["", `Files: ${files.map((file) => `${file.name} (${String(file.bytes)} bytes)`).join(", ")}`]),

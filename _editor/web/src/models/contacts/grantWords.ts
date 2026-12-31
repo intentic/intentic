@@ -1,4 +1,4 @@
-import { S2S_GRANT_KINDS, type S2sGrantKind, type S2sGrantsInput } from "@intentic/sandbox-contract/schemas/s2s";
+import { S2S_GRANT_KINDS, type S2sChatsGrant, type S2sGrantKind, type S2sGrantsInput } from "@intentic/sandbox-contract/schemas/s2s";
 import type { IconName, StatusVariant } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
 
@@ -52,6 +52,20 @@ export const grantsLine = (grants: S2sGrantsInput): string => {
         return kind === `task` && grants.task?.control === true ? t(`sandbox.contacts.grants.words.control`) : grantWord(kind);
     };
     return on.length === 0 ? t(`sandbox.contacts.grants.none`) : on.map(word).join(`, `);
+};
+
+/** Which chats here a contact's messages reach, as the choice under its messages grant reads; a person's contact, that person's own. */
+export const chatsGrantLabel = (grant: S2sChatsGrant, personal: boolean): { readonly label: string; readonly hint: string } => {
+    switch (grant) {
+        case `off`:
+            return { label: t(`sandbox.contacts.grants.chatsOff`), hint: t(`sandbox.contacts.grants.chatsOffHint`) };
+        case `named`:
+            return { label: t(`sandbox.contacts.grants.chatsNamed`), hint: t(`sandbox.contacts.grants.chatsNamedHint`) };
+        case `replies`:
+            return personal
+                ? { label: t(`sandbox.contacts.grants.chatsTheirs`), hint: t(`sandbox.contacts.grants.chatsTheirsHint`) }
+                : { label: t(`sandbox.contacts.grants.chatsReplies`), hint: t(`sandbox.contacts.grants.chatsRepliesHint`) };
+    }
 };
 
 /** The glyph a grant is drawn with wherever it is named, so it is recognised before it is read. */

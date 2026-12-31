@@ -22,6 +22,7 @@ import { contentTypeForPath, parseByteRange } from "../../workspace/files/worksp
 import { MAX_UPLOAD_BYTES, writeWorkspaceFileStream } from "../../workspace/files/workspace-files-upload.js";
 import { takeTarget } from "../../workspace/take-target.js";
 import { type AskerDeps, askerOf, mayUse, NOBODY_LISTS, refusesNobody, type S2sAsker } from "../askers.js";
+import { endFollow, setFollow } from "../chats/set-follow.js";
 import type { ContactRow } from "../contacts/contacts-store.js";
 import { refusedWith } from "../../http/refusal.js";
 import type { S2s } from "../s2s-service.js";
@@ -36,7 +37,7 @@ import { undeliveredOf } from "./undelivered.js";
 
 // The inbox (contracts/messages.contract.ts, schemas/s2s.ts): the door every other sandbox posts envelopes to, and what a
 // person or a proven turn reads and sends: threads, a message's files and taking them into the workspace, sending, and the outbox;
-// and what only a person does: react to a message, reword one they sent, and be seen writing.
+// the chats that follow a contact (chats/set-follow.ts); and what only a person does: react to a message, reword one they sent, and be seen writing.
 // Each thread is shown to whoever may read its contact (askers.ts mayRead); one whose contact is gone, to maintainers.
 
 const PREVIEW = 200;
@@ -195,6 +196,15 @@ export const createMessagesRoutes = (services: Pick<Services, "s2s">, deps: Mess
                 throw refusedWith(404, NO_FILE(input.name));
             }
             return deps.mediaTickets.mint(mediaBinding(input.id, input.name), undefined, context.identity?.email);
+        }),
+        follows: i.follows.handler(async ({ context }) => {
+            const [asker, rows, follows] = await Promise.all([askerOf(deps.askers, context), rowsById(), services.s2s.follows.list()]);
+            return { follows: follows.filter((follow) => rows.has(follow.contact) && readable(asker, contactParty(rows.get(follow.contact)))) };
+        }),
+        follow: i.follow.handler(async ({ input, context }) => setFollow(services.s2s, await askerOf(deps.askers, context), context.actor, input)),
+        unfollow: i.unfollow.handler(async ({ input, context }) => {
+            await endFollow(services.s2s, await askerOf(deps.askers, context), input.id);
+            return { ok: true as const };
         }),
         take: i.take.handler(async ({ input, context }) => {
             const { message } = await placedFor(services.s2s, deps.askers, context, input.id);

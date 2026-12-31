@@ -7,7 +7,8 @@ import { asSandboxWords, sandboxFollowUpPrompt, sandboxNotePrompt, sandboxTaskPr
 
 const contact = { label: "intentic", address: "sandbox-1.example.com" };
 const route = { ...contact, person: "ada@acme.dev" };
-const note = { sandbox: "ada-laptop", person: "ada@acme.dev", text: "Use these.", files: 2, thread: "t1", message: "m1" };
+const note = { sandbox: "ada-laptop", from: { person: "ada@acme.dev" }, text: "Use these.", files: 2, thread: "t1", message: "m1", why: "named" as const };
+const heard = { ...note, sandbox: "intentic", from: { address: contact.address }, chat: "alpaca-h93t", replyTo: "intentic" };
 
 const GOLDEN = JSON.parse(readFileSync(join(packageRoot(import.meta.url), "golden", "sandbox-words.json"), "utf8")) as {
     cases: { prompt: string; words: { title: string; from: string; sandbox: TranscriptSandboxSender; said: string } | null }[];
@@ -93,5 +94,22 @@ describe("another sandbox's words", () => {
         expect(held).toContain(sandboxNotePrompt(note));
         expect(held).toContain(sandboxNotePrompt({ ...note, text: "", files: 1 }));
         expect(held).toContain(sandboxNotePrompt({ ...note, files: 0 }));
+        expect(held).toContain(sandboxNotePrompt({ ...heard, why: "answers", others: ["tulip-4k2d", "moon-89xm"] }));
+        expect(held).toContain(sandboxNotePrompt({ ...heard, files: 0, why: "follows", follows: { whole: true, ask: "Answer billing\nquestions." } }));
+    });
+
+    // What a chat is to do with a message is the follow's, on one line, so it can never close the prompt's own lines early.
+    it("says why the conversation hears it, what its follow asked and who else was told", () => {
+        const said = (fields: Partial<Parameters<typeof sandboxNotePrompt>[0]>): string | undefined => sandboxNotePrompt({ ...heard, ...fields }).split("\n").at(-3);
+        const answering = `Its conversation \`alpaca-h93t\` over there sent it. \`contacts send intentic --thread t1 --text "…"\` answers it.`;
+        expect(said({ why: "answers" })).toBe(`It answers what this conversation wrote in that thread. ${answering}`);
+        expect(said({ why: "follows", follows: { whole: false } })).toBe(`This conversation follows that thread. ${answering}`);
+        expect(said({ why: "follows", follows: { whole: true, ask: "Answer billing\nquestions." }, others: ["moon-89xm"] })).toBe(
+            `This conversation follows that sandbox's messages, set up with "Answer billing questions.". It also goes to \`moon-89xm\` here. ${answering}`,
+        );
+        expect(said({ why: "answers", follows: { whole: true }, chat: undefined, replyTo: undefined })).toBe(
+            "It answers what this conversation wrote in that thread. This conversation follows that sandbox's messages.",
+        );
+        expect(said({ chat: undefined, replyTo: undefined })).toBe("It was sent to this conversation by name.");
     });
 });

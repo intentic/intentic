@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { S2sRefSchema } from "./s2s-identity.js";
+import { S2sChatIdSchema } from "./s2s-identity.js";
 import { S2S_MESSAGE_TEXT_MAX, S2S_SUBJECT_MAX, S2sEnvelopeIdSchema } from "./s2s-wire.js";
 import { WorkspaceScopeSchema } from "./workspace/workspace-tree.js";
 
@@ -49,6 +50,7 @@ export const SendTargetSchema = z.discriminatedUnion("kind", [
             thread: S2sRefSchema.optional().describe("The thread it continues; absent opens a new one."),
             subject: z.string().max(S2S_SUBJECT_MAX).optional().describe("The new thread's topic."),
             replyTo: S2sEnvelopeIdSchema.optional(),
+            chat: S2sChatIdSchema.optional().describe("The chat there it is for, by its id there."),
         })
         .describe("A contact, as a message."),
 ]);

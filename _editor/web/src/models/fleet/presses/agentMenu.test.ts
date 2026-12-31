@@ -21,6 +21,7 @@ const actions = () => ({
     settings: jest.fn(),
     claim: jest.fn(),
     tellWhenDone: jest.fn(),
+    follow: jest.fn(),
     sendBooked: jest.fn(),
     stopAll: jest.fn(),
     stopWatching: jest.fn(),
@@ -162,4 +163,20 @@ it(`offers to say when it is done while it is at work, and to take that back`, (
     press(going);
     press(asked);
     expect(act.tellWhenDone.mock.calls.map(([, on]) => on)).toEqual([true, false]);
+});
+
+// The contacts are the reader's own things, so they are one row however many there are, and none where there are none.
+it(`offers the contacts a chat can follow behind one row, each checked while it does`, () => {
+    const act = actions();
+    const FOLLOWS = t(`agents.agentSessionMenu.contacts`);
+    const follow = { id: `f-1`, contact: `c-desk`, chat: `a-1`, by: { kind: `person`, email: ME }, createdAt: 1 } as const;
+    const contacts = () => [{ id: `c-desk`, name: `desk`, follow }, { id: `c-lab`, name: `lab` }];
+    const menu = (over: Partial<FleetAgent>, given: Partial<AgentMenuFacts> = { contacts }) => agentMenuItems(card(over), facts(given), act);
+    expect(menu({}, {}).some((item) => item.label === FOLLOWS)).toBe(false);
+    expect(menu({}, { contacts: () => [] }).some((item) => item.label === FOLLOWS)).toBe(false);
+    expect(menu({ archivedAt: 9 }).some((item) => item.label === FOLLOWS)).toBe(false);
+    const row = menu({}).find((item) => item.label === FOLLOWS);
+    expect(row?.items?.map((item) => [item.label, item[`checked`]])).toEqual([[`desk`, true], [`lab`, false]]);
+    press(row?.items?.[1]);
+    expect(act.follow.mock.calls[0]?.[1]).toMatchObject({ id: `c-lab` });
 });

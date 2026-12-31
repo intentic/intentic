@@ -2,10 +2,10 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { S2sThreadSchema, S2sThreadsListSchema } from "@intentic/sandbox-contract/schemas/s2s";
+import { unstubbed } from "@intentic/testing";
 import { z } from "zod";
 import { legacyMessageIdOf } from "../../account-routing/messages/drop-threads.js";
 import { createApp } from "../../app.js";
-import type { Caller } from "../../auth/auth.js";
 import type { Services } from "../../composition.js";
 import { testConfig } from "../../env.config.testing.js";
 import { clientFor, proven } from "../../harness/route-client.testing.js";
@@ -13,12 +13,13 @@ import { services } from "../../harness/route-services.testing.js";
 import { memoryMembersStore } from "../../harness/route-stores.testing.js";
 import { runAgentTurn } from "../../harness/route-turns.testing.js";
 import { turnProof } from "../../seams/workload-stamp.js";
+import { chatDoorsOf } from "../chats/chat-doors.js";
+import type { ContactRow } from "../contacts/contacts-store.js";
 import { openS2sDb } from "../store/s2s-db.js";
-import { messageWakeOf } from "./message-wake.js";
 
 // What a person does with a message another sandbox sent them, over the whole daemon's HTTP: who is shown it (the thread here is
-// one a sandbox from before contacts dropped into, which is still kept), taking its files, deleting it; and whose
-// conversation `--wake` may be said into.
+// one a sandbox from before contacts dropped into, which is still kept), taking its files, deleting it; and how
+// a contact's words land in a chat here (chats/chat-doors.ts).
 
 const AGENT = { "x-intentic-agent": "agent-secret" };
 const ADA = "ada@acme.test";
@@ -174,26 +175,37 @@ test("a message is shown to its thread's person and never to a shell that names 
     expect(openS2sDb(receiver.historyRoot).db.prepare("SELECT count(*) AS n FROM file").get()?.["n"]).toBe(0);
 });
 
-test("words to wake a conversation reach only that person's own, and only while a turn of it runs", async () => {
+test("a contact's words land in a chat as they do from another chat: into its running turn, or opening one when it is idle", async () => {
     const receiver = receiving();
     await runAgentTurn(clientFor(receiver.app), { prompt: "plan the release", conversationId: "ada-talk", isolated: true });
-    const wake = messageWakeOf(() => receiver.services);
-    const ada: Caller = { email: ADA, tier: "collaborator", agents: "run" };
-    expect(wake.refusal(ada, "ada-talk")).toBeUndefined();
-    // Nobody's conversation, someone else's, and a person below the floor are each refused in words.
-    expect(wake.refusal(ada, "not-hers")).toContain("has no conversation not-hers of their own");
-    expect(wake.refusal({ ...ada, email: "gus@acme.test" }, "ada-talk")).toContain("has no conversation ada-talk of their own");
-    expect(wake.refusal({ email: "vic@acme.test", tier: "viewer" }, "ada-talk")).toContain("may not do that here");
+    const doors = chatDoorsOf(() => receiver.services);
+    const contact = unstubbed<ContactRow>("contact", { id: "c1", name: "ops", address: "sandbox-2.example.com", scope: { kind: "sandbox" } });
+    expect(doors.standing("ada-talk")).toBe("open");
+    expect(doors.standing("not-hers")).toBe("gone");
 
-    const words = { sandbox: "ops", person: ADA, text: "the numbers are in", files: 0, thread: "t-1", message: "m-1" };
-    // No turn running: nothing is started.
-    expect(await wake.say("ada-talk", words)).toBe(false);
-    expect(receiver.steered).toEqual([]);
+    expect(await doors.say(contact, "ada-talk", "the numbers are in")).toMatchObject({ how: "started" });
     receiver.live.add("ada-talk");
-    expect(await wake.say("ada-talk", words)).toBe(true);
-    const [said] = receiver.steered;
-    expect(said).toMatchObject({ conversationId: "ada-talk", outside: expect.stringContaining("ops") });
-    // What the woken turn reads points at where the message waits.
-    expect(said?.text).toContain("the numbers are in");
-    expect(said?.text).toContain("messages show t-1");
+    expect(await doors.say(contact, "ada-talk", "and the totals")).toEqual({ how: "steered" });
+    expect(receiver.steered).toMatchObject([{ conversationId: "ada-talk", text: "and the totals", outside: 'a message from the sandbox "ops" (sandbox-2.example.com)' }]);
+    expect(await doors.say(contact, "not-hers", "hello")).toEqual({ how: "held", reason: "the chat is no longer here" });
+});
+
+test("a contact starts at most twenty turns an hour here, and what comes after waits in its thread", async () => {
+    const receiver = receiving();
+    await runAgentTurn(clientFor(receiver.app), { prompt: "plan the release", conversationId: "ada-talk", isolated: true });
+    const opened: string[] = [];
+    const turns: Services["turns"] = {
+        ...receiver.services.turns,
+        say: async ({ turn }) => {
+            opened.push(turn.prompt);
+            return { messageId: "m", conversationId: "ada-talk", delivered: "started" };
+        },
+    };
+    const doors = chatDoorsOf(() => ({ ...receiver.services, turns }));
+    const contact = unstubbed<ContactRow>("contact", { id: "c1", name: "ops", address: "sandbox-2.example.com", scope: { kind: "sandbox" } });
+    for (let at = 0; at < 20; at += 1) {
+        expect(await doors.say(contact, "ada-talk", `message ${at}`)).toEqual({ how: "started" });
+    }
+    expect(await doors.say(contact, "ada-talk", "one more")).toMatchObject({ how: "held", reason: expect.stringContaining("20 turns") });
+    expect(opened).toHaveLength(20);
 });

@@ -30,6 +30,13 @@ contacts report github.com/you/project --title "Crash on start"
 | `contacts task` | A conversation of its own. The answer comes back to you |
 | `contacts report` | A problem, in the sandbox that claims the project |
 
+## Which chat gets an answer
+
+- An answer goes into the chat that wrote, and starts it if it is idle.
+- To add chats, press **Chats that follow it** above the conversation, or ask an agent.
+- **To**, by the message box, picks a chat in the other sandbox.
+- **Reaches**, in its **Info**, sets which chats here it may write to.
+
 ## Good to know
 
 - The other sandbox decides. It allows only what its owner set for your contact.

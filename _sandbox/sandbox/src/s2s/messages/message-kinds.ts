@@ -1,17 +1,19 @@
 import type { S2sPayloadOf } from "@intentic/sandbox-contract/schemas/s2s";
+import type { ChatDoors } from "../chats/chat-doors.js";
+import type { FollowsStore } from "../chats/follows-store.js";
+import { tellChats } from "../chats/tell-chats.js";
 import type { ContactRow } from "../contacts/contacts-store.js";
 import type { S2sHearing } from "../heard.js";
 import type { S2sDeps } from "../s2s-service.js";
 import { fromContact, type S2sKindOutcome, type S2sKinds, type S2sReceived } from "./kinds.js";
-import type { MessageWake } from "./message-wake.js";
 import { filesOf } from "./send-message.js";
 import type { LargeFiles } from "./large-files.js";
 import { attachmentsOf, type StoredLarge, type StoredMessage, type ThreadsStore } from "./threads-store.js";
 import { opt } from "../../opt.js";
 
 // A MESSAGE, ITS RECEIPT AND WHAT CHANGES IT, received: a message is filed into the contact's
-// thread its envelope names, its files beside it, unread, and then heard by automations; one naming a conversation of its
-// person's (`wake`) is also said into it (message-wake.ts); a receipt marks a sent message as read over there; the
+// thread its envelope names, its files beside it, unread, then said into the chats here that hear it (chats/tell-chats.ts)
+// and heard by automations; one naming a chat it may not reach is refused; a receipt marks a sent message as read over there; the
 // contact's reactions stand on the message they name, either side's, and its new words replace those of a message it sent.
 // A change is no news of its own: it marks nothing unread, no automation hears it and it wakes nothing, so a contact cannot
 // start anything here by changing what was already answered. One about a message no longer here is taken and dropped,
@@ -23,19 +25,19 @@ export interface MessageKindDeps {
     readonly large: Pick<LargeFiles, "whole">;
     readonly heard: S2sHearing;
     readonly roster: S2sDeps["roster"];
-    // Absent (a suite with no conversations), a message asking it is refused.
-    readonly wake?: MessageWake | undefined;
+    readonly follows: FollowsStore;
+    // Absent (a suite with no chats), a message is said into none and one naming a chat is refused.
+    readonly chats?: ChatDoors | undefined;
+    readonly logger: S2sDeps["logger"];
 }
 
-// Why a message may not be said into the conversation it names; undefined when it may, or names none.
-const wakeRefusal = async (deps: MessageKindDeps, row: ContactRow, conversationId: string | undefined): Promise<string | undefined> => {
-    if (conversationId === undefined) {
+// Why a message may not be said into the chat it names; undefined when it may, or names none.
+const chatRefusal = async ({ chats, roster, threads }: MessageKindDeps, row: ContactRow, chat: string | undefined): Promise<string | undefined> => {
+    if (chat === undefined) {
         return undefined;
     }
-    const person = row.scope.kind === "person" ? (await deps.roster()).callerOf(row.scope.person) : undefined;
-    return person === undefined || deps.wake === undefined
-        ? "only a person's contact queues a message into a conversation here, and only into one of their own"
-        : deps.wake.refusal(person, conversationId);
+    const person = row.scope.kind === "person" ? (await roster()).callerOf(row.scope.person) : undefined;
+    return chats === undefined ? "no message reaches a chat here" : chats.refusal(row, chat, person, async () => threads.wrote(row.id, chat));
 };
 
 // The files a message names as sent ahead of it, all of them here; undefined while one is not, which its sender hears as
@@ -53,9 +55,10 @@ const arrivedAhead = async (deps: MessageKindDeps, row: ContactRow, id: string, 
 const message = async (deps: MessageKindDeps, row: ContactRow, received: S2sReceived<"message">): Promise<S2sKindOutcome> => {
     const { threads, heard } = deps;
     const { header, payload, receivedAt } = received;
-    const unwakeable = await wakeRefusal(deps, row, payload.wake);
-    if (unwakeable !== undefined) {
-        return { refused: "floor", error: unwakeable };
+    const toChat = payload.toChat ?? payload.wake;
+    const unreachable = await chatRefusal(deps, row, toChat);
+    if (unreachable !== undefined) {
+        return { refused: "floor", error: unreachable };
     }
     const riding = filesOf(payload.attachments);
     if ("error" in riding) {
@@ -81,6 +84,8 @@ const message = async (deps: MessageKindDeps, row: ContactRow, received: S2sRece
             ...opt("as", header.as),
             ...opt("replyTo", header.replyTo),
             ...opt("task", payload.task),
+            ...opt("toChat", toChat),
+            ...opt("fromChat", payload.fromChat),
             sentAt: header.sentAt,
             receivedAt,
             read: false,
@@ -102,14 +107,12 @@ const message = async (deps: MessageKindDeps, row: ContactRow, received: S2sRece
         ...opt("task", payload.task),
         at: receivedAt,
     } as const;
-    const { wake } = payload;
-    const person = row.scope.kind === "person" ? row.scope.person : "";
-    const words = { sandbox: row.name ?? row.document.name, person, text: payload.text, files: files.length, thread: filed.thread, message: header.id };
+    const { chats: doors, follows, logger } = deps;
     return {
         stored: true,
         after: async () => {
-            if (wake !== undefined) {
-                await deps.wake?.say(wake, words);
+            if (doors !== undefined) {
+                await tellChats({ threads, follows, doors, logger }, row, filed.thread, header.id);
             }
             await heard(event);
         },

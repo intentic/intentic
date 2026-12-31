@@ -6,7 +6,9 @@
 // - `send`: words and files. To a contact, as a message over the daemon's s2s outbox (`POST /s2s/messages`); to a
 //   sandbox that is no contact by that name, as the person this conversation acts for (`POST /account/drops`: the
 //   platform says which of the sandboxes they are in is meant, and it goes over their own contact there, or raises
-//   their card asking for one). `--wake` goes over a person's contact alone.
+//   their card asking for one). `<contact>/<chat>` says which chat over there it is for (2026-12-31); `--wake <chat>`,
+//   from when only a person's contact took one, says the same.
+// - `follow`, `unfollow`: this chat hears everything a contact sends, or one thread of it (`POST /s2s/follows`).
 // - `task`: work over there (`POST /children/delegate`). The daemon picks the carrier: a contact giving this sandbox
 //   tasks, under that grant; else the person's own contact there. The grant over there, never this command, decides the role, the approval, the rate, and whether it runs as the person or as a service.
 // - `report`: a problem to whichever of the owner's sandboxes claims a project (`POST /account/outbox`).
@@ -20,7 +22,7 @@
 
 import { closeSync, constants as fsConstants, fstatSync, openSync, readFileSync } from "node:fs";
 import { basename, resolve } from "node:path";
-import { call, die as dieAs, EXIT_OPEN, parseArgs, raise, refusalOf, WAIT_HELP } from "./needs-cli.mjs";
+import { call, CONVERSATION, die as dieAs, EXIT_OPEN, parseArgs, raise, refusalOf, WAIT_HELP } from "./needs-cli.mjs";
 
 const COMMAND = "contacts";
 
@@ -33,12 +35,18 @@ const USAGE = `contacts — every other sandbox this one reaches: send it words 
 
   contacts                       each contact: its id, name, address, state, whom it speaks for (the sandbox, or one
                                  person), what it may do here and what it lets this sandbox do there
-  contacts send <contact> [files…] --text "…" [--subject "…"] [--thread <id>] [--reply-to <message id>]
+  contacts send <contact>[/<chat>] [files…] --text "…" [--subject "…"] [--thread <id>] [--reply-to <message id>]
                                  words and up to 20 files (10 MB in all), by its id, address or name. A sandbox the
                                  person you act for is in and that is no contact yet is reached as them: the first time a
                                  card asks them (exit 3). Delivered and retried for a week by itself: never resend.
-                                 Replies come back as threads: \`messages\`, \`messages show <thread>\`.
-                                 --wake <conversation>  also say it into that person's own running conversation there
+                                 A reply is said into this chat, opening a turn when it is idle, and kept in its
+                                 thread: \`messages\`, \`messages show <thread>\`. In a thread, yours reaches the chat
+                                 there that wrote last; /<chat> names another (\`messages show\` has their ids).
+  contacts follow <contact> [--thread <id>] [--do "…"]
+                                 this chat hears every message of its, or of one thread, beside the replies to its own;
+                                 --do says what for, and comes with each. Again replaces it.
+  contacts unfollow <contact> [--thread <id>]
+                                 stop that: replies to what this chat wrote still reach it
   contacts task <contact> [--description "one line"] '<task>'
                                  hand work to it: a conversation of its own over there, with its repos, connections and
                                  credentials, under the grant it gives this sandbox (the role, whether its owner approves
@@ -100,9 +108,10 @@ const split = (args) => {
 const scopeOf = (scope) => (scope.kind === "person" ? `for ${scope.person}` : "the sandbox");
 
 const GRANT_KINDS = ["message", "report", "task", "records", "operate", "wake", "files"];
+const CHATS = { off: "into no chat", replies: "into the chats it answers", named: "into any chat it names" };
 const grantsOf = (grants) => {
     const on = GRANT_KINDS.filter((kind) => (kind === "task" || kind === "files" ? grants[kind] !== undefined : grants[kind] === true));
-    return on.length === 0 ? "nothing" : on.join(", ");
+    return on.length === 0 ? "nothing" : on.map((kind) => (kind === "message" ? `message (${CHATS[grants.chats ?? "replies"] ?? grants.chats})` : kind)).join(", ");
 };
 
 const NOTICES = {
@@ -117,7 +126,12 @@ const noticeOf = (notice) => {
     return `${when(notice.at)}  ${NOTICES[notice.kind] ?? notice.kind}${change}`;
 };
 
-const describeContact = (contact) => {
+const describeFollow = (follow) => {
+    const what = follow.thread === undefined ? "" : ` in thread ${follow.thread}`;
+    out(`    followed by the chat ${follow.chat}${what}${follow.ask === undefined ? "" : `: ${oneLine(follow.ask)}`}`);
+};
+
+const describeContact = (contact, follows) => {
     out(`${contact.id}  ${oneLine(contact.name)}  ${contact.address}  ${contact.state}  ${scopeOf(contact.scope)}`);
     out(`    may here: ${grantsOf(contact.grants)}`);
     if (contact.theirGrants !== undefined) {
@@ -131,6 +145,7 @@ const describeContact = (contact) => {
         const key = contact.pendingKey === undefined ? "" : ` (now ${contact.pendingKey})`;
         out(`    its key changed with no proof${key}: nothing goes either way until a person presses Trust new key`);
     }
+    follows.filter((follow) => follow.contact === contact.id).forEach(describeFollow);
     for (const notice of contact.notices) {
         out(`    ${noticeOf(notice)}`);
     }
@@ -143,8 +158,9 @@ const list = async () => {
         out("A sandbox the person you act for is in needs no contact first: `contacts send` and `contacts task` reach it as them.");
         return;
     }
+    const { follows } = await getJson("/s2s/follows");
     for (const contact of contacts) {
-        describeContact(contact);
+        describeContact(contact, follows);
     }
 };
 
@@ -206,6 +222,17 @@ const contactNamed = (contacts, target) => {
     return die(`"${target}" names ${found.length} contacts; name one by its id:\n${found.map(choiceOf).join("\n")}`);
 };
 
+// `<contact>/<chat>`: the contact, and the chat over there. A contact whose own name holds the slash is that contact.
+const addressed = (contacts, target) => {
+    const whole = contactNamed(contacts, target);
+    const cut = target.lastIndexOf("/");
+    if (whole !== undefined || cut < 1 || cut === target.length - 1) {
+        return { name: target, contact: whole };
+    }
+    const name = target.slice(0, cut);
+    return { name, contact: contactNamed(contacts, name), chat: target.slice(cut + 1) };
+};
+
 // A queued message by what its first attempt came to (`first`): taken, refused for good, or kept and retried. Without
 // it, the first attempt had not answered within the wait.
 const queued = (outcome) => {
@@ -238,13 +265,12 @@ const messageSent = (outcome) => {
     process.exit(1);
 };
 
-const toContact = async (contact, text, files, flags) => {
-    const body = { to: contact.id, text, files };
+const toContact = async (contact, chat, text, files, flags) => {
+    const body = { to: contact.id, text, files, ...(chat === undefined ? {} : { chat }) };
     for (const [flag, field] of [
         ["subject", "subject"],
         ["thread", "thread"],
         ["reply-to", "replyTo"],
-        ["wake", "wake"],
     ]) {
         if (flags[flag] !== undefined) {
             body[field] = flags[flag];
@@ -259,8 +285,8 @@ const toContact = async (contact, text, files, flags) => {
 
 // As the person this conversation acts for, to a sandbox they are in: the daemon sends it over their own contact there, or
 // raises their card asking for one.
-const asPerson = async (target, text, files, wake, contacts) => {
-    const body = { sandbox: target, files, ...(text === "" ? {} : { note: text }), ...(wake === undefined ? {} : { wake }) };
+const asPerson = async (target, text, files, chat, contacts) => {
+    const body = { sandbox: target, files, ...(text === "" ? {} : { note: text }), ...(chat === undefined ? {} : { wake: chat }) };
     const { status, text: answer } = await call(COMMAND, "POST", "/account/drops", JSON.stringify(body));
     if (status !== 200) {
         const listed = contacts.length === 0 ? "" : `\nThe contacts this turn may use:\n${contacts.map(choiceOf).join("\n")}`;
@@ -292,16 +318,57 @@ const send = async (args) => {
     }
     const files = filesOf(paths);
     const { contacts } = await getJson("/s2s/contacts");
-    // Only a person's own contact says the words into a conversation of theirs over there.
-    const contact = contactNamed(flags.wake === undefined ? contacts : contacts.filter(({ scope }) => scope.kind === "person"), target);
-    if (contact !== undefined) {
-        return toContact(contact, text, files, flags);
+    // `--wake` meant a person's own contact, which goes first where the sandbox's has the same name.
+    const theirs = flags.wake === undefined ? undefined : contactNamed(contacts.filter(({ scope }) => scope.kind === "person"), target);
+    const to = theirs === undefined ? addressed(contacts, target) : { name: target, contact: theirs };
+    const chat = flags.wake ?? to.chat;
+    if (to.contact !== undefined) {
+        return toContact(to.contact, chat, text, files, flags);
     }
     if (flags.thread !== undefined || flags["reply-to"] !== undefined) {
-        return die(`no contact is "${target}", and only a contact's message goes in a thread.\nThe contacts this turn may use:\n${contacts.map(choiceOf).join("\n")}`);
+        return die(`no contact is "${to.name}", and only a contact's message goes in a thread.\nThe contacts this turn may use:\n${contacts.map(choiceOf).join("\n")}`);
     }
     const words = flags.subject === undefined ? text : `${flags.subject}\n\n${text}`;
-    return asPerson(target, words, files, flags.wake, contacts);
+    return asPerson(to.name, words, files, chat, contacts);
+};
+
+/* FOLLOW */
+
+const followed = async (verb, args, values) => {
+    const { flags, rest } = parseArgs(COMMAND, split(args).head, { values });
+    const [target, ...extra] = rest;
+    if (target === undefined || extra.length > 0) {
+        return die(`${verb} names one contact\n\n${USAGE}`);
+    }
+    const { contacts } = await getJson("/s2s/contacts");
+    const contact = contactNamed(contacts, target);
+    return contact === undefined ? die(`no contact is "${target}".\nThe contacts this turn may use:\n${contacts.map(choiceOf).join("\n")}`) : { contact, flags };
+};
+
+const follow = async (args) => {
+    const { contact, flags } = await followed("follow", args, ["thread", "do"]);
+    const body = { contact: contact.id, ...(flags.thread === undefined ? {} : { thread: flags.thread }), ...(flags.do === undefined ? {} : { ask: flags.do }) };
+    const { status, text } = await call(COMMAND, "POST", "/s2s/follows", JSON.stringify(body));
+    if (status !== 200) {
+        return die(refusalOf(text));
+    }
+    const what = flags.thread === undefined ? `every message of ${oneLine(contact.name)}` : `every message in thread ${flags.thread}`;
+    out(`This chat hears ${what} from now on, opening a turn when it is idle. \`contacts unfollow ${contact.id}${flags.thread === undefined ? "" : ` --thread ${flags.thread}`}\` ends it.`);
+};
+
+const unfollow = async (args) => {
+    const { contact, flags } = await followed("unfollow", args, ["thread"]);
+    const { follows } = await getJson("/s2s/follows");
+    const held = follows.find((each) => each.contact === contact.id && each.chat === CONVERSATION && each.thread === flags.thread);
+    if (held === undefined) {
+        out(`This chat does not follow ${flags.thread === undefined ? oneLine(contact.name) : `thread ${flags.thread}`}.`);
+        return;
+    }
+    const { status, text } = await call(COMMAND, "DELETE", `/s2s/follows/${encodeURIComponent(held.id)}`);
+    if (status !== 200) {
+        return die(refusalOf(text));
+    }
+    out("Ended. Replies to what this chat wrote still reach it.");
 };
 
 /* TASK */
@@ -475,7 +542,7 @@ const find = async (args) => {
     out("\n`contacts add <address>` asks a person here, on a card, to send one of them a contact request.");
 };
 
-const VERBS = { ls: list, send, task, report, forward, add, accept, find };
+const VERBS = { ls: list, send, follow, unfollow, task, report, forward, add, accept, find };
 
 const main = async () => {
     const [verb, ...args] = process.argv.slice(2);

@@ -2,7 +2,6 @@ import { generateKeyPairSync } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import type { SandboxNoteFields } from "@intentic/sandbox-contract/events/arrivals/sandbox-words";
 import { mintSandboxPass } from "@intentic/sandbox-contract/sandbox-pass";
 import type { ReceivedDrop } from "@intentic/sandbox-contract/schemas/account-routes";
 import type { AccountProblem, AccountReportFiled } from "@intentic/sandbox-contract/schemas/issues";
@@ -23,7 +22,7 @@ import type { Caller } from "../../auth/auth.js";
 import { jsonAnswer } from "../../http/cli-answer.js";
 import type { StepPlan } from "../../store/evolution/state-steps.js";
 import type { S2sAsker } from "../askers.js";
-import type { MessageWake } from "../messages/message-wake.js";
+import type { ChatDoors } from "../chats/chat-doors.js";
 import { sqliteThreadsStore } from "../messages/threads-store.js";
 import { openS2sDb } from "../store/s2s-db.js";
 import { s2sIntoDatabaseStep } from "../store/s2s-import.js";
@@ -302,31 +301,29 @@ test("a drop to a sandbox held as the person's contact arrives as a message in a
     expect(await queuedDropAsMessage({ s2s: a.s2s }, target, { person: GUS, note: "hers" }, undefined)).toMatchObject({ status: 0 });
 });
 
-test("a message with --wake is said into the person's own conversation there while it runs, and refused for anyone else's", async () => {
-    const said: { conversationId: string; words: SandboxNoteFields }[] = [];
-    const wake: MessageWake = {
-        refusal: (person, conversationId) => (person.email === ADA && conversationId === "ada-home" ? undefined : `${person.email} has no conversation ${conversationId} of their own here`),
-        say: async (conversationId, words) => {
-            said.push({ conversationId, words });
-            return true;
+test("an older command's `wake` names the chat the message is for", async () => {
+    const said: { chat: string; text: string }[] = [];
+    const chats = unstubbed<ChatDoors>("chats", {
+        refusal: async (_contact, chat, as) => (as?.email === ADA && chat === "ada-home" ? undefined : `${as?.email ?? "nobody"} has no chat ${chat} of their own here`),
+        say: async (_contact, chat, text) => {
+            said.push({ chat, text });
+            return { how: "started" };
         },
-    };
+    });
     const a = await s2sDaemon("a", { roster, sandbox: A_ID });
-    const b = await s2sDaemon("b", { roster, sandbox: B_ID, wake });
+    const b = await s2sDaemon("b", { roster, sandbox: B_ID, chats });
     open.push(a, b);
     const contact = await pairAda(a, b);
     const send = async (body: object) => S2sMessageSendOutcomeSchema.parse((await a.http(ADA, "POST", "/s2s/messages", { to: contact.id, ...body })).body);
 
     await send({ text: "the numbers are in", wake: "ada-home" });
-    await until("it is said into her conversation", () => said.length === 1);
-    expect(said).toMatchObject([{ conversationId: "ada-home", words: { sandbox: "a", person: ADA, text: "the numbers are in", files: 0 } }]);
-    const [thread] = await b.s2s.threads.list();
-    expect(thread).toMatchObject({ id: said[0]?.words.thread, messages: [{ id: said[0]?.words.message, text: "the numbers are in" }] });
+    await until("it is said into her chat", () => said.length === 1);
+    expect(said).toEqual([{ chat: "ada-home", text: expect.stringContaining("the numbers are in") }]);
 
-    // Another's conversation: refused in words, and nothing is filed.
+    // Another's chat: refused in words, and nothing is filed.
     await send({ text: "for you", wake: "gus-home" });
     await until("a hears the refusal", async () =>
-        (await a.s2s.threads.list()).some((held) => held.messages.some((message) => message.delivery?.state === "undelivered" && message.delivery.reason?.includes("no conversation gus-home") === true)),
+        (await a.s2s.threads.list()).some((held) => held.messages.some((message) => message.delivery?.state === "undelivered" && message.delivery.reason?.includes("no chat gus-home") === true)),
     );
     expect(said).toHaveLength(1);
     expect((await b.s2s.threads.list()).flatMap((held) => held.messages)).toHaveLength(1);

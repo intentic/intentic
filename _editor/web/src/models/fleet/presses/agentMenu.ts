@@ -1,6 +1,7 @@
 import { clipboardOf, foldRows, menuGroups, quickRow } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
 import type { FreshKind } from "@intentic/sandbox-contract/schemas/agent";
+import type { S2sFollow } from "@intentic/sandbox-contract/schemas/s2s";
 import { waitsForDone } from "@intentic/sandbox-contract/schemas/agent-people";
 import type { MenuItem } from "primevue/menuitem";
 import { useVocabulary } from "../../../workbench/views/vocabulary";
@@ -52,6 +53,20 @@ export type MenuRoute =
     | `agents.unarchive`
     | `agents.assign`;
 
+/** A contact a chat here can follow, and the follow when this chat does (models/contacts/chats/follows.ts). */
+export interface FollowableContact {
+    readonly id: string;
+    readonly name: string;
+    readonly follow?: S2sFollow | undefined;
+}
+
+/** What a surface hands over for its menu's contacts row (models/contacts/chats/chatContacts.ts), and none where it draws none. */
+export interface ChatContacts {
+    readonly contacts: (agent: FleetAgent) => readonly FollowableContact[];
+    // Has it hear every message of a contact, or stop.
+    readonly follow: (agent: FleetAgent, contact: FollowableContact) => void;
+}
+
 /** What the menu is told about where it is drawn and who reads it. */
 export interface AgentMenuFacts extends Omit<SettingsFacts, "may"> {
     // The reader is a maintainer, whom the daemon lets land (useTier.canShip).
@@ -66,6 +81,8 @@ export interface AgentMenuFacts extends Omit<SettingsFacts, "may"> {
     readonly landRetry?: boolean;
     // The surface shows the session's name with its own copy (the agent page's chip): no Copy row.
     readonly nameDrawn?: boolean;
+    // The contacts whose every message can be said into this chat; none where there are none, or that is not the reader's to set.
+    readonly contacts?: ChatContacts["contacts"] | undefined;
     // The agent's page, for View changes as a link (hoverable, Ctrl/Cmd-clickable into its own tab).
     readonly href?: (agent: FleetAgent) => string;
     // The turn is running, which a discard waits for (the worktree is in use).
@@ -86,6 +103,7 @@ export interface AgentMenuActions {
     readonly claim: (agent: FleetAgent) => void;
     // Told of its next ending, once, whatever else is running.
     readonly tellWhenDone: (agent: FleetAgent, on: boolean) => void;
+    readonly follow?: ChatContacts["follow"] | undefined;
     // What is booked in it for later, sent now (sendBooked.ts).
     readonly sendBooked: (agent: FleetAgent) => void;
     // Its turn, its workflow runs and every agent below it, stopped together (familyStop.ts).
@@ -279,6 +297,21 @@ const goingRows = (agent: FleetAgent, facts: AgentMenuFacts, act: AgentMenuActio
     ];
 };
 
+// The contacts whose messages it hears and works on (2026-12-31), one row opening onto all of them: a press has it follow
+// one, another ends it. The same is set from the contact's side, where what it is to do with them is written.
+const contactRows = (agent: FleetAgent, facts: AgentMenuFacts, act: AgentMenuActions): MenuItem[] => {
+    const { follow } = act;
+    if (follow === undefined || !facts.here || facts.computer === true || agent.archivedAt !== undefined || unregistered(agent.status)) {
+        return [];
+    }
+    const contacts = facts.contacts?.(agent) ?? [];
+    return foldRows(
+        { label: t(`agents.agentSessionMenu.contacts`), icon: `users` },
+        contacts.map((contact) => ({ label: contact.name, checked: contact.follow !== undefined, command: () => follow(agent, contact) })),
+        1,
+    );
+};
+
 // What stays set for it, one row leading to all of it; none where nothing of it is this reader's to set.
 const settingsRows = (agent: FleetAgent, facts: AgentMenuFacts, act: AgentMenuActions): MenuItem[] =>
     conversationSettingsOf(agent, facts) === undefined
@@ -319,7 +352,7 @@ export const agentMenuItems = (agent: FleetAgent, facts: AgentMenuFacts, act: Ag
         quickRow(stripPresses(agent, facts, act, own)),
         [...(own.lead ?? []), ...viewRows(agent, facts, act), ...landRows(agent, facts, act)],
         [...goingRows(agent, facts, act), ...tellRows(agent, facts, act)],
-        [...followRows(agent, facts, act), ...freshRows(agent, facts, act), ...(own.place ?? []), ...ownerRows(agent, facts, act), ...settingsRows(agent, facts, act)],
+        [...followRows(agent, facts, act), ...freshRows(agent, facts, act), ...(own.place ?? []), ...ownerRows(agent, facts, act), ...contactRows(agent, facts, act), ...settingsRows(agent, facts, act)],
         own.tail ?? [],
         discardRows(agent, facts, act),
     );

@@ -1,7 +1,9 @@
 import { fnvDigest } from "@intentic/sandbox-contract/ids/conversation-ids";
 import type { S2sThreadMessage } from "@intentic/sandbox-contract/schemas/s2s";
 import { t } from "@intentic/ui/i18n";
-import { composeAbout } from "../fleet/agentActions";
+import { offerWords } from "../conversations/drafts/offeredWords";
+import { composeAbout, openConversation, showComposer } from "../fleet/agentActions";
+import { openById } from "../fleet/useAgents-actions";
 import { agentById, type FleetAgent } from "../fleet/useAgents-fleet";
 import { quoteLine } from "./rich/messageMarkdown";
 
@@ -31,13 +33,23 @@ const saidIn = (message: Pick<S2sThreadMessage, `text` | `attachments`>): string
     return `${(space > SAID_CHARS / 2 ? cut.slice(0, space) : cut).replace(/[\s,;:.–—-]+$/u, ``)}…`;
 };
 
+type Told = Given & Pick<S2sThreadMessage, `thread` | `text` | `attachments`>;
+const wordsAbout = (message: Told, contactName: string): string =>
+    `${t(`sandbox.contacts.act.prompt`, { name: contactName, said: saidIn(message), thread: message.thread, message: message.id })}\n\n`;
+
 /**
  * Opens the draft of an agent's first message about this one, unsent. It opens with who wrote and how it begins, which is
  * what its card and tab are called by, then names the message by what `messages show` takes: the agent reads the contact's
  * words there, as another sandbox's, never as the reader's own. The caret stands under it, for what the reader wants done.
  */
-export const giveToAgent = (message: Given & Pick<S2sThreadMessage, `thread` | `text` | `attachments`>, contactName: string): void =>
-    composeAbout(
-        messageAgentId(message),
-        `${t(`sandbox.contacts.act.prompt`, { name: contactName, said: saidIn(message), thread: message.thread, message: message.id })}\n\n`,
-    );
+export const giveToAgent = (message: Told, contactName: string): void => composeAbout(messageAgentId(message), wordsAbout(message, contactName));
+
+/** The same words in the composer of a chat already here, unsent, after anything the reader was writing there. */
+export const giveToChat = (chat: string, message: Told, contactName: string): void => {
+    openById(chat);
+    const conversation = openConversation(chat);
+    if (conversation !== undefined) {
+        offerWords(conversation, wordsAbout(message, contactName));
+        showComposer(conversation);
+    }
+};

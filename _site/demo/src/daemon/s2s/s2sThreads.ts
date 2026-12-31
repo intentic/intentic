@@ -22,6 +22,7 @@ import { mediaTicketCovers, mintFileTicket } from "../workspace/tickets";
 import { contactOf, contactsList } from "./s2sContacts";
 import { fingerprintOf, keysOf, SIG } from "./s2sIdentity";
 import { FEATURED_AGENT_ID } from "../../fixture/fleet";
+import { CONTACT_TASK_CHAT_ID } from "../../fixture/specimens/contactTask";
 import { frameOf, fromBase64, messageFile, sizeOf, smallerPicture } from "./s2sFiles";
 
 // This sandbox's inbox, as the daemon's threads keep it: a research sandbox's churn figures with their spreadsheets (the
@@ -30,7 +31,7 @@ import { frameOf, fromBase64, messageFile, sizeOf, smallerPicture } from "./s2sF
 // report, an invoice summary whose answer could not be delivered once the billing sandbox's key changed (each sent
 // message saying who here sent it and, once read, when), and vouches: ours asked of the research sandbox, its vouch back
 // (not yet added to this identity) and its own ask. A few messages carry reactions, from here and from there, and one was
-// reworded. Sending, reacting, editing, reading, deleting and taking files write here, and so do asking and vouching; the
+// reworded. Two of the contacts' chats sign what they sent, and what chats here heard says which. Sending, reacting, editing, reading, deleting and taking files write here, and so do asking and vouching; the
 // owner's laptop is awake, and answers what is sent to it: it is seen writing, then its words land.
 
 const MINUTE = 60_000;
@@ -109,6 +110,10 @@ const researchVouch = (): S2sAttestation => ({
     sig: SIG,
 });
 
+// The chats over there that write to this sandbox, by the ids they have there.
+const RESEARCH_CHAT = `quiet-finch-2k9d`;
+const LAPTOP_CHAT = `brisk-wren-4c1p`;
+
 // The question the research sandbox's split answers, so its reply can quote it.
 const CHURN_ASK = seededId();
 
@@ -124,6 +129,7 @@ const seed = (): Held[] => [
                 "Here is the churn breakdown you asked for. Starter is steady; Pro jumped, which I did not expect.\n\n![October cohorts](cohorts.png)",
                 {
                     attachments: files(`churn-october.csv`, `cohorts.png`),
+                    fromChat: RESEARCH_CHAT,
                     reactions: { ours: { emojis: [`🙏`], at: Date.now() - 2 * DAY, delivery: { state: `sent`, attempts: 1 } } },
                 },
             ),
@@ -144,7 +150,14 @@ const seed = (): Held[] => [
                     `| Tier | September | October | Change |\n|---|---:|---:|---:|\n| Starter | 6.1% | 6.6% | +0.5 |\n| Pro | 5.8% | 9.5% | **+3.7** |\n| Team | 3.0% | 2.9% | -0.1 |`,
                     `The page has it week by week; how we count is in [our notes](https://research.example.com/churn-method).`,
                 ].join(`\n\n`),
-                { attachments: files(`churn-by-tier.csv`, `churn-dashboard.html`), read: false, replyTo: CHURN_ASK },
+                {
+                    attachments: files(`churn-by-tier.csv`, `churn-dashboard.html`),
+                    read: false,
+                    replyTo: CHURN_ASK,
+                    fromChat: RESEARCH_CHAT,
+                    // The agent on the pricing page follows this contact (s2sFollows.ts).
+                    heardBy: [{ chat: FEATURED_AGENT_ID, why: `follows`, how: `started` }],
+                },
             ),
             message(
                 `t-churn`,
@@ -154,6 +167,7 @@ const seed = (): Held[] => [
                 `Could you also send the raw cancellation events for Pro, so we can line them up with the pricing change?`,
                 {
                     delivery: { state: `queued`, attempts: 3, reason: `research-desk is asleep: its machine did not answer` },
+                    toChat: RESEARCH_CHAT,
                     // Asked by the agent working on the pricing change, through `messages send` with its turn proof.
                     by: { kind: `conversation`, id: FEATURED_AGENT_ID },
                 },
@@ -201,6 +215,12 @@ const seed = (): Held[] => [
                 {
                     attachments: files(`checkout-header.png`, `checkout-walkthrough.webm`, `header-tokens.json`, `header-notes.md`, `handover.docx`),
                     as: DEMO_USER.email,
+                    fromChat: LAPTOP_CHAT,
+                    // The chat it answers was working then; the one that follows it had no turn left to start this hour.
+                    heardBy: [
+                        { chat: FEATURED_AGENT_ID, why: `answers`, how: `steered` },
+                        { chat: CONTACT_TASK_CHAT_ID, why: `follows`, how: `held`, reason: `its messages started 20 turns here within the hour, which is the most they may` },
+                    ],
                     reactions: {
                         ours: { emojis: [`🎉`, `👀`], at: Date.now() - 70 * MINUTE, delivery: { state: `sent`, attempts: 1 } },
                         theirs: { emojis: [`🎉`], at: Date.now() - 69 * MINUTE },
@@ -215,7 +235,11 @@ const seed = (): Held[] => [
                 kind: `call`,
                 call: { outcome: `answered`, video: false, seconds: 734 },
             }),
-            message(`t-logos`, `ada-laptop`, `in`, 73 * MINUTE, `Tell me if the total should stay past payment.`, { as: DEMO_USER.email }),
+            message(`t-logos`, `ada-laptop`, `in`, 73 * MINUTE, `Tell me if the total should stay past payment.`, {
+                as: DEMO_USER.email,
+                fromChat: LAPTOP_CHAT,
+                heardBy: [{ chat: FEATURED_AGENT_ID, why: `answers`, how: `steered` }],
+            }),
         ],
     },
     {
@@ -367,6 +391,7 @@ const answerFrom = (held: Held, asked: S2sThreadMessage): void => {
             message(asked.thread, AWAKE, `in`, 0, `Got it. I'm on it, and will say here when there is something to see.`, {
                 as: DEMO_USER.email,
                 read: false,
+                fromChat: asked.toChat ?? LAPTOP_CHAT,
             }),
         );
         changeMessage(asked.id, (each) => ({ ...each, reactions: { ...each.reactions, theirs: { emojis: [`👍`], at: Date.now() } } }));
@@ -415,7 +440,7 @@ export const send = (input: S2sMessageSend) => sendFiles({ ...input, contact: in
 
 /** A message with files of any size, as "Send to…" hands them over (sends/sends.handler.ts). */
 export const sendFiles = (
-    input: Pick<S2sMessageSend, `text` | `thread` | `subject` | `replyTo`> & { readonly contact: string },
+    input: Pick<S2sMessageSend, `text` | `thread` | `subject` | `replyTo` | `chat`> & { readonly contact: string },
     carrying: readonly { readonly name: string; readonly bytes: Uint8Array<ArrayBuffer> }[],
 ) => {
     const contact = contactOf(SHOP, input.contact);
@@ -430,6 +455,7 @@ export const sendFiles = (
     const held = threads.get(thread) ?? fresh;
     const made = message(thread, contact.id, `out`, 0, input.text, {
         ...(input.replyTo === undefined ? {} : { replyTo: input.replyTo }),
+        ...(input.chat === undefined ? {} : { toChat: input.chat }),
         attachments: carrying.map(({ name, bytes }) => ({ name, size: bytes.length })),
         delivery: { state: `queued`, attempts: 0 },
         by: { kind: `person`, email: DEMO_USER.email },

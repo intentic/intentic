@@ -50,10 +50,12 @@ test("words sent to a contact arrive as a message there, and a name no contact g
     const { here, there, words } = await paired();
     expect(await words("conv-1", "nobody-here", "hello")).toBeUndefined();
     const answered = await words("conv-1", "OPS", "The build is green again.");
-    expect(answered).toMatchObject({ ok: true, note: expect.stringContaining("as a message to that sandbox: a reply comes back in thread") });
+    expect(answered).toMatchObject({ ok: true, note: expect.stringContaining("as a message to that sandbox: a reply is said into this conversation, and kept in thread") });
     const inbox = async () => JSON.stringify((await there.http(there.owner, "GET", "/s2s/threads")).body);
     await until("the message is there", async () => (await inbox()).includes("The build is green again."));
     expect(await words("conv-1", "ops", "x".repeat(100_000))).toMatchObject({ ok: false, message: expect.stringContaining("Nothing was sent") });
+    // A chat over there is named after the contact's name, and one this sandbox may not reach is refused in that side's words.
+    expect(await words("conv-1", "ops/tulip", "For you alone.")).toEqual({ ok: false, message: expect.stringContaining("no message reaches a chat here") });
     // A contact that is not answering keeps the words waiting, said as such, so they are not sent twice.
     here.intercept = () => new Response("waking", { status: 503 });
     expect(await words("conv-1", "ops", "And the docs.")).toMatchObject({ ok: true, note: expect.stringContaining("it is retried for a week by itself, so do not send it again") });

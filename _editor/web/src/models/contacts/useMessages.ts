@@ -3,7 +3,7 @@ import { useSandboxQuery } from "../../client/sandbox/useSandboxQuery";
 import { supportsRoute } from "../../client/sandbox/useDaemonRoutes";
 import { floorUnlessPushed } from "../../client/sandbox/daemon/runtimePushes";
 import { useTier } from "../../client/sandbox/useTier";
-import { keepWithinSandbox, S2S_ATTESTATIONS, S2S_CONTACTS, S2S_ME, S2S_OUTBOX, S2S_TASKS, S2S_THREAD, S2S_THREADS, S2S_TYPING } from "../../lib/queryKeys";
+import { keepWithinSandbox, S2S_ATTESTATIONS, S2S_CONTACTS, S2S_FOLLOWS, S2S_ME, S2S_OUTBOX, S2S_TASKS, S2S_THREAD, S2S_THREADS, S2S_TYPING } from "../../lib/queryKeys";
 import { queryClient, UNPERSISTED } from "../../lib/queryPersistence";
 import { useMessagesApi } from "./messagesApi";
 import { leavingContacts } from "./contactWork";
@@ -163,6 +163,9 @@ export const threadsChanged = (): Promise<void> => stale([S2S_THREADS, S2S_THREA
 
 /** After a contact was added, accepted, re-granted, blocked or removed: the contacts, and the threads' badge with them. */
 export const contactsChanged = (): Promise<void> => stale([S2S_CONTACTS, S2S_THREADS]);
+
+/** After a chat began or stopped following a contact. */
+export const followsChanged = (): Promise<void> => stale([S2S_FOLLOWS]);
 
 /** After a contact's waiting task was allowed or declined: the tasks, and the badges they count into. */
 export const tasksChanged = (): Promise<void> => stale([S2S_TASKS]);

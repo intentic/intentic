@@ -7,10 +7,12 @@ import type { Logger } from "pino";
 import type { Caller } from "../auth/auth.js";
 import { opt } from "../opt.js";
 import { type ContactChanges, createAdmission, refusalStatus, type S2sAdmission } from "./admission.js";
-import { announcedContacts, announcedThreads } from "./announced.js";
+import { announcedContacts, announcedFollows, announcedThreads } from "./announced.js";
 import { registerAttestationKinds } from "./attestations/attestation-kinds.js";
 import { type CallClient, createCallClient } from "./calls/call-client.js";
 import { type CallDoor, createCallDoor } from "./calls/call-door.js";
+import type { ChatDoors } from "./chats/chat-doors.js";
+import { endingFollowsOf, endingThreadFollows, fileFollowsStore, type FollowsStore, s2sFollowsDocument } from "./chats/follows-store.js";
 import { createAnnouncements } from "./contacts/contact-announcements.js";
 import { registerContactKinds } from "./contacts/contact-kinds.js";
 import { type SealableContact, sealableContactOf } from "./contacts/contact-protocol.js";
@@ -28,7 +30,6 @@ import { changeSettled } from "./messages/change-message.js";
 import { largeFilesIn, type LargeFiles } from "./messages/large-files.js";
 import { createS2sKinds, fromContact, type S2sKinds } from "./messages/kinds.js";
 import { registerMessageKinds } from "./messages/message-kinds.js";
-import type { MessageWake } from "./messages/message-wake.js";
 import { createS2sOutbox, type S2sFetch, type S2sOutbox } from "./messages/outbox.js";
 import { partHandler, sendAhead } from "./messages/send-ahead.js";
 import { deliveryOf } from "./messages/send-message.js";
@@ -84,8 +85,8 @@ export interface S2sDeps {
     // The addresses the platform's directory holds for a key (directory/directory-platform.ts), where a contact that moved
     // unheard is looked for.
     readonly listedAt?: ((fingerprint: string) => Promise<readonly string[]>) | undefined;
-    // Says a message into the running conversation of its person's it names (messages/message-wake.ts).
-    readonly wake?: MessageWake | undefined;
+    // The chats here a contact's message is said into (chats/chat-doors.ts); absent, none is.
+    readonly chats?: ChatDoors | undefined;
     // The mirror of the files a contact shares with this sandbox, as it stands (files/mirrors.ts), for its view.
     readonly mirrorOf?: (contactId: string) => S2sMirrorStatus | undefined;
 }
@@ -101,6 +102,9 @@ export interface S2s {
     readonly contacts: ContactsStore;
     readonly secrets: WakeSecrets;
     readonly threads: ThreadsStore;
+    // The chats here that follow a contact (chats/follows-store.ts), and the way a contact's words reach a chat.
+    readonly follows: FollowsStore;
+    readonly chats: ChatDoors | undefined;
     // The files too large for their message, on their way out, in, or here (messages/large-files.ts).
     readonly large: LargeFiles;
     // Removes the large files no message came for.
@@ -167,8 +171,8 @@ const hearingFor = (logger: S2sDeps["logger"]) => {
 
 // The threads as everything here reads and writes them: what a message's pictures look like is worked out as it is filed, and
 // a change is told of. Beside them, the looks themselves.
-const threadsOver = (store: S2sDb, large: LargeFiles, deps: Omit<MessageLooksDeps, "threads">) => {
-    const stored = sqliteThreadsStore(store, large);
+const threadsOver = (store: S2sDb, large: LargeFiles, follows: FollowsStore, deps: Omit<MessageLooksDeps, "threads">) => {
+    const stored = endingThreadFollows(sqliteThreadsStore(store, large), follows);
     const looks = createMessageLooks({ ...deps, threads: stored });
     return { looks, threads: announcedThreads(lookedThreads(stored, looks), deps.changed) };
 };
@@ -222,11 +226,12 @@ const liveOver = (
 
 export const createS2s = (deps: S2sDeps): S2s => {
     const changed = deps.changed ?? (() => undefined);
-    const contacts = announcedContacts(fileContactsStore(join(deps.historyRoot, s2sContactsDocument.path)), changed);
+    const follows = announcedFollows(fileFollowsStore(join(deps.historyRoot, s2sFollowsDocument.path)), changed);
+    const contacts = announcedContacts(endingFollowsOf(fileContactsStore(join(deps.historyRoot, s2sContactsDocument.path)), follows), changed);
     const secrets = fileWakeSecrets(join(deps.authRoot, s2sSecretsDocument.path), deps.now);
     const store = openS2sDb(deps.historyRoot, deps.databases);
     const large = largeFilesIn(deps.historyRoot, store.sealer);
-    const { threads, looks } = threadsOver(store, large, { contacts, changed, logger: deps.logger });
+    const { threads, looks } = threadsOver(store, large, follows, { contacts, changed, logger: deps.logger });
     const seen = sqliteSeenIds(store, deps.now);
     // The outbox moves a contact pinned under s2s/1 onto the document it serves now, and looks for one that stopped answering,
     // through the contacts core, made below.
@@ -269,7 +274,7 @@ export const createS2s = (deps: S2sDeps): S2s => {
     });
     registerContactKinds(core, kinds, heard);
     calls.door.serve(partHandler(large));
-    registerMessageKinds({ threads, large, heard, roster: deps.roster, wake: deps.wake }, kinds);
+    registerMessageKinds({ threads, large, heard, roster: deps.roster, follows, chats: deps.chats, logger: deps.logger }, kinds);
     registerAttestationKinds(threads, kinds, deps.identity);
     const live = liveOver(deps, { contacts, secrets, threads, outbox, calls, kinds });
     // A sent message's delivery, or an attestation's asked for or sent, as its thread shows it.
@@ -290,6 +295,8 @@ export const createS2s = (deps: S2sDeps): S2s => {
         contacts,
         secrets,
         threads,
+        follows,
+        chats: deps.chats,
         large,
         sweepLarge: async () => {
             const filed = new Set((await threads.list()).flatMap((thread) => thread.messages.map(({ id }) => id)));

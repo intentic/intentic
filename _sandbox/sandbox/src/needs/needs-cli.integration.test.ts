@@ -24,7 +24,7 @@ import {
 import { StackGrantRequestSchema } from "@intentic/sandbox-contract/schemas/stack-grants";
 import { DropSendOutcomeSchema, DropSendSchema } from "@intentic/sandbox-contract/schemas/account-routes";
 import { AccountSendOutcomeSchema, AccountSendSchema } from "@intentic/sandbox-contract/schemas/issues";
-import { S2sContactSchema, S2sContactsListSchema, S2sMessageSendOutcomeSchema, S2sMessageSendSchema } from "@intentic/sandbox-contract/schemas/s2s";
+import { S2sContactSchema, S2sContactsListSchema, S2sFollowSchema, S2sFollowSetSchema, S2sFollowsSchema, S2sMessageSendOutcomeSchema, S2sMessageSendSchema } from "@intentic/sandbox-contract/schemas/s2s";
 import { sandboxRequestFor } from "@intentic/sandbox-contract";
 import { effectiveGuardrails } from "@intentic/sandbox-contract/policy/guardrails/resolve";
 import { type Guardrails, GuardrailsSchema, GuardrailsViewSchema } from "@intentic/sandbox-contract/schemas/guardrails";
@@ -770,6 +770,8 @@ describe("the contacts command speaks the s2s, drop, report and delegate routes,
         createdAt: 1,
         updatedAt: 1,
     });
+    // The chat the commands here run in follows Ops.
+    const MOON = S2sFollowSchema.parse({ id: "f-1", contact: "c-ops", chat: "conv-cli", ask: "Keep the changelog.", by: { kind: "conversation", id: "conv-cli" }, createdAt: 1 });
     // An envelope's id is a UUIDv7, as the daemon mints it.
     const MESSAGE_ID = "0190a1b2-c3d4-7e5f-8a6b-1c2d3e4f5a6b";
     // The routes these verbs reach, each answered as the daemon would; anything else is a 404 the test would see.
@@ -777,6 +779,15 @@ describe("the contacts command speaks the s2s, drop, report and delegate routes,
         const route = `${seen.method} ${seen.path}`;
         if (route === "GET /s2s/contacts") {
             return { status: 200, body: S2sContactsListSchema.parse({ contacts: [OPS, { ...OPS, id: "c-ada", name: "ada-ops", scope: { kind: "person", person: "ada@acme.test" } }] }) };
+        }
+        if (route === "GET /s2s/follows") {
+            return { status: 200, body: S2sFollowsSchema.parse({ follows: [MOON] }) };
+        }
+        if (route === "POST /s2s/follows") {
+            return { status: 200, body: S2sFollowSchema.parse(MOON) };
+        }
+        if (route === `DELETE /s2s/follows/${MOON.id}`) {
+            return { status: 200, body: { ok: true } };
         }
         if (route === "POST /s2s/messages") {
             return { status: 200, body: S2sMessageSendOutcomeSchema.parse({ state: "queued", id: MESSAGE_ID, thread: "t-1", first: { state: "sent" } }) };
@@ -817,12 +828,13 @@ describe("the contacts command speaks the s2s, drop, report and delegate routes,
         expect(DropSendSchema.parse(server.seen[1]?.body)).toEqual({ sandbox: "billing", files: [], note: "Here is the log." });
     });
 
-    it("send --wake goes over a person's contact by that name, else as the person, and nothing is sent without words or files", async () => {
-        // "ops" is this sandbox's own contact, which speaks for nobody: the platform's word finds the person's.
-        await run(server.port, "contacts", ["send", "ops", "--text", "Look now.", "--wake", "conv-there"]);
-        expect(DropSendSchema.parse(server.seen.at(-1)?.body)).toEqual({ sandbox: "ops", files: [], note: "Look now.", wake: "conv-there" });
+    it("send names a chat over there after the contact, as --wake once did, to a contact and as the person, and nothing is sent without words or files", async () => {
+        await run(server.port, "contacts", ["send", "ops/conv-there", "--text", "Look now."]);
+        expect(S2sMessageSendSchema.parse(server.seen.at(-1)?.body)).toEqual({ to: "c-ops", files: [], text: "Look now.", chat: "conv-there" });
         await run(server.port, "contacts", ["send", "ada-ops", "--text", "Look now.", "--wake", "conv-there", "--thread", "t-1"]);
-        expect(S2sMessageSendSchema.parse(server.seen.at(-1)?.body)).toEqual({ to: "c-ada", files: [], text: "Look now.", wake: "conv-there", thread: "t-1" });
+        expect(S2sMessageSendSchema.parse(server.seen.at(-1)?.body)).toEqual({ to: "c-ada", files: [], text: "Look now.", chat: "conv-there", thread: "t-1" });
+        await run(server.port, "contacts", ["send", "billing/conv-there", "--text", "Look now."]);
+        expect(DropSendSchema.parse(server.seen.at(-1)?.body)).toEqual({ sandbox: "billing", files: [], note: "Look now.", wake: "conv-there" });
         server.seen.length = 0;
         expect((await run(server.port, "contacts", ["send", "ops", "--text", " "])).code).toBe(2);
         expect((await run(server.port, "contacts", ["send", "nobody", "--text", "x", "--thread", "t-1"])).code).toBe(2);
@@ -870,7 +882,19 @@ describe("the contacts command speaks the s2s, drop, report and delegate routes,
         const listed = await run(server.port, "agents", ["links"]);
         expect(listed.code).toBe(0);
         expect(listed.stdout).toContain("c-ops  Ops  ops.acme.example  accepted  the sandbox");
-        expect(listed.stdout).toContain("lets this sandbox there: message, task");
-        expect(routes()).toEqual(["GET /s2s/contacts"]);
+        expect(listed.stdout).toContain("lets this sandbox there: message (into the chats it answers), task");
+        expect(listed.stdout).toContain("followed by the chat conv-cli: Keep the changelog.");
+        expect(routes()).toEqual(["GET /s2s/contacts", "GET /s2s/follows"]);
+    });
+
+    it("follow has this chat hear a contact or one thread, and unfollow ends that one", async () => {
+        const followed = await run(server.port, "contacts", ["follow", "ops", "--do", "Keep the changelog."]);
+        expect(followed).toMatchObject({ code: 0, stdout: expect.stringContaining("This chat hears every message of Ops from now on") });
+        expect(S2sFollowSetSchema.parse(server.seen.at(-1)?.body)).toEqual({ contact: "c-ops", ask: "Keep the changelog." });
+        await run(server.port, "contacts", ["follow", "ops", "--thread", "t-1"]);
+        expect(S2sFollowSetSchema.parse(server.seen.at(-1)?.body)).toEqual({ contact: "c-ops", thread: "t-1" });
+        expect(await run(server.port, "contacts", ["unfollow", "ops", "--thread", "t-1"])).toMatchObject({ code: 0, stdout: "This chat does not follow thread t-1.\n" });
+        expect(await run(server.port, "contacts", ["unfollow", "ops"])).toMatchObject({ code: 0, stdout: expect.stringContaining("Ended.") });
+        expect(routes().at(-1)).toBe("DELETE /s2s/follows/f-1");
     });
 });

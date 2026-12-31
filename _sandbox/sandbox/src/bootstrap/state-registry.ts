@@ -126,6 +126,7 @@ import { ruleFiringsDocument } from "../rules/rule-firings.js";
 import { runnerStopsDocument } from "../runners/held-turns/runner-relay.js";
 import { runnerWakesDocument } from "../runners/ownership/wake-queue.js";
 import { runnerIdentityDocument } from "../runners/runner-identity.js";
+import { s2sFollowsDocument } from "../s2s/chats/follows-store.js";
 import { s2sContactsDocument } from "../s2s/contacts/contacts-store.js";
 import { s2sSecretsDocument } from "../s2s/contacts/s2s-secrets.js";
 import { s2sListedOnDocument } from "../s2s/directory/listed-on-store.js";
@@ -342,6 +343,7 @@ const documentsPart3 = (): readonly DocumentSpec[] => [
     runnerStopsDocument,
     runnerWakesDocument,
     runnerIdentityDocument,
+    s2sFollowsDocument,
     s2sContactsDocument,
     s2sSecretsDocument,
     s2sListedOnDocument,
@@ -362,10 +364,10 @@ const documentsPart3 = (): readonly DocumentSpec[] => [
     keyringCopiesDocument,
     keyringDevicesDocument,
     keyringSyncMailboxDocument,
-    secretHostGuardsDocument,
 ];
 
 const documentsPart4 = (): readonly DocumentSpec[] => [
+    secretHostGuardsDocument,
     secretProgramGuardsDocument,
     secretMarksDocument,
     secretNotesDocument,

@@ -5,6 +5,7 @@ import { LiveLogSchema } from "./s2s-live.js";
 import {
     S2sAddressSchema,
     S2sAttestationSchema,
+    S2sChatIdSchema,
     S2sClaimsSchema,
     S2sContactNoticeSchema,
     S2sContactOriginSchema,
@@ -225,6 +226,21 @@ export const S2sSentBySchema = z
     .describe("Who here sent it: a person from the editor, or an agent's turn.");
 export type S2sSentBy = z.infer<typeof S2sSentBySchema>;
 
+// WHICH CHATS HERE HEARD A MESSAGE (2026-12-31): the one it names or the one it answers, and each that follows its contact or
+// its thread. Said into a running turn, opening one, or waiting behind a turn that takes no words; `held` reached no turn, and
+// the message only waits in its thread.
+export const S2sHeardByWhySchema = z.enum(["named", "answers", "follows"]);
+export type S2sHeardByWhy = z.infer<typeof S2sHeardByWhySchema>;
+export const S2sHeardByHowSchema = z.enum(["steered", "started", "queued", "held"]);
+export type S2sHeardByHow = z.infer<typeof S2sHeardByHowSchema>;
+export const S2sHeardBySchema = z.object({
+    chat: S2sChatIdSchema.describe("The chat here."),
+    why: S2sHeardByWhySchema.describe("named: the message names it. answers: it wrote what the message answers. follows: it follows the contact or the thread."),
+    how: S2sHeardByHowSchema,
+    reason: z.string().max(500).optional().describe("Why it was held."),
+});
+export type S2sHeardBy = z.infer<typeof S2sHeardBySchema>;
+
 // How something sent stands: a message itself, or a change made to one since (its reactions, its words).
 export const S2sDeliverySchema = z.object({
     state: S2sDeliveryStateSchema,
@@ -273,6 +289,9 @@ export const S2sThreadMessageSchema = z.object({
         })
         .optional()
         .describe("Its words are not the ones it was first sent with."),
+    fromChat: S2sChatIdSchema.optional().describe("For one received: the chat over there that sent it, which a send names to reach it (`chat`)."),
+    toChat: S2sChatIdSchema.optional().describe("The chat it was sent to by name, in the sandbox that received it."),
+    heardBy: z.array(S2sHeardBySchema).optional().describe("For one received: the chats here it was said into. Absent for one filed before this was kept, or that no chat was told."),
     by: S2sSentBySchema.optional().describe("For one sent from here: who sent it. Absent on one received, and on one sent before this was kept."),
     readAt: z
         .number()
@@ -316,7 +335,9 @@ export const S2sMessageSendSchema = z.object({
     thread: S2sRefSchema.optional().describe("The thread it continues; absent opens a new one."),
     replyTo: S2sEnvelopeIdSchema.optional(),
     files: z.array(S2sAttachmentSchema).max(S2S_MESSAGE_FILES_MAX).default([]).describe("Each file's own name and its bytes in base64."),
-    wake: DropWakeSchema.optional().describe("Over a person's contact: also queue it into this conversation of theirs there, while a turn of it runs."),
+    chat: S2sChatIdSchema.optional().describe("The chat there it is for, by its id there; absent, the chat there it answers, when one wrote in the thread."),
+    // What `contacts send --wake` sent before 2026-12-31, when only a person's contact took one.
+    wake: DropWakeSchema.optional().describe("`chat`, as an older `contacts` command names it."),
 });
 export type S2sMessageSend = z.infer<typeof S2sMessageSendSchema>;
 export const S2sMessageSendOutcomeSchema = z.discriminatedUnion("state", [
@@ -347,6 +368,29 @@ export type S2sEdit = z.infer<typeof S2sEditSchema>;
 export const S2sTypingInputSchema = z.object({ on: z.boolean() });
 export const S2sTypingSchema = z.object({ contacts: z.array(contactId) });
 export type S2sTyping = z.infer<typeof S2sTypingSchema>;
+
+/* CHATS THAT FOLLOW A CONTACT (2026-12-31). A chat that wrote to a contact hears its answers with nothing set; one that
+   follows it, or one of its threads, hears every message there as well, and any number may. */
+
+export const S2S_FOLLOW_ASK_MAX = 500;
+const followFields = {
+    contact: contactId.describe("The contact followed."),
+    thread: S2sRefSchema.optional().describe("Only this thread of its; absent, everything it sends."),
+    ask: z.string().trim().min(1).max(S2S_FOLLOW_ASK_MAX).optional().describe("What the chat is to do with a message, in the words of whoever set the follow."),
+};
+export const S2sFollowSchema = z.object({
+    id: S2sRefSchema.describe("What ending it names."),
+    ...followFields,
+    chat: S2sChatIdSchema.describe("The chat here that hears the messages."),
+    by: S2sSentBySchema.describe("Who set it: a person, or a chat's own turn."),
+    createdAt: z.number().int(),
+});
+export type S2sFollow = z.infer<typeof S2sFollowSchema>;
+export const S2sFollowsSchema = z.object({ follows: z.array(S2sFollowSchema).describe("Oldest first, cut to the contacts whoever asks may read.") });
+export type S2sFollows = z.infer<typeof S2sFollowsSchema>;
+// POST /s2s/follows: again for the same chat and the same contact or thread replaces what it is to do.
+export const S2sFollowSetSchema = z.object({ ...followFields, chat: S2sChatIdSchema.optional().describe("The chat here; absent, the one whose turn asks, which can name no other.") });
+export type S2sFollowSet = z.infer<typeof S2sFollowSetSchema>;
 
 // POST /s2s/messages/{id}/take: copy a received message's files into a folder of the workspace.
 export const S2sTakeSchema = DropTakeSchema.extend({

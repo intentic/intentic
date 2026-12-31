@@ -31,6 +31,8 @@ const WAYS: Readonly<Record<keyof AgentMenuActions, Way>> = {
     // The agent's own page draws these two, and the board's menu offers neither.
     handOver: `app`,
     discard: `app`,
+    // Set from the contact, in Contacts: the app's menu is one flat list, where the row would be a contact's bare name.
+    follow: `app`,
     // A card no daemon registered, which the app's board never holds.
     close: `app`,
     tellWhenDone: `page`,
@@ -80,6 +82,7 @@ export const nativeMenuRows = (agent: FleetAgent, facts: AgentMenuFacts, host: N
         settings: note(`settings`),
         claim: note(`claim`),
         tellWhenDone: note(`tellWhenDone`),
+        follow: note(`follow`),
         sendBooked: note(`sendBooked`),
         stopAll: note(`stopAll`),
         stopWatching: note(`stopWatching`),

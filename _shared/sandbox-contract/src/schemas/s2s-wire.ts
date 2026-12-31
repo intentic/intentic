@@ -21,6 +21,7 @@ import {
     S2sAddressSchema,
     S2sAttestationSchema,
     S2sBase64UrlSchema,
+    S2sChatIdSchema,
     S2sClaimsSchema,
     S2sContactScopeSchema,
     S2sFingerprintSchema,
@@ -252,10 +253,12 @@ export const S2sMessagePayloadSchema = z.object({
     task: taskRef
         .optional()
         .describe("The task it answers, when a task's own conversation sent it to the sandbox that handed that task over: the receiver's request id for it."),
-    // (2026-12-21) What a drop's `?wake=` asked for. A build from before files the message and wakes nothing.
-    wake: DropWakeSchema.optional().describe(
-        "Over a person's contact: also say it into this conversation of theirs in the receiving sandbox, while a turn of it runs. It never starts one.",
-    ),
+    // (2026-12-21) What a drop's `?wake=` asked for. A build from before files the message and wakes nothing. Kept beside
+    // `toChat` for a build from before that one, which reads this alone, and only over a person's contact.
+    wake: DropWakeSchema.optional().describe("`toChat` as a build from before 2026-12-31 reads it: over a person's contact alone, and only while a turn of the chat runs."),
+    // (2026-12-31) A build from before files the message and says it into no chat.
+    toChat: S2sChatIdSchema.optional().describe("The chat in the receiving sandbox it is for, by its id there; absent, the chat there it answers."),
+    fromChat: S2sChatIdSchema.optional().describe("The chat it was sent from, by its id in the sending sandbox: what `toChat` names to write to that one. Absent for one a person sent."),
 });
 // One emoji and nothing else, so a reaction can never carry a contact's words onto the page: a flag, a keycap, or a
 // pictograph with its skin tone, its variation and what it is joined with.

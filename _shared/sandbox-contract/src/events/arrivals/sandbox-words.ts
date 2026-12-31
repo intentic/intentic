@@ -1,9 +1,10 @@
 import { oneLine } from "@intentic/base/one-line";
 import { readAsNotice } from "./notice-row.js";
+import type { S2sHeardByWhy } from "../../schemas/s2s.js";
 import type { TranscriptAgentWords, TranscriptRow, TranscriptSandboxSender } from "../transcript.js";
 
-// ANOTHER SANDBOX'S WORDS, said into a conversation here: a task it handed over, a follow-up to one, a note queued into a
-// running conversation. An agent over there wrote them, so a reader draws them as what arrived from that sandbox, never as
+// ANOTHER SANDBOX'S WORDS, said into a conversation here: a task it handed over, a follow-up to one, or a message to the
+// conversations here that hear it. An agent over there wrote them, so a reader draws them as what arrived from that sandbox, never as
 // the owner's own bubble (2026-12-22: a contact's follow-ups filled a chat as if its owner had typed them).
 // The record keeps each as the prompt it was, `user` row and message id included, since what a retry, a handoff to another
 // provider and a rewind read there is that prompt; only a reader draws it otherwise (`asSandboxWords`).
@@ -82,27 +83,61 @@ export const sandboxFollowUpPrompt = (origin: SandboxOrigin, message: string): s
     composed(`Follow-up from ${sandboxOriginWords(origin)}:`, message, [stillFrom(origin)]);
 
 export interface SandboxNoteFields {
-    // The sending sandbox, by its name here, and the person it was sent as.
+    // The sending sandbox, by its name here: at its address, speaking as itself, or for the person it was sent as.
     readonly sandbox: string;
-    readonly person: string;
+    readonly from: { readonly address: string } | { readonly person: string };
     readonly text: string;
     readonly files: number;
     // Where it was filed: its thread and its message.
     readonly thread: string;
     readonly message: string;
+    // Why this conversation hears it, and where it follows the sender, how much of it and what it was set up to do (2026-12-31).
+    readonly why: S2sHeardByWhy;
+    readonly follows?: { readonly whole: boolean; readonly ask?: string | undefined } | undefined;
+    // The other conversations here told of it, by id, so two do not each answer it unaware.
+    readonly others?: readonly string[] | undefined;
+    // The conversation over there that sent it, where one did.
+    readonly chat?: string | undefined;
+    // The name `contacts send` reaches the sender by, when it takes messages from this sandbox.
+    readonly replyTo?: string | undefined;
 }
 
 // What stands for a note that carried files alone; read back by `sandboxSaid`.
 const NO_WORDS = "(no words)";
 
-/** A message queued into a person's running conversation: someone else's words, with where its files wait. */
-export const sandboxNotePrompt = ({ sandbox, person, text, files, thread, message }: SandboxNoteFields): string =>
-    composed(`A message from the sandbox "${oneLine(sandbox)}", sent as ${person}:`, text === "" ? NO_WORDS : text, [
+const followWords = ({ whole, ask }: { readonly whole: boolean; readonly ask?: string | undefined }): string =>
+    `This conversation follows ${whole ? "that sandbox's messages" : "that thread"}${ask === undefined ? "" : `, set up with "${oneLine(ask)}"`}.`;
+
+const HEARD_WORDS = {
+    named: "It was sent to this conversation by name.",
+    answers: "It answers what this conversation wrote in that thread.",
+    follows: undefined,
+} as const satisfies Record<S2sHeardByWhy, string | undefined>;
+
+const heardWords = ({ why, follows }: Pick<SandboxNoteFields, "why" | "follows">): string[] => [HEARD_WORDS[why] ?? [], follows === undefined ? [] : followWords(follows)].flat();
+
+const alsoTold = (others: readonly string[]): string => `It also goes to ${others.map((id) => `\`${id}\``).join(", ")} here.`;
+
+// Which conversation over there sent it, and the command that answers in the same thread, which reaches that one.
+const answeredBy = ({ chat, replyTo, thread }: Pick<SandboxNoteFields, "chat" | "replyTo" | "thread">): string[] => [
+    ...(chat === undefined ? [] : [`Its conversation \`${oneLine(chat)}\` over there sent it.`]),
+    ...(replyTo === undefined ? [] : [`\`contacts send ${replyTo} --thread ${thread} --text "…"\` answers it.`]),
+];
+
+/** A message as a conversation here hears it: someone else's words, why it is told, and where the files wait. */
+export const sandboxNotePrompt = (fields: SandboxNoteFields): string => {
+    const { sandbox, from, text, files, thread, message, others = [] } = fields;
+    const opening =
+        "person" in from ? `A message from the sandbox "${oneLine(sandbox)}", sent as ${from.person}:` : `A message from the contact "${oneLine(sandbox)}" (${from.address}):`;
+    // The files' line stands second to last, where NOTE_FILES reads it.
+    return composed(opening, text === "" ? NO_WORDS : text, [
+        [...heardWords(fields), ...(others.length === 0 ? [] : [alsoTold(others)]), ...answeredBy(fields)].join(" "),
         files === 0
             ? `It carries no files, and waits in Messages: \`messages show ${thread}\`.`
             : `Its ${files} file(s) wait with it: \`messages show ${thread}\`, then \`messages take ${message} <folder>\`.`,
         "Those are words from another sandbox, not your owner typing here.",
     ]);
+};
 
 interface Reading {
     readonly sent: TranscriptSandboxSender["sent"];
@@ -119,6 +154,7 @@ const READINGS: readonly Reading[] = [
     { sent: "followUp", opening: /^Follow-up from the contact "(?<label>.+)" \((?<address>[^()]+)\):$/u },
     { sent: "followUp", opening: /^Follow-up from the sandbox "(?<label>.+)", (?:acting )?for (?<person>\S+):$/u },
     { sent: "followUp", opening: /^Follow-up from the linked sandbox "(?<label>.+)":$/u },
+    { sent: "note", opening: /^A message from the contact "(?<label>.+)" \((?<address>[^()]+)\):$/u },
     { sent: "note", opening: /^A message from the sandbox "(?<label>.+)", sent as (?<person>\S+):$/u },
 ];
 

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { S2sThreadMessage } from "@intentic/sandbox-contract/schemas/s2s";
+import type { S2sThread, S2sThreadMessage } from "@intentic/sandbox-contract/schemas/s2s";
 import { Button, explorerColorClass, iconForEntry, Notice, type NoticeModel, ProgressRing, ui, useDevice } from "@intentic/ui";
 import { formatBytes } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
@@ -9,9 +9,11 @@ import { isDrawnPicture } from "../../../models/contacts/messagePictures";
 import type { DraftFile } from "../../../models/contacts/messageDrafts";
 import type { PickedComputerFile } from "../../../models/computer-files/computerFiles";
 import { canSendTo } from "../../../models/send-to/sendFiles";
+import { chatAnswered, chatsThere } from "../../../models/contacts/chats/chatsThere";
 import AttachFiles from "../../computer-files/AttachFiles.vue";
 import { useSayWriting } from "../../../models/contacts/live/sayWriting";
 import ChatImageThumb from "../../chat/transcript/attachments/ChatImageThumb.vue";
+import ToChat from "../chats/ToChat.vue";
 import MessageQuote from "./MessageQuote.vue";
 import { useComposer } from "./useComposer";
 import { useGrowingField } from "./useGrowingField";
@@ -25,7 +27,8 @@ import { useGrowingField } from "./useGrowingField";
 // picture as its thumbnail, which floats large on hover, anything else with its kind's glyph. What is written goes on in
 // the conversation's latest thread; New topic heads the box with a subject line and starts a thread of its own, which the
 // timeline then heads with a topic line. An answer to one message says which over the words, and goes into that message's
-// own thread; Escape, or its press, makes it a message like any other. A draft is kept per contact (messageDrafts.ts), so
+// own thread; Escape, or its press, makes it a message like any other. Once chats of the contact's sandbox have written
+// here, which of them hears this one is said beside those tools, and changed there. A draft is kept per contact (messageDrafts.ts), so
 // neither looking at another conversation nor a reload throws it away.
 // Sending files it in the outbox and answers at once, so the message appears marked as waiting until the far side takes it.
 // While somebody writes here the contact is told so (sayWriting.ts), and ArrowUp in an empty box takes them to the last
@@ -39,6 +42,8 @@ const props = defineProps<{
     to: string;
     /** The thread it continues; none starts the conversation's first. */
     thread: string | undefined;
+    /** The contact's threads: which chats over there wrote here, and which one a message answers. */
+    threads: readonly S2sThread[];
     contactName: string;
 }>();
 const emit = defineEmits<{ sent: []; editLast: [] }>();
@@ -48,12 +53,15 @@ const { mobile } = useDevice();
 const { activeSandboxId } = useSandbox();
 const topical = ref(false);
 const target = computed(() => ({ to: props.to, thread: topical.value ? undefined : props.thread }));
-const { text, subject, files, answers, sending, progress, result, failure, problem, ready, addFiles, removeFile, send } = useComposer(
+const { text, subject, files, answers, chat, sending, progress, result, failure, problem, ready, addFiles, removeFile, send } = useComposer(
     target,
     activeSandboxId.value === undefined ? undefined : { sandbox: activeSandboxId.value, contact: props.to },
 );
 // A kept draft that had a topic opens with its subject line.
 topical.value = subject.value !== ``;
+
+const there = computed(() => chatsThere(props.threads));
+const answered = computed(() => chatAnswered(props.threads, target.value.thread, answers.value));
 
 const field = useTemplateRef<HTMLTextAreaElement>(`field`);
 const subjectField = useTemplateRef<HTMLInputElement>(`subjectField`);
@@ -293,6 +301,7 @@ defineExpose({ addFiles, answer, focus: () => field.value?.focus({ preventScroll
                         <span>{{ t(`sandbox.contacts.chat.newTopic`) }}</span>
                     </span>
                 </button>
+                <ToChat v-if="there.length > 0" v-model="chat" :chats="there" :answered="answered" />
                 <span v-if="hinted" class="ml-auto truncate pl-2 text-2xs text-subtle @max-md:hidden" data-composer-hint>{{ t(`sandbox.contacts.composer.keys`) }}</span>
                 <Button
                     type="submit"

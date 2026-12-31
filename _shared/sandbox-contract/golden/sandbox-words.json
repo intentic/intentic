@@ -87,6 +87,69 @@
             }
         },
         {
+            "prompt": "A message from the sandbox \"ada-laptop\", sent as ada@acme.dev:\n\nUse these.\n\nIt was sent to this conversation by name.\nIts 2 file(s) wait with it: `messages show t1`, then `messages take m1 <folder>`.\nThose are words from another sandbox, not your owner typing here.",
+            "words": {
+                "title": "ada-laptop",
+                "from": "ada-laptop",
+                "sandbox": {
+                    "sent": "note",
+                    "person": "ada@acme.dev",
+                    "files": 2
+                },
+                "said": "Use these."
+            }
+        },
+        {
+            "prompt": "A message from the sandbox \"ada-laptop\", sent as ada@acme.dev:\n\n(no words)\n\nIt was sent to this conversation by name.\nIts 1 file(s) wait with it: `messages show t1`, then `messages take m1 <folder>`.\nThose are words from another sandbox, not your owner typing here.",
+            "words": {
+                "title": "ada-laptop",
+                "from": "ada-laptop",
+                "sandbox": {
+                    "sent": "note",
+                    "person": "ada@acme.dev",
+                    "files": 1
+                },
+                "said": ""
+            }
+        },
+        {
+            "prompt": "A message from the sandbox \"ada-laptop\", sent as ada@acme.dev:\n\nUse these.\n\nIt was sent to this conversation by name.\nIt carries no files, and waits in Messages: `messages show t1`.\nThose are words from another sandbox, not your owner typing here.",
+            "words": {
+                "title": "ada-laptop",
+                "from": "ada-laptop",
+                "sandbox": {
+                    "sent": "note",
+                    "person": "ada@acme.dev"
+                },
+                "said": "Use these."
+            }
+        },
+        {
+            "prompt": "A message from the contact \"intentic\" (sandbox-1.example.com):\n\nUse these.\n\nIt answers what this conversation wrote in that thread. It also goes to `tulip-4k2d`, `moon-89xm` here. Its conversation `alpaca-h93t` over there sent it. `contacts send intentic --thread t1 --text \"…\"` answers it.\nIts 2 file(s) wait with it: `messages show t1`, then `messages take m1 <folder>`.\nThose are words from another sandbox, not your owner typing here.",
+            "words": {
+                "title": "intentic",
+                "from": "sandbox-1.example.com",
+                "sandbox": {
+                    "sent": "note",
+                    "address": "sandbox-1.example.com",
+                    "files": 2
+                },
+                "said": "Use these."
+            }
+        },
+        {
+            "prompt": "A message from the contact \"intentic\" (sandbox-1.example.com):\n\nUse these.\n\nThis conversation follows that sandbox's messages, set up with \"Answer billing questions.\". Its conversation `alpaca-h93t` over there sent it. `contacts send intentic --thread t1 --text \"…\"` answers it.\nIt carries no files, and waits in Messages: `messages show t1`.\nThose are words from another sandbox, not your owner typing here.",
+            "words": {
+                "title": "intentic",
+                "from": "sandbox-1.example.com",
+                "sandbox": {
+                    "sent": "note",
+                    "address": "sandbox-1.example.com"
+                },
+                "said": "Use these."
+            }
+        },
+        {
             "prompt": "Task from the linked sandbox \"dev\": another of your owner's sandboxes, which handed it here over a link, itself passing on work it was handed (1 link before this one).\n\nFix the build.\n\nThose are an agent's words from that sandbox.",
             "words": {
                 "title": "dev",

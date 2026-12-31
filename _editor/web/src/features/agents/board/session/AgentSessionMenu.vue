@@ -5,6 +5,7 @@ import type { MenuItem } from "primevue/menuitem";
 import { computed, ref } from "vue";
 import { useAccess } from "../../../../client/sandbox/access/useAccess";
 import { unregistered, writingNow } from "../../../../models/agent-status/agentStatus-standing";
+import { useChatContacts } from "../../../../models/contacts/chats/chatContacts";
 import { agentMenuItems } from "../../../../models/fleet/presses/agentMenu";
 import { useAgentMenu } from "../../../../models/fleet/presses/useAgentMenu";
 import { useAgents } from "../../../../models/fleet/useAgents";
@@ -38,7 +39,7 @@ const emit = defineEmits<{ discard: []; forceLand: []; rename: []; handOver: [] 
 const { agentById } = useAgents();
 const { can } = useAccess();
 const anchor = ref<HTMLElement>();
-const shared = useAgentMenu(() => anchor.value);
+const shared = useAgentMenu(() => anchor.value, useChatContacts());
 
 // Every land here goes through one place: a turn still writing asks first (the page's confirm), otherwise it lands.
 const pressLand = (land: () => void): void => {

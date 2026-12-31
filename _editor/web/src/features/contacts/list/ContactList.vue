@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { S2sContact } from "@intentic/sandbox-contract/schemas/s2s";
 import type { Loaded } from "@intentic/extension-api";
-import { Avatar, Await, type NavGroup, NavRail, Row, RowNote, SkeletonRows, ui, useRemembered } from "@intentic/ui";
+import { Avatar, Await, ContextMenu, type NavGroup, NavRail, Row, RowNote, SkeletonRows, ui, useDevice, useRemembered } from "@intentic/ui";
 import { countBadgePlate, countBadgeText } from "@intentic/ui/count-badge";
 import { formatAge } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
@@ -16,12 +16,14 @@ import { callLogWords } from "../../../models/contacts/callLog";
 import { type ChatList, type ChatPartner, findPartners, partnerBadge, takesMessages } from "../../../models/contacts/conversations";
 import { plainLine } from "../../../models/contacts/rich/messageMarkdown";
 import { operationAt } from "../../../workbench/operations/operations";
+import { useContactMenu } from "./useContactMenu";
 
 // THE CONTACTS, as a messenger lists them (the Contacts page's index): sandboxes asking to be one first, since they wait on
 // a person, then everyone this sandbox talks with, the most recently active first. Each row is a face and a name, the
 // last thing said (or what about it needs a look: a removal that failed, a key that changed, a task waiting for an Allow, a message not
 // delivered; or what the reader wrote to it and never sent), when it last moved, and a count of what waits on the reader
-// there. The filter matches a name or an address.
+// there. The filter matches a name or an address. A right-click on a contact's row, a long press on a phone, opens what can
+// be done with it (contactMenu.ts).
 
 const props = defineProps<{
     list: ChatList;
@@ -112,6 +114,15 @@ const lineOf = (partner: ChatPartner): RowLine => {
     const said = plainLine(last.preview);
     return { text: last.direction === `out` ? t(`sandbox.contacts.list.youSaid`, { text: said }) : said, tone: `` };
 };
+const { mobile } = useDevice();
+// Android asks for a context menu during the hold that opens this one.
+const onContextMenu = (partner: ChatPartner, event: Event): void => {
+    event.preventDefault();
+    if (!mobile.value) {
+        openMenu(partner, event);
+    }
+};
+const { items: menuItems, open: openMenu, name: menuName, closed: menuClosed } = useContactMenu();
 const TONES = { danger: `text-danger`, warning: `text-warning`, link: `text-link`, "": `` } as const;
 </script>
 
@@ -137,7 +148,14 @@ const TONES = { danger: `text-danger`, warning: `text-warning`, link: `text-link
                     </template>
                 </Row>
             </RouterLink>
-            <RouterLink v-else :to="linkTo(item.partner.id)" class="block rounded-md" :data-partner="item.partner.id">
+            <RouterLink
+                v-else
+                v-longpress="mobile ? (event: PointerEvent) => openMenu(item.partner, event) : undefined"
+                :to="linkTo(item.partner.id)"
+                class="block rounded-md"
+                :data-partner="item.partner.id"
+                @contextmenu="onContextMenu(item.partner, $event)"
+            >
                 <Row
                     interactive
                     lead="face"
@@ -194,4 +212,5 @@ const TONES = { danger: `text-danger`, warning: `text-warning`, link: `text-link
             </Await>
         </template>
     </NavRail>
+    <ContextMenu ref="menu" :model="menuItems" :header="menuName" @hide="menuClosed" />
 </template>

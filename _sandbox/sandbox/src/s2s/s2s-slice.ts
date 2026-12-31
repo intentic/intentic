@@ -3,13 +3,13 @@ import type { CompositionCore, Services } from "../composition.js";
 import { rosterReader } from "../auth/members/member-caller.js";
 import { publishRuntimeChange } from "../seams/runtime-feed.js";
 import { defineSlice } from "../seams/slice.js";
+import { chatDoorsOf } from "./chats/chat-doors.js";
 import { nodeTxtResolver } from "./identity/identity-domains.js";
 import { h2Pool } from "./h2-pool.js";
 import { ingressDirectory, listedAtOf } from "./directory/directory-platform.js";
 import { createS2s, type S2s } from "./s2s-service.js";
 import { livePushes } from "./live/live-push.js";
 import { createLiveRelay, platformRelay } from "./live/live-relay.js";
-import { messageWakeOf } from "./messages/message-wake.js";
 import { fileMirrorStore } from "./files/mirror-store.js";
 import { type ContactMirrors, createContactMirrors } from "./files/mirrors.js";
 import { publicAddressOf } from "../env.config.js";
@@ -85,7 +85,7 @@ export const s2sSlice = defineSlice<S2sSlice>({
                     push: livePushes(() => whole().pushSender),
                 },
                 warm: kept.warm,
-                wake: messageWakeOf(whole),
+                chats: chatDoorsOf(whole),
                 mirrorOf: contactMirrors.status,
                 listedAt: listedAtOf(ingressDirectory(config)),
             }),

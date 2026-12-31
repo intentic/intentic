@@ -74,11 +74,12 @@ export const contactTaskTranscript = (now: number) => ({
             role: `user`,
             text: sandboxNotePrompt({
                 sandbox: LAPTOP_SANDBOX.name,
-                person: DEMO_USER.email,
+                from: { person: DEMO_USER.email },
                 text: ``,
                 files: 2,
                 thread: `t-depots`,
                 message: `m-depots`,
+                why: `named`,
             }),
             messageId: `note-1`,
             sentAt: now - 12 * MINUTE,
