@@ -47,13 +47,14 @@ import { unfinishedOf } from "./unfinished-work.js";
 import { identityOf, peopleOfConversation, servicesOfConversation } from "../actor/identity-latch.js";
 import { activityLive, type ConversationState, NO_USAGE } from "../actor/conversation-state.js";
 import { conversationStatus, needsUndrawn, parkedKinds, permissionAskOf } from "../actor/conversation-status.js";
-import { type AgentsStore, type AgentTitleSource, type Composition, conversationProfile, type Ending, endingStatus, isIsolated, type LeavingRunner, type LeftOpenHeld, type PersistedAgent, type Postures, profileOn, type Remover, type RepoRecord, type Social, type TitleReading } from "./agents-store.js";
+import { type AgentsStore, type AgentTitleSource, type Composition, conversationProfile, type Ending, endingStatus, isIsolated, type LeavingRunner, type LeftOpenHeld, type PersistedAgent, type Postures, profileOn, type Remover, type RepoRecord, type Social, type TitleReading, type Undone } from "./agents-store.js";
 import type { LandOutcome } from "../land/land.js";
 import { openingPostures } from "../land/kept-separate.js";
 import { landingComes, landsItself } from "../land/lands-itself.js";
 import { countsOf, rankedModules } from "../land/change-modules.js";
 import { landFailureOnCard } from "../land/land-failure.js";
 import type { LandedPresence, LandedPresences } from "../land/landed-presence.js";
+import { undoable } from "../land/undo/undoable.js";
 import type { LandStanding, LandStandings } from "../land/standing.js";
 import { landingInputs, mainTreeWriters, readsMainFiles, renamedRemovers, type StandingChange, standAfterLand } from "../land/standing-probe.js";
 import { subagentCountsOf } from "../actor/subagent-roster.js";
@@ -518,6 +519,9 @@ export interface AgentsRegistry {
     // record said of it before: a delivery speaks for one land, so the next land that moves the tips clears it
     // (recordLanded), and only this writes one.
     readonly recordDelivery: (id: string, delivery: LandingDelivery) => Promise<void>;
+    // Keeps what its own Undo took back out of the main tree, with its repos' rows as that left them, or clears it once it is
+    // put back (land/undo/undo.ts). A later land that moves the tips clears it too (recordLanded).
+    readonly recordUndone: (id: string, repos: readonly RepoRecord[], undone: Undone | undefined) => Promise<void>;
     // Files one of a home conversation's lands as committed, keeping the newest HOME_COMMITS_KEPT (AgentSummary.commits).
     readonly recordHomeCommit: (id: string, commit: HomeCommit) => Promise<void>;
     // Takes a clone of its own off the card's reach once it was folded in or made a workspace repo (land/nested-clone.ts):
@@ -1112,6 +1116,7 @@ export const createFleet = (
             ...opt("modules", rankedModules(entry.landing.diff?.modules)),
             // Present only when some of what this agent landed is no longer in the tree; absence says nothing.
             ...opt("landedPresence", presenceOnCard(presence, entryOf)),
+            ...opt("undoable", undoable(entry, presence) || undefined),
             // Stands until a land runs to a verdict, whatever turns run meanwhile.
             ...opt("landFailure", entry.landing.failure === undefined ? undefined : landFailureOnCard(entry.landing.failure)),
             // What its last land did in the owner's folder, on a project sandbox.
@@ -1546,6 +1551,8 @@ export const createFleet = (
                     // A delivery speaks for the land it followed; one that moved the tips is a new land, whose own
                     // delivery (if its project is attached anywhere) is written after it.
                     ...opt("delivery", moved ? undefined : landing.delivery),
+                    // New work landed since, so what was undone is history; a turn that changed nothing moves a tip too.
+                    ...opt("undone", moved && outcome.changed ? undefined : landing.undone),
                 },
                 social,
             });
@@ -1562,6 +1569,19 @@ export const createFleet = (
         },
         recordDelivery: async (id, delivery) => {
             await amend(id, (entry) => (isIsolated(entry) ? { ...entry, landing: { ...entry.landing, delivery } } : undefined));
+        },
+        recordUndone: async (id, repos, undone) => {
+            const entry = entryOf(id);
+            if (entry === undefined || !isIsolated(entry)) {
+                return;
+            }
+            // What its land did in the owner's folder is not what stands there now either; the undo's own delivery says that.
+            const { undone: _before, removedBy: _by, delivery: _was, ...landing } = entry.landing;
+            replace({ ...entry, placement: { ...entry.placement, repos: [...repos] }, landing: { ...landing, ...opt("undone", undone) } });
+            await persist();
+            await reprobe();
+            broadcast();
+            await store.flushed();
         },
         recordHomeCommit: async (id, commit) => {
             await amend(id, (entry) => ({ ...entry, commits: [...(entry.commits ?? []), commit].slice(-HOME_COMMITS_KEPT) }));

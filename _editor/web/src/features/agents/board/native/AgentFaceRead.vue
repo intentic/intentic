@@ -101,7 +101,7 @@ const awayLine = computed((): FaceLine | undefined => {
     return {
         id: `away`,
         icon: gone.icon,
-        ink: gone.offerReland ? `text-warning` : undefined,
+        ink: gone.offerReland && gone.undone !== true ? `text-warning` : undefined,
         text: gone.hint === undefined ? gone.text : `${gone.text} (${gone.hint})`,
         presses: gone.offerReland && canShip.value ? [again] : [],
     };

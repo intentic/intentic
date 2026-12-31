@@ -136,6 +136,20 @@ test("the machine's merges land in the sandbox's copy too, and the card says wha
     expect(await queue()).toEqual([]);
 });
 
+// Left there, the folder's own sync would bring the undone work into the sandbox again.
+test("undone work leaves the folder too", async () => {
+    const { dir, asked, delivery, land } = await delivering();
+    const { tip } = await land({ "mod.txt": "one\ntwo\n", "new.txt": "fresh\n" });
+    await sh(dir, "revert", "--no-edit", tip);
+    delivery.reversed({ conversationId: "c1", title: "Count to two", repos: [{ repo: PROJECT, from: tip, tip: await sh(dir, "rev-parse", "HEAD") }] });
+    await delivery.settled();
+    // From what the folder was last given, to what stood there before the land.
+    expect(asked[1]?.files).toEqual([
+        { path: "mod.txt", kind: "modified", base: b64("one\ntwo\n"), next: b64("one\n") },
+        { path: "new.txt", kind: "deleted", base: b64("fresh\n"), next: null },
+    ]);
+});
+
 // The merge is of what this land wrote: a later land that rewrote the file here meanwhile is not undone. And the machine
 // answers about the files it was sent, it does not choose where this writes.
 test("a merge is not written over a later land's file, nor outside the files the machine was sent", async () => {

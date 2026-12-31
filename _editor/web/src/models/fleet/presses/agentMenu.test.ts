@@ -14,6 +14,7 @@ const card = (over: Partial<FleetAgent> = {}): FleetAgent => fleetAgent(`a1`, { 
 const facts = (over: Partial<AgentMenuFacts> = {}): AgentMenuFacts => ({ here: true, canShip: true, may: () => true, ...over });
 const actions = () => ({
     land: jest.fn(),
+    undo: jest.fn(),
     followUp: jest.fn(),
     startFresh: jest.fn(),
     share: jest.fn(),
@@ -114,6 +115,24 @@ it(`lands again where work left the workspace, and plainly for a retry`, () => {
     press(find(agentMenuItems(card({ status: `conflict` }), facts({ landDrawn: true, landRetry: true }), act), t(`agents.agentSessionMenu.tryLandAgain`)));
     press(find(agentMenuItems(card({ landedPresence: { landed: 2, present: 0 } }), facts({ landDrawn: true }), act), useVocabulary().value.landAgain));
     expect(act.land.mock.calls.map(([, chosen]) => chosen)).toEqual([`land`, `reland`]);
+});
+
+it(`offers to undo what landed once nothing is at work on it, and still beside Land again when part of it is undone`, () => {
+    const undo = t(`agents.undoLanded.menu`);
+    const { land, landAgain } = useVocabulary().value;
+    const done = { status: `landed`, undoable: true } as const;
+    const act = actions();
+    press(find(agentMenuItems(card(done), facts(), act), undo));
+    expect(act.undo).toHaveBeenCalledTimes(1);
+    const undone = { ...done, landedPresence: { landed: 3, present: 2, undone: true } } as const;
+    expect(labels(undone, {})).toEqual(expect.arrayContaining([landAgain, undo]));
+    // Undone, then asked for differently: what is new is what a land carries, never what was undone with it.
+    expect(labels({ ...undone, status: `ready` }, {})).toEqual(expect.arrayContaining([land]));
+    expect(labels({ ...undone, status: `ready` }, {})).not.toContain(landAgain);
+    for (const never of [{ status: `landed` }, { ...done, status: `running` }, { ...done, status: `landing` }, { ...done, archivedAt: 1 }] as const) {
+        expect(labels(never, {})).not.toContain(undo);
+    }
+    expect(labels(done, { canShip: false })).not.toContain(undo);
 });
 
 it(`offers claiming only where it changes whose the session is`, () => {

@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { recordingLogger } from "../../../harness/route-fakes.testing.js";
 import { DAY_MS } from "../../../system/chore-clock.js";
 import { workspacePaths } from "../../../workspace/workspace.js";
-import { carriedRef, droppedRef, parkedRefOf } from "../../../git/agent-refs.js";
+import { carriedRef, droppedRef, parkedRefOf, undoneRef } from "../../../git/agent-refs.js";
 import { deleteRefsAtomically, PARKED_REF_RETENTION_MS, parkedRefRetentionChore, runParkedRefRetention } from "../parked-ref-retention.js";
 import { sh, tempDir, write } from "./land-workspace.testing.js";
 
@@ -50,6 +50,7 @@ test("deletes the parked refs and markers of conversations archived past the ret
     // shelf and its markers are in scope. A recent conversation's marker stays with its shelf.
     await sh(work, "update-ref", carriedRef("agent/old"), tips.get("old") ?? "");
     await sh(work, "update-ref", droppedRef("agent/old"), tips.get("old") ?? "");
+    await sh(work, "update-ref", undoneRef("agent/old"), tips.get("old") ?? "");
     await sh(work, "update-ref", droppedRef("agent/recent"), tips.get("recent") ?? "");
     await sh(work, "update-ref", "refs/heads/agent/old", tips.get("old") ?? "");
     const { retention, lines } = deps(work, {

@@ -106,6 +106,7 @@ const SEALED_KEEPS = [
     "landRequested",
     "diff",
     "landedPresence",
+    "undoable",
     "conflictCauses",
     "awaitingWake",
     "landsWithNextTurn",

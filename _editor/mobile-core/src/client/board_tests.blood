@@ -344,11 +344,13 @@ test "what waits on somebody else says so unless a child calls the reader" {
     for card in cards([theirs, child], Reader {}) { if card.id == "p" { assert card.others == .None } }
 }
 
-test "landed work taken out again is offered whole unless an agent took it out" {
+test "landed work taken out again is offered whole unless an agent took it out or it was undone" {
     let gone = agent("a", "ready")
     gone.landed_presence = .Some(mobile.wire.LandedPresence { landed: 3.0, present: 1.0, removed_by: .Some(mobile.wire.RemovedBy { kind: "user" }) })
     assert one(gone).relands == .Some(true)
     gone.landed_presence = .Some(mobile.wire.LandedPresence { landed: 3.0, present: 1.0, removed_by: .Some(mobile.wire.RemovedBy { kind: "agent" }) })
+    assert one(gone).relands == .None
+    gone.landed_presence = .Some(mobile.wire.LandedPresence { landed: 3.0, present: 0.0, removed_by: .Some(mobile.wire.RemovedBy { kind: "person" }), undone: .Some(mobile.wire.True {}) })
     assert one(gone).relands == .None
 }
 

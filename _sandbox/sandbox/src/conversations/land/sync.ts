@@ -263,13 +263,16 @@ const syncOne = async (
     // Where the two parted, which also says whether the branch holds the main line's tip already.
     const main = worktrees.mainDir(repo);
     const merged = await mergeBaseOf(main, head, tip, git);
-    if (merged === head) {
-        return undefined;
-    }
     // Main rewritten behind `base` (mainLineUnder): the commits between the merge-base and `base` are ones main dropped,
     // not this branch's work, so only what follows `base` is replayed and counted as the branch's own. A plain rebase
     // would carry every dropped commit back into the branch, and from there into the owner's tree at the next land.
+    // Landed work a person undid reads the same way (undo/undo.ts).
     const floor = base === undefined || merged === undefined ? merged : await mainLineUnder(worktree, merged, base, tip, git);
+    // On top of the main line already, with nothing under its own work that the main line dropped; under a running turn
+    // that much is left for the next sync that is not.
+    if (merged === head && (floor === merged || gate === "clear")) {
+        return undefined;
+    }
     const since = floor === merged ? undefined : floor;
     const { behind, touched } = await readBehind({ repo, worktree, main }, tip, head, floor, git);
     if (gate === "clear" && !(await clearOfTurn(worktree, { anchor: since ?? merged ?? "", head, tip, overlap: behind.overlap }, git))) {

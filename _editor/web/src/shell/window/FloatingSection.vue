@@ -24,6 +24,7 @@ import { shownSideTabs } from "../../workbench/side/sideViews";
 import SidePanel from "../side/SidePanel.vue";
 import FloatingBoard from "./FloatingBoard.vue";
 import { conversationSettingsAsk } from "../../models/fleet/presses/conversationSettings";
+import { undoLandedAsk } from "../../models/fleet/presses/undoLanded";
 import { shareLinkAsk } from "../../models/share-links/shareLinkAsk";
 import { sendToAsk } from "../../models/send-to/sendToAsk";
 
@@ -32,6 +33,7 @@ import { sendToAsk } from "../../models/send-to/sendToAsk";
 const ShareLinkHost = defineAsyncComponent(() => loadChunk(() => import(`../../features/share-links/ShareLinkHost.vue`)));
 const SendToHost = defineAsyncComponent(() => loadChunk(() => import(`../../features/send-to/SendToHost.vue`)));
 const ConversationSettingsHost = defineAsyncComponent(() => loadChunk(() => import(`../../features/agents/settings/ConversationSettingsHost.vue`)));
+const UndoLandedHost = defineAsyncComponent(() => loadChunk(() => import(`../../features/agents/undo/UndoLandedHost.vue`)));
 
 const route = useRoute();
 const layout = useLayout();
@@ -162,4 +164,5 @@ onUnmounted(() => {
     <ShareLinkHost v-if="shareLinkAsk" />
     <SendToHost v-if="sendToAsk" />
     <ConversationSettingsHost v-if="conversationSettingsAsk" />
+    <UndoLandedHost v-if="undoLandedAsk" />
 </template>

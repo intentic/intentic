@@ -41,6 +41,7 @@ const WAYS: Readonly<Record<keyof AgentMenuActions, Way>> = {
     startFresh: `words`,
     share: `shown`,
     settings: `shown`,
+    undo: `shown`,
 };
 
 /** What the page does for the app out of sight, and where it shows an agent with one of its presses begun. */
@@ -75,6 +76,7 @@ export const nativeMenuRows = (agent: FleetAgent, facts: AgentMenuFacts, host: N
     // Only the presses every surface hands: what a surface draws a field or a dialog for is the app's own.
     const act: AgentMenuActions = {
         land: note(`land`),
+        undo: note(`undo`),
         followUp: note(`followUp`),
         startFresh: note(`startFresh`),
         share: note(`share`),

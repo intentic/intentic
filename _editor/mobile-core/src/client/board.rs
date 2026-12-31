@@ -108,10 +108,13 @@ fn of_automation(agent: &AgentSummary) -> bool {
     })
 }
 
-/// Landed work the workspace no longer holds, which the card offers to land again; not what an agent took out on purpose.
+/// Landed work the workspace no longer holds, which the card offers to land again; not what an agent took out on purpose,
+/// nor what somebody undid, whose card owes no press and whose new work lands by itself.
 pub(super) fn needs_reland(agent: &AgentSummary) -> bool {
     agent.landed_presence.as_ref().is_some_and(|held| {
-        held.present < held.landed && held.removed_by.as_ref().is_none_or(|by| by.kind != "agent")
+        held.present < held.landed
+            && held.undone.is_none()
+            && held.removed_by.as_ref().is_none_or(|by| by.kind != "agent")
     })
 }
 
@@ -758,7 +761,7 @@ mod tests {
     }
 
     #[test]
-    fn landed_work_taken_out_again_is_offered_whole_unless_an_agent_took_it_out() {
+    fn landed_work_taken_out_again_is_offered_whole_unless_an_agent_took_it_out_or_it_was_undone() {
         let mut gone = agent("a", "ready");
         let held = |by: &str| {
             serde_json::from_value(
@@ -769,6 +772,11 @@ mod tests {
         gone.landed_presence = held("user");
         assert_eq!(one(&gone).relands, Some(true));
         gone.landed_presence = held("agent");
+        assert_eq!(one(&gone).relands, None);
+        gone.landed_presence = serde_json::from_value(
+            serde_json::json!({ "landed": 3, "present": 0, "removedBy": { "kind": "person" }, "undone": true }),
+        )
+        .unwrap();
         assert_eq!(one(&gone).relands, None);
     }
 

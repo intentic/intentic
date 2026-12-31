@@ -21,6 +21,7 @@ import { AgentAutoApproveSchema } from "../schemas/auto-approve.js";
 import { ConversationPromptSchema } from "../schemas/system-prompt.js";
 import { agentsLongLivedContract } from "./agents-long-lived.contract.js";
 import { agentsQueuedFixContract } from "./agents-queued-fix.contract.js";
+import { agentsUndoContract } from "./agents-undo.contract.js";
 
 // Answered once the conversations are loaded and turns may run (protocol/boot-areas.ts).
 const agentsRoute = procedure.meta({ area: "agents" });
@@ -423,6 +424,7 @@ export const agentsContract = {
     // A fix pressed while the conversation's turn runs, which the sandbox asks once that turn ends.
     ...agentsLongLivedContract,
     ...agentsQueuedFixContract,
+    ...agentsUndoContract,
     // Costs a `git log` per repo: ask only once `diff` reports something absorbed. Reading a file here reuses
     // `fileDiff`.
     history: agentsRoute

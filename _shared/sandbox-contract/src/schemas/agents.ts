@@ -725,11 +725,23 @@ export const AgentSummarySchema = z.object({
                 .describe(
                     "Who took them out, when the sandbox could tell: an agent working in the workspace, or a person throwing the changes away. Absent when it could not tell, and from a sandbox older than it.",
                 ),
+            // Added 2026-12-31: the conversation's own Undo (contracts/agents-undo.contract.ts), which also takes the work off
+            // its branch, where a discard leaves it.
+            undone: z
+                .literal(true)
+                .optional()
+                .describe("Set when they went by undoing the conversation's landed work, rather than by the changes being thrown away in the workspace."),
         })
         .optional()
         .describe(
             "Present only when some of what it merged has since been thrown away. Absent is the steady state: its presence is the signal, so an ordinary card spends no line on it.",
         ),
+    // Read off the record alone, no git asked: `agents.landedUpdates` says what there is. Absent from a daemon older than
+    // the press (2026-12-31), so a surface offers no Undo there.
+    undoable: z
+        .literal(true)
+        .optional()
+        .describe("Set when it has landed work in the workspace that can be taken back out (`agents.undo`). Absent for one that landed nothing, or whose landed work is all undone."),
     // The loop driving this conversation, projected here rather than fetched separately, since a looping agent's status
     // and spend are already the card's own.
     loop: z

@@ -4,6 +4,7 @@ import { AGENT_VIEW, mobileChatPath, WHOLE_VIEW } from "../../../../lib/routes/p
 import { openConversation } from "../../../../models/conversations/panel/useChat-reveal";
 import { useChat } from "../../../../models/conversations/run/useChat";
 import { askConversationSettings } from "../../../../models/fleet/presses/conversationSettings";
+import { askUndoLanded } from "../../../../models/fleet/presses/undoLanded";
 import { useAgents } from "../../../../models/fleet/useAgents";
 import { askConversationShare } from "../../../../models/share-links/shareLinkAsk";
 
@@ -44,6 +45,8 @@ export const useNativeActs = (known: Readonly<Ref<boolean>>): void => {
                 void askConversationShare(id, agent.title);
             } else if (act === `settings`) {
                 askConversationSettings(agent);
+            } else if (act === `undo`) {
+                askUndoLanded(agent);
             }
         },
         { immediate: true },

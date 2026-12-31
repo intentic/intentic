@@ -244,6 +244,9 @@ export const landAgentDelta = (agentId: string): LandResult => {
     return { landed: true, changed: true };
 };
 
+/** The same delta back out of the tree, as an undo takes it (daemon/board/undo.ts). */
+export const takeOutLanded = (agentId: string): void => void landedAgents.delete(agentId);
+
 /** Root-relative paths a land just wrote, for the `workspaceChanged` refresh frame. */
 export const landedPaths = (agentId: string): string[] =>
     (AGENT_DELTAS[agentId] ?? []).flatMap((repo) => repo.changes.map((change) => `${repo.repo}/${change.path}`));

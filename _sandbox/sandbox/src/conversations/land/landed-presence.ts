@@ -33,6 +33,8 @@ export interface LandedPresence {
     readonly present: number;
     // Who took the missing part out, when a reading could tell.
     readonly removedBy?: Remover;
+    // It went by the conversation's own Undo (undo/undo.ts), which the record says; nothing is read off the tree for it.
+    readonly undone?: true;
 }
 
 export interface LandedPresences {
@@ -115,7 +117,7 @@ const readingOf = (
 
 // Whether a reading says anything the one before it did not.
 const readingMoved = (before: LandedPresence | undefined, reading: LandedPresence | undefined): boolean =>
-    before?.landed !== reading?.landed || before?.present !== reading?.present || removerKey(before?.removedBy) !== removerKey(reading?.removedBy);
+    before?.landed !== reading?.landed || before?.present !== reading?.present || before?.undone !== reading?.undone || removerKey(before?.removedBy) !== removerKey(reading?.removedBy);
 
 // Whose last land reached the main tree: a spawned child's that went into its parent's checkout did not, and the
 // parent's own land is what brings it there (land-target.ts). Nor does a repo started from a branch (mainTreeRepos).
@@ -128,7 +130,12 @@ const unabsorbed = (composed: IsolatedAgent["placement"]["repos"][number]): bool
 
 // Whether a reading of this agent reads the main checkout's files: only a land into the main tree some repo has not
 // absorbed yet. Every other agent's reading is answered by its record and history, which no file changing can move.
-export const presenceReadsFiles = (entry: IsolatedAgent): boolean => landedInMainTree(entry) && mainTreeRepos(entry.placement).some(unabsorbed);
+export const presenceReadsFiles = (entry: IsolatedAgent): boolean =>
+    landedInMainTree(entry) && entry.landing.undone === undefined && mainTreeRepos(entry.placement).some(unabsorbed);
+
+// What an Undo left standing, as it wrote it down: git cannot say it, since a commit reversed is still in history.
+const undoneReading = ({ landing: { undone } }: IsolatedAgent): LandedPresence | undefined =>
+    undone === undefined ? undefined : { landed: undone.files + undone.left, present: undone.left, removedBy: { kind: "person", ...undone.by }, undone: true };
 
 // Pathspecs per `ls-files` call, well under the kernel's argument limit even for long paths. The runner reads each as a
 // literal name (literalPathspecs), so a `[slug]` folder matches only itself.
@@ -274,6 +281,13 @@ export const createLandedPresences = (
             };
             let moved = false;
             for (const entry of entries.filter(landedInMainTree)) {
+                const undone = undoneReading(entry);
+                if (undone !== undefined) {
+                    moved ||= readingMoved(readings.get(entry.id), undone);
+                    seen.add(entry.id);
+                    readings.set(entry.id, undone);
+                    continue;
+                }
                 let landed = 0;
                 let present = 0;
                 // A repo that could not be read this time: its 0/0 would read as "nothing missing" and wipe who removed

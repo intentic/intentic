@@ -65,10 +65,10 @@ watch(
         <!-- Work it landed that is no longer in the tree. One row (fact left, press right), not a stack: Land again takes the
              Ready button's place, since Land now would leave the discarded half missing. -->
         <div v-if="away !== undefined && notices.drawn.has(`away`)" class="col-start-1 flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
-            <!-- Muted when an agent took it out: a fact about its own tidying, not a press this card owes anyone. -->
+            <!-- Muted when an agent took it out, or somebody undid it: a fact about their own doing, not a press this card owes anyone. -->
             <span
                 class="inline-flex shrink-0 items-start gap-1.5 text-2xs leading-snug"
-                :class="away.offerReland ? `text-warning` : `text-muted`"
+                :class="away.offerReland && away.undone !== true ? `text-warning` : `text-muted`"
             >
                 <Icon :name="away.icon" class="shrink-0 text-2xs" /><span class="min-w-0"
                     >{{ away.text
@@ -83,7 +83,7 @@ watch(
                 size="small"
                 tier="quiet"
                 :disabled="busy || relanding"
-                v-tooltip.top="{ title: words.landAgain, note: t(`agents.agentCard.landAgainHint`) }"
+                v-tooltip.top="away.undone === true ? undefined : { title: words.landAgain, note: t(`agents.agentCard.landAgainHint`) }"
                 class="shrink-0 whitespace-nowrap"
                 @click.stop="emit(`reland`)"
             >

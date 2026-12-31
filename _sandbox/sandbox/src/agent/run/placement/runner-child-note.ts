@@ -2,6 +2,7 @@ import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events"
 import type { TurnNote } from "@intentic/sandbox-contract/events/transcript";
 import { capabilitiesOf } from "@intentic/sandbox-contract/models/agent-catalog";
 import type { Services } from "../../../composition.js";
+import { undoneNote } from "../../../conversations/land/undo/undone-note.js";
 import { answeredNote } from "../../../conversations/left-open/answered-note.js";
 import type { ConversationWorktree } from "../../../conversations/worktrees/worktrees.js";
 import { isIsolated, worktreeOf } from "../../../conversations/registry/agents-store.js";
@@ -64,10 +65,19 @@ const followedBase = (services: Services, conversationId: string): DispatchedChi
         : entry.placement.repos.map(({ repo, base }) => ({ repo, base }));
 };
 
+// What a person did about the conversation since its last reply with no message, which only this sandbox's record holds:
+// landed work they undid (conversations/land/undo/undone-note.ts), what they answered of what it left open. One note, as a
+// dispatched turn takes one.
+const sinceLastReply = (services: Services, input: RoutedTurn): TurnNote | undefined => {
+    const entry = services.agents.entry(input.conversationId);
+    const [first, ...rest] = [undoneNote(entry), answeredNote(entry, input.prompt)].filter((note) => note !== undefined);
+    return first === undefined ? undefined : { ...first, text: [first, ...rest].map(({ text }) => text).join("\n\n") };
+};
+
 // The note a dispatched turn is sent with, one at most: a spawned child's, or for a conversation a person answers, what they
-// answered since its last reply, which only this sandbox's record holds (conversations/left-open/ reads no child's closing).
+// did since its last reply (conversations/left-open/ reads no child's closing, and a child's work lands in its parent).
 const dispatchedNote = async (services: Services, input: RoutedTurn, worktree: ConversationWorktree): Promise<TurnNote | undefined> =>
-    (await runnerChildNote(services, input, input.conversationId, worktree)) ?? answeredNote(services.agents.entry(input.conversationId), input.prompt);
+    (await runnerChildNote(services, input, input.conversationId, worktree)) ?? sinceLastReply(services, input);
 
 // What a spawned child's turn is sent with: its note, its parent's result schema, how deep it sits, and where it is
 // pinned, each where it has one. Read after the pull, so the pin is where following the parent left the branch.

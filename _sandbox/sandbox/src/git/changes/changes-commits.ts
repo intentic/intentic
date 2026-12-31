@@ -16,7 +16,7 @@ export type ActionResult = { ok: true } | { ok: false; reason: string };
 
 // Runs a sequence op that may conflict; on any failure, aborts cleanly so the worktree is never left mid-operation.
 // `abort` is the op's own `--abort`, a no-op when nothing actually started.
-const runOrAbort = async (dir: string, args: readonly string[], abort: readonly string[], git: GitRunner): Promise<ActionResult> => {
+export const runOrAbort = async (dir: string, args: readonly string[], abort: readonly string[], git: GitRunner): Promise<ActionResult> => {
     try {
         await git(dir, args);
         return { ok: true };

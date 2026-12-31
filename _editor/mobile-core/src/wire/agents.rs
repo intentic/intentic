@@ -270,6 +270,9 @@ pub struct LandedPresence {
     pub present: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub removed_by: Option<RemovedBy>,
+    /// They went by the conversation's own Undo.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub undone: Option<True>,
 }
 
 /// Who took the rest out: `agent`, or a person throwing it away.

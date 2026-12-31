@@ -26,6 +26,7 @@
     "AgentSummary.review": "Said on the card by the page's own words (`NativeFace`, agentFace.ts).",
     "AgentSummary.startIn": "The daemon keeps it for the conversation's own turns; no screen of the web's shows it for one either.",
     "AgentSummary.stopPolicy": "Set in the conversation's settings, which the app opens as the web's page.",
+    "AgentSummary.undoable": "The page's menu offers the undo, and its page asks what goes (`nativeMenu.ts`).",
     "CardHears.finished": "The daemon tells the app of an ending by its alerts and push (`Alerts`).",
     "ChatOffer.restsUntil": "The press says when its allowance is back (`ending.resetsAt`).",
     "ChatState.ending": "The press says how the last turn ended (`AgentPress`).",

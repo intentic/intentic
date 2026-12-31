@@ -14,8 +14,9 @@ import { type PatchPart, writeChangesPatch, writePatch } from "./patch/land-patc
 import { landSubmodules } from "./patch/land-submodules.js";
 import { type LandRun, landTimings, overRepos, writtenInto } from "./run/land-run.js";
 import { type FoundTip, type LockfileFailure, prepareRepos } from "./run/prepare-repos.js";
+import { withReposLocked } from "./run/repo-locks.js";
 import { changesByPath, changesNamedIn, type DeltaChange, deltaChanges, gitSaid, refusal } from "./patch/apply-refusal.js";
-import { type RederiveWrite, rederiveWrites, UNDERIVED, withoutBuilds } from "./rederive.js";
+import { type RederiveWrite, rederiveWrites, UNDERIVED } from "./rederive.js";
 import { planThreeWay, type ThreeWay, unwrittenThreeWay, writeThreeWay } from "./patch/three-way.js";
 import { type DeltaReading, readDelta } from "./patch/read-delta.js";
 import { hiddenBeforeWrites, settleWrites, type Unhidden } from "./unhidden/unhidden.js";
@@ -119,16 +120,13 @@ interface RepoLandPlan {
 }
 
 // Locks stay held through both phases, or another request could stage/discard/land between check and write.
-// Alphabetical order queues composed lands instead of deadlocking them. A build compiling a main tree's sources is waited
-// out first, outside the locks, so a commit is not held behind it too (rederive.ts withoutBuilds).
-const withRepoLocks = async <T>({ worktrees, entry, into, lines }: LandRun, task: () => Promise<T>): Promise<T> => {
-    const ordered = [...new Set(entry.placement.repos.map(({ repo }) => repo))].sort();
-    const acquire = async (index: number): Promise<T> => {
-        const repo = ordered[index];
-        return repo === undefined ? task() : worktrees.withRepoLock(repo, async () => acquire(index + 1));
-    };
-    return withoutBuilds(into === undefined ? ordered.map((repo) => lineDirOf(worktrees, lines, repo)) : [], () => acquire(0));
-};
+const withRepoLocks = <T>({ worktrees, entry, into, lines }: LandRun, task: () => Promise<T>): Promise<T> =>
+    withReposLocked(
+        worktrees,
+        entry.placement.repos.map(({ repo }) => repo),
+        (repo) => (into === undefined ? lineDirOf(worktrees, lines, repo) : undefined),
+        task,
+    );
 
 // Where a landing's files are counted from (RepoRecord.landedFrom): undefined counts the whole branch, which is right
 // while the lands before this one may still sit uncommitted in the same tree. A remainder past work the main line took

@@ -21,7 +21,14 @@ export const assertLandable = async (
     git: GitRunner = defaultGit,
 ): Promise<void> => {
     await assertLinked(worktrees, entry.id, entry.placement.repos);
-    if (into !== undefined || (entry.placement.branches?.length ?? 0) > 0) {
+    if (into === undefined) {
+        await assertOnMainLine(worktrees, entry, git);
+    }
+};
+
+/** Refuses to write a conversation's repos into shared checkouts that were moved off their main line. */
+export const assertOnMainLine = async (worktrees: Pick<AgentWorktrees, "mainDir" | "healShared">, entry: IsolatedAgent, git: GitRunner = defaultGit): Promise<void> => {
+    if ((entry.placement.branches?.length ?? 0) > 0) {
         return;
     }
     const strayed = await Promise.all(

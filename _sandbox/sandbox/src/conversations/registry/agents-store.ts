@@ -254,6 +254,25 @@ export const RemoverSchema = z.discriminatedUnion("kind", [
 ]);
 export type Remover = z.infer<typeof RemoverSchema>;
 
+// Landed work somebody took back out with the conversation's own Undo (land/undo/undo.ts), standing until it is put back
+// or a later land moves the tips: when, who pressed, how many files went and how many of its landed files stayed, and per
+// repo what puts it back: the commit that reversed each of its commits, in the order they were made, and for work nothing
+// had committed the commit the files went from (`landed`) and to (`before`), over the land (`tip`) that had put it there.
+const UndoneSchema = z.object({
+    at: z.number(),
+    by: z.object({ email: z.string().optional(), name: z.string().optional() }),
+    files: z.number(),
+    left: z.number(),
+    repos: z.array(
+        z.object({
+            repo: z.string(),
+            commits: z.array(z.object({ sha: z.string(), subject: z.string(), revert: z.string() })),
+            open: z.object({ landed: z.string(), before: z.string(), tip: z.string(), files: z.number() }).optional(),
+        }),
+    ),
+});
+export type Undone = z.infer<typeof UndoneSchema>;
+
 // What the last land left: the commit message drafted the moment it landed (a claim on the main tree, retired only by a
 // commit), why it refused (evidence standing.ts reads, never state), and the base-to-tip diffstat across the composition.
 // `failure` is a land that broke rather than refused, standing until one goes through, or, marked `check`, the
@@ -267,6 +286,8 @@ const LandingSchema = z.object({
     failure: z.object({ reason: z.string(), code: z.string().optional(), at: z.number(), check: z.boolean().optional() }).optional(),
     removedBy: RemoverSchema.optional(),
     delivery: LandingDeliverySchema.optional(),
+    // Added 2026-12-31, optional: a row from before it had no Undo to press.
+    undone: UndoneSchema.optional(),
 });
 
 // What people left on it rather than anything it did: its name (with the source that ranks it, and what the naming pass

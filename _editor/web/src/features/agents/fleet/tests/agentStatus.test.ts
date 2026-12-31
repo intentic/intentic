@@ -313,6 +313,17 @@ describe(`landed work and where it went`, () => {
         expect(took({ kind: `agent`, id: `orch` }, 1)).toMatchObject({ text: `3 of 4 files removed`, offerReland: false });
     });
 
+    it(`says work was undone rather than lost, and lets new work waiting land alone`, () => {
+        const undone = (over: object = {}, status = `landed`) =>
+            landedAway({ status, landedPresence: { landed: 4, present: 0, undone: true, removedBy: { kind: `person`, email: `me@example.com` }, ...over } }, `me@example.com`);
+        expect(undone()).toMatchObject({ text: `Undone by you`, undone: true, offerReland: true });
+        expect(undone()?.hint).toBeUndefined();
+        expect(undone({ removedBy: { kind: `person`, email: `ana@example.com`, name: `Ana` } })?.text).toBe(`Undone by Ana`);
+        expect(undone({ removedBy: undefined })?.text).toBe(`Undone`);
+        expect(undone({ present: 1 })).toMatchObject({ text: `3 of 4 files undone`, tip: { title: `Undone by you` } });
+        expect(undone({}, `ready`)?.offerReland).toBe(false);
+    });
+
     it(`calls the owner's eye to a delivery only where files were kept out or it failed, blaming their edits only for edits`, () => {
         const deliver = (over: object) => landedDelivery({ delivery: { at: 1, project: `my-app`, folder: `~/app`, applied: 0, conflicts: [], state: `delivered`, ...over } });
         const kept = (count: number, reason: string) => ({ state: `partial`, conflicts: Array.from({ length: count }, (_, index) => ({ path: `f${index}`, reason })) });

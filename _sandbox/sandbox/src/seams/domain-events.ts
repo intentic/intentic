@@ -103,6 +103,13 @@ export interface DomainEventMap {
     // A land reached the main tree and its commit message is about to be asked for: `landing.described` follows, whatever
     // becomes of it. Until the asking shows on the card, this is the only sign that a message is coming.
     readonly "landing.describing": { readonly conversationId: string };
+    // Landed work was taken back out of the main tree with no turn, or put back (conversations/land/undo/undo.ts): what each
+    // repo's tree went from and to, for whatever carried the land somewhere else to follow it.
+    readonly "landing.reversed": {
+        readonly conversationId: string;
+        readonly title?: string;
+        readonly repos: readonly { readonly repo: string; readonly from: string; readonly tip: string }[];
+    };
     // A land's commit message stopped being written (conversations/land/message/landed-subject.ts): `written`, on the card by
     // now; `failed`; or `withdrawn`, with nothing left to describe. What a commit queued on the message waits for.
     readonly "landing.described": { readonly conversationId: string; readonly outcome: "written" | "failed" | "withdrawn" };
@@ -150,6 +157,7 @@ export const createDomainEvents = (failed: (name: DomainEventName, error: unknow
         "tree.changed": new Set(),
         "tree.written": new Set(),
         "landing.describing": new Set(),
+        "landing.reversed": new Set(),
         "landing.described": new Set(),
         "conversations.archived": new Set(),
         "conversations.forgotten": new Set(),

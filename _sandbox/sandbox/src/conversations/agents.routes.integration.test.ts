@@ -523,6 +523,20 @@ test("a turn parked on a question lands without a force: it is waiting for the u
     await collect(await client.agent.attach({ conversationId: "conv1" }));
 });
 
+// What a turn is still writing is not settled enough to take out, and a list that says otherwise by now is not guessed at.
+test("undo waits for the turn, and refuses an update that is no longer there", async () => {
+    const held = heldAgent();
+    const client = clientFor(createApp(services({ agent: held.agent })));
+    await client.agent.run({ prompt: "a long edit", conversationId: "conv1", isolated: true });
+    await held.writing;
+    expect(await errorCode(client.agents.undo({ id: "conv1", updates: ["gone"] }))).toBe("CONFLICT");
+    held.release();
+    await collect(await client.agent.attach({ conversationId: "conv1" }));
+    expect(await client.agents.landedUpdates({ id: "conv1" })).toEqual({ updates: [] });
+    expect(await errorCode(client.agents.undo({ id: "conv1", updates: ["gone"] }))).toBe("CONFLICT");
+    expect(await errorCode(client.agents.landedUpdates({ id: "nobody" }))).toBe("NOT_FOUND");
+});
+
 // A pressed land that breaks answers the press with its error, as before, and now also stays on the card: before, the
 // card went on reading Ready (or Finished) as if nothing had been tried.
 test("a pressed land that breaks is kept on the card, not only answered to the press", async () => {

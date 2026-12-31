@@ -25,8 +25,15 @@ export type LandChoice = `land` | `reland`;
 
 // Whether the agent offers Land again: landed work left the workspace, and not by another agent's own doing, since an
 // orchestrator tidying away a reviewer's patches did that on purpose (agentStatus-land.landedAway says so on the card).
-export const offersReland = (agent: { readonly landedPresence?: { readonly removedBy?: LandedRemover } }): boolean =>
-    agent.landedPresence !== undefined && agent.landedPresence.removedBy?.kind !== `agent`;
+// Work undone (undoLanded.ts) comes back by the same press until the conversation has new work waiting: that is what was
+// asked for in its place, and a land has to carry it alone.
+export const offersReland = (agent: {
+    readonly landedPresence?: { readonly removedBy?: LandedRemover; readonly undone?: true };
+    readonly status?: string;
+}): boolean => {
+    const away = agent.landedPresence;
+    return away !== undefined && away.removedBy?.kind !== `agent` && !(away.undone === true && agent.status === `ready`);
+};
 
 // Files a refusal names before counting the rest.
 const NAMED = 2;
@@ -35,17 +42,22 @@ const NAMED = 2;
  * What a refused land says of itself: the files that stopped it and whose they are to clear, since a press answered only
  * with "hit a conflict" on a card that then looked as it had before was pressed again and again (2026-12-22). The
  * reader's own uncommitted edits first, which no agent can move out of the way; a repo the land could not reach names
- * no file at all.
+ * no file at all. An undo that could not go back (undoLanded.ts) is stopped by the same two, in its own words: nothing
+ * there is the agent's to rebase.
  */
-export const refusalWords = (conflicts: readonly LandConflict[] | undefined): string => {
+export const refusalWords = (conflicts: readonly LandConflict[] | undefined, press: `land` | `undo` = `land`): string => {
     const blockers = blockersOf(conflicts);
     const yours = userBlockers(blockers);
     const blocking = yours.length > 0 ? yours : blockers;
     if (blocking.length === 0) {
-        return t(`agents.agentActions.landCouldntReach`, { repos: formatList((conflicts ?? []).map((conflict) => conflict.repo)) });
+        const repos = formatList((conflicts ?? []).map((conflict) => conflict.repo));
+        return press === `undo` ? t(`agents.undoLanded.couldntReach`, { repos }) : t(`agents.agentActions.landCouldntReach`, { repos });
     }
     const rest = blocking.length - NAMED;
     const files = formatList([...blocking.slice(0, NAMED).map(blockerLabel), ...(rest > 0 ? [t(`agents.landPress.moreFiles`, { count: rest }, rest)] : [])]);
+    if (press === `undo`) {
+        return yours.length > 0 ? t(`agents.undoLanded.yoursInTheWay`, { files }) : t(`agents.undoLanded.builtOn`, { files });
+    }
     return yours.length > 0 ? t(`agents.landPress.yoursInTheWay`, { files }) : t(`agents.landPress.clashesOn`, { files });
 };
 

@@ -15,7 +15,7 @@ export type StandingChange = "refs" | "files";
 // The live agents' own landing inputs; a change here moves a standing with no ref moving. `landedInto` too: it decides
 // whether a land is counted against the main tree at all (landed-presence.ts).
 export const landingInputs = (live: readonly IsolatedAgent[]): string =>
-    JSON.stringify(live.map((entry) => [entry.id, entry.placement.branch, entry.placement.repos, entry.placement.landedInto ?? null, entry.landing.conflicts ?? []]));
+    JSON.stringify(live.map((entry) => [entry.id, entry.placement.branch, entry.placement.repos, entry.placement.landedInto ?? null, entry.landing.conflicts ?? [], entry.landing.undone?.at ?? null]));
 
 // Whether a probe of these agents reads any main checkout's files: a stored `workspace` blocker or a land the main tree
 // has not absorbed. Its readings are a function of refs, the agents' landing inputs and, only then, those files; so

@@ -26,9 +26,10 @@ export type PlacedAgent = AgentStanding &
     };
 
 // Landed work the workspace no longer holds; the card offers Land again, not a receipt. Not when an agent took it out,
-// which was its doing on purpose, so the card offers nothing to put back (agentStatus.landedAway).
+// which was its doing on purpose, so the card offers nothing to put back (agentStatus.landedAway), nor when somebody
+// pressed Undo on it: Land again is there, but nothing is owed (2026-12-31).
 export const finishedNeedsReland = ({ landedPresence }: Pick<PlacedAgent, "landedPresence">): boolean =>
-    landedPresence !== undefined && landedPresence.present < landedPresence.landed && landedPresence.removedBy?.kind !== "agent";
+    landedPresence !== undefined && landedPresence.present < landedPresence.landed && landedPresence.removedBy?.kind !== "agent" && landedPresence.undone !== true;
 
 // Words left in a child's composer give it a card of its own, except a fresh session's: it rides the work it was opened on
 // (which an editor holds from the press that opened it) with the person's words in its composer, which is its ordinary

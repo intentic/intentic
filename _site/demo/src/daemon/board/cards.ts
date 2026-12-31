@@ -66,6 +66,7 @@ const bringIn = (id: string): ReturnType<typeof landAgentDelta> => {
         updatedAt: Date.now(),
         attention: { plan: false, question: false, permission: false, capability: false, credential: false, conflict: false },
         landRequested: undefined,
+        undoable: true,
     });
     const paths = landedPaths(id);
     reopen(paths);

@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { defaultGit, gitCommandLabel, type GitRunner, observeGitCommands } from "@intentic/base/git";
-import { agentBranchTips, branchSha, branchTips, carriedRef, dropAgentRef, droppedRef, liveBranchExists, parkAgentRefs, parkedAgentRefs, unparkAgentRef } from "./agent-refs.js";
+import { agentBranchTips, branchSha, branchTips, carriedRef, dropAgentRef, droppedRef, liveBranchExists, parkAgentRefs, parkedAgentRefs, undoneRef, unparkAgentRef } from "./agent-refs.js";
 import { commit, newRepo, sh, tempDir } from "./git.testing.js";
 
 // The daemon's reads of its conversations' branches come off the ref files and spawn nothing; the writes ask git only of
@@ -58,7 +58,7 @@ test("dropping a conversation's refs takes every spelling and marker of it, and 
     await dropAgentRef(dir, "agent/a", defaultGit);
     expect(ran).toEqual(["update-ref -d refs/agent/a"]);
     await sh(dir, "branch", "agent/b");
-    for (const ref of ["refs/agent/b", carriedRef("agent/b"), droppedRef("agent/b")]) {
+    for (const ref of ["refs/agent/b", carriedRef("agent/b"), droppedRef("agent/b"), undoneRef("agent/b")]) {
         await sh(dir, "update-ref", ref, "HEAD");
     }
     await sh(dir, "pack-refs", "--all");

@@ -17,6 +17,7 @@ import { pressStopFamily } from "./familyStop";
 import { draftFollowUp } from "./followUp";
 import { pressSendBooked } from "./sendBooked";
 import { menuAccounts } from "./menuAccounts";
+import { askUndoLanded } from "./undoLanded";
 
 // What every surface drawing an agent's menu (agentMenu.ts) reads and does alike: the reader's reach, whose the
 // sandbox is, the guardrails' own answer to asking first, and the presses that only write through the fleet store. A
@@ -50,6 +51,7 @@ export const useAgentMenu = (anchor: () => Element | undefined, chats?: ChatCont
 
     const act: Omit<AgentMenuActions, `land`> = {
         followUp: (agent) => draftFollowUp(agent),
+        undo: (agent) => askUndoLanded(agent),
         startFresh: (agent, kind) => void draftFreshSession(agent, kind),
         share: (agent) => void askConversationShare(agent.id, agent.title),
         copySessionName: (branch) => void copySessionName(branch, anchor()),

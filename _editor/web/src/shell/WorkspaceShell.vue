@@ -39,6 +39,7 @@ import {
 } from "../models/sandbox/addSandbox";
 import { removeSandboxNeeded } from "../models/sandbox/removal/removeSandbox";
 import { conversationSettingsAsk } from "../models/fleet/presses/conversationSettings";
+import { undoLandedAsk } from "../models/fleet/presses/undoLanded";
 import { shareLinkAsk } from "../models/share-links/shareLinkAsk";
 import { sendToAsk } from "../models/send-to/sendToAsk";
 import { shownChanges } from "../models/workspace/changes/shownChanges";
@@ -74,6 +75,8 @@ const SendToHost = defineAsyncComponent(() => loadChunk(() => import(`../feature
 const ShownChangesHost = defineAsyncComponent(() => loadChunk(() => import(`../features/workspace/changes/shown/ShownChangesHost.vue`)));
 // Its one dialog of a conversation's settings (models/fleet/presses/conversationSettings.ts), likewise.
 const ConversationSettingsHost = defineAsyncComponent(() => loadChunk(() => import(`../features/agents/settings/ConversationSettingsHost.vue`)));
+// Its one question about taking landed work back out (models/fleet/presses/undoLanded.ts), likewise.
+const UndoLandedHost = defineAsyncComponent(() => loadChunk(() => import(`../features/agents/undo/UndoLandedHost.vue`)));
 
 const { mobile } = useDevice();
 // The chrome is the screen the desktop app's workspace face is first seen with: its rail and its columns, drawn by a
@@ -196,4 +199,5 @@ tellHomeRuns();
     <SendToHost v-if="sendToAsk" />
     <ShownChangesHost v-if="shownChanges" />
     <ConversationSettingsHost v-if="conversationSettingsAsk" />
+    <UndoLandedHost v-if="undoLandedAsk" />
 </template>

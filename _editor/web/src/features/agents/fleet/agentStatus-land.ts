@@ -20,14 +20,22 @@ export interface LandedAway {
     readonly tip: Tip;
     readonly icon: IconName;
     readonly offerReland: boolean;
+    // Somebody pressed Undo on it: said quietly, since they know, with the press that puts it back.
+    readonly undone?: true;
 }
 export const landedAway = (
-    agent: { readonly landedPresence?: { readonly landed: number; readonly present: number; readonly removedBy?: LandedRemover } },
+    agent: {
+        readonly landedPresence?: { readonly landed: number; readonly present: number; readonly removedBy?: LandedRemover; readonly undone?: true };
+        readonly status?: string;
+    },
     me?: string,
 ): LandedAway | undefined => {
     const presence = agent.landedPresence;
     if (presence === undefined) {
         return undefined;
+    }
+    if (presence.undone === true) {
+        return undoneAway(presence, offersReland(agent), me);
     }
     // The hint is a clause, not a paragraph: read as the tail of `text` on one line, carrying only the fact "removed"
     // doesn't say, the branch still has it. The hover's card counts the files: how many are still in the workspace.
@@ -54,6 +62,26 @@ export const landedAway = (
         tip: { title: t(`agents.agentStatus.partlyRemoved`), rows: [inWorkspace], note: `${t(`agents.agentStatus.restOnBranch`)}. ${by.note}` },
         icon: `link-broken`,
         offerReland,
+    };
+};
+
+// Work taken back out by its own Undo (models/fleet/presses/undoLanded.ts). Nothing is missing, so it neither warns nor
+// says where the rest is: who undid it, and how much of it where some was left in.
+const undoneAway = (
+    { landed, present, removedBy: by }: { readonly landed: number; readonly present: number; readonly removedBy?: LandedRemover },
+    offerReland: boolean,
+    me: string | undefined,
+): LandedAway => {
+    const mine = by?.kind === `person` && by.email !== undefined && by.email === me;
+    const who = by?.kind === `person` ? (by.name ?? by.email) : undefined;
+    const line = mine ? t(`agents.agentStatus.undoneByYou`) : who === undefined ? t(`agents.agentStatus.undone`) : t(`agents.agentStatus.undoneBy`, { who });
+    const text = present === 0 ? line : t(`agents.agentStatus.filesUndone`, { count: landed - present, total: landed });
+    return {
+        text,
+        tip: { title: line, rows: [{ label: t(`agents.agentStatus.inWorkspace`), value: `${present}/${landed}` }] },
+        icon: `undo`,
+        offerReland,
+        undone: true,
     };
 };
 

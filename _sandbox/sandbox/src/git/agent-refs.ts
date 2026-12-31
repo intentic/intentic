@@ -11,9 +11,10 @@ const REFS = "refs/";
 const HEADS = `${REFS}heads/`;
 const AGENT = "agent/";
 const parkedRef = (branch: string): string => `${REFS}${branch}`;
-// Where the markers that hold a conversation's commits live (carriedRef, droppedRef below).
+// Where the markers that hold a conversation's commits live (carriedRef, droppedRef, undoneRef below).
 const CARRIED = `${REFS}intentic/carried/`;
 const DROPPED = `${REFS}intentic/dropped/`;
+const UNDONE = `${REFS}intentic/undone/`;
 
 // Every ref under `prefixes` off the repository's files (store/git/ref-listing.ts), undefined where git must be asked: for a
 // runner that is not the daemon's own, and a store this cannot read.
@@ -159,18 +160,22 @@ export const carriedSha = async (main: string, id: string, git: GitRunner): Prom
 // marker is.
 export const droppedRef = (branch: string): string => `${DROPPED}${branch.startsWith(AGENT) ? branch.slice(AGENT.length) : branch}`;
 
+// The uncommitted work the conversation's last Undo took out of the main tree (land/undo/undo.ts), as the commit that puts
+// it back: nothing else names it once the files are gone.
+export const undoneRef = (branch: string): string => `${UNDONE}${branch.startsWith(AGENT) ? branch.slice(AGENT.length) : branch}`;
+
 // Drops an agent's commits from this repo for good, used by discard and archive purge.
 // Deletes both spellings since the caller does not know which one holds it, and the markers that hold its commits too.
 // Only the ones the ref files hold are asked of git: an archived conversation has its parked ref and nothing else, and a
 // purge of thousands spent three processes per repository on refs that were never there.
 export const dropAgentRef = async (main: string, branch: string, git: GitRunner): Promise<void> => {
-    const listed = await listedRefs(main, [`${HEADS}${AGENT}`, parkedRef(AGENT), CARRIED, DROPPED], git);
+    const listed = await listedRefs(main, [`${HEADS}${AGENT}`, parkedRef(AGENT), CARRIED, DROPPED, UNDONE], git);
     const held = (ref: string): boolean => listed === undefined || listed.get(ref) !== undefined;
     if (held(`${HEADS}${branch}`)) {
         // a branch that is not there, or that a checkout still stands on, is git's to refuse.
         await git(main, ["branch", "-D", branch]).catch(() => undefined);
     }
-    for (const ref of [parkedRef(branch), carriedRef(branch), droppedRef(branch)]) {
+    for (const ref of [parkedRef(branch), carriedRef(branch), droppedRef(branch), undoneRef(branch)]) {
         if (held(ref)) {
             // where the files could not say, most of these were never there to delete.
             await git(main, ["update-ref", "-d", ref]).catch(() => undefined);

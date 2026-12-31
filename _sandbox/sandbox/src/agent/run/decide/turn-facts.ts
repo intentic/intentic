@@ -53,6 +53,7 @@ import type { GuardrailPosture, GuardrailRule } from "@intentic/sandbox-contract
 import { childNoteFor } from "../../subagents/starting/child-preamble.js";
 import { speakerNoteIfDue } from "../../context/speaker-note.js";
 import { answeredNote } from "../../../conversations/left-open/answered-note.js";
+import { undoneNote } from "../../../conversations/land/undo/undone-note.js";
 import { awayEditorPresence, type AwayEditorPresence } from "../../../runners/parent-editor-presence.js";
 import { admitTurn } from "../turn/holds/turn-room.js";
 
@@ -114,6 +115,8 @@ export interface AdmittedTurnFacts {
     readonly inFlightNote?: TurnNote;
     // What its reader answered since its last reply with no message to say so (conversations/left-open/answered-note.ts).
     readonly answeredNote?: TurnNote;
+    // What of its landed work a person took back out since then (conversations/land/undo/undone-note.ts).
+    readonly undoneNote?: TurnNote;
     // What the sandbox tells a spawned child with its brief (subagents/starting/child-preamble.ts); absent on every other turn.
     readonly childNote?: TurnNote;
     readonly gates: readonly CredentialGate[];
@@ -528,6 +531,7 @@ export const gatherTurnFacts = async (services: TurnFactsDeps, input: RoutedTurn
         // Read off the index in memory, no git: who else is changing what this conversation already changed.
         ...opt("inFlightNote", await services.inFlight?.turnNote(input.conversationId)),
         ...opt("answeredNote", answeredNote(entry, input.prompt)),
+        ...opt("undoneNote", undoneNote(entry)),
         ...opt("childNote", childNote),
         ...opt("visitors", await visitorsOf(services, input, entry)),
         gates,

@@ -19,6 +19,7 @@ import type { WorkspaceEvent } from "@intentic/sandbox-contract/schemas/automati
 import { defaultGit, gitBytes } from "@intentic/base/git";
 import { z } from "zod";
 import type { Services } from "../../composition.js";
+import type { DomainEventMap } from "../../seams/domain-events.js";
 import { readObject } from "../../git/changes/blob-reader.js";
 import { opt } from "../../opt.js";
 import { defineDocument } from "../../store/evolution/documents.js";
@@ -490,6 +491,8 @@ export interface ProjectDeliverer {
     readonly start: () => () => void;
     // One announcement, as the subscription hands it over: returns at once, the delivery runs behind it.
     readonly landed: (event: WorkspaceEvent) => void;
+    // The same for landed work undone, or put back (undo/undo.ts).
+    readonly reversed: (event: DomainEventMap["landing.reversed"]) => void;
     // Every waiting land tried again now, in the order they were queued.
     readonly retry: () => Promise<void>;
     // Resolves once every delivery under way has finished (tests, and a stop that wants its writes done).
@@ -659,6 +662,17 @@ export const createProjectDelivery = (
         }
     };
 
+    // Work the owner undid (undo/undo.ts), or put back, taken to the folder the same way: left there, the folder's own sync
+    // would bring it into the sandbox again. It joins a land still waiting for the computer, which it then takes back.
+    const reversed = ({ conversationId, title, repos }: DomainEventMap["landing.reversed"]): void => {
+        for (const { repo, from, tip } of repos.filter((each) => isProjectDirName(each.repo))) {
+            const job: Landed = { agentId: conversationId, project: repo, from, tip, ...opt("title", title) };
+            void inOrder(repo, async () => await attempt(job, "land")).catch((cause: unknown) =>
+                deps.logger.warn({ err: cause, agentId: conversationId, project: repo }, "project delivery: undone work could not be taken out of the folder"),
+            );
+        }
+    };
+
     const retry = async (): Promise<void> => {
         const { queue } = await book.read();
         await Promise.all(
@@ -675,7 +689,7 @@ export const createProjectDelivery = (
 
     return {
         start: () => {
-            const unsubscribe = deps.events.subscribe("workspace", landed);
+            const unsubscribes = [deps.events.subscribe("workspace", landed), deps.events.subscribe("landing.reversed", reversed)];
             const unwatch = lands.start();
             // Lands the last run left waiting are tried at once, then on arrivals and the retry.
             void book
@@ -683,11 +697,12 @@ export const createProjectDelivery = (
                 .then(lands.waitingAgain)
                 .catch((cause: unknown) => deps.logger.warn({ err: cause }, "project delivery: the waiting lands could not be read"));
             return () => {
-                unsubscribe();
+                unsubscribes.forEach((unsubscribe) => unsubscribe());
                 unwatch();
             };
         },
         landed,
+        reversed,
         retry,
         settled: async () => {
             await Promise.all(underWay);

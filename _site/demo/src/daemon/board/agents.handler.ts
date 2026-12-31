@@ -26,6 +26,7 @@ import { clearHistory, editedTranscript, ownHome, placeLine, startOver, toolChil
 import { draftDoors } from "./drafts";
 import { dropQueuedFix, queuedFixes, queueFix } from "./queuedFixes";
 import { agentAnswer, amendAgent, boardAgents, heldApprovals, homeDoors, OWNER, patchAgent, roster } from "./roster";
+import { landedUpdates, redoLanded, undoLanded } from "./undo";
 import { DEMO_SYSTEM_PROMPT } from "../account/settings";
 import { type Doors, okAfter } from "../doors";
 
@@ -118,7 +119,12 @@ export const agentsDoors = {
     stopJob,
     stopWatching,
     stopFamily,
-    land: ({ id }) => land(id),
+    land: ({ id }) => {
+        redoLanded(id);
+        return land(id);
+    },
+    landedUpdates,
+    undo: undoLanded,
     requestLand: ({ id }) => requestLand(id),
     settle: ({ id }) => settleAgent(id),
     // A conflict's fix pressed mid-turn, asked once the turn is over (queuedFixes.ts).

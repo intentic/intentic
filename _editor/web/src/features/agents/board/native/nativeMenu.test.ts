@@ -24,6 +24,11 @@ it(`tells the rows the app has none of, each with where it is finished`, () => {
     expect(rows.every(({ mark }) => mark?.glyph !== undefined)).toBe(true);
 });
 
+it(`leaves Undo to the page, which asks what goes first`, () => {
+    const rows = nativeMenuRows(card({ status: `landed`, undoable: true }), facts(), host());
+    expect(rows.find(({ id }) => id === `undo`)).toMatchObject({ label: t(`agents.undoLanded.menu`), path: `/agents/a1?act=undo` });
+});
+
 it(`leaves out what the reader may not press, and words for a new agent where the app takes none`, () => {
     expect(ids({ status: `landed` }, { may: () => false, canShip: false })).toEqual([`share`]);
     expect(ids({ status: `landed` }, {}, host({ asks: false }))).not.toContain(`followUp`);

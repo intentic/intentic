@@ -85,11 +85,12 @@ priv fn of_automation(agent: mobile.wire.AgentSummary) -> bool {
     true
 }
 
-/// Landed work the workspace no longer holds, which the card offers to land again; not what an agent took out on purpose.
+/// Landed work the workspace no longer holds, which the card offers to land again; not what an agent took out on purpose,
+/// nor what somebody undid, whose card owes no press and whose new work lands by itself.
 pub fn needs_reland(agent: mobile.wire.AgentSummary) -> bool {
     let .Some(held) = agent.landed_presence else { return false }
     let by_agent = if held.removed_by is .Some(by) { by.kind == "agent" } else { false }
-    held.present < held.landed && !by_agent
+    held.present < held.landed && held.undone is .None && !by_agent
 }
 
 /// The archive's cards, each under the one it was filed with: no family lifts, nothing calls, every press but Restore withheld.

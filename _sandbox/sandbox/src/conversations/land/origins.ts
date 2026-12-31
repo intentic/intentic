@@ -214,7 +214,8 @@ export const createAgentOrigins = (
             if (head === undefined) {
                 return {};
             }
-            const key = [head, ...landings.map((landing) => `${landing.id} ${landing.head} ${landing.tip}`)].join("\0");
+            // With where each is counted from: an Undo moves that alone (undo/undo.ts), and the claim with it.
+            const key = [head, ...landings.map((landing) => `${landing.id} ${landing.head} ${landing.tip} ${landing.from ?? ""}`)].join("\0");
             const answered = answers.get(dir);
             const sources = answered?.key === key ? answered.origins : {};
             if (answered?.key !== key) {

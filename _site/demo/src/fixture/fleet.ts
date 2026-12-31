@@ -662,6 +662,7 @@ export const fleetRoster = (now: number): AgentSummary[] => [
         title: `Draft the release notes for 2.4`,
         modules: [`docs`],
         status: `landed`,
+        undoable: true,
         provider: `claude`,
         harness: `claude-code`,
         model: `claude-haiku-4-5-20251001`,
@@ -1041,6 +1042,7 @@ export const busyFleet = (now: number): AgentSummary[] => [
 const busyDone = (now: number, slug: string, title: string, agoMinutes: number, insertions: number, deletions: number): AgentSummary =>
     busyCard(`cnv_busy_done_${slug}`, title, {
         status: `landed`,
+        undoable: true,
         updatedAt: now - minutes(agoMinutes),
         seenAt: now - minutes(agoMinutes),
         costUsd: Math.round(insertions / 4) / 100,
@@ -1075,6 +1077,8 @@ export const busyFinished = (now: number): AgentSummary[] => [
         (title, at): AgentSummary => ({
             ...busyDone(now, `avatars_${at}`, title, 6 + at * 4, 30 + at * 11, 4),
             startedBy: `agent:cnv_busy_done_avatars`,
+            // Landed in the one that started it, whose own land it went out with.
+            undoable: undefined,
         }),
     ),
     // Done, and offering more: a count in its corner, and the card stays a receipt.

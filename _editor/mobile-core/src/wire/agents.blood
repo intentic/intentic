@@ -186,6 +186,8 @@ pub struct LandedPresence {
     pub landed: f64
     pub present: f64
     @jsonx.Json(omit: true) pub removed_by: Option<RemovedBy> = .None
+    /// They went by the conversation's own Undo.
+    @jsonx.Json(omit: true) pub undone: Option<True> = .None
 }
 
 /// Who took the rest out: `agent`, or a person throwing it away.

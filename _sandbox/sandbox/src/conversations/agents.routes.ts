@@ -50,6 +50,8 @@ import { autoApproveRoutes } from "./asks/auto-approve.routes.js";
 import { cardStopRoutes } from "./card-stops.routes.js";
 import { scratchRoutes } from "./scratch.routes.js";
 import { createAgentQueuedFixes, queuedFixRoutes } from "./land/settle/queued-fixes.routes.js";
+import { redoUndone } from "./land/undo/undo.js";
+import { undoPressOf, undoRoutes } from "./land/undo/undo.routes.js";
 
 import { movePressDeps, pressMoveHere } from "../loops/pressed-move.js";
 import { answered } from "./left-open/left-open.js";
@@ -377,6 +379,8 @@ export const createAgentsRoutes = (services: Services) => {
         ...autoApproveRoutes(i, services, { entryFor, framed }),
         ...cardStopRoutes(i, services, { entryFor, workEntryFor, framed }),
         ...queuedFixRoutes(i, services, queuedFixes, { isolatedEntryOf }),
+        // Landed work taken back out with no turn (land/undo/undo.ts); `land` below is what puts it back.
+        ...undoRoutes(i, services, notRunning, { isolatedEntryOf }),
         ...scratchRoutes(i, services, { isolatedEntryOf, notRunning }),
         // Each person's own marker (auth/scope/read-markers.ts): opening it, or marking everything read, clears the caller's
         // badges on their every device and nobody else's.
@@ -469,6 +473,10 @@ export const createAgentsRoutes = (services: Services) => {
             // reads `landing`, so a refusal is all it needs.
             if (services.conversations.landing(input.id)) {
                 throw new ORPCError("CONFLICT", { message: "this agent is already landing, wait for it to finish" });
+            }
+            // Land again on work its Undo took out: the branch let go of it, so what puts it back is the undo's own record.
+            if (input.span === "cumulative" && input.mode !== "measure" && entry.landing.undone !== undefined) {
+                return redoUndone(services, entry.id, await undoPressOf(services, context));
             }
             return landByHandLeased(services, entry, input.mode ?? "check", input.span ?? "outstanding", input.includeDocuments === true, landPressOf(context.identity));
         }),

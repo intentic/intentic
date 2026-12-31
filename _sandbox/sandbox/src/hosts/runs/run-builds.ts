@@ -145,13 +145,19 @@ export const waitingLine = (holds: readonly BuildHold[]): string => {
     return `Waiting for the Run build of ${named} to finish compiling ${repos} before landing: a land into a repository waits while a run builds it, so the build reads one version of the source. It lands by itself when the build ends.`;
 };
 
-// Counts every land that reached the main tree, for a run's "N lands since"; answers the unsubscribe.
-export const countLandsForRuns = (services: { readonly events: Pick<DomainEvents, "subscribe">; readonly runBuilds: Pick<RunBuilds, "landed"> }): (() => void) =>
-    services.events.subscribe("workspace", (event) => {
-        if (event.event === "agent.landed" && event.outcome === "landed") {
-            services.runBuilds.landed(event.repos.map(({ repo }) => repo));
-        }
-    });
+// Counts every land that reached the main tree, and every one undone there since, for a run's "N lands since"; answers the
+// unsubscribe.
+export const countLandsForRuns = (services: { readonly events: Pick<DomainEvents, "subscribe">; readonly runBuilds: Pick<RunBuilds, "landed"> }): (() => void) => {
+    const unsubscribes = [
+        services.events.subscribe("workspace", (event) => {
+            if (event.event === "agent.landed" && event.outcome === "landed") {
+                services.runBuilds.landed(event.repos.map(({ repo }) => repo));
+            }
+        }),
+        services.events.subscribe("landing.reversed", ({ repos }) => services.runBuilds.landed(repos.map(({ repo }) => repo))),
+    ];
+    return () => unsubscribes.forEach((unsubscribe) => unsubscribe());
+};
 
 // The land side's one call (conversations/land): a land into the main tree waits here while a run builds any of its
 // repositories, said on the conversation's activity once. Optional on the deps, so a land with no runs wired never waits.

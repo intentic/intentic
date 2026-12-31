@@ -191,6 +191,8 @@ const turnNotes = (facts: AdmittedTurnFacts, premise: TurnPremise, spawn: string
     ...[facts.landingChecksNote].filter((note) => note !== undefined),
     // Who else is changing the files this conversation changed, each named once (conversations/files-in-flight.ts).
     ...[facts.inFlightNote].filter((note) => note !== undefined),
+    // Its landed work a person took back out: what its own history says is in the workspace and is not.
+    ...[facts.undoneNote].filter((note) => note !== undefined),
     // What was answered with no message, before the one there is.
     ...[facts.answeredNote].filter((note) => note !== undefined),
     // Right above the words it is about: whose they are (context/speaker-note.ts).

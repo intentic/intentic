@@ -67,13 +67,17 @@ export const foreignShare = (cards: readonly OwnedCard[], me: string | undefined
 const cardOf = (id: string, at: string | undefined): OwnedCard | undefined =>
     at === undefined ? useAgents().agentById(id) : otherBoxes.value.find((box) => box.sandbox.id === at)?.agents.find((agent) => agent.id === id);
 
+/** Whose this card is when that is somebody else, for a press whose own question says so (UndoLandedDialog.vue). */
+export const foreignOwnerAt = (id: string, at: string | undefined): OwnerLook | undefined =>
+    foreignOwner(cardOf(id, at), useAuth().user.value?.email, presenceOthers.value);
+
 /**
  * Whether a press on this card has a question to ask first. Answered at once, so a press on the reader's own
  * conversation runs in the tick it was pressed in (its claim on the card is what refuses a second press) and only
  * somebody else's waits on `cleared`. Also how a surface with a confirm of its own knows to stand down for this one.
  */
 export const asksFirst = (id: string, at: string | undefined): boolean =>
-    foreignOwner(cardOf(id, at), useAuth().user.value?.email, presenceOthers.value) !== undefined;
+    foreignOwnerAt(id, at) !== undefined;
 
 // One question at a time, app-wide: the dialog is the app's (ForeignPressConfirm, mounted once), not a surface's.
 const pending = shallowRef<{ readonly ask: ForeignAsk; readonly settle: (go: boolean) => void } | undefined>(undefined);

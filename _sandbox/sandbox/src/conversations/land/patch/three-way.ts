@@ -86,7 +86,7 @@ export const mergeTree = async (dir: string, base: string, ours: string, theirs:
 };
 
 // Paths of `paths` the repository derives (`merge=derived`): a land never writes one, its fixers do (rederive.ts).
-const derivedOf = async (dir: string, paths: readonly string[], git: GitRunner): Promise<ReadonlySet<string>> => {
+export const derivedOf = async (dir: string, paths: readonly string[], git: GitRunner): Promise<ReadonlySet<string>> => {
     const derived = new Set<string>();
     for (const chunk of chunkPaths(paths)) {
         // `-z`: path, attribute, value, repeated.
@@ -152,8 +152,8 @@ export const planThreeWay = async (dir: string, from: string, tip: string, scrat
     return { kind: "merge", merge: { ours, result: merged.result, conflicted } };
 };
 
-// What a merge writes: every path its result holds differently from the snapshot it was made against, derived ones aside.
-const writtenBy = async (dir: string, merge: ThreeWay, git: GitRunner): Promise<string[]> =>
+/** What a merge writes: every path its result holds differently from the snapshot it was made against, derived ones aside. */
+export const writtenBy = async (dir: string, merge: ThreeWay, git: GitRunner): Promise<string[]> =>
     listed((await git(dir, ["diff", "--name-only", "--no-renames", "-z", merge.ours, merge.result, ...UNDERIVED])).stdout);
 
 /** Writes a planned merge into `dir`'s working tree (the index untouched): the snapshot-to-result patch, applied. */

@@ -7,14 +7,16 @@ import * as actualSettings from "../../../../models/fleet/presses/conversationSe
 import { useChat } from "../../../../models/conversations/run/useChat";
 import { NO_ATTENTION } from "../../../../models/agent-status/agentStatus-lanes";
 import { setAgents } from "../../../../models/fleet/useAgents-registry";
+import * as actualUndo from "../../../../models/fleet/presses/undoLanded";
 import * as actualShare from "../../../../models/share-links/shareLinkAsk";
 
 // What the Android app leaves an agent's page to begin: a press of its menu named in the address, once and no more.
 
-const begun = { share: jest.fn(async (..._asked: unknown[]) => undefined), settings: jest.fn((..._asked: unknown[]) => undefined), open: jest.fn((..._asked: unknown[]) => undefined) };
-const [reveal, settings, share] = [{ ...actualReveal }, { ...actualSettings }, { ...actualShare }];
+const begun = { share: jest.fn(async (..._asked: unknown[]) => undefined), settings: jest.fn((..._asked: unknown[]) => undefined), undo: jest.fn((..._asked: unknown[]) => undefined), open: jest.fn((..._asked: unknown[]) => undefined) };
+const [reveal, settings, share, undo] = [{ ...actualReveal }, { ...actualSettings }, { ...actualShare }, { ...actualUndo }];
 jest.doMock("../../../../models/conversations/panel/useChat-reveal", () => ({ ...reveal, openConversation: begun.open }));
 jest.doMock("../../../../models/fleet/presses/conversationSettings", () => ({ ...settings, askConversationSettings: begun.settings }));
+jest.doMock("../../../../models/fleet/presses/undoLanded", () => ({ ...undo, askUndoLanded: begun.undo }));
 jest.doMock("../../../../models/share-links/shareLinkAsk", () => ({ ...share, askConversationShare: begun.share }));
 
 const { useNativeActs } = await import("./nativeActs");
@@ -54,6 +56,7 @@ describe(`a press the app names in an agent's address`, () => {
     it.each([
         [`share`, begun.share, [`cnv_shop`, `Fix the cart`]],
         [`settings`, begun.settings, [agent]],
+        [`undo`, begun.undo, [agent]],
     ])(`%s begins, and leaves the address, so a reload does not begin it again`, async (act, press, asked) => {
         const { at, app } = await openedOn(`/s/shop/agents/cnv_shop?view=whole&act=${act}`);
         expect([press.mock.calls, at]).toEqual([[asked], `/s/shop/agents/cnv_shop?view=whole`]);

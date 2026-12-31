@@ -1,6 +1,7 @@
 import { useAudience } from "../../app/useAudience";
 import type { AgentChanges } from "@intentic/sandbox-contract/schemas/git/git";
 import type { AgentHarness, AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
+import type { AgentUndoResult } from "@intentic/sandbox-contract/schemas/agent-undo";
 import type { AgentReaction, AgentSpan, AgentSummary, LandMode, LandResult, NotifyLevel } from "@intentic/sandbox-contract/schemas/agents";
 import type { AgentRunChoice } from "@intentic/ui";
 import type { Conversation } from "../conversations/session/conversation";
@@ -488,6 +489,11 @@ export const discardAgent = (id: string, at: AgentReach = undefined): Promise<vo
 // records it as landed where it was headed and clears the report, writing nothing (its land-by-hand.ts settleByHand), so the card
 // files as landed. The one way out for work adapted on its way in, which the sandbox cannot recognise by its content.
 export const settleAgent = (id: string, at: AgentReach = undefined): Promise<AgentSummary> => sandboxRpc.agents.settle({ id }, { context: { at } });
+
+// Takes landed updates back out of the workspace (undoLanded.ts), named by the keys they were listed under. No headers
+// deadline, as a land has none: the answer comes once the files are back.
+export const undoLandedUpdates = (id: string, updates: readonly string[], at: AgentReach = undefined): Promise<AgentUndoResult> =>
+    sandboxRpc.agents.undo({ id, updates: [...updates] }, { context: { at, deadline: false } });
 
 // A conversation latched to a runner, brought to this sandbox with its work: the runner sends what it holds, and the next
 // message runs here in the same checkout (the sandbox's runners/move-here.ts). Refused, with the reason, while that

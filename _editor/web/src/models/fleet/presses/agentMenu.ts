@@ -14,6 +14,7 @@ import { conversationSettingsOf, type SettingsFacts, type SettingsRoute } from "
 import { type LandChoice, offersReland } from "./landPress";
 import { familyGoing } from "./familyStop";
 import { goesBooked } from "./sendBooked";
+import { offersUndo } from "./undoLanded";
 import { canArchive, type FleetAgent } from "../useAgents-fleet";
 
 // THE ONE MENU AN AGENT OFFERS, wherever it is drawn: the board card's right-click and ⋯ (features/agents/board/view/
@@ -92,6 +93,8 @@ export interface AgentMenuFacts extends Omit<SettingsFacts, "may"> {
 /** What each row does. The shared ones every surface hands; the rest only where it draws what they open. */
 export interface AgentMenuActions {
     readonly land: (agent: FleetAgent, chosen: LandChoice) => void;
+    // Its landed work taken back out of the workspace, asked about first in the dialog every surface shares (undoLanded.ts).
+    readonly undo: (agent: FleetAgent) => void;
     // A new chat that names this one as what it follows, its ask in the composer (followUp.ts).
     readonly followUp: (agent: FleetAgent) => void;
     // A new chat on the agent's work without its conversation, its ask in the composer (freshSession.ts).
@@ -181,6 +184,11 @@ const landRows = (agent: FleetAgent, facts: AgentMenuFacts, act: AgentMenuAction
     // Its next turn lands it, so no surface asks for the press; here it is offered to a reader who wants it in now.
     return agent.landsWithNextTurn === true ? [{ ...land, hint: words.landsWithNextTurn }] : agent.status === `ready` ? [land] : [];
 };
+
+// Landed work taken back out, a maintainer's press as the land was. Beside Land again on a card some of whose updates are
+// undone already, since the rest can go too.
+const undoRows = (agent: FleetAgent, facts: AgentMenuFacts, act: AgentMenuActions): MenuItem[] =>
+    facts.canShip && offersUndo(agent) ? [{ label: t(`agents.undoLanded.menu`), icon: `undo`, command: () => act.undo(agent) }] : [];
 
 // The next request on the same subject, in a chat of its own. Beside the fresh session rather than among its kinds: those
 // need work with a copy here, and what is followed up is as often landed, filed away or made on another machine.
@@ -350,7 +358,7 @@ const discardRows = (agent: FleetAgent, facts: AgentMenuFacts, act: AgentMenuAct
 export const agentMenuItems = (agent: FleetAgent, facts: AgentMenuFacts, act: AgentMenuActions, own: SurfaceRows = {}): MenuItem[] =>
     menuGroups(
         quickRow(stripPresses(agent, facts, act, own)),
-        [...(own.lead ?? []), ...viewRows(agent, facts, act), ...landRows(agent, facts, act)],
+        [...(own.lead ?? []), ...viewRows(agent, facts, act), ...landRows(agent, facts, act), ...undoRows(agent, facts, act)],
         [...goingRows(agent, facts, act), ...tellRows(agent, facts, act)],
         [...followRows(agent, facts, act), ...freshRows(agent, facts, act), ...(own.place ?? []), ...ownerRows(agent, facts, act), ...contactRows(agent, facts, act), ...settingsRows(agent, facts, act)],
         own.tail ?? [],
