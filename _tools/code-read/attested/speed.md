@@ -26,7 +26,7 @@ Everything else runs once per process (grammar tables, the reading's digest) or 
 
 ## What shows it growing
 
-`code-lines`, `code-lines-appended` and `code-recount` in [instr.json](../../perf/baselines/instr.json), which the nightly run reports against. The first two were recorded on another machine before the change. Here they now count 44% and 45% below the recorded numbers, so growth stays hidden until they are recorded again.
+`code-lines`, `code-lines-appended` and `code-recount` in [instr.json](../../perf/baselines/instr.json), which the nightly run reports against. They were recorded again after the change, on 2026-12-31, with Node 26 on a CI runner. The nightly run of that morning, before the change, had counted 1,092 and 1,039 million for the first two; the recording says 829 and 844 million, 24% and 19% fewer. The nightly compares only on the Node version and CPU it was recorded with. A Node upgrade needs a new recording, and a night on the one runner with another CPU says nothing.
 
 ## Not looked at
 

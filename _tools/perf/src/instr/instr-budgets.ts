@@ -20,8 +20,8 @@ export const INSTR_BUDGETS: readonly Budget[] = [
     {
         name: "fuzzy-typing / fuzzy-rank",
         // The same 20 keystrokes over the same 20,000 paths, through the ranker quick-open keeps and re-ranked from
-        // scratch: 43% at recording, ~66% since scattered matches are aligned by dynamic programming (2026-11-26,
-        // fuzzy.ts), which every surviving candidate pays on each keystroke while both scenarios got faster outright.
+        // scratch: ~65%. It was 49% until scattered matches were aligned by dynamic programming (2026-11-26, fuzzy.ts),
+        // which every surviving candidate pays on each keystroke: typing went from 633 to 1,153 million instructions.
         // Seventy-five percent still fails when a keystroke goes back to scoring every path, which reads near 100%.
         claim: "quick-open's ranker scores only what the previous keystroke matched, so typing costs well under re-ranking every path",
         reads: ["fuzzy-typing", "fuzzy-rank"],

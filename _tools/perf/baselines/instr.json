@@ -1,6 +1,6 @@
 {
     "host": {
-        "node": "v24.21.0",
+        "node": "v26.15.1",
         "flags": "--predictable --predictable-gc-schedule --random-seed=1 --max-old-space-size=2048 --max-semi-space-size=16 --expose-gc",
         "valgrind": "valgrind-3.24.0",
         "arch": "x64",
@@ -8,31 +8,31 @@
     },
     "scenarios": {
         "code-lines": {
-            "instructions": 1473553171
+            "instructions": 828711569
         },
         "code-lines-appended": {
-            "instructions": 1545392029
+            "instructions": 844093994
         },
         "code-recount": {
-            "instructions": 1653354
+            "instructions": 1347599
         },
         "fuzzy-rank": {
-            "instructions": 1475993123
+            "instructions": 1872789445
         },
         "fuzzy-typing": {
-            "instructions": 640693889
+            "instructions": 1219643877
         },
         "ignore-rewalk": {
-            "instructions": 51688153
+            "instructions": 36867361
         },
         "ignore-walk": {
-            "instructions": 656225354
+            "instructions": 654561422
         },
         "transcript-fold": {
-            "instructions": 164982742
+            "instructions": 188956384
         },
         "transcript-rows": {
-            "instructions": 261005948
+            "instructions": 319777199
         }
     }
 }
