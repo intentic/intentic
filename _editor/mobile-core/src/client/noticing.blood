@@ -7,6 +7,8 @@ namespace mobile
 struct Registered {
     token: str
     device_id: str
+    /// Whether the relay was told that this app asks the platform for the words of its own messages; false from a build before it could.
+    platform_words: bool = false
 }
 
 fn push_key(sandbox: str) -> str { "push:$sandbox" }
@@ -27,13 +29,19 @@ fn register_push(core: Core, token: str, errand: mobile.net.Errand) needs { Mean
 
 priv fn register_one(core: Core, cookie: str, sandbox: str, token: str, errand: mobile.net.Errand) needs { Means } fails { mobile.session.SessionError } {
     let held = kept_json<Registered>(core, push_key(sandbox))
-    if held is .Some(held) && same_token(held.token, token) { return }
+    if held is .Some(held) && same_token(held.token, token) {
+        if held.platform_words { return }
+        // Told once more, for the word it lacks. The relay answers that with a new secret, which the daemon must hear at once or its
+        // notifications stop, so a sandbox that does not answer keeps the registration it has for now.
+        let there = get("${mobile.wire.CONFIG.path}${mobile.wire.config_query(held.device_id)}")
+        if (try asked<std.json.Value>(core, sandbox, .Any, there, errand)) is .Err(_) { return }
+    }
     let platform = core.platform()
-    let device = mobile.wire.PushDevice { platform: .Android, token: token.clone(), app: .Some(.Editor), sandbox: .Some(sandbox.clone()) }
+    let device = mobile.wire.PushDevice { platform: .Android, token: token.clone(), app: .Some(.Editor), sandbox: .Some(sandbox.clone()), platform_words: .Some(true) }
     let grant = to_platform<mobile.wire.PushGrant>(platform.ask(mobile.wire.PUSH_REGISTER, .Some(cookie.clone()), .Some(jsonx.encode(device))), errand)?
     let device_id = grant.device_id.clone()
     let _ = asked<mobile.wire.Accepted>(core, sandbox, .Any, post(mobile.wire.SUBSCRIBE.path, jsonx.encode(grant.clone().into_channel())), errand)?
-    Shared.with_mutex(core.state) { mut _s => if !errand.is_over() { keep_json(core, push_key(sandbox), Registered { token: token.clone(), device_id: device_id.clone() }) } }
+    Shared.with_mutex(core.state) { mut _s => if !errand.is_over() { keep_json(core, push_key(sandbox), Registered { token: token.clone(), device_id: device_id.clone(), platform_words: true }) } }
     // The old token's channel would only ever fail: retire it on both ends, best effort.
     if held is .Some(old) && old.device_id != device_id {
         let _ = try asked<std.json.Value>(core, sandbox, .Any, post(mobile.wire.UNSUBSCRIBE.path, jsonx.encode(mobile.wire.PushChannelId { id: old.device_id.clone() })), errand)
@@ -66,6 +74,8 @@ priv fn to_platform<T: jsonx.Json>(what: mobile.net.Ask, errand: mobile.net.Erra
 
 /// What the notification `tag` from `sandbox` said.
 fn notification(core: Core, sandbox: str, tag: str, errand: mobile.net.Errand) -> mobile.bridge.Outcome needs { Means } fails { mobile.session.SessionError } {
+    // The platform's own, of a sandbox that cannot be asked.
+    if tag.starts_with(mobile.wire.SILENCE_TAG) { return silence_notice(core, tag, errand)? }
     let route = get("${mobile.wire.NOTIFICATION.path}${mobile.wire.notification_query(tag)}")
     match (try asked<mobile.wire.SentNotification>(core, sandbox, .Any, route, errand)) {
         .Ok(sent) => .Notification {
@@ -78,7 +88,23 @@ fn notification(core: Core, sandbox: str, tag: str, errand: mobile.net.Errand) -
         }
         .Err(why) => {
             if !is_status(why, 404) { fail why }
-            .Notification { title: .None, body: .None, url: .None, require_interaction: false, silent: false, quiet: false }
+            forgotten()
+        }
+    }
+}
+
+/// A notification nobody can say the words of any more.
+priv fn forgotten() -> mobile.bridge.Outcome { .Notification { title: .None, body: .None, url: .None, require_interaction: false, silent: false, quiet: false } }
+
+/// What the platform's own message `tag` said.
+priv fn silence_notice(core: Core, tag: str, errand: mobile.net.Errand) -> mobile.bridge.Outcome needs { Means } fails { mobile.session.SessionError } {
+    let what = core.platform().ask(mobile.wire.SILENCE_NOTICE, .Some(signed_cookie(core)?), .None)
+    what.url = "${what.url}${mobile.wire.silence_query(tag)}"
+    match (try to_platform<mobile.wire.SilenceNotice>(what, errand)) {
+        .Ok(said) => .Notification { title: .Some(said.title), body: .Some(said.body), url: .Some(said.url), require_interaction: false, silent: false, quiet: said.quiet }
+        .Err(why) => {
+            if !is_status(why, 404) { fail why }
+            forgotten()
         }
     }
 }

@@ -4544,7 +4544,8 @@
             "continueOtherModel": "Mit einem anderen Modell fortsetzen",
             "continueOn": "Auf {where} fortsetzen",
             "sendAgainOn": "Erneut über {where} senden",
-            "privacyOthersLetThrough": "Durchlassen können es der Eigentümer, jemand mit vollem Zugriff oder wer den Datenschutzschild verwalten darf."
+            "privacyOthersLetThrough": "Durchlassen können es der Eigentümer, jemand mit vollem Zugriff oder wer den Datenschutzschild verwalten darf.",
+            "standbyWaiting": "Diese Kopie wartet auf das Internet: {host} hat diesen Sandbox vielleicht übernommen, und nur eine Kopie darf laufen. Mit `ic sandbox claim` auf diesem Rechner läuft er sofort hier."
         },
         "shieldedWords": {
             "title": "Vor Modell verborgen",
@@ -16194,6 +16195,46 @@
         },
         "agentFindings": {
             "group": "Funde"
+        },
+        "second": {
+            "row": "Bei Verlust",
+            "nobody": "Kein Rechner übernimmt",
+            "choose": "Rechner wählen",
+            "cannot": "Noch nicht möglich",
+            "notHeard": "Meldet sich nicht",
+            "backup": "Backup {ago}",
+            "pick": "Welcher Rechner übernimmt?",
+            "stop": "Beenden: Kein Rechner übernimmt",
+            "takeBack": "Zurücknehmen",
+            "naming": "{host} wird benannt…",
+            "nameFailed": "{host} wurde nicht benannt.",
+            "dropping": "Wird zurückgenommen",
+            "dropFailed": "Das ließ sich nicht zurücknehmen.",
+            "placeField": "Der Backup-Ordner, wie {host} ihn sieht",
+            "placeSet": "Diesen Ordner nutzen",
+            "tookOver": "{host} hat am {at} von {from} übernommen.",
+            "tookOverBackup": "Grundlage war das Backup vom {at}.",
+            "goBack": "Um mit der heutigen Arbeit zurückzukehren, verschiebe ihn auf {from}. Für die Kopie, die {from} noch hat, führe dort aus:",
+            "itsComputer": "seinem Rechner",
+            "noBackup": "Es gibt kein Backup dieses Sandbox.",
+            "asking": "{host} wird gebeten zu übernehmen",
+            "askFailed": "{host} wurde nicht gebeten zu übernehmen.",
+            "letTakeOver": "{host} übernehmen lassen",
+            "fromBackup": "Aus dem Backup von {ago}.",
+            "asked": "{host} wurde gebeten zu übernehmen. Es beginnt, sobald 10 Minuten nichts von diesem Sandbox zu hören war.",
+            "taking": "{host} stellt das Backup wieder her und führt den Sandbox dann aus. Diese Seite verbindet sich, sobald er antwortet.",
+            "off": "{host} kann übernehmen, sobald er eingeschaltet ist. An diesem Rechner geht das auch so:",
+            "cannotBecause": "{host} kann nicht übernehmen: {why}",
+            "lastFailed": "Der letzte Versuch schlug fehl: {why}",
+            "confirmTitle": "{host} {name} übernehmen lassen?",
+            "confirmBody": "Er wird dort aus dem Backup von {ago} wiederhergestellt. Spätere Arbeit bleibt auf {from}; diese Kopie geht in den Standby, wenn der Rechner zurück ist. Du kannst später zurückkehren.",
+            "takeOver": "Übernehmen",
+            "hint": {
+                "title": "Einmal drücken, und er läuft aus dem neuesten Backup auf einem anderen Rechner",
+                "lost": "Sein Rechner ist weg",
+                "press": "Du drückst",
+                "runs": "Läuft dort"
+            }
         }
     },
     "settings": {
@@ -16432,7 +16473,8 @@
             "blocked": "Für diese App blockiert. Erlauben Sie Benachrichtigungen erneut in den Website-Einstellungen und laden Sie dann neu.",
             "noticesAway": "Desktop-Benachrichtigungen, während du in einer anderen App bist",
             "soundsAway": "Töne, während du in einem anderen Tab oder einer anderen App bist",
-            "soundsAwayApp": "Töne, während du in einer anderen App bist"
+            "soundsAwayApp": "Töne, während du in einer anderen App bist",
+            "silence": "Melden, wenn ein Sandbox nicht erreichbar ist"
         },
         "settingsProfile": {
             "changeAvatar": "Avatar ändern",
@@ -16537,7 +16579,8 @@
             "voiceSend": "Sprache, sprechen, freihändig, automatisch senden, vor dem Senden bestätigen, prüfen, Mikrofon",
             "productAnalytics": "Telemetrie, Tracking, Nutzungsdaten, abmelden, Opt-out",
             "exportData": "herunterladen, Sicherung, Backup, DSGVO, Datenexport",
-            "deleteAccount": "Konto schließen, Konto entfernen, Konto löschen"
+            "deleteAccount": "Konto schließen, Konto entfernen, Konto löschen",
+            "silence": "verloren, nicht erreichbar, offline, ausgefallen, still, Rechner defekt"
         },
         "conversations": {
             "title": "Unterhaltungen",
@@ -16908,6 +16951,13 @@
                 "rings": "Klingelt",
                 "quiet": "Stille Übersicht",
                 "notSent": "Nicht gesendet"
+            },
+            "silence": {
+                "title": "An dein Telefon und deine Browser, sonst per E-Mail",
+                "lost": "Verloren",
+                "told": "Du erfährst es",
+                "meant": "Ausgeschaltet oder im Ruhezustand",
+                "nothing": "Nichts"
             }
         }
     },
@@ -17355,7 +17405,8 @@
             "analyticsConsentDetail": "Klicks, Fehler und eine maskierte Aufzeichnung, mit Ihrem Konto verknüpft. Nie Ihre Arbeit.",
             "analyticsConsentHint": "Die Produktanalyse läuft über PostHog. Ereignisse tragen die ID Ihres Kontos, nie Ihre E-Mail-Adresse oder Ihren Namen. Die Aufzeichnung ersetzt jeden Text, der nicht zur Beschriftung der App selbst gehört, durch Sternchen und blendet Editor und Terminals aus. Ein Fehler nennt die Stelle im Code der App, an der er auftrat; was seine Meldung zitiert, ist maskiert. Sie können Ihre Antwort jederzeit unter Einstellungen, Daten & Datenschutz ändern. Die Datenschutzerklärung unter intentic.dev/privacy sagt genau, was erfasst wird.",
             "analyticsConsentAllow": "Erlauben",
-            "analyticsConsentDecline": "Nein, danke"
+            "analyticsConsentDecline": "Nein, danke",
+            "seeHowItStands": "Lage ansehen"
         },
         "presence": {
             "inChat": "In einer Chat-Sitzung",

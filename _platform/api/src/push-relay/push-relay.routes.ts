@@ -64,12 +64,13 @@ export const pushRelayRoutes = (
             const secret = randomBytes(32).toString("base64url");
             const app = appFor(input.platform, input.app);
             const sandbox = input.sandbox ?? "";
+            const platformWords = input.platformWords === true;
             // Upsert by (user, token, sandbox): a reinstalled app replaces its row rather than firing twice per
             // notification, and an editor app registering for one sandbox rotates that sandbox's secret, not the others'.
             const row = await context.prisma.pushDevice.upsert({
                 where: { userId_token_sandbox: { userId: user.id, token: input.token, sandbox } },
-                create: { userId: user.id, platform: input.platform, app, sandbox, token: input.token, secretHash: hashSecret(secret) },
-                update: { secretHash: hashSecret(secret), app },
+                create: { userId: user.id, platform: input.platform, app, sandbox, token: input.token, secretHash: hashSecret(secret), platformWords },
+                update: { secretHash: hashSecret(secret), app, platformWords },
             });
             return {
                 deviceId: row.id,

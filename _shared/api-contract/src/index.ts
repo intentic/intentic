@@ -43,6 +43,7 @@ import {
     PushSentSchema,
     SandboxLookupSchema,
     SandboxSummarySchema,
+    SilenceNoticeSchema,
     TrashedSandboxSchema,
     SetupCodeSchema,
     SignInOptionsSchema,
@@ -188,6 +189,13 @@ export const sandboxRegistryContract = {
         .route({ method: "POST", path: "/sandbox/wake" })
         .input(sandboxIdInput)
         .output(z.object({ ok: z.boolean(), asleep: z.boolean().optional() })),
+    // (2026-12-31) The owner's press for the computer named second to take a sandbox over that cannot be reached, which that
+    // computer hears within half a minute; CONFLICT, saying why, while the sandbox answers, none is named, it was not heard
+    // lately or it has no backup it can restore. And their "no longer" to that computer. An older platform knows neither.
+    takeOver: oc.route({ method: "POST", path: "/sandbox/take-over" }).input(sandboxIdInput).output(z.object({ ok: z.literal(true) })),
+    dropSecond: oc.route({ method: "POST", path: "/sandbox/drop-second" }).input(sandboxIdInput).output(z.object({ ok: z.literal(true) })),
+    // (2026-12-31) The words of a push about a silent sandbox, by its tag: its own daemon cannot be asked for them.
+    silenceNotice: oc.route({ method: "GET", path: "/sandbox/silence-notice" }).input(z.object({ tag: z.string().min(1).max(200) })).output(SilenceNoticeSchema),
     // Whether this platform hands out addresses at all, read beside `hostedOffer` before lanes are drawn.
     addressOffer: oc.route({ method: "GET", path: "/sandbox/address-offer" }).output(AddressOfferSchema),
     // Signed way into a hosted sandbox for its owner; owner-only, hosted-only, 404 elsewhere.

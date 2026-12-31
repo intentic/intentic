@@ -2,13 +2,14 @@
 
 The edge every sandbox hostname points at: it terminates TLS and carries browser traffic down the tunnels sandboxes dial.
 
-It routes each request by its Host. Hosted sandboxes dial the same tunnel as any other. It has no database: tunnels are held in memory, so a restart drops them all and each sandbox dials again.
+It routes each request by its Host. It has no database: tunnels are held in memory, so a restart drops them all and each sandbox dials again.
 
 ## Rules
 
 - Never publish `INGRESS_INTERNAL_PORT` (8081). Listening only on the private address is the peer protocol's one lock.
 - A sandbox image may get a tag people pull only after the live edge lists the tunnel door its netd dials ([require-edge-door.sh](../../_tools/scripts/image/require-edge-door.sh)).
 - `/tunnel/v1` is for old sandboxes. Some never ping, so the edge must ping them.
+- Each machine tells the api every minute every tunnel it holds; one left out reads as a lost sandbox.
 - A sandbox can also answer at its owner's domain, whose certificate the api hands over. Never route a name the api did not list: it checks whose domain it is.
 - What a stranger may name (a host, a header) is a key only in a `SecureMap`.
 - Setting up a new deployment: the api issues one wildcard certificate over DNS-01, so no other DNS-01 delegation may hold that name.
@@ -17,9 +18,9 @@ It routes each request by its Host. Hosted sandboxes dial the same tunnel as any
 
 - [src/rules](src/rules): what is allowed and who holds what, with no socket: grants, the cluster, wakes, certificates.
 - [src/rules/own_domains.blood](src/rules/own_domains.blood): the domains sandbox owners added.
-- [src/rules/clients.blood](src/rules/clients.blood): how much one visitor may take, and less in a flood.
+- [src/rules/clients.blood](src/rules/clients.blood): how much one visitor may take.
 - [src/edge/routes.blood](src/edge/routes.blood): which answer a request gets.
-- [src/config.blood](src/config.blood): every setting and its variable.
+- [src/config.blood](src/config.blood): every setting.
 
 ## Commands
 

@@ -1,0 +1,82 @@
+/// What this machine tells the platform every minute (2026-12-31): which sandboxes' tunnels it holds. A sandbox whose computer
+/// died says nothing itself, and only an edge sees it go, so this is how the platform can tell its owner (`POST
+/// /api/ingress/tunnels` under the platform token, api-contract silence-schemas.ts).
+///
+/// It is told, never acted on: nothing here changes what is held or answered. A platform from before the route answers 404,
+/// and is told again rarely.
+///
+/// Nothing here asks: `question` says what to, and what came of it goes to `heard`.
+namespace ingress.held_report
+
+/// As api-contract's `EDGE_TUNNELS_EVERY_MS`.
+pub const EVERY: u64 = 60_000_000_000
+
+/// The first word goes this soon after a start: long enough that most sandboxes have dialled back, so it is not taken for a drop.
+pub const FIRST: u64 = 20_000_000_000
+
+/// A platform from before the route answers 404; it is not told again for this long.
+priv const UNSERVED_FOR: u64 = 600_000_000_000
+
+/// For the whole answer.
+priv const PATIENCE: u64 = 20_000_000_000
+
+/// The answer says only that it was heard.
+priv const ANSWER_BYTES: u64 = 4096
+
+@derive(jsonx.Json)
+@jsonx.Json(rename_all: "camelCase")
+priv struct Told { edge: str, started_at: u64, held: Vec<str> }
+
+/// Who is told, and as whom.
+pub struct HeldReport {
+    priv base: str
+    priv token: str
+    priv edge: str
+    /// When this process started, in milliseconds of the wall clock.
+    priv started_at: u64
+    priv again_in: u64 = EVERY
+    /// The last word was not taken, which is said once until one is.
+    priv is_failing: bool = false
+}
+
+/// With no platform or no token there is nobody to tell, and `question` stays `None`.
+pub fn HeldReport.new(platform_url: str, token: str, edge: str, started_at: u64) -> HeldReport {
+    HeldReport { base: ingress.calls.base_of(platform_url), token: token.clone(), edge: edge.clone(), started_at }
+}
+
+pub fn HeldReport.is_enabled(r: HeldReport) -> bool { r.base != "" && r.token != "" }
+
+/// What the platform is told, when there is one.
+pub fn HeldReport.question(r: HeldReport, held: Vec<str>) -> Option<ingress.calls.Question> {
+    if !r.is_enabled() { return .None }
+    .Some(ingress.calls.Question {
+        method: "POST", url: "${r.base}/api/ingress/tunnels", authorization: "Bearer ${r.token}",
+        body: jsonx.encode(Told { edge: r.edge.clone(), started_at: r.started_at, held: held.clone() }),
+        most: ANSWER_BYTES, patience: PATIENCE,
+    })
+}
+
+/// How long until it is told again, from when the last word was answered.
+pub fn HeldReport.again_in(r: HeldReport) -> u64 { r.again_in }
+
+pub fn HeldReport.heard(mut r: HeldReport, outcome: ingress.calls.Outcome) needs { ingress.log.Log } {
+    r.again_in = EVERY
+    let why: str = match outcome {
+        .Answered { status, .. } | .Headed { status, .. } => {
+            if ingress.calls.is_success(status) {
+                r.is_failing = false
+                return
+            }
+            if status == 404 {
+                ingress.log.debug("the platform does not ask what is held yet", [])
+                r.again_in = UNSERVED_FOR
+                return
+            }
+            "the platform answered ${ingress.calls.status_line(status)}"
+        },
+        .Failed(why) => why.clone(),
+        .TimedOut => "the platform did not answer in ${PATIENCE / 1_000_000_000}s",
+    }
+    if !r.is_failing { ingress.log.warn("the platform did not take what is held here; it is told again every minute", [ingress.log.text("error", why)]) }
+    r.is_failing = true
+}

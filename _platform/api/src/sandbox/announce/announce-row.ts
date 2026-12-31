@@ -28,6 +28,8 @@ export const ANNOUNCE_COLUMNS = {
     firstTurnAt: true,
     activeHost: true,
     activeEpoch: true,
+    secondHost: true,
+    secondDroppedAt: true,
     hosted: { select: { id: true } },
     ownDomain: ANNOUNCED_DOMAIN,
 } satisfies Prisma.SandboxSelect;

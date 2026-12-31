@@ -8,6 +8,7 @@ The editor calls it under `/rpc`. Machines (the sandbox, `ic`, the edge) call pl
 
 - The sandbox container is not trusted. The wallet signer reads every limit from the database, never from the request.
 - A sandbox is taken off the edge only by a deletion record, never by a missing row. A restored or wrong database must not disconnect everyone. Set `DATABASE_EXPECTED_IDENTITY` to refuse the wrong one.
+- An owner hears that a sandbox is gone only when nothing else explains its silence.
 - Rotating `BETTER_AUTH_SECRET` changes every key derived from it: the identity key and share passes when unset, and the free-tier history of deleted accounts.
 - Production refuses to start without `SECRETS_KEY`. Without it, tokens would be stored in plain text.
 - A new setting in `src/config.ts` also needs a line in the self-host compose file and in the production stack's own copy (radarsu/infra).
@@ -18,9 +19,10 @@ The editor calls it under `/rpc`. Machines (the sandbox, `ic`, the edge) call pl
 - [src/app.ts](src/app.ts): middleware, machine routes and where `/rpc` is mounted.
 - [src/config.ts](src/config.ts): every setting, its env var and default.
 - [src/router.ts](src/router.ts): the `/rpc` handlers, one per domain.
-- [src/sandbox/hosted/hosted.ts](src/sandbox/hosted/hosted.ts): provisioning and waking hosted machines.
-- [src/admin/operator-problems.ts](src/admin/operator-problems.ts): the platform's open problems, read by the operator's sandbox with a key that reads nothing else, and mailed when no sandbox does.
-- [src/wallet/wallet-rules.ts](src/wallet/wallet-rules.ts): what a payment must pass before it is signed.
+- [src/sandbox/silence/silence-verdict.ts](src/sandbox/silence/silence-verdict.ts): when that is said.
+- [src/sandbox/hosted/hosted.ts](src/sandbox/hosted/hosted.ts): hosting.
+- [src/admin/operator-problems.ts](src/admin/operator-problems.ts): the platform's open problems, for the operator's sandbox or by mail.
+- [src/wallet/wallet-rules.ts](src/wallet/wallet-rules.ts): what a payment must pass.
 
 ## Commands
 
@@ -33,7 +35,7 @@ pnpm --filter @intentic/api fleet    # read-only: what runs on Fly, and for whom
 
 ## Restoring from a pre-migration backup
 
-Before a migration the api dumps the database. Restoring loses everything written since. Run in the stack's directory: `_tools/selfhost/platform`, or in production `/root/.intentic/machine/stacks/intentic-platform` on z440 after `export COMPOSE_FILE=intentic-platform.compose.yaml`.
+The api dumps the database before a migration. Restoring loses all since. Run in the stack's directory: `_tools/selfhost/platform`, or in production `/root/.intentic/machine/stacks/intentic-platform` on z440 after `export COMPOSE_FILE=intentic-platform.compose.yaml`.
 
 1. Find the dump: `docker compose run --rm --no-deps api ls -l /backups`
 2. `docker compose stop api`

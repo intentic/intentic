@@ -37,6 +37,7 @@ export const topics: Topic[] = [
     { docs: "access", api: ["accessProfiles", "share", "shareLinks", "seal"] },
     { docs: "data-protection", api: ["compliance", "audit"] },
     { docs: "move-sandbox", api: ["sandboxMoves", "sandboxBackups"] },
+    { docs: "lost-computer", api: ["secondHost"] },
     { docs: "roles", api: ["roles"] },
 ];
 

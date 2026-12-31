@@ -1,0 +1,51 @@
+/// THE COMPUTER'S LAST WORD (2026-12-31). The platform tells an owner whose sandbox went silent, and from there a computer
+/// that died and one that was switched off look the same. So one that goes down or to sleep in order says it first, for
+/// each sandbox it keeps, under that sandbox's report key: `POST /host-report/going`.
+///
+/// `ic os` says it itself as it shuts the machine down or puts it to sleep. Anywhere else the machine agent says that it
+/// is being ended (`ic sandbox going agent`), which the platform counts only beside a silence.
+namespace ic.sandbox.last_word
+
+@derive(Copy, Eq, Show)
+pub enum Why { Sleep, Shutdown, Agent }
+
+pub fn Why.wire(why: Why) -> str { match why { .Sleep => "sleep", .Shutdown => "shutdown", .Agent => "agent" } }
+
+pub fn Why.read(word: str) -> Option<Why> {
+    for why in [Why.Sleep, Why.Shutdown, Why.Agent] { if why.wire() == word { return .Some(why) } }
+    .None
+}
+
+/// The machine waits for this on its way down, so it is short, and nothing that goes wrong with it is said.
+const LIMIT: std.time.Duration = std.time.seconds(3)
+
+/// The platform's most in one word.
+const MOST: u64 = 64
+
+fn body(about: [ic.sandbox.fix.report.Target], why: Why) -> std.json.Value {
+    let asks: Vec<std.json.Value> = [
+        ic.json.object([("sandbox", ic.json.str(one.sandbox)), ("key", ic.json.str(one.key))]) for one in about
+    ]
+    ic.json.object([("asks", ic.json.items(asks)), ("why", ic.json.str(why.wire()))])
+}
+
+/// Said for every sandbox this side keeps, asleep and stopped ones too, whose silence nobody waits for.
+pub fn say(why: Why) needs { fetch.Http, std.sys.Env, std.sys.Fs, awslc.Native, bounded.Programs } {
+    let forced = ic.sandbox.fix.report.forced_platform()
+    let targets: Vec<ic.sandbox.fix.report.Target> = []
+    for slug in ic.sandbox.fix.own_records() {
+        let .Ok(record) = try ic.record.read(slug) else { continue }
+        if ic.sandbox.fix.report.target_of(slug, .None, .None, record, forced) is .Some(target) { targets.push(target) }
+    }
+    let platforms: Vec<str> = []
+    for one in targets { if !platforms.contains(one.platform) { platforms.push(one.platform.clone()) } }
+    for platform in platforms {
+        let theirs = [one.clone() for one in targets if one.platform == platform]
+        let from = 0u64
+        while from < theirs.len() {
+            let chunk = theirs[from..std.num.min(from + MOST, theirs.len())]
+            from += MOST
+            let _ = try ic.web.ask(fetch.json("$platform/host-report/going", jsonx.encode(body(chunk, why))), LIMIT)
+        }
+    }
+}

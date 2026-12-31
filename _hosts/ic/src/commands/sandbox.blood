@@ -95,6 +95,9 @@ pub enum Sandbox {
     Start { slug: Option<str>, no_resume: bool },
     Stop { slug: Option<str>, resume: bool },
     Claim { slug: Option<str> },
+    TakeOver { slug: Option<str>, yes: bool, json: bool },
+    Going { why: str },
+    Second { step: str, slug: Option<str>, peer: Option<str>, sealed: Option<str>, place: Option<str>, json: bool },
     Restart { slug: Option<str>, no_resume: bool },
     Sleep {
         slug: Option<str>,
@@ -263,6 +266,16 @@ pub fn Sandbox.read(m: ic.cli.Matches, at: u64) -> Sandbox fails { Unread } {
         "start" => .Start { slug: m.text("slug"), no_resume: m.on("no_resume") },
         "stop" => .Stop { slug: m.text("slug"), resume: m.on("resume") },
         "claim" => .Claim { slug: m.text("slug") },
+        "take-over" => .TakeOver { slug: m.text("slug"), yes: m.on("yes"), json: m.on("json") },
+        "going" => .Going { why: m.must("why") },
+        "second" => .Second {
+            step: m.must("step"),
+            slug: m.text("slug"),
+            peer: m.text("peer"),
+            sealed: m.text("sealed"),
+            place: m.text("place"),
+            json: m.on("json"),
+        },
         "restart" => .Restart { slug: m.text("slug"), no_resume: m.on("no_resume") },
         "sleep" => .Sleep {
             slug: m.text("slug"),

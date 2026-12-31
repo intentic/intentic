@@ -36,6 +36,8 @@ export const ACCOUNT_PREFERENCE_KEYS: readonly string[] = [
     // (app/preferences/updatePace.ts).
     `ui-update-pace`,
     `ui-update-pace-told`,
+    // Whether the platform says that a sandbox cannot be reached (app/preferences/silenceMessages.ts); it reads it there.
+    `ui-sandbox-silence`,
 ];
 // Left out on purpose. `ui-audience`: the words are the sandbox's mode's (client/sandbox/audienceSync.ts).
 // `ui-profile`: which link brought this browser, a fact about the browser.

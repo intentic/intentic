@@ -20,6 +20,8 @@ Keep encrypted copies of your sandboxes, so a mistake, a broken disk or a lost c
 2. Pick a day. You see what it holds.
 3. Restore it into a new folder to look through, or over the sandbox. Over the sandbox, changes made since then are lost.
 
+To have another computer take the sandbox over, see [when a sandbox's computer is lost](lost-computer.md).
+
 On another computer, choose **Restore from a folder…**, open the recovery kit, and pick the sandboxes and their dates.
 
 ## How you know they work

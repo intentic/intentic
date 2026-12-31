@@ -16,6 +16,7 @@
     "restore-create",
     "backup-delete",
     "backup-generations",
+    "second-computer",
     "events"
   ]
 }

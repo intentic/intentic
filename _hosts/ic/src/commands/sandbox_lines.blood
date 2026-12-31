@@ -526,6 +526,34 @@ priv fn sandbox_spec() -> ic.cli.Spec {
             """, [
             ic.cli.operand("slug", "The sandbox to run here (omit when this device runs exactly one)"),
         ]),
+        ic.cli.command("take-over", """
+            Run a sandbox on this computer because the one it runs on is lost: its newest backup outside that computer
+            is restored here as the sandbox itself. For a computer its owner named for it; refused while the sandbox
+            can be reached
+            """, [
+            ic.cli.operand("slug", "The sandbox to take over (omit when this computer is named for exactly one)"),
+            ic.cli.flag("yes", "Take it over without being asked").short("y"),
+            ic.cli.flag("json", "Progress and the outcome as lines of JSON (the machine agent reads these)"),
+        ]),
+        ic.cli.command("going", """
+            Tell the platform that this computer goes down, goes to sleep, or ends its machine agent, so that nobody is
+            told its sandboxes were lost
+            """, [
+            ic.cli.operand("why", "Which").one_of(["sleep", "shutdown", "agent"]),
+        ]).unlisted(),
+        ic.cli.command("second", """
+            Name the computer that would take a sandbox over, one step on each of the two: `key` here, `give` on the
+            computer that runs it, `take` here again. `ask` is that computer's round, which asks whether to take over
+            """, [
+            ic.cli.operand("step", "`key`, `give`, `take` or `ask`").must(),
+            ic.cli.operand("slug", "The sandbox (all of them for `ask`)"),
+            ic.cli.option("peer", "`give`: the other computer's key").with_dashes(),
+            ic.cli.option("sealed", "`take`: what the first computer sealed, or `-` to read it from stdin").with_dashes(),
+            ic.cli.option("place", """
+                `take`: the folder this computer reaches the backups by, when it is another path than on the first
+                """),
+            ic.cli.flag("json", ""),
+        ]),
         ic.cli.command("restart", """
             Restart a sandbox and its tunnel, applying the shape saved for its next restart if there is one
             """, [

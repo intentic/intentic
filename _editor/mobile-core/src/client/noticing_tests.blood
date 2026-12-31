@@ -88,3 +88,41 @@ test "a sign-out takes this phone off the relay while its session still opens it
         s.close()
     }
 }
+
+test "a sandbox that cannot be reached is the platform's to say, and an app from before is registered for it once" {
+    provide { Props.Real } {
+        let s = Stage.open(":memory:", Pace.quick())?
+        scope {
+            let hands = fork { s.run() }
+            s.platform(["sbx_1", "sbx_off"])
+            s.daemon("sbx_1", [])
+            s.daemon("sbx_off", [])
+            s.fake.holding("POST", mobile.wire.PUSH_REGISTER.path, "sbx_1", json(r#"{"deviceId":"dev_1","secret":"s2","url":"https://api.test/rpc/push/send"}"#))
+            s.fake.on("POST", "/sbx_1${mobile.wire.SUBSCRIBE.path}", json(r#"{"ok":true}"#))
+            s.fake.on("GET", "/sbx_1${mobile.wire.CONFIG.path}", json(r#"{"publicKey":"k","subscribed":true}"#))
+            s.fake.on("GET", "/sbx_off${mobile.wire.CONFIG.path}", refusal(502, "no tunnel"))
+            s.sign_in()
+            for id in ["sbx_1", "sbx_off"] { keep_json(s.core, push_key(id), Registered { token: "fcm-1", device_id: "dev_$id" }) }
+
+            // The one that answers hears its new secret; the one that does not keeps what it has.
+            assert s.call(.RegisterPush { token: "fcm-1" }) == .Done
+            assert s.fake.count(mobile.wire.PUSH_REGISTER.path) == 1
+            assert s.fake.asked(mobile.wire.PUSH_REGISTER.path)[0].body.contains("\"platformWords\":true")
+            assert s.call(.RegisterPush { token: "fcm-1" }) == .Done
+            assert s.fake.count(mobile.wire.PUSH_REGISTER.path) == 1
+
+            let asked = mobile.wire.SILENCE_NOTICE.path
+            s.fake.on("GET", asked, json(r#"{"title":"\"Shop\" cannot be reached","body":"Nothing has reached it for 5 minutes.","url":"/s/sbx_off/settings","quiet":false}"#))
+            let said = s.call(.Notification { sandbox: "sbx_off", tag: "silence-t1" })
+            assert said is .Notification { title, url, quiet, .. } && title == .Some("\"Shop\" cannot be reached") && url == .Some("/s/sbx_off/settings") && !quiet
+            assert s.fake.asked(asked)[0].header("cookie").contains(COOKIE)
+            assert s.fake.count("/sbx_off${mobile.wire.NOTIFICATION.path}") == 0
+            // One the platform keeps no words of says nothing, as a daemon's own does.
+            s.fake.on("GET", asked, refusal(404, r#"{"code":"NOT_FOUND","message":"no message was sent under that tag"}"#))
+            let gone = s.call(.Notification { sandbox: "sbx_off", tag: "silence-t2" })
+            assert gone is .Notification { title, .. } && title is .None
+            s.finish(move hands)
+        }
+        s.close()
+    }
+}

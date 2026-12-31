@@ -4,6 +4,7 @@ import { SANDBOX_ID } from "@intentic/sandbox-contract/ids/sandbox-id";
 import { PASS_SCOPES } from "@intentic/sandbox-contract/protocol/doors/pass-scopes";
 import { DAEMON_HYBRID_TOKENS } from "@intentic/sandbox-contract/policy/platform-tokens/hybrid-token-names";
 import { z } from "zod";
+import { SecondStandingSchema } from "./second-schemas.js";
 
 /* THE SHAPES MACHINES SEND THE PLATFORM AND WHAT IT ANSWERS, declared once for both ends (routes.ts names the route
  * each rides). Machines of every release talk to the platform of every release, so a field the
@@ -345,6 +346,10 @@ export const AnnounceAcceptedSchema = z.object({
     // (2026-12-24) The owner's domain this sandbox answers at besides its own address, null for none. Absent from an
     // older platform, which the daemon reads as nothing said and keeps what it had.
     ownDomain: z.string().nullable().optional(),
+    // (2026-12-31) The computer named to take this sandbox over, and when its owner took that back (second-schemas.ts).
+    // While one is named, the copy this answers waits for the platform's word before it starts work after a boot (daemon
+    // standby/second.ts). Absent from an older platform.
+    second: SecondStandingSchema.optional().catch(undefined),
 });
 
 // `POST /sandbox/adopt`: the owner's adoption ticket the browser handed the daemon, the grant this platform signed for

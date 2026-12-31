@@ -382,6 +382,9 @@ export const DeviceFeatureSchema = z.enum([
     // (2026-12-31) Seven daily and four weekly backups kept instead of one, a weekly check and restore test, a copy outside
     // the computer, and a restore from any of them (schemas/device-backups.ts, `backups` on sandbox rows).
     "backup-generations",
+    // (2026-12-31) The `second` op: a step of naming a second computer for a sandbox (schemas/second-host.ts), and the round
+    // in which that computer asks whether to take it over. Advertised when the ic the agent drives says it.
+    "second-computer",
     // The stack_inspect tool reads service stats, compose files, environment names and container files and changes.
     "stacks-inspect",
     // (2026-12-21) `installed_apps`, `launch_app`, `install_app`, `uninstall_app`, `app_job` and `cancel_app_job`: the
@@ -421,6 +424,7 @@ export const DEVICE_FEATURE_REACH_NETWORK: DeviceFeature = "reach-network";
 export const DEVICE_FEATURE_SANDBOX_MOVE: DeviceFeature = "sandbox-move";
 export const DEVICE_FEATURE_SANDBOX_MOVE_PQ: DeviceFeature = "sandbox-move-pq";
 export const DEVICE_FEATURE_SANDBOX_MOVE_WARM: DeviceFeature = "sandbox-move-warm";
+export const DEVICE_FEATURE_SECOND_COMPUTER: DeviceFeature = "second-computer";
 export const DEVICE_FEATURE_FILE_COPY: DeviceFeature = "file-copy";
 export const DEVICE_FEATURE_STACKS: DeviceFeature = "stacks";
 export const DEVICE_FEATURE_CI_RUNNERS: DeviceFeature = "ci-runners";

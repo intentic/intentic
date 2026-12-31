@@ -77,6 +77,7 @@ import { runsContract } from "./contracts/runs.contract.js";
 import { safetyContract } from "./contracts/safety.contract.js";
 import { sandboxBackupsContract } from "./contracts/sandbox-backups.contract.js";
 import { sandboxMovesContract } from "./contracts/sandbox-moves.contract.js";
+import { secondHostContract } from "./contracts/second-host.contract.js";
 import { sealContract } from "./contracts/seal.contract.js";
 import { secretsContract } from "./contracts/secrets.contract.js";
 import { servicesContract } from "./contracts/services.contract.js";
@@ -177,6 +178,7 @@ export const sandboxContract: {
     safety: typeof safetyContract;
     sandboxBackups: typeof sandboxBackupsContract;
     sandboxMoves: typeof sandboxMovesContract;
+    secondHost: typeof secondHostContract;
     seal: typeof sealContract;
     secrets: typeof secretsContract;
     services: typeof servicesContract;
@@ -271,6 +273,7 @@ export const sandboxContract: {
     safety: safetyContract,
     sandboxBackups: sandboxBackupsContract,
     sandboxMoves: sandboxMovesContract,
+    secondHost: secondHostContract,
     seal: sealContract,
     secrets: secretsContract,
     services: servicesContract,

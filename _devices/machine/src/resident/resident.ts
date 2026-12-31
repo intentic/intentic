@@ -15,6 +15,7 @@ import { type HostLink, LINK_STAMP_MS, linkStatePath, readLinks, stampLinkStates
 import { connect, type DeviceLink, linkReading, reachedOverLoopback } from "../device/connection.js";
 import { hostedSlugs, keeperOn, type LinkView, startKeeper } from "../device/sandbox-rounds/keeper.js";
 import { startProbationWatch } from "../device/sandbox-rounds/probation-watch.js";
+import { startSecondRound } from "../device/sandbox-rounds/second-round.js";
 import { startEgressFollower } from "../device/egress/follower.js";
 import { startUsageReports } from "../device/os-usage/usage-reports.js";
 import { machineRemote } from "../device/remote/remote.js";
@@ -36,6 +37,7 @@ import { startUpkeep } from "../upkeep/reconcile.js";
 import { MACHINE_VERSION } from "../version.js";
 import { beginExitRecord, lastExitPath, reasonForCode, recordExit, recordStopFor, recordUnexpectedExits, stampAlive, thisRun } from "./last-exit.js";
 import { askHandover, handoverAsked } from "./handover.js";
+import { sayGoing } from "./last-word.js";
 import { startLogRoll } from "./log-roll.js";
 import { startMemoryLog } from "./memory-log.js";
 import { startWatchdog, type Watchdog } from "./watchdog.js";
@@ -331,7 +333,8 @@ const sessionRounds = (later: number, connections: ReadonlyMap<string, Connectio
     const upkeep = startUpkeep(log, lease.supervisor);
     // The egress follower fences a sandbox as docker starts it, while this environment's ic advertises `egress`
     // (device/egress/follower.ts); the probation watch's minute round is its backstop, where ic reasserts the rules.
-    return [watch, keeper, startAutoPrepare(log, { delayMs: later }), upkeep, startEgressFollower(log)];
+    // The sandboxes this computer would take over from a lost one (sandbox-rounds/second-round.ts).
+    return [watch, keeper, startAutoPrepare(log, { delayMs: later }), upkeep, startEgressFollower(log), startSecondRound(log)];
 };
 
 // What uses this computer, to the sandboxes that hold their socket now, on Intentic OS and where its own setting says so.
@@ -417,7 +420,8 @@ const runtimeOf = (supervised: boolean, trial: Trial, kept: KeptCheck, lease: Pi
         process.exit(code);
     };
     for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) {
-        process.on(signal, () => void finish(signalExitCode(signal)));
+        // The computer going down ends this agent the same way as an update of it does (last-word.ts).
+        process.on(signal, () => void sayGoing().then(async () => await finish(signalExitCode(signal))));
     }
     return { beforeSignIn, keepsSandboxes, connections, sync: { running: undefined, failures: 0, retryAt: 0 }, kept, children, autoUpgrade, cacheDrop, wslMemory, finish };
 };

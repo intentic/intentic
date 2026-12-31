@@ -94,6 +94,12 @@ export const DEMO_STATES = {
         what: `the sandbox does not answer, and why`,
         at: `outage.ts`,
     },
+    second: {
+        key: `intentic.demo.second`,
+        values: [`named`, `unreadable`, `lost`, `taking`, `taken`, `elsewhere`],
+        what: `the computer that takes this sandbox over if its own is lost: named, or named and unable to read the backups; with outage=down also lost, or already restoring it; taken over; or another sandbox of the account's lost (mode full)`,
+        at: `world/second.ts`,
+    },
     reads: {
         key: `intentic.demo.reads`,
         values: [`slow`, `stalled`, `failing`],

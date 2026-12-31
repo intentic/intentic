@@ -25,6 +25,7 @@ import { startHostedProbation } from "./sandbox/hosted/hosted-probation.js";
 import { checkHostedPlanPrices, hostedPlanEnabled } from "./sandbox/hosted/plan/hosted-plan.js";
 import { startHostedPool } from "./sandbox/hosted/hosted-pool.js";
 import { startSetupFailureMail } from "./sandbox/setup-failure-email.js";
+import { startSilenceWatch } from "./sandbox/silence/silence-sweep.js";
 import { startWakeSignals } from "./sandbox/local-wake/wake-signals.js";
 import { bootIdentityOf, watchPlatformIdentity } from "./sandbox/recovery.js";
 import { startRetention } from "./retention.js";
@@ -156,6 +157,9 @@ const startJobs = (): (() => Promise<void>) => {
     startDomainSweep(prisma, config, logger);
     // Mails the owner once when a setup run on their own computer failed and nobody was watching (setup-failure-email.ts).
     startSetupFailureMail(prisma, config, logger);
+    // Tells the owner of a sandbox that went silent and is not known to have gone on purpose, and of its return; off unless
+    // INGRESS_PLATFORM_TOKEN is set, since the edge is what sees it go (silence/silence-sweep.ts).
+    startSilenceWatch(prisma, config, logger);
     // Mails an organisation's admins of requests that arrived just after their last mail (org/org-asks.ts).
     startOrgAskMail(prisma, config, logger);
     // Expires the wallet's cards past their life and cancels them at their rail, off unless a card rail is configured (card-lifecycle.ts).

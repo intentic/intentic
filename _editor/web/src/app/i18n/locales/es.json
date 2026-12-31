@@ -4544,7 +4544,8 @@
             "continueOtherModel": "Continuar con otro modelo",
             "continueOn": "Continuar en {where}",
             "sendAgainOn": "Reenviar en {where}",
-            "privacyOthersLetThrough": "Pueden dejarlo pasar el propietario, alguien con acceso total o quien gestione el Escudo de privacidad."
+            "privacyOthersLetThrough": "Pueden dejarlo pasar el propietario, alguien con acceso total o quien gestione el Escudo de privacidad.",
+            "standbyWaiting": "Esta copia espera a internet: {host} puede haber tomado el relevo de este sandbox y solo puede ejecutarse una copia. Ejecuta `ic sandbox claim` en esta máquina para ejecutarlo aquí ya."
         },
         "shieldedWords": {
             "title": "Oculto al modelo",
@@ -16194,6 +16195,46 @@
         },
         "agentFindings": {
             "group": "Hallazgos"
+        },
+        "second": {
+            "row": "Si se pierde",
+            "nobody": "Ningún ordenador toma el relevo",
+            "choose": "Elegir un ordenador",
+            "cannot": "Aún no puede",
+            "notHeard": "Sin noticias",
+            "backup": "copia {ago}",
+            "pick": "¿Qué ordenador toma el relevo?",
+            "stop": "Quitar: ningún ordenador toma el relevo",
+            "takeBack": "Retirar",
+            "naming": "Designando {host}…",
+            "nameFailed": "No se designó {host}.",
+            "dropping": "Retirándolo",
+            "dropFailed": "No se pudo retirar.",
+            "placeField": "La carpeta de las copias, vista desde {host}",
+            "placeSet": "Usar esta carpeta",
+            "tookOver": "{host} tomó el relevo de {from} el {at}.",
+            "tookOverBackup": "Partió de la copia del {at}.",
+            "goBack": "Para volver con el trabajo de hoy, muévelo a {from}. Para la copia que {from} aún tiene, ejecuta allí:",
+            "itsComputer": "su ordenador",
+            "noBackup": "no encontró ninguna copia de este sandbox.",
+            "asking": "Pidiendo a {host} que tome el relevo",
+            "askFailed": "No se pidió a {host} que tomara el relevo.",
+            "letTakeOver": "Que {host} tome el relevo",
+            "fromBackup": "Desde la copia hecha {ago}.",
+            "asked": "Se pidió a {host} que tome el relevo. Empieza cuando no se sepa nada de este sandbox durante 10 minutos.",
+            "taking": "{host} está restaurando la copia y después ejecutará este sandbox. Esta página se conecta en cuanto responda.",
+            "off": "{host} puede tomar el relevo cuando esté encendido. En ese ordenador, esto hace lo mismo:",
+            "cannotBecause": "{host} no puede tomar el relevo: {why}",
+            "lastFailed": "El último intento falló: {why}",
+            "confirmTitle": "¿Que {host} tome el relevo de {name}?",
+            "confirmBody": "Se restaura allí desde la copia hecha {ago}. El trabajo posterior queda en {from}, y esa copia pasa a la espera cuando vuelva el ordenador. Puedes volver más tarde.",
+            "takeOver": "Tomar el relevo",
+            "hint": {
+                "title": "Pulsas una vez y se ejecuta en otro ordenador desde su copia más reciente",
+                "lost": "Su ordenador se pierde",
+                "press": "Pulsas",
+                "runs": "Se ejecuta allí"
+            }
         }
     },
     "settings": {
@@ -16432,7 +16473,8 @@
             "blocked": "Bloqueadas para esta app. Vuelve a permitir las notificaciones en los ajustes del sitio y recarga.",
             "noticesAway": "Notificaciones de escritorio mientras estás en otra aplicación",
             "soundsAway": "Sonidos mientras estás en otra pestaña o aplicación",
-            "soundsAwayApp": "Sonidos mientras estás en otra aplicación"
+            "soundsAwayApp": "Sonidos mientras estás en otra aplicación",
+            "silence": "Avisarme cuando no se pueda acceder a un sandbox"
         },
         "settingsProfile": {
             "changeAvatar": "Cambiar el avatar",
@@ -16537,7 +16579,8 @@
             "voiceSend": "voz, hablar, manos libres, envío automático, confirmar antes de enviar, revisar, micrófono",
             "productAnalytics": "telemetría, seguimiento, datos de uso, desactivar",
             "exportData": "descargar, copia de seguridad, RGPD, exportación",
-            "deleteAccount": "cerrar cuenta, quitar cuenta, borrar cuenta"
+            "deleteAccount": "cerrar cuenta, quitar cuenta, borrar cuenta",
+            "silence": "perdido, inaccesible, sin conexión, caído, silencio, ordenador averiado"
         },
         "conversations": {
             "title": "Conversaciones",
@@ -16908,6 +16951,13 @@
                 "rings": "Suena",
                 "quiet": "Resumen silencioso",
                 "notSent": "No se envía"
+            },
+            "silence": {
+                "title": "A tu teléfono y navegadores, o por correo si ninguno responde",
+                "lost": "Perdido",
+                "told": "Te avisamos",
+                "meant": "Apagado o en reposo",
+                "nothing": "Nada"
             }
         }
     },
@@ -17355,7 +17405,8 @@
             "analyticsConsentDetail": "Clics, errores y una reproducción enmascarada, vinculados a tu cuenta. Nunca tu trabajo.",
             "analyticsConsentHint": "La analítica del producto funciona con PostHog. Los eventos llevan el identificador de tu cuenta, nunca tu correo ni tu nombre. La reproducción sustituye por asteriscos cada texto que no sea el de la propia app, y deja en blanco el editor y los terminales. Un error indica en qué parte del código de la app ocurrió, con lo que cite su mensaje enmascarado. Puedes cambiar tu respuesta cuando quieras en Ajustes, Datos y privacidad. La política de privacidad en intentic.dev/privacy explica exactamente qué se registra.",
             "analyticsConsentAllow": "Permitir",
-            "analyticsConsentDecline": "No, gracias"
+            "analyticsConsentDecline": "No, gracias",
+            "seeHowItStands": "Ver cómo está"
         },
         "presence": {
             "inChat": "En una sesión de chat",

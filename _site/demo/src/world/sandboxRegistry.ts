@@ -4,6 +4,7 @@ import { demoMode } from "../mode";
 import { demoState } from "../states";
 import { cloudRow, DEMO_CLOUD_SANDBOXES, DEMO_SANDBOX, DEMO_SANDBOXES, DEMO_TRASH } from "./account";
 import { declineLocalShortcut } from "./browserSeeds";
+import { namedSecond, secondElsewhere, secondOf } from "./second";
 import { asleepRows } from "./sleepers";
 
 // THE ACCOUNT'S SANDBOXES AS LIVE STATE: the rows the platform lists, the trash a delete fills, and the setup codes it
@@ -23,18 +24,21 @@ export const LAPTOP_SANDBOX = { id: `demo-laptop`, name: `ada-laptop`, origin: `
 // `?copies=` is copying from it, so it is there in any mode.
 const laptopShown = demoMode.id === `full` || demoMode.id === `busy` || demoState(`copies`) !== undefined;
 // The owner's own machine, so nothing about it is the platform's to report.
-const laptopRow = (): SandboxSummary => ({
-    ...DEMO_SANDBOX,
-    id: LAPTOP_SANDBOX.id,
-    name: LAPTOP_SANDBOX.name,
-    daemonUrl: LAPTOP_SANDBOX.origin,
-    tier: `owner`,
-    hosted: null,
-    hostReport: null,
-});
+const laptopRow = (): SandboxSummary => {
+    const row: SandboxSummary = {
+        ...DEMO_SANDBOX,
+        id: LAPTOP_SANDBOX.id,
+        name: LAPTOP_SANDBOX.name,
+        daemonUrl: LAPTOP_SANDBOX.origin,
+        tier: `owner`,
+        hosted: null,
+        hostReport: null,
+    };
+    return { ...row, ...secondElsewhere(row) };
+};
 
 const rows: SandboxSummary[] = asleepRows([
-    ...DEMO_SANDBOXES,
+    ...DEMO_SANDBOXES.map((row) => (row.id === DEMO_SANDBOX.id ? { ...row, ...secondOf(row) } : row)),
     ...(laptopShown && DEMO_SANDBOXES.length > 0 ? [laptopRow(), ...DEMO_CLOUD_SANDBOXES.map(cloudRow)] : []),
 ]).map((row) => ({ ...row }));
 const trash: TrashedSandbox[] = [...DEMO_TRASH];
@@ -69,6 +73,25 @@ const patch = (id: string, change: Partial<SandboxSummary>): SandboxSummary | un
     const next = { ...row, ...change };
     rows[index] = next;
     return next;
+};
+
+/** secondHost.name on its daemon: that computer asks the platform about it from now on. */
+export const nameSecond = (id: string, host: string): void => void patch(id, { secondHost: namedSecond(host) });
+
+/** sandbox.dropSecond: nobody takes it over. */
+export const dropSecond = (id: string): void => void patch(id, { secondHost: null });
+
+// What a real one takes from its owner's press to the computer hearing it.
+const HEARS_AFTER_MS = 4_000;
+
+/** sandbox.takeOver: asked, then heard by that computer, which restores from there on. */
+export const takeOver = (id: string): void => {
+    const second = rowOf(id)?.secondHost ?? undefined;
+    if (second === undefined) {
+        return;
+    }
+    patch(id, { secondHost: { ...second, askedAt: new Date().toISOString() } });
+    setTimeout(() => patch(id, { secondHost: { ...second, takingSince: new Date().toISOString() } }), HEARS_AFTER_MS);
 };
 
 // A new row as `mintSandbox` makes one: the owner's, with its connect token, and nothing reported about it yet.

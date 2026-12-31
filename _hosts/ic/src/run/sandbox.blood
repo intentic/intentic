@@ -61,6 +61,22 @@ fn sandbox(verb: ic.commands.Sandbox) needs { ic.Device } fails { ic.Fail } {
         .Stop { slug, .. } => ic.sandbox.power.run(.Stop, perhaps(slug)?)?,
         .Restart { slug, .. } => ic.sandbox.power.run(.Restart, perhaps(slug)?)?,
         .Claim { slug } => ic.sandbox.takeover.claim(perhaps(slug)?)?,
+        .TakeOver { slug, yes, json } => {
+            if json { ic.ui.Screen.human_to_stderr() }
+            ic.sandbox.second.take_over(slug, yes, json)?
+        },
+        .Going { why } => if ic.sandbox.last_word.Why.read(why) is .Some(which) { ic.sandbox.last_word.say(which) },
+        .Second { step, slug, peer, sealed, place, json } => {
+            if json { ic.ui.Screen.human_to_stderr() }
+            if step == "ask" { return ic.sandbox.second.ask()? }
+            let .Some(of) = slug else { fail ic.Fail { said: "name the sandbox: ic sandbox second $step <slug>" } }
+            match step {
+                "key" => ic.sandbox.second.make_key(of)?,
+                "give" => ic.sandbox.second.give(of, peer ?? "")?,
+                "take" => ic.sandbox.second.accept(of, sealed ?? "", place)?,
+                _ => fail ic.Fail { said: "$step is no step of naming a second computer: key, give, take or ask." },
+            }
+        },
         .Sleep { slug, idle, json, source, reason, unattended } =>
             ic.sandbox.sleep.run(ic.sandbox.sleep.Args {
                 slug: perhaps(slug)?,

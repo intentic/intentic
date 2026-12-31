@@ -217,7 +217,7 @@ const targetOf = (devices: readonly Device[], to: string): Device[] => {
 
 const sameComputer = (a: Device, b: Device): boolean => a.hostId === b.hostId || (a.machineId !== undefined && a.machineId === b.machineId);
 
-type Linked = Device & { readonly hostId: string };
+export type Linked = Device & { readonly hostId: string };
 type Found<T> = T | MoveRefusal;
 
 // The one sandbox the ask names, and the connection that reports it running.
@@ -261,6 +261,17 @@ const computerNamed = (devices: readonly Device[], to: string): Found<Linked> =>
     return { ...target, hostId };
 };
 
+/** Whether "Manage sandboxes on this device" is on for a computer, or the refusal that says who turns it on. */
+export const switchedOff = async (deps: Pick<MoveGateDeps, "manages">, device: Linked, doing: string): Promise<MoveRefusal | undefined> => {
+    const card = device.card ?? device.hostId;
+    return (await deps.manages(card))
+        ? undefined
+        : refusal(409, "switch_off", `"Manage sandboxes on this device" is off for ${device.hostId}, so this sandbox may not ${doing} there.`, {
+              next: `Only the owner can turn it on: \`capabilities request ${card} --set sandboxes=on --why "…"\` asks them.`,
+              fix: { hostId: device.hostId, kind: "manage-sandboxes" },
+          });
+};
+
 // Why one end cannot take part, or undefined when it can.
 const unableEnd = async (deps: Pick<MoveGateDeps, "manages">, device: Linked): Promise<MoveRefusal | undefined> => {
     if (device.online !== true) {
@@ -283,13 +294,7 @@ const unableEnd = async (deps: Pick<MoveGateDeps, "manages">, device: Linked): P
             update,
         );
     }
-    const card = device.card ?? device.hostId;
-    return (await deps.manages(card))
-        ? undefined
-        : refusal(409, "switch_off", `"Manage sandboxes on this device" is off for ${device.hostId}, so this sandbox may not move sandboxes there.`, {
-              next: `Only the owner can turn it on: \`capabilities request ${card} --set sandboxes=on --why "…"\` asks them.`,
-              fix: { hostId: device.hostId, kind: "manage-sandboxes" },
-          });
+    return await switchedOff(deps, device, "move sandboxes");
 };
 
 /** A resolved move: the route, the sandbox as its computer lists it, both ends' rows, and whether it is this sandbox. */
@@ -302,11 +307,13 @@ export interface ResolvedMove {
 }
 
 /** Every refusal before the plan, in the order a person would fix them: what and where first, then whether both can.
- * `selfMove` is the one rule the two paths differ on: the CLI refuses this sandbox, the editor lets it through. */
+ * `selfMove` is the one rule the two paths differ on: the CLI refuses this sandbox, the editor lets it through. `unable`
+ * is why one of the two computers cannot take part, for work between them that is no move (second-host.ts). */
 export const resolveMove = async (
     deps: Pick<MoveGateDeps, "devices" | "manages" | "selfSlug" | "ledger">,
     ask: Pick<MoveAsk, "name" | "to">,
     selfMove: "refuse" | "allow",
+    unable: (deps: Pick<MoveGateDeps, "manages">, device: Linked) => Promise<MoveRefusal | undefined> = unableEnd,
 ): Promise<Found<ResolvedMove>> => {
     const devices = await deps.devices();
     const named = sandboxNamed(devices, ask.name);
@@ -332,9 +339,9 @@ export const resolveMove = async (
     if (sameComputer(named.device, target)) {
         return refusal(409, "same_device", `"${label}" already runs on ${target.hostId}: there is nothing to move.`);
     }
-    const unable = (await unableEnd(deps, named.device)) ?? (await unableEnd(deps, target));
+    const refused = (await unable(deps, named.device)) ?? (await unable(deps, target));
     return (
-        unable ?? {
+        refused ?? {
             route: { slug, label, source: named.device.hostId, target: target.hostId },
             box: named.box,
             source: named.device,

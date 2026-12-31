@@ -10,6 +10,8 @@ import { pushRelayRoutes } from "./push-relay/push-relay.routes.js";
 import { hostedPlanRoutes } from "./sandbox/hosted/plan/hosted-plan.orpc.js";
 import { sandboxDomainRoutes } from "./sandbox/domain/sandbox-domain.routes.js";
 import { sandboxRoutes } from "./sandbox/sandbox.routes.js";
+import { secondRoutes } from "./sandbox/second/second.routes.js";
+import { silenceRoutes } from "./sandbox/silence/silence.routes.js";
 import { tokenRoutes } from "./tokens/tokens.routes.js";
 import type { OrpcContext } from "./context.js";
 import { walletRoutes } from "./wallet/wallet.orpc.js";
@@ -24,7 +26,7 @@ export type ApiRouter = Router<typeof apiContract, OrpcContext>;
 export const router: ApiRouter = {
     me: meRoutes,
     token: tokenRoutes,
-    sandbox: sandboxRoutes,
+    sandbox: { ...sandboxRoutes, ...secondRoutes, ...silenceRoutes },
     sandboxDomain: sandboxDomainRoutes,
     invite: inviteRoutes,
     desktop: desktopRoutes,

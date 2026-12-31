@@ -61,6 +61,8 @@ export interface BootAttempt {
     logger?: Pick<Logger, "fatal">;
     // Unset until the container is claimed: a failure before that is the host's own daemon's.
     role?: { readonly container: boolean };
+    // This is the copy that runs the sandbox, so its stop is told to the platform (restarts/last-word.ts). Unset until known.
+    speaks?: boolean;
     // The boot chain's tracker, once the services exist: it names the step that failed.
     services?: { readonly boot: Pick<BootTracker, "stoppedBy"> };
     // What had started, stopped before the exit as a SIGTERM would.

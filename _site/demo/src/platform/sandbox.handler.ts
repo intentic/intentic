@@ -1,6 +1,6 @@
 import { DEMO_SANDBOX } from "../world/account";
 import { hostedPower, provisionHosted, releaseHosted, runCommandLater, wakeHosted } from "../world/machines";
-import { attachRow, createRow, deleteRow, leaveRow, mintSetupCode, pinRow, restoreRow, rowOf, sandboxRows, trashRows, updateRow } from "../world/sandboxRegistry";
+import { attachRow, createRow, deleteRow, dropSecond, leaveRow, mintSetupCode, pinRow, restoreRow, rowOf, sandboxRows, takeOver, trashRows, updateRow } from "../world/sandboxRegistry";
 import { FREE_TIER } from "@intentic/constants";
 import { buildStatus, building, hashOf, rollBack, startBuild } from "../world/builds";
 import { dropMachine, placeMachine, provisionRefusal, startableAt } from "../world/plan";
@@ -137,6 +137,16 @@ export const sandboxAnswers = {
         owned(sandboxId);
         const { value, expiresAt } = minted(`demo-owner-ticket`);
         return { ticket: value, expiresAt };
+    },
+    takeOver: ({ sandboxId }) => {
+        owned(sandboxId);
+        takeOver(sandboxId);
+        return { ok: true };
+    },
+    dropSecond: ({ sandboxId }) => {
+        owned(sandboxId);
+        dropSecond(sandboxId);
+        return { ok: true };
     },
     identityAssertion: ({ sandboxId }) => {
         owned(sandboxId);

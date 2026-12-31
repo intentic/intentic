@@ -51,6 +51,7 @@ import { visitWorkspaceApp } from "../scaffold/app-rest.js";
 import { allowedOriginsOf } from "../auth/browser-origins.js";
 import type { BootPhase } from "./boot-phase.js";
 import { OPERATORS } from "../push/push-audience.js";
+import { readSecond } from "../system/standby/second.js";
 import { hostWords, standbyNotice } from "../system/standby/standby.js";
 import { noteOwnLink } from "../system/listeners/own-link.js";
 
@@ -146,6 +147,8 @@ export const tunnelReports = (
     push: Pick<PushSender, "notifyIfAway" | "withdraw">,
     // Called once per down-to-up edge: the reach reporter probes the public address again (reach-report.ts tunnelUp).
     cameUp: () => void = () => {},
+    // Called once per copy found to hold the address: the platform says at once which of the two runs the sandbox.
+    foundElsewhere: () => void = () => {},
 ): ((connected: boolean, report: TunnelReport) => void) => {
     let up = false;
     let reason: string | undefined;
@@ -161,6 +164,7 @@ export const tunnelReports = (
                 `another copy of this sandbox is running on ${machineNamed(refused.host)} and holds its address; this one dials the ingress every 15 minutes until it stops`,
             );
             void push.notifyIfAway(elsewhereNotice(refused.host), OPERATORS);
+            foundElsewhere();
         }
         if (refused?.refusal === "superseded" && refused.host !== elsewhere) {
             elsewhere = refused.host;
@@ -359,6 +363,11 @@ export const handTunnel = (
     const reach = reachPosture({ url: config.ingress.url, grant: config.sandbox.grant, frontDoor: traits.extraListeners });
     // A standby copy dials nothing: netd stands down until a later boot of the active copy hands it a tunnel again.
     if (reach.by === "tunnel" && standby !== undefined) {
+        if (standby.waitingFor !== undefined) {
+            // Nobody is known to run it: no address to stand down for, and none to take until that is settled.
+            link.tell({ kind: "tunnel" });
+            return { reach };
+        }
         link.tell({ kind: "tunnel", superseded: hostWords(standby.activeHost) });
         return { reach };
     }
@@ -478,7 +487,16 @@ export const startNetdDoor = async (phase: BootPhase, host: string, { controlPat
         // So netd tells a daemon that is up and serves nothing from one that is well (its vitals).
         booting: () => bootReport(services.boot.progress()),
         // netd repeats where the tunnel stands to every Node that says hello; only a change is news.
-        onTunnel: tunnelReports(logger, services.pushSender, () => services.reach.tunnelUp()),
+        onTunnel: tunnelReports(
+            logger,
+            services.pushSender,
+            () => {
+                services.reach.tunnelUp();
+                // Back on the network: with a second computer named, it may have taken over meanwhile (standby/second.ts).
+                void readSecond(phase.config.historyRoot).then((second) => (second === undefined ? undefined : services.announcer.relink()));
+            },
+            () => void services.announcer.relink(),
+        ),
         // A password the person typed at a hidden prompt in an editor terminal: Passwords may keep it (terminal-capture.ts).
         onHiddenLine: ({ session, prompt, value }) => hiddenLines.entered(session, prompt, value),
         // Where the computers' uplinks stand, for remote access (hosts/remote/), which registers them with netd.

@@ -63,6 +63,7 @@ import { createDeviceBatchRoutes } from "./hosts/batches/device-batches.routes.j
 import { createDeviceSystemRoutes } from "./hosts/devices.routes.js";
 import { createSandboxBackupsRoutes } from "./sandboxes/sandbox-backups.routes.js";
 import { createSandboxMovesRoutes } from "./sandboxes/sandbox-moves.routes.js";
+import { createSecondHostRoutes } from "./sandboxes/second-host.routes.js";
 import { createRemoteRoutes } from "./hosts/remote/remote.routes.js";
 import { createAudioRoutes } from "./hosts/audio/audio-sessions.routes.js";
 import { createCameraRoutes } from "./hosts/camera/camera-sessions.routes.js";
@@ -216,6 +217,7 @@ const computerRoutes = (services: Services) => ({
     appState: createAppStateRoutes(services),
     deviceBatches: createDeviceBatchRoutes(services),
     sandboxMoves: createSandboxMovesRoutes(services),
+    secondHost: createSecondHostRoutes(services),
     sandboxBackups: createSandboxBackupsRoutes(services),
     netdisk: createNetdiskRoutes(services),
     remote: createRemoteRoutes(services),

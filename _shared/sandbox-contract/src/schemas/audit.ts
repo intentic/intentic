@@ -111,6 +111,7 @@ export const AUDIT_ACTIONS = [
     "conversation.break_policy",
     "workspace.restore",
     "sandbox.move",
+    "sandbox.second",
     "sandbox.copy.offer",
     "sandbox.copy.revoke",
     "sandbox.copy",

@@ -47,6 +47,8 @@ const PROCEDURES = [
     "sandbox.wake",
     // Redesign area 3 (shell): the account sheet's "Recently deleted".
     "sandbox.trash",
+    // What a push the platform sent of its own said: a sandbox that cannot be reached, or is back (2026-12-31).
+    "sandbox.silenceNotice",
     "desktop.handoff",
     "desktop.redeem",
     "push.register",

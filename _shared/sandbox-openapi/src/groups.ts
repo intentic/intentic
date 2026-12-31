@@ -566,6 +566,14 @@ export const SPEC_GROUPS: readonly SpecGroup[] = [
             "The plan reads, without stopping anything, what a move would copy, whether it can copy while the sandbox runs and about how long it is offline, or why it cannot happen and which computer's switch or update fixes that. The move carries the workspace, history, Docker data, keys and settings over a channel encrypted end to end, and streams each side's progress to its outcome. Your press is the consent, so no card is raised. A failed move leaves the sandbox where it was, and the old computer keeps a stopped copy for 7 days. Moving the sandbox that answers the call ends the stream at the handover. An evacuation plan also checks the available disk space. The evacuation moves the selected sandboxes one at a time.",
     },
     {
+        name: "secondHost",
+        shelf: "daemon",
+        label: "A second computer",
+        summary: "Name the computer that takes this sandbox over when the one it runs on is lost",
+        description:
+            "Naming one hands it the key of this sandbox's backups, sealed so that only that computer opens it, and the place they are kept. From then on it asks the platform whether you pressed to take over; nothing takes over by itself. A computer that cannot read the backups yet is named all the same, and the answer says why it cannot.",
+    },
+    {
         name: "sandboxBackups",
         shelf: "daemon",
         label: "Sandbox backups",

@@ -14,6 +14,7 @@
         "e2e:local": "playwright test -c local-face/local-face.playwright.config.ts",
         "e2e:signin": "playwright test -c signin/signin.playwright.config.ts",
         "e2e:compat": "playwright test -c compat/compat.playwright.config.ts",
+        "e2e:takeover": "bun takeover/prove.mts",
         "e2e:copies": "playwright test -c copies/copies.playwright.config.ts",
         "smoke:signin": "node smoke-signin.mjs"
     },

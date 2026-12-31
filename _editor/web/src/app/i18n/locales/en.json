@@ -4544,7 +4544,8 @@
             "continueOtherModel": "Continue with another model",
             "continueOn": "Continue on {where}",
             "sendAgainOn": "Send again on {where}",
-            "privacyOthersLetThrough": "The owner, Full access, or someone given the Privacy shield can let it through."
+            "privacyOthersLetThrough": "The owner, Full access, or someone given the Privacy shield can let it through.",
+            "standbyWaiting": "This copy waits for the internet: {host} may have taken this sandbox over, and only one copy may run. Run `ic sandbox claim` on this machine to run it here now."
         },
         "shieldedWords": {
             "title": "Hidden from model",
@@ -16194,6 +16195,46 @@
         },
         "agentFindings": {
             "group": "Findings"
+        },
+        "second": {
+            "row": "If it's lost",
+            "nobody": "No computer takes over",
+            "choose": "Choose a computer",
+            "cannot": "Can't yet",
+            "notHeard": "Not heard from",
+            "backup": "backup {ago}",
+            "pick": "Which computer takes over?",
+            "stop": "Stop: no computer takes over",
+            "takeBack": "Take back",
+            "naming": "Naming {host}…",
+            "nameFailed": "{host} wasn't named.",
+            "dropping": "Taking it back",
+            "dropFailed": "Couldn't take that back.",
+            "placeField": "The backups' folder, as {host} sees it",
+            "placeSet": "Use this folder",
+            "tookOver": "{host} took over from {from} on {at}.",
+            "tookOverBackup": "It started from the backup made {at}.",
+            "goBack": "To go back with today's work, move it to {from}. For the copy {from} still has, run there:",
+            "itsComputer": "its computer",
+            "noBackup": "it found no backup of this sandbox.",
+            "asking": "Asking {host} to take over",
+            "askFailed": "{host} wasn't asked to take over.",
+            "letTakeOver": "Let {host} take over",
+            "fromBackup": "From the backup made {ago}.",
+            "asked": "{host} was asked to take over. It starts once nothing was heard from this sandbox for 10 minutes.",
+            "taking": "{host} is restoring the backup and then runs this sandbox. This page picks it up again as soon as it answers.",
+            "off": "{host} can take over once it's switched on. At that computer, this does the same:",
+            "cannotBecause": "{host} can't take over: {why}",
+            "lastFailed": "The last try failed: {why}",
+            "confirmTitle": "Let {host} take over {name}?",
+            "confirmBody": "It's restored there from the backup made {ago}. Work done since then stays on {from}, and that copy goes on standby when its computer is back. You can go back later.",
+            "takeOver": "Take over",
+            "hint": {
+                "title": "You press once, and it runs on another computer from its newest backup",
+                "lost": "Its computer is lost",
+                "press": "You press",
+                "runs": "Runs there"
+            }
         }
     },
     "settings": {
@@ -16432,7 +16473,8 @@
             "blocked": "Blocked for this app. Re-allow notifications in site settings, then reload.",
             "noticesAway": "Desktop notifications while you're in another app",
             "soundsAway": "Sounds while you're in another tab or app",
-            "soundsAwayApp": "Sounds while you're in another app"
+            "soundsAwayApp": "Sounds while you're in another app",
+            "silence": "Tell me when a sandbox can't be reached"
         },
         "settingsProfile": {
             "changeAvatar": "Change avatar",
@@ -16537,7 +16579,8 @@
             "voiceSend": "voice, speak, hands-free, auto send, send automatically, confirm before sending, review, microphone",
             "productAnalytics": "telemetry, tracking, usage data, opt out",
             "exportData": "download, backup, gdpr, takeout",
-            "deleteAccount": "close account, remove account, delete me"
+            "deleteAccount": "close account, remove account, delete me",
+            "silence": "lost, unreachable, offline, down, silent, dead computer"
         },
         "conversations": {
             "title": "Conversations",
@@ -16908,6 +16951,13 @@
                 "rings": "Rings",
                 "quiet": "Quiet summary",
                 "notSent": "Not sent"
+            },
+            "silence": {
+                "title": "Sent to your phone and browsers, or by mail where none of them can be reached",
+                "lost": "Lost",
+                "told": "You're told",
+                "meant": "Switched off or asleep",
+                "nothing": "Nothing"
             }
         }
     },
@@ -17355,7 +17405,8 @@
             "analyticsConsentDetail": "Clicks, errors and a masked replay, tied to your account. Never your work.",
             "analyticsConsentHint": "Product analytics run through PostHog. Events carry your account id, never your email or name. The replay replaces every piece of text that is not the app's own wording with asterisks, and blanks the editor and terminals. An error says where in the app's code it happened, with whatever its message quotes masked. You can change your answer any time under Settings, Data & privacy. The privacy policy at intentic.dev/privacy says exactly what is recorded.",
             "analyticsConsentAllow": "Allow",
-            "analyticsConsentDecline": "No, thanks"
+            "analyticsConsentDecline": "No, thanks",
+            "seeHowItStands": "See how it stands"
         },
         "presence": {
             "inChat": "In a chat session",

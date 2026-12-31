@@ -16,4 +16,6 @@ export * from "./configuration-schemas.js";
 export * from "./hosted-self-schemas.js";
 export * from "./wallet-card-schemas.js";
 export * from "./operator-schemas.js";
+export * from "./silence-schemas.js";
+export * from "./second-schemas.js";
 export * from "../model-catalog.js";

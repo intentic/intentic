@@ -20,6 +20,9 @@ import { operatorProblemRoutes } from "./admin/operator-problems.routes.js";
 import { edgeHttpRoutes } from "./sandbox/edge/edge.routes.js";
 import { announcedDomain } from "./sandbox/domain/sandbox-domain.js";
 import { hostReportHttpRoutes } from "./sandbox/host-report.js";
+import { secondHttpRoutes } from "./sandbox/second/second.routes.js";
+import { secondStandingOf } from "./sandbox/second/second-host.js";
+import { silenceHttpRoutes } from "./sandbox/silence/silence.routes.js";
 import { localWakeSignals, type WakeSignals } from "./sandbox/local-wake/wake-signals.js";
 import { hostedWakeRoutes } from "./sandbox/hosted/wake/hosted-request-wake.js";
 import { releaseSleepWatches, sleepWatchRoutes } from "./sandbox/hosted/sleep-watch/sleep-watch.js";
@@ -236,6 +239,9 @@ export const createApp = (config: Config, prisma: PrismaClient, logger: Logger, 
     // What `ic sandbox fix` found on the machine a sandbox runs on: `/host-report/claim` redeems the recovery panel's fix
     // code for the report key, `/host-report` takes a report under that key (sandbox/host-report.ts).
     app.route(`/host-report`, hostReportHttpRoutes({ config, prisma, wakeSignals }));
+    // What says that a sandbox goes away on purpose, and the browsers it lends for when it goes otherwise (sandbox/silence/);
+    // and the computer named to take one over (sandbox/second/).
+    app.route(`/`, silenceHttpRoutes({ config, prisma })).route(`/`, secondHttpRoutes({ config, prisma }));
     app.route(`/`, hostedWakeRoutes({ prisma, config, logger }));
     // What a hosted sandbox's owner let the platform hold while it sleeps (sleep-watch.ts); its own update and rebuild.
     app.route(`/`, sleepWatchRoutes({ prisma, config })).route(`/`, hostedSelfChangeRoutes({ prisma, config, logger }));
@@ -317,6 +323,7 @@ export const createApp = (config: Config, prisma: PrismaClient, logger: Logger, 
                 presentationDigest: await presentationDigest(sandbox.name, sandbox.image),
                 ...(await announcedDomain(prisma, sandbox, heard.ownDomains, now)),
                 ...(await announceActive(prisma, { sandbox, copy, body, now, logger: c.get(`logger`) })),
+                second: secondStandingOf(sandbox, copy?.host),
             });
         }),
     );

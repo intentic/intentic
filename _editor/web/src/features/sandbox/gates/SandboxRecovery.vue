@@ -21,6 +21,8 @@ import { type CheckLists, doorChecks } from "../diagnosis/checkWords";
 import { useFixCode } from "../diagnosis/fixCommand";
 import type { DiagnosisAction } from "../diagnosis/presentation";
 import { recoveryCommands } from "./recovery";
+import TakeOver from "./TakeOver.vue";
+import { takeOverOffered } from "../../../models/sandbox/second/secondComputer";
 import RunCommand from "../../../components/RunCommand.vue";
 import { useDiagnosisNotice, useVisibleOutage } from "./useVisibleOutage";
 
@@ -41,7 +43,8 @@ const router = useRouter();
 
 const { active, sandboxes, select } = useSandbox();
 const slug = useServingSlug();
-const notice = useDiagnosisNotice(useVisibleOutage());
+const outage = useVisibleOutage();
+const notice = useDiagnosisNotice(outage);
 const hosted = computed(() => (active.value?.hosted ?? null) !== null);
 const owner = computed(() => active.value?.tier === `owner`);
 // The machine by the name it reported itself under, if it ever did.
@@ -160,8 +163,8 @@ const askRepair = (): void => {
 };
 
 // THE ONE PRESS, by what the diagnosis offers and where the reader is.
-type Primary = `restart-hosted` | `rollback-hosted` | `fix-here` | `restart-through` | `fix-command`;
-const primary = computed<Primary | undefined>(() => {
+type Primary = `take-over` | `restart-hosted` | `rollback-hosted` | `fix-here` | `restart-through` | `fix-command`;
+const pressable = computed<Primary | undefined>(() => {
     const action = notice.value?.action;
     if (action !== `fix`) {
         return action;
@@ -171,6 +174,13 @@ const primary = computed<Primary | undefined>(() => {
     }
     return door.value === undefined ? `fix-command` : `restart-through`;
 });
+// ANOTHER COMPUTER NAMED FOR THIS DAY leads where nothing here can be pressed to mend the first one: a command to type at
+// a computer that may be gone is the lesser way. Once pressed for, what it is doing is the news whatever else is offered.
+const over = computed(() => takeOverOffered(active.value, outage.elapsed.value));
+const underWay = computed(() => over.value && (active.value?.secondHost?.askedAt ?? active.value?.secondHost?.takingSince) !== undefined);
+const primary = computed<Primary | undefined>(() =>
+    over.value && (underWay.value || pressable.value === undefined || pressable.value === `fix-command`) ? `take-over` : pressable.value,
+);
 const others = computed<readonly DiagnosisAction[]>(() => notice.value?.otherActions ?? []);
 // A WAIT IS NOT A FAULT. While the diagnosis still expects the sandbox back by itself (asleep and waking, its machine
 // mending it, a redial) and offers nothing to press, the panel shows only the chain and what the machine checked: a
@@ -181,13 +191,13 @@ const calm = computed(() => notice.value?.waiting === true && primary.value === 
 const ownWays = computed(() => ownMachine.value && !calm.value);
 // The fix typed instead: in a terminal where the app's press leads, at that computer where a sibling's restart does,
 // and wherever the diagnosis offers it only as another way (busy for long).
-const fixTyped = computed(() => ownMachine.value && (primary.value === `fix-here` || primary.value === `restart-through` || (others.value.includes(`fix`) && !here.value)));
+const fixTyped = computed(() => ownMachine.value && ((primary.value === `take-over` && pressable.value === `fix-command`) || primary.value === `fix-here` || primary.value === `restart-through` || (others.value.includes(`fix`) && !here.value)));
 // The app's press where this window may not be on that computer: offered, never led with.
 const fixHereOther = computed(() => desktop && ownMachine.value && slug.value !== undefined && primary.value !== `fix-here` && (primary.value === `fix-command` || others.value.includes(`fix`)));
 // The restart and rollback alone: pressed through a sibling, or typed where none reaches the machine.
 const machineCommands = computed(() => ownWays.value && door.value === undefined && !looking.value);
 const hasOthers = computed(
-    () => owner.value && (others.value.some((action) => action !== `fix`) || fixTyped.value || fixHereOther.value || (ownWays.value && (door.value !== undefined || looking.value || machineCommands.value || desktop))),
+    () => owner.value && ((over.value && primary.value !== `take-over`) || others.value.some((action) => action !== `fix`) || fixTyped.value || fixHereOther.value || (ownWays.value && (door.value !== undefined || looking.value || machineCommands.value || desktop))),
 );
 // The panel's shell choice rides the first command shown: the leading one, else the first behind the fold.
 const toggleInFold = computed(() => primary.value !== `fix-command`);
@@ -199,7 +209,8 @@ const toggleInFold = computed(() => primary.value !== `fix-command`);
         <MachineChecks :findings="checks.findings" :passed="checks.passed" />
 
         <!-- The one press. -->
-        <div v-if="primary === `restart-hosted`" class="flex flex-col gap-1">
+        <TakeOver v-if="primary === `take-over`" tier="accent" />
+        <div v-else-if="primary === `restart-hosted`" class="flex flex-col gap-1">
             <div>
                 <Button tier="accent" size="small" :label="t(`sandbox.diagnosis.restartIt`)" :loading="restart.busy.value" @click="restartHosted">
                     <template #icon><Icon name="refresh" /></template>
@@ -250,6 +261,7 @@ const toggleInFold = computed(() => primary.value !== `fix-command`);
         <details v-if="hasOthers" class="min-w-0 text-xs">
             <summary class="cursor-pointer text-link">{{ t(`sandbox.diagnosis.otherOptions`) }}</summary>
             <div class="mt-2 flex min-w-0 flex-col gap-3">
+                <TakeOver v-if="over && primary !== `take-over`" tier="boring" />
                 <!-- Every other press, in one row. -->
                 <div class="flex flex-wrap gap-2 empty:hidden">
                     <Button v-if="others.includes(`restart-hosted`)" size="small" tier="boring" :label="t(`sandbox.diagnosis.restartIt`)" @click="restartHosted" />

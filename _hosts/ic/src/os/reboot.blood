@@ -110,6 +110,8 @@ priv fn go_down(down: Down) needs { ic.Device } fails { ic.Fail } {
             ic.ui.Screen.warn("the sandboxes could not be listed, so none was asked to resume its turns: $first")
         },
     }
+    // The sandboxes were told of a restart either way, which one that stays down must not be taken for.
+    if down.off { ic.sandbox.last_word.say(.Shutdown) }
     ic.ui.Screen.note(down.now)
     try { ic.os.base.tell(if down.off { .PowerOff } else { .Restart }, DOWN_LIMIT)? } catch {
         e => fail ic.Fail { said: "the ${down.noun} was refused: ${e.said}" },

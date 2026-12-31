@@ -1,6 +1,6 @@
 # Fix a sandbox that does not answer
 
-Get a sandbox that will not open running again. Your files stay through restarts and updates.
+Get a sandbox that will not open running again. Files stay through restarts and updates.
 
 ## Check in this order
 
@@ -10,7 +10,7 @@ Get a sandbox that will not open running again. Your files stay through restarts
 curl https://<your sandbox's address>/health
 ```
 
-2. On the machine that runs it, check and repair. It asks before anything disruptive.
+2. On its machine, check and repair. It asks first.
 
 ```bash
 ic sandbox fix
@@ -29,6 +29,7 @@ ic sandbox logs <slug>
 | Message or sign | Do this |
 | --- | --- |
 | It has been silent for a while | Wake the machine, then run `ic sandbox fix`. |
+| Its computer is lost or broken | [Run it on another one](lost-computer.md). |
 | Its Docker container was deleted | Run `ic sandbox restore` within 7 days. |
 | This sandbox belongs to another account | Ask its owner to give you access. |
 | You're signed into Google as someone else | Press **Switch Google account**. |
@@ -52,7 +53,7 @@ ic docker prepare --dry-run
 | Running inside a virtual machine | Turn on nested virtualization on the computer containing it. Intentic OS has none. |
 | Needs at least 7 GiB of memory | Use another PC or a sandbox we run. |
 | Too little free disk | Free at least 5 GB. |
-| Antivirus is blocking `intentic-machine.exe` | Ask whoever manages it to allow the file, then press **Try again**. |
+| Antivirus is blocking `intentic-machine.exe` | Have the file allowed, then press **Try again**. |
 
 ## Installer exit codes
 
@@ -61,7 +62,7 @@ The Microsoft Store shows an exit code when the silent Windows installer (`/S`) 
 | Code | Means | Fix |
 | --- | --- | --- |
 | `0` | Installed. | Nothing. |
-| `1` | Cancelled: you closed it, or declined a Windows prompt. | Run it again and accept the prompt. It needs no administrator. |
+| `1` | Cancelled: you closed it, or declined a Windows prompt. | Run it again and accept the prompt. |
 | `2` | Install failed: usually low disk space, antivirus holding a file, or intentic already running. | Quit intentic from the tray and try again. |
 
 ## Still stuck

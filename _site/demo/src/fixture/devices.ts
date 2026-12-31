@@ -453,7 +453,7 @@ const allDevices = (now: number): Device[] => [
             engine: ENGINE,
             links: demoLinks(now),
             // `live-apply`: an approved change that only adds steps goes into the running sandbox (the Environment card's Apply now).
-            features: [`egress`, `remote`, `remote-service`, `reach`, `live-apply`, ...MOVES, ...BACKUPS, ...FILES],
+            features: [`egress`, `remote`, `remote-service`, `reach`, `live-apply`, `second-computer`, ...MOVES, ...BACKUPS, ...FILES],
             sandboxBackups: demoDaily.get(`ada-pc`) ?? false,
             reach: demoDeviceReach(),
             ...ADA_PC_ROOM,
@@ -494,7 +494,7 @@ const allDevices = (now: number): Device[] => [
             roots: [`/home/ada`],
             wsl: { distro: `archlinux` },
             engine: ENGINE,
-            features: [`egress`, `remote`, `live-apply`, ...MOVES, ...BACKUPS, ...FILES],
+            features: [`egress`, `remote`, `live-apply`, `second-computer`, ...MOVES, ...BACKUPS, ...FILES],
             sandboxBackups: demoDaily.get(`ada-pc`) ?? false,
             ...ADA_PC_ROOM,
         },
@@ -551,7 +551,7 @@ const allDevices = (now: number): Device[] => [
             // Big, always on (a power reading with nothing that would stop it), and no graphics card: where a sandbox
             // goes to keep working at night, and where one asking for a GPU is told of the PC's.
             // Daily backups off, as on every computer until its owner turns them on.
-            features: [...MOVES, ...BACKUPS],
+            features: [`second-computer`, ...MOVES, ...BACKUPS],
             sandboxBackups: demoDaily.get(`build-box`) ?? false,
             gpus: [],
             disk: { path: `/var/lib/docker`, freeBytes: 1.4 * TIB, totalBytes: 2 * TIB },
@@ -692,7 +692,7 @@ const allDevices = (now: number): Device[] => [
             home: `/Users/ada`,
             roots: [`/Users/ada`],
             engine: { memoryBytes: 24 * GIB, cpus: 10 },
-            features: [...MOVES, ...FILES],
+            features: [`second-computer`, ...MOVES, ...FILES],
         },
         // Its card lists its containers ("Run commands") and does not let them be made or moved: the line under the
         // placement board's columns that says so, with the switch.

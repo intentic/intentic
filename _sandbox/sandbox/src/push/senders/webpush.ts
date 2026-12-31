@@ -5,6 +5,10 @@ import { type ChannelSend, DEAD, SEND_TIMEOUT_MS } from "./send.js";
 
 /* Web push sends encrypted payloads with the sandbox VAPID key. */
 
+// `mailto:` is required by the VAPID spec as the contact a push service can reach; it is never sent anywhere else and
+// identifies the software, not the user (the daemon has no address of its own).
+export const VAPID_SUBJECT = "mailto:agent@intentic.dev";
+
 // 403 has a transport-specific meaning worth naming: the endpoint is alive but was minted for a DIFFERENT
 // VAPID key. This is the easier one to miss, and it happens whenever the sandbox is recreated: push-store
 // mints a fresh keypair while browsers keep subscriptions bound to the old one. Our key never rotates back,
@@ -17,9 +21,7 @@ export const sendWebPush =
             await sendNotification({ endpoint, keys: encryption }, JSON.stringify(notification), {
                 TTL: 600,
                 timeout: SEND_TIMEOUT_MS,
-                // `mailto:` is required by the VAPID spec as the contact a push service can reach; it is never sent
-                // anywhere else and identifies the software, not the user (the daemon has no address of its own).
-                vapidDetails: { subject: "mailto:agent@intentic.dev", ...keys },
+                vapidDetails: { subject: VAPID_SUBJECT, ...keys },
             });
             return { delivered: true };
         } catch (error) {

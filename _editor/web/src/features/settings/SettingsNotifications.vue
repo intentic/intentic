@@ -7,6 +7,7 @@ import { type Chime, playChime } from "../../workbench/browser-tab/chimes";
 import { sendTestNotice } from "../../shell/browser-tab/desktopSignal";
 import { chimeAlerts, chimeAsks, chimeFinished, noticeAsks, noticeFinished, tabStatus } from "../../workbench/browser-tab/tabPreferences";
 import { desktopVersion } from "../../app/environments/desktop";
+import { silenceMessages } from "../../app/preferences/silenceMessages";
 import { updatePace, type UpdatePace } from "../../app/preferences/updatePace";
 import { embedded, nativeSetsNotifications, tellNative } from "../../app/environments/nativeApp";
 import { askDesktopNoticeSetting, desktopNotices, desktopNoticeSetting } from "../../app/environments/desktopNotices";
@@ -16,6 +17,7 @@ import { useT } from "@intentic/ui/i18n";
 import DetailSwitch from "../../parts/sandbox/DetailSwitch.vue";
 import { usePageDetail } from "../../parts/sandbox/pageDetail";
 import AlertHint from "./hints/AlertHint.vue";
+import SilenceHint from "./hints/SilenceHint.vue";
 import StatusMarkHint from "./hints/StatusMarkHint.vue";
 import PushReachRow from "./PushReachRow.vue";
 
@@ -212,6 +214,14 @@ const status = computed(() => {
                 <Icon name="check-circle" class="shrink-0 text-success" />{{ sent }}
             </p>
         </div>
+
+        <!-- The platform's own message and the account's, not this device's: it reaches every device, or the mail. -->
+        <RowGroup data-setting="sandbox-silence">
+            <Row as="label" icon="server" :title="t(`settings.settingsNotifications.silence`)">
+                <template #hint><SilenceHint /></template>
+                <template #control><ToggleSwitch v-model="silenceMessages" /></template>
+            </Row>
+        </RowGroup>
 
         <!-- One switch for one mark: the tab's in a browser, the app's icon in the app, whose window has no tab. -->
         <RowGroup

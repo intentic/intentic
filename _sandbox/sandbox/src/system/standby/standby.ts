@@ -32,7 +32,11 @@ const StandbyRecordSchema = z.object({
     activeHost: ActiveHostSchema.optional(),
     activeEpoch: z.number().optional(),
 });
-export type StandbyRecord = z.infer<typeof StandbyRecordSchema>;
+export type StandbyRecord = z.infer<typeof StandbyRecordSchema> & {
+    // (2026-12-31) Never on disk: this boot waits for the platform's word because the computer named here may have taken the
+    // sandbox over (second.ts).
+    readonly waitingFor?: string;
+};
 
 // The takeover ic left for this copy, read before every announce. One that is missing or malformed is none.
 export const readTakeover = async (historyRoot: string): Promise<Takeover | undefined> =>
@@ -95,12 +99,20 @@ export const refusalCodeOf = (message: string): "standby" | "agent-domain-refuse
     message.startsWith(STANDBY_PREFIX) ? "standby" : "agent-domain-refused";
 
 // What `/info` says of it: the active host in words, and since when this copy stood down.
-export const standbyInfo = (record: StandbyRecord | undefined = booted): { host: string; since: string } | undefined =>
-    record === undefined ? undefined : { host: hostWords(record.activeHost), since: new Date(record.since).toISOString() };
+export const standbyInfo = (record: StandbyRecord | undefined = booted): { host: string; since: string; waiting?: boolean } | undefined =>
+    record === undefined
+        ? undefined
+        : {
+              host: record.waitingFor ?? hostWords(record.activeHost),
+              since: new Date(record.since).toISOString(),
+              ...(record.waitingFor === undefined ? {} : { waiting: true }),
+          };
 
 // The sentence a refused turn ends with.
 export const standbyRefusal = (record: StandbyRecord): string =>
-    `${standbyNotice(record.activeHost)}, so no turn starts here. Open the sandbox there, or run \`ic sandbox claim\` on this machine to run it here.`;
+    record.waitingFor === undefined
+        ? `${standbyNotice(record.activeHost)}, so no turn starts here. Open the sandbox there, or run \`ic sandbox claim\` on this machine to run it here.`
+        : `${waitingNotice(record.waitingFor)}. If it has not, run \`ic sandbox claim\` on this machine to start it now.`;
 
 // How the active host is named to a person: its machine and side.
 export const hostWords = (host: ActiveHost | undefined): string =>
@@ -118,3 +130,6 @@ export const standbyTurn = (active: boolean | undefined, onStandby: boolean): "e
 // The one line every surface shows a standby copy by.
 const STANDBY_PREFIX = "This copy is on standby: ";
 export const standbyNotice = (host: ActiveHost | undefined): string => `${STANDBY_PREFIX}${hostWords(host)} runs this sandbox`;
+// The same line for a copy that cannot know yet whether that is so.
+export const waitingNotice = (host: string): string =>
+    `${STANDBY_PREFIX}${host} may have taken this sandbox over, and Intentic cannot be reached to ask. It starts once that is known`;

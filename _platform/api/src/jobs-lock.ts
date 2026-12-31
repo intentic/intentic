@@ -44,6 +44,8 @@ export const JOB_WALLET_CARDS = 17;
 export const JOB_SANDBOX_DOMAINS = 18;
 // (2026-12-28) Mails the operators what no sandbox of theirs has read; two replicas would mail it twice.
 export const JOB_OPERATOR_PROBLEMS = 19;
+// (2026-12-31) Tells owners of sandboxes that went silent and of their return; two replicas would tell them twice.
+export const JOB_SILENCE = 20;
 
 // A connection lost while `fn` runs frees the lock for another replica. `fn` still finishes, and the run then rejects, so
 // its caller's log says the job may have run twice; unheard, that `error` event would end the whole process.

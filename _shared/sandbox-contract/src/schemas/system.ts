@@ -149,10 +149,10 @@ export const InfoSchema = z.object({
         "Whether and when this sandbox takes a downloaded update by itself, and what it is waiting on. Absent where it cannot: a hosted sandbox, one built from a checkout, or one older than automatic updates.",
     ),
     standby: z
-        .object({ host: z.string(), since: z.string() })
+        .object({ host: z.string(), since: z.string(), waiting: z.boolean().optional() })
         .optional()
         .describe(
-            "Set while this copy is on standby (2026-11-11): the machine the platform holds to run the sandbox (`host`, its label and side) and since when this copy stood down (ISO). No turn starts here meanwhile. Absent on the active copy and from an older daemon.",
+            "Set while this copy is on standby (2026-11-11): the machine the platform holds to run the sandbox (`host`, its label and side) and since when this copy stood down (ISO). With `waiting`, that machine may have taken the sandbox over and this copy could not ask yet. No turn starts here meanwhile. Absent on the active copy and from an older daemon.",
         ),
     // compat(daemon<1.469.0): one run without a name or an image, by hand or in a test, answered `{}` here.
     running: RunningSandboxSchema.optional().describe(

@@ -55,6 +55,13 @@ const keysMatch = (presented: string, expected: string): boolean => {
     return given.length === wanted.length && timingSafeEqual(given, wanted);
 };
 
+// Whether `presented` is the report key of the sandbox whose encrypted connect token this is, for the other asks a computer
+// makes under it (silence/, second/).
+export const provesReportKey = (config: Config, encryptedToken: string, presented: string | undefined): boolean => {
+    const expected = presented === undefined ? undefined : reportKeyOf(config, encryptedToken);
+    return presented !== undefined && expected !== undefined && keysMatch(presented, expected);
+};
+
 /* ONE SLOT PER REPORTER (2026-10-05). A Windows PC with WSL runs a machine agent on each side, and both report on the
  * sandboxes they can see, so one slot meant each report overwrote the other's, and the throttle below, comparing a
  * report with whichever one was stored, skipped one side's word as a repeat of the other's. The column now holds the

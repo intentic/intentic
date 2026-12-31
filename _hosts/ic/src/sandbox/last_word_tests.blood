@@ -1,0 +1,30 @@
+namespace ic.sandbox.last_word
+
+const GOING: str = "https://p.example/host-report/going"
+
+priv fn record(slug: str, text: str) needs { std.sys.Env, std.sys.Fs } { ic.fake.file(ic.record.record_path(slug), text) }
+
+test "a computer that goes says so for each sandbox it keeps a key of, and stands no failure in the way" {
+    provide { ic.fake.Device } {
+        ic.fake.home("/home/ada")
+        record("sandbox-0123456789ab", "report_key=k1\nreport_platform=https://p.example\n")
+        record("sandbox-ba9876543210", "report_key=k2\nreport_platform=https://p.example\nasleep=1\n")
+        // No key, and a name that carries no id: neither can be spoken for.
+        record("sandbox-ffffffffffff", "report_platform=https://p.example\n")
+        record("sandbox-work", "report_key=k4\nreport_platform=https://p.example\n")
+        fetch.Http.Stub.on(.Post, GOING, fetch.Canned { status: 204 })
+        say(.Shutdown)
+        let seen = fetch.Http.Stub.seen()
+        assert seen.len() == 1
+        assert std.text.from_utf8_lossy(seen[0].body)
+            == r#"{"asks":[{"key":"k1","sandbox":"0123456789ab"},{"key":"k2","sandbox":"ba9876543210"}],"why":"shutdown"}"#
+        fetch.Http.Stub.on(.Post, GOING, fetch.Canned { status: 500 })
+        say(.Sleep)
+        assert fetch.Http.Stub.seen().len() == 2
+    }
+}
+
+test "each reason is spelled as the platform reads it" {
+    for word in ["sleep", "shutdown", "agent"] { assert Why.read(word).map { move why => why.wire() } == .Some(word.clone()) }
+    assert Why.read("nap") is .None
+}

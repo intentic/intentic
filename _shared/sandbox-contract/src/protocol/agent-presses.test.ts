@@ -19,7 +19,7 @@ test("what stops an agent, who may do what and a secret's value are no action he
 });
 
 test("deleting for good and pairing a device are a card each time", () => {
-    const cards = ["agents.discard", "agents.purge", "automations.remove", "extensions.remove", "peers.pairHost", "peers.pairPhone", "peers.pairBrowser", "peers.removeHost", "sandboxMoves.start"];
+    const cards = ["agents.discard", "agents.purge", "automations.remove", "extensions.remove", "peers.pairHost", "peers.pairPhone", "peers.pairBrowser", "peers.removeHost", "sandboxMoves.start", "secondHost.name"];
     expect(cards.map((name) => [name, presses.get(name)?.press])).toEqual(cards.map((name) => [name, "card"]));
 });
 

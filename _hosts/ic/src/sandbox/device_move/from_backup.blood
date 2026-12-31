@@ -152,6 +152,8 @@ priv fn made_of(
         at_rest_key: extras.at_rest_key.clone(),
         backup_key: extras.backup_key.clone(),
     }
+    // A takeover stops here when the computer it is taken from came back meanwhile; nothing runs yet.
+    if ic.sandbox.second.withdrawn(slug) is .Some(why) { fail ic.Fail { said: why.clone() } }
     phase("creating")
     let label = ic.sandbox.device_move.make(move_id, plan, carried, .Ic, log)?
     ic.sandbox.device_move.finish(move_id)?

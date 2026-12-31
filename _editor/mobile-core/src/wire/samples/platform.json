@@ -177,7 +177,8 @@
             "platform": "android",
             "token": "fcm-token-123",
             "app": "editor",
-            "sandbox": "sbx_row_1"
+            "sandbox": "sbx_row_1",
+            "platformWords": true
         }
     },
     "push.register:output": {
@@ -185,6 +186,14 @@
             "deviceId": "dev_88",
             "secret": "c2VjcmV0",
             "url": "https://api.intentic.dev/rpc/push/send"
+        }
+    },
+    "sandbox.silenceNotice:output": {
+        "a sandbox lost": {
+            "title": "\"Shop\" cannot be reached",
+            "body": "Nothing has reached it for 5 minutes. Its computer, rog, is not answering either.",
+            "url": "/s/sbx_row_1/settings",
+            "quiet": false
         }
     },
     "push.unregister:input": {

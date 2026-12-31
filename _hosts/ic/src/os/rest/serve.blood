@@ -412,6 +412,8 @@ priv fn Resident.decide(mut r: Resident, ran: bounded.Captured, mut hub: ic.os.e
 priv fn Resident.sleep(mut r: Resident, until: Option<u64>, sway: Option<str>) needs { ic.Device } {
     // Dark already, unless a person came and went.
     for step in r.mind.turn(.Rest, clock(), ic.util.now_ms()) { r.take(step, sway) }
+    // So nobody is told that the sandboxes here were lost.
+    ic.sandbox.last_word.say(.Sleep)
     let answer = try ic.os.base.ask(.Suspend { until: until ?? 0 }, SLEEP_LIMIT)
     r.sleep_due = .Some(clock())
     let by: Option<str> = match answer { .Ok(said) => ic.json.text(said, "/Woke/by"), .Err(_) => .None }

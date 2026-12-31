@@ -1,0 +1,55 @@
+/// What the platform is told each minute of what is held here, and what it then answers to a request: nothing else changes.
+namespace ingress.edge
+
+priv const TUNNELS: str = "/api/ingress/tunnels"
+
+priv fn Scene.told(s: Scene) -> Vec<Question> { [question.clone() for question in s.platform.asked if question.path == TUNNELS] }
+
+/// An edge that tells a platform answering `status` what it holds.
+priv fn telling(status: u16, body: str) -> Scene needs { Theatre } fails { reactor.Failed, Unopened } {
+    let around: Around = among_others([])?
+    around.platform.answers.insert(TUNNELS.clone(), (status, body.clone()))
+    let url: str = around.platform.url.clone()
+    around.open(Options { platform_url: url, platform_token: TOKEN, ..alone() })?
+}
+
+test "the platform hears each minute which sandboxes are held, and no longer of one that left" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let s: Scene = telling(200, r#"{"ok":true}"#)?
+        defer s.shut()
+        let at: u64 = s.dial(ID, "mine")?
+        s.pass(19 * SECOND)?
+        // The sandboxes get their time to dial back after a start.
+        assert s.told().len() == 0
+        s.pass(2 * SECOND)?
+        let first: Question = s.told()[0]
+        assert first.authorization == "Bearer $TOKEN"
+        assert first.body.contains("\"held\":[\"$ID\"]") && first.body.contains("\"edge\":\"") && first.body.contains("\"startedAt\":")
+        s.l.close(s.sandboxes[at].stream)
+        s.pass(50 * SECOND)?
+        assert s.get(host_of(ID), "/x")?.status == 502
+        let _ = s.dial(OTHER, "other")?
+        s.pass(11 * SECOND)?
+        let second: Question = s.told()[1]
+        assert second.body.contains("\"held\":[\"$OTHER\"]")
+        assert s.get(host_of(OTHER), "/x")?.status == 200
+    } }
+}
+
+test "a platform from before is told again rarely, and one that fails every minute" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let older: Scene = telling(404, "")?
+        defer older.shut()
+        older.pass(200 * SECOND)?
+        assert older.told().len() == 1
+        let failing: Scene = telling(503, "")?
+        defer failing.shut()
+        failing.pass(200 * SECOND)?
+        assert failing.told().len() == 3
+    } }
+}
+
+test "an edge with no platform tells nobody" {
+    assert ingress.held_report.HeldReport.new("", TOKEN, "edge-1", 1).question([ID]) is .None
+    assert ingress.held_report.HeldReport.new("https://api.example.test", "", "edge-1", 1).question([ID]) is .None
+}

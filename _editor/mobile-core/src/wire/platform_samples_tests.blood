@@ -26,6 +26,7 @@ test "platform calls" {
         let _ = samples.checked<HandoffRedeem>("desktop.redeem:input")?
         let _ = samples.checked<Redeemed>("desktop.redeem:output")?
         let _ = samples.checked<PushDevice>("push.register:input")?
+        let _ = samples.checked<SilenceNotice>("sandbox.silenceNotice:output")?
         let _ = samples.checked<PushGrant>("push.register:output")?
         let _ = samples.checked<PushDeviceId>("push.unregister:input")?
         let _ = samples.checked<Done>("push.unregister:output")?
@@ -60,6 +61,7 @@ test "platform calls" {
             ("desktop.handoff", DESKTOP_HANDOFF),
             ("desktop.redeem", DESKTOP_REDEEM),
             ("push.register", PUSH_REGISTER),
+            ("sandbox.silenceNotice", SILENCE_NOTICE),
             ("push.unregister", PUSH_UNREGISTER),
             ("wallet.status", WALLET_STATUS),
             ("wallet.approve", WALLET_APPROVE),

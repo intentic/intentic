@@ -39,6 +39,7 @@ import SandboxFenceRow from "./SandboxFenceRow.vue";
 import SandboxSleepRow from "./SandboxSleepRow.vue";
 import SandboxGpuRow from "./SandboxGpuRow.vue";
 import SandboxRunsOnRow from "./SandboxRunsOnRow.vue";
+import SandboxSecondRow from "./second/SandboxSecondRow.vue";
 import MoveToRow from "../placement/MoveToRow.vue";
 import { useMachineRows, useMoveTo } from "../placement/useMoveTo";
 import NameplateHeading from "./nameplate/NameplateHeading.vue";
@@ -403,6 +404,8 @@ const saveStyledLogo = async (image: string): Promise<void> => {
                 <dl v-if="advanced" data-overview="machine" :class="LIST" :aria-label="t(`sandbox.sandboxOverview.machineList`)">
                     <!-- The rail's corner mark, in words, and on the owner's own computers the press that moves it. -->
                     <SandboxRunsOnRow v-if="placement" :placement="placement" :move-to="moveTo" :slug="machines.ownSlug.value" :movable="canShip" />
+                    <!-- Which of the owner's other computers takes it over if that one is lost; the owner's alone, self-hides otherwise. -->
+                    <SandboxSecondRow :move-to="moveTo" :slug="machines.ownSlug.value" />
                     <SandboxResourcesRow :machine="placement?.label ?? ``" />
                     <Await :of="settingsLoaded" imprint="sandbox.overview.machine">
                         <template #fallback><OverviewRowsOutline list="machine" /></template>

@@ -4544,7 +4544,8 @@
             "continueOtherModel": "Continuer avec un autre modèle",
             "continueOn": "Continuer sur {where}",
             "sendAgainOn": "Renvoyer sur {where}",
-            "privacyOthersLetThrough": "Le propriétaire, une personne ayant l’accès complet ou une personne qui gère le Bouclier de confidentialité peuvent le laisser passer."
+            "privacyOthersLetThrough": "Le propriétaire, une personne ayant l’accès complet ou une personne qui gère le Bouclier de confidentialité peuvent le laisser passer.",
+            "standbyWaiting": "Cette copie attend Internet : {host} a peut-être pris le relais de ce sandbox, et une seule copie peut tourner. Lancez `ic sandbox claim` sur cette machine pour l’exécuter ici tout de suite."
         },
         "shieldedWords": {
             "title": "Caché au modèle",
@@ -16194,6 +16195,46 @@
         },
         "agentFindings": {
             "group": "Trouvailles"
+        },
+        "second": {
+            "row": "S’il est perdu",
+            "nobody": "Aucun ordinateur ne prend le relais",
+            "choose": "Choisir un ordinateur",
+            "cannot": "Pas encore possible",
+            "notHeard": "Sans nouvelles",
+            "backup": "sauvegarde {ago}",
+            "pick": "Quel ordinateur prend le relais ?",
+            "stop": "Retirer : aucun ordinateur ne prend le relais",
+            "takeBack": "Retirer",
+            "naming": "Désignation de {host}…",
+            "nameFailed": "{host} n’a pas été désigné.",
+            "dropping": "Retrait en cours",
+            "dropFailed": "Impossible de le retirer.",
+            "placeField": "Le dossier des sauvegardes, vu depuis {host}",
+            "placeSet": "Utiliser ce dossier",
+            "tookOver": "{host} a pris le relais de {from} le {at}.",
+            "tookOverBackup": "Il est parti de la sauvegarde du {at}.",
+            "goBack": "Pour revenir avec le travail d’aujourd’hui, déplacez-le vers {from}. Pour la copie que {from} a encore, lancez là-bas :",
+            "itsComputer": "son ordinateur",
+            "noBackup": "il n’a trouvé aucune sauvegarde de ce sandbox.",
+            "asking": "Demande de relais à {host}",
+            "askFailed": "Le relais n’a pas été demandé à {host}.",
+            "letTakeOver": "Laisser {host} prendre le relais",
+            "fromBackup": "Depuis la sauvegarde faite {ago}.",
+            "asked": "Le relais a été demandé à {host}. Il commence quand ce sandbox est resté muet 10 minutes.",
+            "taking": "{host} restaure la sauvegarde puis exécutera ce sandbox. Cette page s’y reconnecte dès qu’il répond.",
+            "off": "{host} peut prendre le relais une fois allumé. Sur cet ordinateur, ceci fait la même chose :",
+            "cannotBecause": "{host} ne peut pas prendre le relais : {why}",
+            "lastFailed": "Le dernier essai a échoué : {why}",
+            "confirmTitle": "Laisser {host} prendre le relais de {name} ?",
+            "confirmBody": "Il y est restauré depuis la sauvegarde faite {ago}. Le travail fait depuis reste sur {from}, et cette copie passe en veille au retour de l’ordinateur. Vous pourrez revenir plus tard.",
+            "takeOver": "Prendre le relais",
+            "hint": {
+                "title": "Vous appuyez une fois et il tourne ailleurs depuis sa dernière sauvegarde",
+                "lost": "Son ordinateur est perdu",
+                "press": "Vous appuyez",
+                "runs": "Il tourne là-bas"
+            }
         }
     },
     "settings": {
@@ -16432,7 +16473,8 @@
             "blocked": "Bloqué pour cette application. Autorisez à nouveau les notifications dans les paramètres du site, puis rechargez.",
             "noticesAway": "Notifications de bureau lorsque vous êtes dans une autre application",
             "soundsAway": "Sons lorsque vous êtes dans un autre onglet ou une autre application",
-            "soundsAwayApp": "Sons lorsque vous êtes dans une autre application"
+            "soundsAwayApp": "Sons lorsque vous êtes dans une autre application",
+            "silence": "Me prévenir quand un sandbox est injoignable"
         },
         "settingsProfile": {
             "changeAvatar": "Changer l'avatar",
@@ -16537,7 +16579,8 @@
             "voiceSend": "voix, parler, mains libres, envoi automatique, confirmer avant d'envoyer, relire, micro",
             "productAnalytics": "télémétrie, suivi, données d'utilisation, désactiver",
             "exportData": "télécharger, sauvegarde, RGPD, export",
-            "deleteAccount": "fermer le compte, retirer le compte, effacer le compte"
+            "deleteAccount": "fermer le compte, retirer le compte, effacer le compte",
+            "silence": "perdu, injoignable, hors ligne, en panne, silencieux, ordinateur en panne"
         },
         "conversations": {
             "title": "Conversations",
@@ -16908,6 +16951,13 @@
                 "rings": "Sonne",
                 "quiet": "Résumé silencieux",
                 "notSent": "Non envoyé"
+            },
+            "silence": {
+                "title": "Sur votre téléphone et vos navigateurs, sinon par e-mail",
+                "lost": "Perdu",
+                "told": "Vous êtes prévenu",
+                "meant": "Éteint ou en veille",
+                "nothing": "Rien"
             }
         }
     },
@@ -17355,7 +17405,8 @@
             "analyticsConsentDetail": "Clics, erreurs et rediffusion masquée, liés à votre compte. Jamais votre travail.",
             "analyticsConsentHint": "L'analyse produit passe par PostHog. Les événements portent l'identifiant de votre compte, jamais votre e-mail ni votre nom. La rediffusion remplace par des astérisques tout texte qui ne fait pas partie des libellés de l'application, et masque l'éditeur et les terminaux. Une erreur indique où elle s'est produite dans le code de l'application, et ce que cite son message est masqué. Vous pouvez modifier votre réponse à tout moment dans Réglages, Données et confidentialité. La politique de confidentialité sur intentic.dev/privacy indique précisément ce qui est enregistré.",
             "analyticsConsentAllow": "Autoriser",
-            "analyticsConsentDecline": "Non merci"
+            "analyticsConsentDecline": "Non merci",
+            "seeHowItStands": "Voir où il en est"
         },
         "presence": {
             "inChat": "Dans une session de chat",

@@ -1,0 +1,177 @@
+namespace ic.sandbox.second
+
+const SLUG: str = "sandbox-0123456789ab"
+const PLATFORM: str = "https://p.example"
+const ASKED: str = "https://p.example/host-report/second"
+const NOW: u64 = 1_800_000_000_000
+
+fn named_for(slug: str) -> Named {
+    Named {
+        v: VERSION, slug: slug.clone(), name: .Some("My work"), repo: "/mnt/usb/intentic-backups/$slug/repo",
+        platform: PLATFORM.clone(), report_key: "rk", named_at: 1_700_000_000_000,
+    }
+}
+
+fn answers(text: str) needs { fetch.StubControl } {
+    fetch.Http.Stub.on(.Post, ASKED, fetch.Canned { body: std.bytes.of_str(text) })
+}
+
+fn said_out() -> str needs { std.sys.Stdio.CaptureControl } { (try std.sys.Stdio.Capture.stdout_text()).ok() ?? "" }
+
+test "what the first computer seals opens on the second and nowhere else" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.fake.home("/home/ada")
+        make_key(SLUG)?
+        let key = ic.json.text(ic.fake.json(said_out()), "/key").get()?
+        let handed = Handed {
+            v: VERSION, slug: SLUG.clone(), name: .Some("My work"), repo: "s3:host/b/$SLUG", needs: ["AWS_ACCESS_KEY_ID"],
+            key: std.enc.base64_str([1, 2, 3], .Standard), platform: PLATFORM.clone(), report_key: "0f1e2d3c4b5a", named_at: 7,
+        }
+        let peer = ic.sandbox.device_move.wire.decode_key(key).get()?
+        let sealed = sealed_to(peer, handed)?
+        assert !sealed.contains("0f1e2d3c4b5a")
+        assert opened(SLUG, sealed)? == handed
+        // For another sandbox, cut short, or with another key waiting, it opens nothing.
+        assert (try opened("sandbox-ba9876543210", sealed)) is .Err(_)
+        assert (try opened(SLUG, sealed[..sealed.len() - 4])) is .Err(_)
+        make_key(SLUG)?
+        assert (try opened(SLUG, sealed)) is .Err(_)
+    }
+}
+
+test "the repository is the first computer's or the same one by this computer's path" {
+    let handed = Handed {
+        v: VERSION, slug: SLUG.clone(), repo: "/mnt/usb/intentic-backups/$SLUG/repo", folder: .Some("/mnt/usb"), key: "",
+        platform: PLATFORM.clone(), report_key: "rk", named_at: 7,
+    }
+    assert repo_here(handed, .None)? == "/mnt/usb/intentic-backups/$SLUG/repo"
+    assert repo_here(handed, .Some("/media/ada/usb"))? == "/media/ada/usb/intentic-backups/$SLUG/repo"
+    assert repo_here(handed, .Some("s3:host/b/x"))? == "s3:host/b/x"
+}
+
+test "a computer keeps what it was named with until it is forgotten" {
+    provide { ic.fake.Device } {
+        ic.fake.home("/home/ada")
+        assert all().is_empty()
+        write(named_for(SLUG))?
+        put(key_file(SLUG), [1])?
+        assert read(SLUG) == .Some(named_for(SLUG)) && all().len() == 1
+        // A record of a later version is not half understood.
+        write(Named { v: VERSION + 1, ..named_for("sandbox-ba9876543210") })?
+        assert all().len() == 1
+        forget(SLUG)
+        assert read(SLUG) is .None && !ic.files.exists(key_file(SLUG))
+    }
+}
+
+test "an ask carries what this computer found and is done" {
+    let one = Named { backup_at: .Some(5), failed: .Some("the disk is full"), ..named_for(SLUG) }
+    let body = jsonx.encode(ask_body([one], "desk", "linux", .None, .Some("m1")))
+    assert body == r#"{"asks":[{"backupAt":5,"failed":"the disk is full","key":"rk","namedAt":1700000000000,"sandbox":"0123456789ab"}],"host":"desk","machineId":"m1","os":"linux"}"#
+}
+
+test "the backups are looked at each hour and sooner while something is wrong" {
+    let fine = Named { looked_at: NOW, ..named_for(SLUG) }
+    let wrong = Named { problem: .Some("the drive is not there"), ..fine.clone() }
+    assert !due(fine, NOW + 30 * 60_000) && due(fine, NOW + LOOK_EVERY_MS)
+    assert !due(wrong, NOW + 60_000) && due(wrong, NOW + LOOK_AGAIN_MS)
+    // A clock set back.
+    assert due(fine, NOW - 1)
+}
+
+/// Looked at a moment ago, with a backup from an hour before.
+fn ready() -> Named needs { std.sys.Clock } {
+    let now = ic.util.now_ms()
+    Named { looked_at: now, snapshot: .Some("1234abcd"), backup_at: .Some(now.saturating_sub(3_600_000)), ..named_for(SLUG) }
+}
+
+test "the round says a press, forgets what it is no longer named for, and starts nothing" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.fake.home("/home/ada")
+        std.sys.Clock.sleep(std.time.seconds(3 * 3600))
+        write(ready())?
+        // One answer for each time it asks.
+        answers(r#"{"take":["0123456789ab"],"forget":[],"held":[]}"#)
+        fetch.Http.Stub.on(.Post, ASKED, fetch.Canned { status: 502 })
+        answers(r#"{"take":[],"forget":["0123456789ab"]}"#)
+        ask()?
+        assert said_out() == "{\"slug\":\"$SLUG\",\"take\":true}\n{\"named\":1}\n"
+        assert !bounded.Script.lines().any({ ran => ran.contains("docker create") || ran.contains("docker run") })
+        ask()?
+        assert all().len() == 1
+        ask()?
+        assert all().is_empty()
+        assert said_out().ends_with("{\"forgotten\":true,\"slug\":\"$SLUG\"}\n{\"named\":0}\n")
+    }
+}
+
+test "a takeover cut off is told as one that failed" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.fake.home("/home/ada")
+        // A machine with no process of that number.
+        ic.fake.file("/proc/self", "")
+        write(Named { taking_since: .Some(ic.util.now_ms()), taking_by: .Some(4_000_000), ..ready() })?
+        answers(r#"{"take":[]}"#)
+        ask()?
+        let now = read(SLUG).get()?
+        assert now.taking_since is .None && (now.failed ?? "").contains("cut off")
+        assert std.text.from_utf8_lossy(fetch.Http.Stub.seen()[0].body).contains("\"failed\"")
+    }
+}
+
+/// What `ic sandbox take-over` stops with, and that nothing was made.
+fn refused_with(answer: Option<fetch.Canned>) -> str needs { ic.Device, bounded.Script, fetch.StubControl } fails { ic.Fail } {
+    write(named_for(SLUG))?
+    bounded.Script.on("docker version", bounded.said("linux"))
+    if answer is .Some(canned) { fetch.Http.Stub.on(.Post, ASKED, canned) }
+    let ended = try take_over(.Some(SLUG), true, true)
+    assert !bounded.Script.lines().any({ ran => ran.contains("docker create") || ran.contains("docker volume create") })
+    assert (read(SLUG) ?? named_for("none")).taking_since is .None
+    if ended is .Err(e) { e.said.clone() } else { "" }
+}
+
+test "nothing is taken over while its own computer runs it or nobody can say" {
+    let cases: [(Option<fetch.Canned>, str)] = [
+        (.Some(fetch.Canned { body: std.bytes.of_str(r#"{"take":["0123456789ab"],"held":["0123456789ab"]}"#) }), "can be reached on its own computer"),
+        (.Some(fetch.Canned { body: std.bytes.of_str(r#"{"forget":["0123456789ab"]}"#) }), "not the one named"),
+        (.Some(fetch.Canned { status: 502 }), "could not be asked"),
+        (.None, "could not be asked"),
+    ]
+    for (answer, part) in cases {
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            ic.fake.home("/home/ada")
+            assert refused_with(answer)?.contains(part)
+        }
+    }
+}
+
+test "a takeover says which backup it lacks and one nobody named is refused" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.fake.home("/home/ada")
+        bounded.Script.on("docker version", bounded.said("linux"))
+        assert (try take_over(.None, true, true)) is .Err(e) && e.said.contains("named to take over no sandbox")
+        assert refused_with(.Some(fetch.Canned { body: std.bytes.of_str(r#"{"take":[]}"#) }))?.contains("/mnt/usb/intentic-backups")
+    }
+}
+
+test "a restore stops before it runs when the first computer came back meanwhile" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.fake.home("/home/ada")
+        // An ordinary restore of a sandbox nobody is taking over asks nothing.
+        write(named_for(SLUG))?
+        assert withdrawn(SLUG) is .None && fetch.Http.Stub.seen().is_empty()
+        write(Named { taking_since: .Some(1), ..named_for(SLUG) })?
+        answers(r#"{"held":[]}"#)
+        answers(r#"{"held":["0123456789ab"]}"#)
+        assert withdrawn(SLUG) is .None
+        assert (withdrawn(SLUG) ?? "").contains("came back")
+    }
+}
+
+test "how old a backup is, in one unit" {
+    let minute = 60_000u64
+    for (ms, said) in [
+        (30_000u64, "a minute"), (5 * minute, "5 minutes"), (119 * minute, "119 minutes"), (3 * 60 * minute, "3 hours"),
+        (72 * 60 * minute, "3 days"),
+    ] { assert age(ms) == said }
+}

@@ -313,6 +313,24 @@ model Sandbox {
     requestWakeAt      DateTime?
     requestWakeDay     DateTime?
     requestWakeCount   Int             @default(0)
+    // (2026-12-31) The last word that it, or the computer it runs on, was about to go away, and why (api sandbox/silence/
+    // going.ts names the reasons): what tells a sandbox stopped or switched off on purpose from one that was lost. Never
+    // cleared: a silence reads it only when the two fall together.
+    goingAt            DateTime?
+    goingWhy           String?
+    // (2026-12-31) The computer that would take over if this sandbox's own were lost, as {machineId?, host, os?, env?,
+    // namedAt, heardAt, backupAt?, problem?} (api sandbox/second/): written by that computer's own asks under the report key it was given
+    // when the owner named it, `backupAt` being the newest backup it can restore. Null while none is named.
+    secondHost         Json?
+    // When the owner pressed for that computer to take over, and null once it has heard, or nobody asked.
+    takeOverAskedAt    DateTime?
+    // (2026-12-31) Set when the owner took the second computer back; the next ask of that computer is told to forget.
+    secondDroppedAt    DateTime?
+    // (2026-12-31) The last takeover, as {from?, host, at, backupAt?}: written with the announce that made the named computer the
+    // active host, and null again once the sandbox is moved anywhere else.
+    takenOver          Json?
+    silences           SandboxSilence[]
+    pushLoan           SandboxPushLoan?
     // The last two distinct copies of this sandbox that announced, as [{instance, host, os, firstAt, at}] (api
     // announce-copies.ts): an `instance` is minted once per container start, so two that keep announcing side by side
     // are two containers holding one connect token, which is what pasting the setup command into PowerShell and into
@@ -1389,6 +1407,10 @@ model PushDevice {
     token      String
     // SHA-256 of the send capability. Verified in constant time; never reversible into a working secret.
     secretHash String
+    // (2026-12-31) Whether the app asks the platform for the words of what the platform itself says (a sandbox that went
+    // silent, whose daemon cannot be asked). False for a build from before, which would show such a message empty: it is
+    // sent none, and its owner a mail.
+    platformWords Boolean @default(false)
     createdAt  DateTime @default(now())
     updatedAt  DateTime @updatedAt
 
@@ -1781,4 +1803,76 @@ model OperatorFeedRead {
     readAt DateTime
 
     @@map("operator_feed_read")
+}
+
+// ---- When a sandbox goes silent (2026-12-31; api sandbox/silence/) ----
+
+// What each edge machine said it holds, replaced every minute (ingress edgeTunnels). An edge not heard for a few minutes
+// counts for nothing, and its row goes after a day.
+model EdgeReport {
+    edge      String   @id
+    // Its process's start: every tunnel it held before then dropped with it.
+    startedAt DateTime
+    heardAt   DateTime
+    held      String[]
+
+    @@map("edge_report")
+}
+
+// What the last look saw on every edge together, one row ("edges"): a sandbox held then and not now has gone silent.
+model EdgeWatch {
+    id        String    @id
+    // When the platform began to look at all, so a sandbox's record is never read as longer than it is.
+    since     DateTime
+    at        DateTime
+    held      String[]
+    // A drop of many owners' tunnels at once, which is an outage of ours: since when, and the ones it took that are not
+    // back. Null and empty outside one.
+    outageAt  DateTime?
+    outage    String[]  @default([])
+
+    @@map("edge_watch")
+}
+
+// One stretch a sandbox held no tunnel. Open until it is back (`backAt`); one nobody was told of that lasted minutes goes
+// then, and the rest are kept a month, which is what says whether its computer is one that is switched off now and then.
+model SandboxSilence {
+    id        String    @id @default(cuid())
+    sandboxId String
+    sandbox   Sandbox   @relation(fields: [sandboxId], references: [id], onDelete: Cascade)
+    // When a look last saw its tunnel.
+    since     DateTime
+    // From when its time to come back counts: later than `since` when an edge restarted or an outage of ours ended.
+    clockFrom DateTime
+    // Lost in an outage of ours: said to nobody until that is over.
+    ours      Boolean   @default(false)
+    // Why nobody is told, as the last look found it (api silence-verdict.ts), and null while it is still waited for.
+    quiet     String?
+    // When its owner was told, on what (`push`, `mail`), and what was said of its computer: `gone` or `answers`. Those told in
+    // one message share `tellId`, so their return is one message too.
+    toldAt    DateTime?
+    toldOn    String?
+    computer  String?
+    tellId    String?
+    // What was last said of it, as {title, body, path, quiet}: an app whose push carries no words reads them here.
+    words     Json?
+    backAt    DateTime?
+    // When its owner was told it is back.
+    backToldAt DateTime?
+
+    @@index([sandboxId, since])
+    @@index([backAt])
+    @@index([tellId])
+    @@map("sandbox_silence")
+}
+
+// The owner's browsers its daemon lent for the day it cannot reach them itself (api-contract PushLoansBodySchema),
+// encrypted, replaced whole at every hand-over.
+model SandboxPushLoan {
+    sandboxId String   @id
+    sandbox   Sandbox  @relation(fields: [sandboxId], references: [id], onDelete: Cascade)
+    sealed    String
+    updatedAt DateTime @updatedAt
+
+    @@map("sandbox_push_loan")
 }

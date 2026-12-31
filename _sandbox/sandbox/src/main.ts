@@ -48,6 +48,9 @@ import { claimContainer, claimHolder } from "./system/boot/container-owner.js";
 import { homeDir } from "./system/home-dir.js";
 import { carryScratch, putScratchBack } from "./system/boot/restarts/carried-scratch.js";
 import { announceStop, flushLast, type StopCause, tearDown } from "./system/boot/restarts/daemon-stop.js";
+import { goingReasonOf, sayLastWord } from "./system/boot/restarts/last-word.js";
+import { announceBodyOf } from "./system/boot/announce.js";
+import { bootAsk, secondForBoot } from "./system/standby/second.js";
 import { standbyForBoot } from "./system/standby/standby.js";
 import { opt } from "./opt.js";
 import { type BootFault, bootFault, CRASH_AFTER_READY_MS } from "./system/boot/fault.js";
@@ -162,6 +165,8 @@ const bootToGate = async (attempt: BootAttempt, fault: BootFault | undefined): P
             const intent = announceStop(logger, config.historyRoot === "" ? undefined : logsRoot(config.historyRoot), exitCode, cause);
             const [unstopped] = await Promise.all([
                 tearDown(shutdown),
+                // The copy that runs the sandbox speaks for it, once it is known to be that one.
+                attempt.speaks === true ? sayLastWord(config, goingReasonOf(intent), logger) : undefined,
                 // Only the container's own daemon speaks for its /tmp.
                 attempt.role?.container === true ? carryScratch(config.historyRoot, intent?.action, logger) : undefined,
             ]);
@@ -289,7 +294,11 @@ const bootToGate = async (attempt: BootAttempt, fault: BootFault | undefined): P
 
     // What every phase below is handed; a phase reads its inputs from here instead of re-deriving them.
     // A copy the platform told is not the one that runs this sandbox boots on standby (system/standby/standby.ts).
-    const standby = await standbyForBoot(role.container ? config.historyRoot : "", logger);
+    const standby =
+        (await standbyForBoot(role.container ? config.historyRoot : "", logger)) ??
+        // One that a second computer may have taken over asks before it starts (system/standby/second.ts).
+        (role.container ? await secondForBoot({ historyRoot: config.historyRoot, ask: bootAsk(config, announceBodyOf(config)), logger }) : undefined);
+    attempt.speaks = role.container && standby === undefined;
     const phase: BootPhase = { config, logger, traits, role, services, shutdown, stop, ...opt("standby", standby), ...opt("appHomes", await homesPlaced) };
     startDaemonMetrics(phase);
 

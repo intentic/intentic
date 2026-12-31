@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -166,6 +166,46 @@ test("the takeover marker rides until an announce is accepted, then goes, and th
         await stat(historyRoot);
     }
     expect(existsSync(marker)).toBe(false);
+    announcer.stop();
+});
+
+// Left behind, its next boot and ic's `fix` would take the copy that runs for one on standby (2026-12-31).
+test.each([
+    [true, false],
+    [false, true],
+])("a copy whose takeover is answered with active %p keeps its standby record: %p", async (active, kept) => {
+    const historyRoot = historyWith(".ic/takeover.json", { v: 1, at: 1_762_800_000_000, by: "claim", machineId: "m-1", host: "z440" });
+    const marker = join(historyRoot, ".ic/takeover.json");
+    const standby = join(historyRoot, ".ic/standby.json");
+    writeFileSync(standby, JSON.stringify({ v: 1, since: 1 }));
+    outcomes.push({ status: 200, body: JSON.stringify({ ok: true, active, activeEpoch: 3 }) });
+    const announcer = createAnnouncer({ ...config, historyRoot }, logger);
+    announcer.start();
+    await settle();
+    for (let tries = 0; tries < 20_000 && existsSync(marker); tries += 1) {
+        await stat(historyRoot);
+    }
+    expect([existsSync(marker), existsSync(standby)]).toEqual([false, kept]);
+    announcer.stop();
+});
+
+// A restart without a network runs this copy again only on a word younger than the lease (standby/second.ts).
+test("with a second computer named it asks again within minutes, and its record holds when it was last confirmed", async () => {
+    const historyRoot = mkdtempSync(join(tmpdir(), "announce-"));
+    const record = join(historyRoot, ".ic/second.json");
+    outcomes.push({ status: 200, body: JSON.stringify({ ok: true, active: true, second: { host: "z440" } }) });
+    const announcer = createAnnouncer({ ...config, historyRoot }, logger);
+    announcer.start();
+    await announcedFrom(historyRoot, 1);
+    for (let tries = 0; tries < 20_000 && !existsSync(record); tries += 1) {
+        await stat(historyRoot);
+    }
+    expect(JSON.parse(readFileSync(record, "utf8"))).toMatchObject({ host: "z440", confirmedAt: expect.any(Number) });
+    for (let tries = 0; tries < 200 && calls.length < 2; tries += 1) {
+        await stat(historyRoot);
+        await advanceTimersByTimeAsync(tries === 100 ? 6 * 60_000 : 0);
+    }
+    expect(calls).toHaveLength(2);
     announcer.stop();
 });
 

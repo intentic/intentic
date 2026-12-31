@@ -1,0 +1,40 @@
+/// The backup a restore on another computer would take: read off the repository alone, on a computer that may never have
+/// had the sandbox and so knows nothing of its runs but what the snapshots say.
+namespace ic.sandbox.backup
+
+@derive(Eq, Show)
+pub struct Newest {
+    id: str
+    /// Milliseconds since the epoch.
+    at: u64
+}
+
+/// The newest snapshot of `slug` in the repository at `location` that is not doubted ([[generations.blood]]), else the
+/// newest one that carries its workspace. `.None` for a repository that holds none.
+pub fn newest_in(slug: str, location: ic.sandbox.backup_repo.Location, key: str) -> Option<Newest>
+    needs { ic.Device } fails { ic.Fail }
+{
+    if location is .Folder { path } && !ic.files.exists(ic.files.join(path, "config")) { return .None }
+    let log = ic.logfile.Log.create_named("backup", "second-$slug")?
+    defer log.close()
+    let repo = Repo { location: location.clone(), key: key.clone() }
+    let ran = restic(slug, repo, [], "restic snapshots --no-lock --json --host ${quoted(slug)}", .No, log)?
+    if ran.code == .Some(ic.sandbox.backup_target.NO_REPOSITORY) { return .None }
+    if ran.code != .Some(0) {
+        fail ic.Fail { said: "${location.spelled()} could not be read. restic's log is ${log.path}." }
+    }
+    newest_of(generations_in(ic.json.list(ic.json.parse(ran.stdout.trim()) ?? .Null, "")))
+}
+
+/// Of these, oldest first.
+fn newest_of(known: [Generation]) -> Option<Newest> {
+    let doubted = doubts(known, [], .None)
+    let whole: Option<Newest> = .None
+    let any: Option<Newest> = .None
+    for i in 0..known.len() {
+        let one = Newest { id: known[i].id.clone(), at: known[i].at }
+        if known[i].workspace { any = .Some(one.clone()) }
+        if doubted[i] is .None { whole = .Some(one) }
+    }
+    if whole is .Some(_) { whole } else { any }
+}

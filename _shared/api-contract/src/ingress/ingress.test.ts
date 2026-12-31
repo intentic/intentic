@@ -183,6 +183,9 @@ test.each<[string, readonly string[]]>([
     ["_platform/ingress/src/rules/revocation.blood", [PLATFORM_INGRESS.reachability.path.replace("{sandboxId}", "$id")]],
     ["_platform/ingress/src/rules/own_domains.blood", [PLATFORM_INGRESS.edgeDomains.path]],
     ["_platform/ingress/src/rules/wakes.blood", [PLATFORM_INGRESS.requestWake.path]],
+    ["_platform/ingress/src/rules/held_report.blood", [PLATFORM_INGRESS.edgeTunnels.path]],
+    ["_hosts/ic/src/sandbox/second/asking.blood", [PLATFORM_INGRESS.hostSecond.path]],
+    ["_hosts/ic/src/sandbox/last_word.blood", [PLATFORM_INGRESS.hostGoing.path]],
     ["_hosts/os/image/root/usr/lib/os/enroll", [PLATFORM_INGRESS.orgComputer.path]],
 ])("%s spells the contract's values", (path, values) => {
     const source = readFileSync(join(repoRoot(import.meta.url), path), "utf8");

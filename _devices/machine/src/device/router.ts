@@ -55,6 +55,7 @@ import { runAgentOp } from "./tools/agent.js";
 import { backupFlow, isBackupOp } from "./tools/backup/sandbox-backup.js";
 import { moveSandbox } from "./tools/move/sandbox-move.js";
 import { machineStackOperations } from "./tools/stacks/operations/operations.js";
+import { secondStep } from "./tools/second/second-host.js";
 import type { LineSink } from "./tools/ic-run.js";
 import {
     createSandbox,
@@ -233,6 +234,11 @@ const FLOWS: Record<DeviceSandboxOp, FlowFor> = {
     "restore-into": backupFlowFor("restore-into"),
     "backup-accept": backupFlowFor("backup-accept"),
     "backup-check": backupFlowFor("backup-check"),
+    // A step of naming a second computer for a sandbox (tools/second/second-host.ts).
+    second:
+        ({ slug, second }, scopes) =>
+        (onLine) =>
+            secondStep(slug, second, scopes, onLine),
 };
 
 const refusedFlow =
@@ -252,6 +258,9 @@ const flowFor: FlowFor = (input, scopes, via) => {
     }
     if (input.backup !== undefined && !isBackupOp(input.op)) {
         return refusedFlow(`"backup" belongs to the backup ops, not ${input.op}.`);
+    }
+    if (input.second !== undefined && input.op !== "second") {
+        return refusedFlow(`"second" belongs to naming a second computer, not ${input.op}.`);
     }
     if (input.move !== undefined && input.op !== "move-prepare" && input.op !== "move-out" && input.op !== "move-in") {
         return refusedFlow(`"move" belongs to the steps of a move between computers, not ${input.op}.`);

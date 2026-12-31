@@ -1,0 +1,95 @@
+/// A SECOND COMPUTER for a sandbox (2026-12-31): the one its owner named, while all was well, to take it over when the
+/// computer it runs on is lost.
+///
+/// The first hands the second what a restore there needs ([[handing.blood]]): where the sandbox's backups outside itself
+/// are, the key that opens them, and the key it asks the platform under. The second then asks every half minute whether
+/// its owner pressed ([[asking.blood]]) and takes over only on that press, or on the command run there by hand
+/// ([[taking.blood]]): the newest backup is restored as the sandbox itself, which makes this computer the one that runs it,
+/// and the copy on the first finds itself on standby whenever it comes back (the daemon's standby/second.ts).
+///
+/// What the second keeps is `~/.intentic/second/<slug>.json` and `<slug>.key`, apart from the keys of the sandboxes it runs:
+/// both go the moment it is no longer the one named.
+namespace ic.sandbox.second
+
+/// A sandbox this computer would take over.
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct Named {
+    v: u32
+    slug: str
+    /// What the owner calls it.
+    name: Option<str> = .None
+    /// Its backups' repository, as this computer spells it: a folder, or a restic address.
+    repo: str
+    /// The credential variables that address was given with, by name.
+    @jsonx.Json(default: true)
+    needs: Vec<str> = []
+    platform: str
+    /// Asks and reports for the sandbox, and opens nothing.
+    report_key: str
+    named_at: u64
+    /// What the last look at the backups found, and when.
+    looked_at: u64 = 0
+    snapshot: Option<str> = .None
+    backup_at: Option<u64> = .None
+    problem: Option<str> = .None
+    /// When a takeover began here, the process that does it, and why the last one failed.
+    taking_since: Option<u64> = .None
+    taking_by: Option<u32> = .None
+    failed: Option<str> = .None
+}
+
+const VERSION: u32 = 1
+
+fn home() -> str needs { std.sys.Env } { ic.files.join(ic.logfile.intentic_home(), "second") }
+
+fn record_path(slug: str) -> str needs { std.sys.Env } { ic.files.join(home(), "$slug.json") }
+
+/// The key that opens its backups.
+fn key_file(slug: str) -> str needs { std.sys.Env } { ic.files.join(home(), "$slug.key") }
+
+/// `.None` for a sandbox this computer is not named for, or whose record does not read.
+pub fn read(slug: str) -> Option<Named> needs { std.sys.Env, std.sys.Fs } {
+    let read: Option<Named> = try jsonx.decode<Named>(ic.files.text(record_path(slug))?)
+    let named = read?
+    if named.v == VERSION && named.slug == slug { .Some(named) } else { .None }
+}
+
+/// Every sandbox this computer is named for, by slug.
+pub fn all() -> Vec<Named> needs { std.sys.Env, std.sys.Fs } {
+    let found: Vec<Named> = []
+    for entry in ic.files.list(home()) {
+        let .Ok(slug) = try entry.name.strip_suffix(".json") else { continue }
+        if read(slug) is .Some(named) { found.push(named) }
+    }
+    found.sort_by({ a, b => a.slug.cmp(b.slug) })
+    found
+}
+
+fn write(named: Named) needs { std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    put(record_path(named.slug), std.bytes.of_str(jsonx.encode(named)))?
+}
+
+/// A file of this computer's owner alone.
+fn put(path: str, bytes: [u8]) needs { std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    try {
+        std.sys.Fs.make_dir_all(home())?
+        ic.files.replace(path, bytes, 0o600)?
+    } catch { e => fail ic.Fail { said: "could not write $path: ${bounded.words(e.kind)}" } }
+}
+
+/// Drops all this computer was given for a sandbox. The key of one it runs by now is kept elsewhere and stays.
+fn forget(slug: str) needs { std.sys.Env, std.sys.Fs } {
+    for path in [record_path(slug), key_file(slug), pair_file(slug)] { let _ = try std.sys.Fs.remove(path) }
+}
+
+/// The name this computer goes by, as a takeover and the devices list spell it.
+fn this_computer() -> str needs { bounded.Programs, std.sys.Env, std.sys.Fs } { ic.sandbox.connect.machine_label() }
+
+/// What the owner calls it, else its slug.
+fn Named.shown(named: Named) -> str { named.name.clone() ?? named.slug.clone() }
+
+/// One line of the answer a program reads, on standard output, which holds nothing else then.
+fn tell(move fields: Vec<(str, std.json.Value)>) needs { std.sys.Stdio } {
+    ic.sandbox.fix.report.emit(jsonx.encode(ic.json.object(move fields)))
+}

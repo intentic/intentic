@@ -15,6 +15,7 @@ drives Intentic OS and uninstalls intentic. The setup scripts, the desktop app a
 - Never delete data unattended. A clean-up moves orphans to the trash, which `ic sandbox restore` can reverse for 7 days.
 - No older backup is dropped while the newest looks wrong (much smaller, or no workspace). The oldest go before one fails
   for lack of room.
+- A sandbox is taken over only on a person's press, after 10 minutes' silence.
 - A sandbox Docker Compose runs stays Compose's: no parked old container, and no at-rest key its file does not mount.
 - Setup scripts download the newest ic each run, so an older machine agent may be driving it. Keep old flags and
   `--json` shapes working.
@@ -38,13 +39,14 @@ Rust. There `src/x.blood` has its `src/x.rs`: change both.
 
 ## Key files
 
-- [src/main.blood](src/main.blood): reads the command line.
-- [src/sandbox/recreate.blood](src/sandbox/recreate.blood): every image swap (update, rollback, rebuild, reshape).
-- [src/sandbox/live_apply/update.blood](src/sandbox/live_apply/update.blood): a new version put into the running container.
-- [src/sandbox/probation.blood](src/sandbox/probation.blood): rolls a failing new version back.
-- [src/sandbox/backup/keep.blood](src/sandbox/backup/keep.blood): which backups stay; `check.blood` beside it tries them.
+- [src/main.blood](src/main.blood): commands.
+- [src/sandbox/recreate.blood](src/sandbox/recreate.blood): every image swap.
+- [src/sandbox/live_apply/update.blood](src/sandbox/live_apply/update.blood): a new version, put in live.
+- [src/sandbox/probation.blood](src/sandbox/probation.blood): rolls a failing one back.
+- [src/sandbox/backup/keep.blood](src/sandbox/backup/keep.blood): which backups stay.
+- [src/sandbox/second.blood](src/sandbox/second.blood): taking a sandbox over.
 - [src/sandbox/fix.blood](src/sandbox/fix.blood): `ic sandbox fix` and `doctor`.
-- [src/sandbox/side.blood](src/sandbox/side.blood): which side of a computer keeps a sandbox.
+- [src/sandbox/side.blood](src/sandbox/side.blood): which side keeps a sandbox.
 
 ## Commands
 

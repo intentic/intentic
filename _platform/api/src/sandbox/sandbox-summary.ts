@@ -13,9 +13,11 @@ import { edgeTransports } from "./edge/edge-transports.js";
 import { hostReportsOf, sleepOf } from "./host-report.js";
 import { hostedSummaryOf } from "./hosted/fly/hosted-state.js";
 import { ingressEnabled } from "./reachability.js";
+import { secondSummaryOf, takenOverOf } from "./second/second-host.js";
+import { silenceSummaryOf, TOLD_SILENCE } from "./silence/silence.routes.js";
 
 // The relations a summary is made from (`toSummary`).
-export const SUMMARISED = { hosted: true, ownDomain: SHOWN_DOMAIN, org: { select: { id: true, name: true } } } as const;
+export const SUMMARISED = { hosted: true, ownDomain: SHOWN_DOMAIN, org: { select: { id: true, name: true } }, silences: TOLD_SILENCE } as const;
 
 // Ingress's wildcard zone when the fabric is configured; a zone default alone must not flag a sandbox.
 const intenticZoneOf = (context: OrpcContext): string | undefined => (ingressEnabled(context.config) ? context.config.ingress.zone : undefined);
@@ -87,6 +89,11 @@ export const toSummary = async (
         ownDomain?: ShownDomain | null;
         // Absent likewise; reads as personal.
         org?: { id: string; name: string } | null;
+        // Absent likewise; read as no second computer named and nothing said of it.
+        secondHost?: Prisma.JsonValue;
+        takeOverAskedAt?: Date | null;
+        takenOver?: Prisma.JsonValue;
+        silences?: { since: Date; toldAt: Date | null; tellId: string | null; words: Prisma.JsonValue }[];
         // Hosted machine relation; optional so a caller that skipped the include reads as not-hosted, never crashes.
         hosted?: { region: string; warm: boolean; previousImage?: string | null; appName?: string; machineId?: string } | null;
         token: string;
@@ -137,6 +144,8 @@ export const toSummary = async (
         // The edge's own declaration, and only for an address it is in front of; `list` reads it fresh before shaping.
         ...(providedAddress && edgeTransports.held().length > 0 ? { edgeTransports: [...edgeTransports.held()] } : {}),
         identityPinned: isPinned(sandbox.listedKey),
+        // Its owner's to know and to press, as the takeover is (second/, silence/).
+        ...(tier === `owner` ? { secondHost: secondSummaryOf(sandbox.secondHost, Date.now(), sandbox.takeOverAskedAt), takenOver: takenOverOf(sandbox.takenOver), silence: silenceSummaryOf(sandbox.silences) } : {}),
         ...(ownDomain === undefined ? {} : { ownDomain }),
     };
 };

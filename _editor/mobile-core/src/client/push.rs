@@ -10,11 +10,11 @@ use crate::session::SessionError;
 use crate::wire::act::Accepted;
 use crate::wire::platform::{
     PUSH_REGISTER, PUSH_UNREGISTER, PushApp, PushDevice, PushDeviceId, PushGrant, PushPlatform,
-    SandboxSummary,
+    SILENCE_NOTICE, SILENCE_TAG, SandboxSummary, SilenceNotice, silence_query,
 };
 use crate::wire::push::{
-    NOTIFICATION, PushChannel, PushChannelId, SUBSCRIBE, SentNotification, UNSUBSCRIBE,
-    notification_query,
+    CONFIG, NOTIFICATION, PushChannel, PushChannelId, SUBSCRIBE, SentNotification, UNSUBSCRIBE,
+    config_query, notification_query,
 };
 use futures_util::future::join_all;
 use serde::{Deserialize, Serialize};
@@ -31,6 +31,22 @@ const TO_LEAVE: Duration = Duration::from_secs(5);
 struct Registered {
     token: String,
     device_id: String,
+    /// Whether the relay was told that this app asks the platform for the words of its own messages; false from a build
+    /// before it could.
+    #[serde(default)]
+    platform_words: bool,
+}
+
+/// A notification nobody can say the words of any more.
+fn forgotten() -> Outcome {
+    Outcome::Notification {
+        title: None,
+        body: None,
+        url: None,
+        require_interaction: false,
+        silent: false,
+        quiet: false,
+    }
 }
 
 fn push_key(sandbox: &str) -> String {
@@ -66,14 +82,26 @@ impl Client {
         token: &str,
     ) -> Result<(), SessionError> {
         let held: Option<Registered> = self.stored(|store| store.get_json(&push_key(&sandbox.id)));
-        if held.as_ref().is_some_and(|held| held.token == token) {
-            return Ok(());
+        if let Some(held) = held.as_ref().filter(|held| held.token == token) {
+            if held.platform_words {
+                return Ok(());
+            }
+            // Told once more, for the word it lacks. The relay answers that with a new secret, which the daemon must hear at
+            // once or its notifications stop, so a sandbox that does not answer keeps the registration it has for now.
+            let path = format!("{}{}", CONFIG.path, config_query(&held.device_id));
+            let there = self
+                .get::<serde_json::Value>(&sandbox.id, Way::Any, &path)
+                .await;
+            if there.is_err() {
+                return Ok(());
+            }
         }
         let device = PushDevice {
             platform: PushPlatform::Android,
             token: token.to_owned(),
             app: Some(PushApp::Editor),
             sandbox: Some(sandbox.id.clone()),
+            platform_words: Some(true),
         };
         let url = format!("{}{}", self.config.api_url, PUSH_REGISTER.path);
         let headers = [("origin", self.config.web_url.as_str())];
@@ -103,6 +131,7 @@ impl Client {
                 &Registered {
                     token: token.to_owned(),
                     device_id: device_id.clone(),
+                    platform_words: true,
                 },
             )
         });
@@ -159,6 +188,10 @@ impl Client {
         sandbox: &str,
         tag: &str,
     ) -> Result<Outcome, SessionError> {
+        // The platform's own, of a sandbox that cannot be asked.
+        if tag.starts_with(SILENCE_TAG) {
+            return self.silence_notice(tag).await;
+        }
         let path = format!("{}{}", NOTIFICATION.path, notification_query(tag));
         let sent = self.get::<SentNotification>(sandbox, Way::Any, &path).await;
         Ok(match sent {
@@ -170,17 +203,47 @@ impl Client {
                 silent: answer.silent.unwrap_or(false),
                 quiet: answer.quiet.unwrap_or(false),
             },
-            Err(SessionError::Http(HttpError::Status { status: 404, .. })) => {
-                Outcome::Notification {
-                    title: None,
-                    body: None,
-                    url: None,
-                    require_interaction: false,
-                    silent: false,
-                    quiet: false,
-                }
-            }
+            Err(SessionError::Http(HttpError::Status { status: 404, .. })) => forgotten(),
             Err(error) => return Err(error),
+        })
+    }
+
+    /// What the platform's own message `tag` said.
+    async fn silence_notice(&self, tag: &str) -> Result<Outcome, SessionError> {
+        let cookie = self
+            .state()
+            .await
+            .platform
+            .clone()
+            .ok_or(SessionError::SignedOut)?
+            .cookie;
+        let url = format!(
+            "{}{}{}",
+            self.config.api_url,
+            SILENCE_NOTICE.path,
+            silence_query(tag)
+        );
+        let said = self
+            .http
+            .json::<SilenceNotice>(
+                reqwest::Method::GET,
+                &url,
+                Auth::Cookie(&cookie),
+                &[],
+                None::<&()>,
+            )
+            .await;
+        Ok(match said {
+            Ok(answer) => Outcome::Notification {
+                title: Some(answer.value.title),
+                body: Some(answer.value.body),
+                url: Some(answer.value.url),
+                require_interaction: false,
+                silent: false,
+                quiet: answer.value.quiet,
+            },
+            Err(HttpError::Status { status: 404, .. }) => forgotten(),
+            Err(error) => return Err(error.into()),
         })
     }
 

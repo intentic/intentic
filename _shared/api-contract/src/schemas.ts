@@ -6,6 +6,7 @@ import { PasskeyCosignSchema } from "@intentic/sandbox-contract/protocol/s2s/pas
 import { WalletApprovalSubjectSchema } from "@intentic/sandbox-contract/protocol/wallet/wallet-approval";
 import { z } from "zod";
 import { BootReportSchema, HostReportSchema, SetupReportSchema } from "./ingress/ingress-schemas.js";
+import { SecondHostSchema, TakenOverSchema } from "./ingress/second-schemas.js";
 import { WalletSignerStatusSchema } from "./ingress/wallet-schemas.js";
 import { HOSTED_OVERLAY_MAX_BYTES } from "./ingress/hosted-self-schemas.js";
 
@@ -220,7 +221,6 @@ export const HostedRebuildInputSchema = z.object({
     content: z.string().min(1).max(HOSTED_OVERLAY_MAX_BYTES),
 });
 
-
 // The hosted machine as the browser sees it; its presence means "call wake", never "it's gone".
 // State is a placement hint; only a daemon answer proves reachability. Older platforms omit it.
 export const SandboxHostedSchema = z.object({
@@ -274,6 +274,17 @@ export const SandboxLookupSchema = z.object({
     sandboxes: z.array(z.object({ sandboxId: z.string(), standing: SandboxStandingSchema, id: z.string().optional() })),
 });
 export type SandboxLookup = z.infer<typeof SandboxLookupSchema>;
+
+// What the owner of a silent sandbox was told, for a page to say it where no push reaches (the desktop app's window, an
+// open tab). `tag` is the push's own, so the two never both show.
+export const SandboxSilenceSchema = z.object({
+    since: z.string(),
+    toldAt: z.string(),
+    tag: z.string(),
+    title: z.string(),
+    body: z.string(),
+});
+export type SandboxSilence = z.infer<typeof SandboxSilenceSchema>;
 
 export const SandboxSummarySchema = z.object({
     id: z.string(),
@@ -339,8 +350,17 @@ export const SandboxSummarySchema = z.object({
     ownDomain: z.string().optional(),
     // (2026-12-26) The organisation it belongs to, whose admins run it; absent on a personal one and from an older platform.
     org: z.object({ id: z.string(), name: z.string() }).optional(),
+    // (2026-12-31) On its owner's row, the computer named to take it over (second-schemas.ts), null while none is; and, from
+    // when its owner was told that it cannot be reached until it is back, what they were told. Absent from an older platform.
+    secondHost: SecondHostSchema.nullable().optional(),
+    // The last takeover by a second computer, null when none happened or the sandbox was moved since.
+    takenOver: TakenOverSchema.nullable().optional(),
+    silence: SandboxSilenceSchema.nullable().optional(),
 });
 export type SandboxSummary = z.infer<typeof SandboxSummarySchema>;
+
+// The words of a message the platform sent by a push that carries none (the Android app's), by its tag, and where it opens.
+export const SilenceNoticeSchema = z.object({ title: z.string(), body: z.string(), url: z.string(), quiet: z.boolean() });
 
 // Days a deleted sandbox stays recoverable, platform and machine alike; `ic` (trash.blood) compiles in this integer literal.
 export const SANDBOX_RECOVERY_DAYS = 7;
@@ -529,6 +549,10 @@ export const PushDeviceInputSchema = z.object({
     // sandbox's secret. Absent, the token has a single row that every sandbox it is subscribed on shares, as iOS and the
     // Device app have.
     sandbox: z.string().min(1).max(200).optional(),
+    // (2026-12-31) True from an app that asks the platform for the words of a message whose tag begins `silence-`
+    // (`sandbox.silenceNotice`), since the sandbox it is about cannot be asked. Absent from a build from before, which is
+    // sent no such message.
+    platformWords: z.boolean().optional(),
 });
 
 // What a registration answers: the relay channel the web app stores on the daemon.

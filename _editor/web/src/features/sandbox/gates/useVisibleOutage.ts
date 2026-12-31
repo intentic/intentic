@@ -7,6 +7,7 @@ import { useDiagnosis } from "../diagnosis/useDiagnosis";
 import { sleeperWakingFor } from "../../../client/sandbox/wake/wakeWindow";
 import { type DiagnosisNotice, presentDiagnosis } from "../diagnosis/presentation";
 import { recoveryDue } from "./recovery";
+import { takeOverOffered } from "../../../models/sandbox/second/secondComputer";
 
 // The gate and the recovery card read the same visible outage time. A frozen page may wake minutes later but has
 // spent none of those minutes waiting for a reconnect. Component-scoped so its watch leaves with the view.
@@ -105,6 +106,7 @@ export const useRecoveryDue = (clock = useVisibleOutage(), notice = useDiagnosis
             removed: (box?.removedAt ?? null) !== null,
             refused: activeWakeRefused.value !== undefined,
             owner: box?.tier === `owner`,
+            takeOver: takeOverOffered(box, elapsed.value),
             notice: notice.value,
         }) && freshFailure.value;
     });

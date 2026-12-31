@@ -24,6 +24,8 @@ export interface RecoveryInput {
     readonly refused: boolean;
     /** Only the owner holds the machine, the command and the platform's restart and rollback. */
     readonly owner: boolean;
+    /** Another computer named for it can be asked to run it (models/sandbox/second/secondComputer.ts). */
+    readonly takeOver?: boolean;
     /** What the diagnosis of this outage says (diagnosis/presentation.ts); undefined while there is nothing to diagnose. */
     readonly notice: DiagnosisNotice | undefined;
 }
@@ -40,7 +42,7 @@ export const recoveryDue = (input: RecoveryInput): boolean => {
     if (input.restartExpected && input.outageMs < RESTART_RECOVERY_AFTER_MS) {
         return false;
     }
-    return input.notice.action !== undefined || input.notice.findings.length > 0;
+    return input.takeOver === true || input.notice.action !== undefined || input.notice.findings.length > 0;
 };
 
 export interface RecoveryCommands {

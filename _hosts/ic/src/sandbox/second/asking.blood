@@ -1,0 +1,148 @@
+/// `ic sandbox second ask`: the machine agent's round while this computer is named for anything, one short run each half
+/// minute. It says that this computer is there and which backup it could restore, and hears whether to take over, whether
+/// it is still the one named, and nothing else. It starts nothing itself: a takeover it hears of is a line for the agent,
+/// which runs `ic sandbox take-over`.
+namespace ic.sandbox.second
+
+/// The backups are looked at this often, and sooner while there is something wrong with them.
+const LOOK_EVERY_MS: u64 = 60 * 60 * 1000
+const LOOK_AGAIN_MS: u64 = 10 * 60 * 1000
+/// The longest a restore is taken for one that still runs; the agent ends its own by then.
+const TAKING_MOST_MS: u64 = 24 * 60 * 60 * 1000
+/// Both sides' limit on one ask.
+const MOST_ASKED: u64 = 64
+/// The longest problem the platform takes.
+const MOST_SAID: u64 = 400
+
+priv fn limit() -> std.time.Duration { std.time.seconds(15) }
+
+/// What the platform said, by the 12-hex ids it knows the sandboxes by.
+@derive(Eq)
+struct Heard {
+    take: Vec<str> = []
+    forget: Vec<str> = []
+    held: Vec<str> = []
+}
+
+/// The one thing that stops a restore here, or the newest backup it would take.
+fn looked(named: Named) -> Named needs { ic.Device } {
+    let seen = named.clone()
+    seen.looked_at = ic.util.now_ms()
+    seen.snapshot = .None
+    seen.backup_at = .None
+    seen.problem = .None
+    match move (try newest_here(named)) {
+        .Ok(newest) => { seen.snapshot = .Some(newest.id.clone()); seen.backup_at = .Some(newest.at) },
+        .Err(e) => seen.problem = .Some(ic.util.clip(e.said, MOST_SAID)),
+    }
+    seen
+}
+
+priv fn newest_here(named: Named) -> ic.sandbox.backup.Newest needs { ic.Device } fails { ic.Fail } {
+    let slug = named.slug.clone()
+    ic.docker.require_daemon()?
+    for name in [ic.sandbox.container_of(slug), ic.sandbox.parked_of(slug)] {
+        if ic.docker.container_presence(name) is .Exists {
+            fail ic.Fail { said: "a copy of this sandbox is already on this computer. `ic sandbox claim` runs it here; removed, this computer can restore the newest backup instead." }
+        }
+    }
+    for moved in ic.engine.moves.load_journal().moved {
+        if !moved.removed && moved.slug == slug && moved.from == ic.engine.moves.DEVICE_FROM && moved.remove_after > ic.util.now_ms() {
+            fail ic.Fail { said: "this computer still keeps the copy of this sandbox from when it was moved away, for 7 days. Move the sandbox back onto it, or remove that copy (`ic sandbox moved` lists it)." }
+        }
+    }
+    let location = ic.sandbox.backup_repo.parse(named.repo)?
+    let missing = ic.sandbox.backup_repo.missing(named.needs, ic.sandbox.backup_repo.names_here())
+    if location.is_remote() && missing.len() > 0 {
+        fail ic.Fail { said: "${named.repo} needs ${std.text.join(missing, ", ")}, which this computer's environment does not set." }
+    }
+    if location is .Folder { path } && !ic.files.is_dir(path) {
+        fail ic.Fail { said: "$path is not there. Connect that drive or share to this computer, or name it again with the folder this computer reaches the backups by." }
+    }
+    let found = ic.sandbox.backup.newest_in(slug, location, key_file(slug))?
+    found ?? fail ic.Fail { said: "there is no backup of this sandbox in ${named.repo} yet." }
+}
+
+fn due(named: Named, now: u64) -> bool {
+    let every = if named.problem is .Some(_) { LOOK_AGAIN_MS } else { LOOK_EVERY_MS }
+    now < named.looked_at || now - named.looked_at >= every
+}
+
+/// One platform's ask.
+fn ask_body(asked: [Named], host: str, os: str, env: Option<str>, machine: Option<str>) -> std.json.Value {
+    let asks: Vec<std.json.Value> = []
+    for named in asked {
+        let .Some(sandbox) = ic.sandbox.fix.report.tunnel_id(named.slug) else { continue }
+        let one: Vec<(str, std.json.Value)> = [
+            ("sandbox", ic.json.str(sandbox)), ("key", ic.json.str(named.report_key)), ("namedAt", ic.json.num(named.named_at)),
+        ]
+        if named.backup_at is .Some(at) { one.push(("backupAt", ic.json.num(at))) }
+        if named.problem is .Some(why) { one.push(("problem", ic.json.str(why))) }
+        if named.taking_since is .Some(at) { one.push(("takingSince", ic.json.num(at))) }
+        if named.failed is .Some(why) { one.push(("failed", ic.json.str(why))) }
+        asks.push(ic.json.object(one))
+    }
+    let body: Vec<(str, std.json.Value)> = [("asks", ic.json.items(asks)), ("host", ic.json.str(host)), ("os", ic.json.str(os))]
+    if env is .Some(side) { body.push(("env", ic.json.str(side))) }
+    if machine is .Some(id) { body.push(("machineId", ic.json.str(id))) }
+    ic.json.object(body)
+}
+
+priv fn ids(answer: std.json.Value, name: str) -> Vec<str> {
+    [id for one in ic.json.list(answer, "/$name") if one.as_str() is .Some(id)]
+}
+
+/// Asks one platform; `.None` when it did not answer, or is from before this.
+fn asked(platform: str, about: [Named]) -> Option<Heard> needs { ic.Device } {
+    let body = ask_body(
+        about, this_computer(), ic.sandbox.fix.host.detect().wire(), ic.sandbox.side.here().env, ic.sandbox.side.machine_id(),
+    )
+    let .Ok(told) = try ic.web.ask(fetch.json("$platform/host-report/second", jsonx.encode(body)), limit()) else { return .None }
+    if told.head.status != 200 { return .None }
+    let answer = ic.json.parse(told.text())?
+    .Some(Heard { take: ids(answer, "take"), forget: ids(answer, "forget"), held: ids(answer, "held") })
+}
+
+/// `ic sandbox second ask [--json]`.
+pub fn ask() needs { ic.Device } fails { ic.Fail } {
+    let known = all()
+    let now = ic.util.now_ms()
+    for i in 0..known.len() {
+        if known[i].taking_since is .Some(since) {
+            // One under way has the sandbox half made here, which is no problem to tell of. A number that outlived its
+            // process may be another's by now.
+            let lately = now.saturating_sub(since) < TAKING_MOST_MS
+            if lately && known[i].taking_by is .Some(pid) && ic.engine.moves.process_alive(pid) { continue }
+            known[i].taking_since = .None
+            known[i].taking_by = .None
+            known[i].failed = .Some("the restore was cut off before it finished: this computer went down, or the command was stopped.")
+            write(known[i])?
+        }
+        if !due(known[i], now) { continue }
+        known[i] = looked(known[i])
+        write(known[i])?
+    }
+    let platforms: Vec<str> = []
+    for named in known { if !platforms.contains(named.platform) { platforms.push(named.platform.clone()) } }
+    let left = 0u64
+    for platform in platforms {
+        let here = [named.clone() for named in known if named.platform == platform]
+        let from = 0u64
+        while from < here.len() {
+            let chunk = here[from..std.num.min(from + MOST_ASKED, here.len())]
+            from += MOST_ASKED
+            let heard = asked(platform, chunk) ?? Heard {}
+            for named in chunk {
+                let id = ic.sandbox.fix.report.tunnel_id(named.slug) ?? ""
+                if heard.forget.contains(id) {
+                    forget(named.slug)
+                    tell([("slug", ic.json.str(named.slug)), ("forgotten", ic.json.bool(true))])
+                    continue
+                }
+                left += 1
+                if heard.take.contains(id) { tell([("slug", ic.json.str(named.slug)), ("take", ic.json.bool(true))]) }
+            }
+        }
+    }
+    tell([("named", ic.json.num(left))])
+}

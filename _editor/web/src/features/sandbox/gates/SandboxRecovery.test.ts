@@ -17,7 +17,7 @@ const draw = mounting();
 const SLUG = `sandbox-3c469e9d6c58`;
 const active = ref(sandboxSummary({ id: `quiet`, name: `Quiet`, tier: `owner` }));
 const lab = sandboxSummary({ id: `lab`, name: `Lab`, tier: `owner` });
-jest.doMock(`../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ active, sandboxes: computed(() => [active.value, lab]), select: jest.fn() }) }));
+jest.doMock(`../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ active, sandboxes: computed(() => [active.value, lab]), select: jest.fn(), refresh: jest.fn(async () => []) }) }));
 jest.doMock(`../../../models/sandbox/environment/servingSlug`, () => ({ useServingSlug: () => computed(() => SLUG) }));
 // The owner's machine found nothing yet and the diagnosis hands out the fix: the case every rule below varies.
 const stuck: DiagnosisNotice = {
@@ -34,7 +34,9 @@ const stuck: DiagnosisNotice = {
     awaits: `answer`,
 };
 const notice = ref<DiagnosisNotice>(stuck);
-jest.doMock(`./useVisibleOutage`, () => ({ useDiagnosisNotice: () => computed(() => notice.value), useVisibleOutage: () => ({}) }));
+jest.doMock(`./useVisibleOutage`, () => ({ useDiagnosisNotice: () => computed(() => notice.value), useVisibleOutage: () => ({ elapsed: ref(0) }) }));
+const takeOver = jest.fn(async (_input: { sandboxId: string }) => ({ ok: true }));
+jest.doMock(`../../../lib/useApi`, () => ({ apiClient: { sandbox: { takeOver } } }));
 // Inside the desktop app, where the app's own fix, Repair and an agent on this computer can be offered.
 const openDesktopLink = jest.fn();
 const desktopActual = await import(`../../../app/environments/desktop`);
@@ -80,7 +82,9 @@ beforeEach(() => {
     useOsPreference().cmdOs.value = `unix`;
 });
 
+const quiet = active.value;
 afterEach(() => {
+    active.value = quiet;
     relays.value = [];
     reachedHere(false);
     notice.value = stuck;
@@ -131,5 +135,51 @@ describe(`other options`, () => {
         expect(el.textContent).not.toContain(`Repair`);
         expect(el.querySelector(`details`)).toBeNull();
         expect(upFront(el)).toEqual([]);
+    });
+});
+
+// Its owner named another computer for the day this one is lost.
+describe(`the way over to a second computer`, () => {
+    const now = Date.now();
+    const second = { host: `omen`, heardAt: new Date(now).toISOString(), here: true, backupAt: new Date(now - 7 * 3_600_000).toISOString() };
+    const silence = { since: `2026-12-31T10:00:00.000Z`, toldAt: `2026-12-31T10:05:00.000Z`, tag: `silence-1`, title: ``, body: `` };
+
+    it(`leads where only a command could be typed, says how old the backup is, and asks before it is sent`, async () => {
+        active.value = { ...quiet, silence, secondHost: second };
+        const el = await mount();
+        expect(words(upFront(el))).toEqual([`Let omen take over`]);
+        expect(el.textContent).toContain(`From the backup made 7h ago.`);
+        // The command for its own computer is still there, one fold away.
+        expect(el.querySelector(`details pre`)?.textContent).toContain(`FIXCODE1234`);
+        upFront(el)[0]?.click();
+        await nextTick();
+        expect(takeOver).not.toHaveBeenCalled();
+        expect(document.body.textContent).toContain(`Work done since then stays on`);
+        [...document.body.querySelectorAll<HTMLButtonElement>(`[role="alertdialog"] button, [role="dialog"] button`)]
+            .find((button) => button.textContent?.trim() === `Take over`)
+            ?.click();
+        await nextTick();
+        expect(takeOver).toHaveBeenCalledWith({ sandboxId: `quiet` });
+    });
+
+    it(`stands behind a press that mends the first computer`, async () => {
+        active.value = { ...quiet, silence, secondHost: second };
+        relays.value = [{ sandboxId: `lab`, devices: [rogWith(false)] }];
+        const el = await mount();
+        expect(words(upFront(el))).toEqual([`Restart it on rog`]);
+        expect(words(folded(el))).toContain(`Let omen take over`);
+    });
+
+    it(`says what that computer does once pressed for, and offers no second press`, async () => {
+        active.value = { ...quiet, silence, secondHost: { ...second, takingSince: new Date(now).toISOString() } };
+        const el = await mount();
+        expect(el.textContent).toContain(`omen is restoring the backup`);
+        expect(words(upFront(el))).toEqual([]);
+    });
+
+    it(`is not there while no computer is named`, async () => {
+        active.value = { ...quiet, silence, secondHost: null };
+        const el = await mount();
+        expect(el.querySelector(`[data-take-over]`)).toBeNull();
     });
 });

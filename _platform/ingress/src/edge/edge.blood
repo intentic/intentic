@@ -154,6 +154,7 @@ pub linear struct Edge {
     priv terminating: Vec<Terminating>
     /// The domains sandboxes have of their own, whose names carry no id.
     priv own: ingress.own_domains.OwnDomains
+    priv held_report: ingress.held_report.HeldReport
     /// The UDP door, when there is one, and who came by it.
     priv udp: Vec<Udp>
     priv netds: std.Map<quic.Conn, Netd>
@@ -183,6 +184,7 @@ pub linear struct Edge {
     priv confirming: reactor.Timer
     priv renewing: reactor.Timer
     priv relisting: reactor.Timer
+    priv reporting: reactor.Timer
     priv leaving: Leaving = .No
 }
 
@@ -209,12 +211,14 @@ pub fn Edge.open(move options: Options) -> Edge needs { World } fails { Unopened
         confirming: l.timer(.Confirm),
         renewing: l.timer(.Certificate),
         relisting: l.timer(.Domains),
+        reporting: l.timer(.Reporting),
         l: move l,
         key: grants,
         registry: ingress.registry.Registry.new(key),
         cluster: ingress.cluster.Cluster.new(instance, this, times.remote_ttl, key),
         revocation: ingress.revocation.Revocation.new(platform_url, times.keep_for, times.confirm_after, key),
         wakes: ingress.wakes.Wakes.new(platform_url, platform_token, key),
+        held_report: ingress.held_report.HeldReport.new(platform_url, platform_token, instance, wall_ms()),
         instance,
         build,
         transports,
@@ -257,6 +261,7 @@ pub fn Edge.open(move options: Options) -> Edge needs { World } fails { Unopened
     }
     e.l.arm(e.sync, times.sync_every)
     if e.revocation.is_enforced() { e.l.arm(e.rechecking, times.keep_for) }
+    if e.held_report.is_enabled() { e.l.arm(e.reporting, ingress.held_report.FIRST) }
     move e
 }
 
@@ -511,6 +516,7 @@ priv fn Edge.on_time(mut e: Edge, who: ingress.Who, timer: reactor.Timer) needs 
         .Confirm => e.confirm_doubts(),
         .Certificate => e.renew(),
         .Domains => e.ask_for_domains(),
+        .Reporting => if e.held_report.question(e.registry.held_ids()) is .Some(question) { e.ask(.Held, move question) },
         .NetdDue { conn } => e.on_netd_due(conn),
         .FirstByte { exchange } => e.on_overdue(exchange),
         .Turn { stream } => {

@@ -14,6 +14,7 @@ import { DeviceSandboxMoveSchema, MovedAwaySchema, DeviceSandboxUsageSchema } fr
 import { DeviceSyncSchema } from "./device-enrollment.js";
 import { DeviceBridgeHoldSchema, DeviceConflictSchema, DeviceCopySchema, DeviceLowDiskSchema } from "./device-folder.js";
 import { parseHostConnection, type DeviceFacts, DeviceFactsSchema, MachineIdSchema, userDistrosOf, WslEnvironmentSchema } from "./hosts.js";
+import { SecondStepSchema } from "./second-host.js";
 import { EgressOwnerKeysSchema, EgressPolicySchema, EgressProofSchema, EgressStatusSchema } from "./egress.js";
 import { RollbackTargetSchema, UpdateOutcomeSchema } from "./updates.js";
 import { DEV_VERSION } from "../state/versions.js";
@@ -143,6 +144,7 @@ export const DeviceSandboxOpSchema = z.enum([
     "move-in",
     ...DEVICE_BACKUP_OP_NAMES, // (2026-12-15) backups onto a drive and back (device-backups.ts)
     ...DEVICE_BACKUP_GENERATION_OP_NAMES, // (2026-12-31) several kept, looked after, copied outside the computer
+    "second", // (2026-12-31) a step of naming a second computer (second-host.ts), to agents with `second-computer`
 ]);
 export type DeviceSandboxOp = z.infer<typeof DeviceSandboxOpSchema>;
 // STRICT, like every input a device is sent: an agent rejects a field it does not know instead of dropping it and doing
@@ -191,6 +193,7 @@ export const DeviceSandboxFlowSchema = z.strictObject({
     // The three move ops only, daemon-filled (DeviceSandboxMoveSchema).
     move: DeviceSandboxMoveSchema.optional(),
     backup: DeviceSandboxBackupSchema.optional(), // the backup ops only (device-backups.ts)
+    second: SecondStepSchema.optional(), // `second` only (second-host.ts)
 });
 export type DeviceSandboxFlow = z.infer<typeof DeviceSandboxFlowSchema>;
 // The `ic` argv for the shape and power ops, the one place any caller spells them: the machine agent runs it and the

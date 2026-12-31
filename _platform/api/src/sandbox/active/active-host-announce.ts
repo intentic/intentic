@@ -3,6 +3,7 @@ import { Prisma, type PrismaClient } from "@intentic/prisma";
 import type { Logger } from "pino";
 import { type ActiveDecision, activeHostOf, decideActive } from "./active-host.js";
 import type { AnnouncedCopy } from "../announce/announce-copies.js";
+import { afterTakeover, secondHostOf } from "../second/second-host.js";
 
 /* THE ANNOUNCE ROUTE'S SIDE OF ONE ACTIVE HOST PER SANDBOX: applies active-host.ts's decision to the row and answers the
  * daemon with where it stands. A move is written only over the row as it was read (the same epoch, and still no active
@@ -19,6 +20,7 @@ interface ActiveRow {
     readonly id: string;
     readonly activeHost: Prisma.JsonValue | null;
     readonly activeEpoch: number;
+    readonly secondHost: Prisma.JsonValue | null;
 }
 
 // The answer's fields for a decision: nothing at all while the platform cannot place the copy.
@@ -46,7 +48,15 @@ export const announceActive = async (
     if (held.activeHost === null) {
         where.activeHost = { equals: Prisma.DbNull };
     }
-    const moved = await prisma.sandbox.updateMany({ where, data: { activeHost: decision.activeHost, activeEpoch: decision.activeEpoch } });
+    const data: Prisma.SandboxUpdateManyMutationInput = { activeHost: decision.activeHost, activeEpoch: decision.activeEpoch };
+    if (body.takeover !== undefined) {
+        const { named, takenOver } = afterTakeover(secondHostOf(sandbox.secondHost), held.activeHost, decision.activeHost, now);
+        data.takenOver = takenOver ?? Prisma.DbNull;
+        if (named) {
+            data.secondHost = Prisma.DbNull;
+        }
+    }
+    const moved = await prisma.sandbox.updateMany({ where, data });
     if (moved.count === 1) {
         logger.info(
             { sandboxId: sandbox.id, activeHost: decision.activeHost, activeEpoch: decision.activeEpoch, takeover: body.takeover?.by },

@@ -4544,7 +4544,8 @@
             "continueOtherModel": "Kontynuuj z innym modelem",
             "continueOn": "Kontynuuj na {where}",
             "sendAgainOn": "Wyślij ponownie przez {where}",
-            "privacyOthersLetThrough": "Przepuścić go może właściciel, ktoś z pełnym dostępem albo ktoś, kto zarządza Osłoną prywatności."
+            "privacyOthersLetThrough": "Przepuścić go może właściciel, ktoś z pełnym dostępem albo ktoś, kto zarządza Osłoną prywatności.",
+            "standbyWaiting": "Ta kopia czeka na internet: {host} mógł przejąć ten sandbox, a działać może tylko jedna kopia. Aby uruchomić ją tu od razu, użyj `ic sandbox claim` na tym komputerze."
         },
         "shieldedWords": {
             "title": "Ukryte przed modelem",
@@ -15049,6 +15050,46 @@
         },
         "agentFindings": {
             "group": "Znaleziska"
+        },
+        "second": {
+            "row": "Gdy przepadnie",
+            "nobody": "Żaden komputer nie przejmie",
+            "choose": "Wybierz komputer",
+            "cannot": "Jeszcze nie może",
+            "notHeard": "Nie odzywa się",
+            "backup": "kopia {ago}",
+            "pick": "Który komputer przejmie sandbox?",
+            "stop": "Zrezygnuj: żaden komputer nie przejmie",
+            "takeBack": "Cofnij",
+            "naming": "Wyznaczanie: {host}…",
+            "nameFailed": "Nie wyznaczono komputera {host}.",
+            "dropping": "Rezygnowanie",
+            "dropFailed": "Nie udało się zrezygnować.",
+            "placeField": "Folder kopii widziany z komputera {host}",
+            "placeSet": "Użyj tego folderu",
+            "tookOver": "{host} przejął ten sandbox od {from} {at}.",
+            "tookOverBackup": "Ruszył z kopii z {at}.",
+            "goBack": "Aby wrócić z dzisiejszą pracą, przenieś go na {from}. Aby użyć kopii, którą {from} nadal ma, uruchom tam:",
+            "itsComputer": "jego komputer",
+            "noBackup": "nie znalazł kopii tego sandboxa.",
+            "asking": "Prośba do {host} o przejęcie",
+            "askFailed": "Nie poproszono {host} o przejęcie.",
+            "letTakeOver": "Niech przejmie {host}",
+            "fromBackup": "Z kopii zrobionej {ago}.",
+            "asked": "{host} dostał prośbę o przejęcie. Zacznie, gdy sandbox nie odezwie się przez 10 minut.",
+            "taking": "{host} przywraca kopię, a potem uruchomi ten sandbox. Ta strona połączy się z nim, gdy tylko odpowie.",
+            "off": "{host} może przejąć sandbox po włączeniu. To samo zrobi na nim to polecenie:",
+            "cannotBecause": "{host} nie może przejąć: {why}",
+            "lastFailed": "Ostatnia próba się nie udała: {why}",
+            "confirmTitle": "{host} ma przejąć {name}?",
+            "confirmBody": "Zostanie tam przywrócony z kopii zrobionej {ago}. Późniejsza praca zostaje na: {from}, a tamta kopia przejdzie w tryb gotowości, gdy komputer wróci. Potem możesz wrócić.",
+            "takeOver": "Przejmij",
+            "hint": {
+                "title": "Naciskasz raz i działa na innym komputerze z najnowszej kopii",
+                "lost": "Komputer przepadł",
+                "press": "Naciskasz",
+                "runs": "Działa tam"
+            }
         }
     },
     "settings": {
@@ -15287,7 +15328,8 @@
             "blocked": "Zablokowane dla tej aplikacji. Zezwól ponownie na powiadomienia w ustawieniach witryny, a potem przeładuj stronę.",
             "noticesAway": "Powiadomienia na pulpicie, gdy jesteś w innej aplikacji",
             "soundsAway": "Dźwięki, gdy jesteś w innej karcie lub aplikacji",
-            "soundsAwayApp": "Dźwięki, gdy jesteś w innej aplikacji"
+            "soundsAwayApp": "Dźwięki, gdy jesteś w innej aplikacji",
+            "silence": "Powiadom mnie, gdy sandbox przestanie odpowiadać"
         },
         "settingsProfile": {
             "changeAvatar": "Zmień awatar",
@@ -15392,7 +15434,8 @@
             "voiceSend": "głos, mówienie, bez rąk, automatyczne wysyłanie, potwierdź przed wysłaniem, przejrzyj, mikrofon",
             "productAnalytics": "telemetria, śledzenie, dane o użyciu, rezygnacja",
             "exportData": "pobierz, kopia zapasowa, RODO, eksport",
-            "deleteAccount": "zamknij konto, usuń konto, skasuj konto"
+            "deleteAccount": "zamknij konto, usuń konto, skasuj konto",
+            "silence": "utracony, nieosiągalny, offline, nie działa, milczy, awaria komputera"
         },
         "conversations": {
             "title": "Rozmowy",
@@ -15763,6 +15806,13 @@
                 "rings": "Dzwoni",
                 "quiet": "Ciche podsumowanie",
                 "notSent": "Nie wysyła"
+            },
+            "silence": {
+                "title": "Na telefon i do przeglądarek, a gdy żadne nie działa, pocztą",
+                "lost": "Przepadł",
+                "told": "Dostajesz wiadomość",
+                "meant": "Wyłączony lub uśpiony",
+                "nothing": "Nic"
             }
         }
     },
@@ -16188,7 +16238,8 @@
             "analyticsConsentDetail": "Kliknięcia, błędy i zamaskowane nagranie, powiązane z Twoim kontem. Nigdy Twoja praca.",
             "analyticsConsentHint": "Analityka produktu działa przez PostHog. Zdarzenia zawierają identyfikator Twojego konta, ale nigdy Twojego adresu e-mail ani imienia i nazwiska. Nagranie zastępuje gwiazdkami każdy tekst, który nie jest słowami samej aplikacji, a edytor i terminale zasłania. Błąd mówi, w którym miejscu kodu aplikacji wystąpił, a to, co cytuje jego komunikat, jest zamaskowane. Odpowiedź zmienisz w każdej chwili w Ustawieniach, w sekcji Dane i prywatność. Polityka prywatności na intentic.dev/privacy mówi dokładnie, co jest zapisywane.",
             "analyticsConsentAllow": "Zezwól",
-            "analyticsConsentDecline": "Nie, dziękuję"
+            "analyticsConsentDecline": "Nie, dziękuję",
+            "seeHowItStands": "Zobacz, co się dzieje"
         },
         "pushMenuRow": {
             "addToHomeScreen": "Dodaj do ekranu głównego, żeby dostawać powiadomienia",

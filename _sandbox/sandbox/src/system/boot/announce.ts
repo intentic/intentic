@@ -9,7 +9,8 @@ import type { Logger } from "pino";
 import type { Config } from "../../env.config.js";
 import { version } from "../../version.js";
 import { callIngress, type IngressAnswer } from "../platform-client.js";
-import { readTakeover, removeTakeover } from "../standby/standby.js";
+import { followSecond } from "../standby/second.js";
+import { clearStandby, readTakeover, removeTakeover } from "../standby/standby.js";
 import { opt } from "../../opt.js";
 import { readFirstTurn } from "../activation/first-turn.js";
 
@@ -38,7 +39,10 @@ const QUIET_LOG_MS = 30 * 60_000;
 // enough that a sandbox gone quiet for a day reads as stopped. Jittered by a tenth either way, so a fleet that started
 // together (a release, a power cut) does not announce in one burst forever after.
 export const HEARTBEAT_MS = 60 * 60_000;
-const heartbeatDelay = (): number => Math.round(HEARTBEAT_MS * (0.9 + Math.random() * 0.2));
+// (2026-12-31) With a second computer named, as often as its lease asks (standby/second.ts): a restart without a network
+// starts this copy again only while the platform's last word is younger than that.
+const NAMED_HEARTBEAT_MS = 5 * 60_000;
+const heartbeatDelay = (named: boolean): number => Math.round((named ? NAMED_HEARTBEAT_MS : HEARTBEAT_MS) * (0.9 + Math.random() * 0.2));
 
 /* WHICH COPY OF THIS SANDBOX IS SPEAKING. netd sets INSTANCE_ENV once per container start when it can, so a
  * daemon restarted inside one container stays the same copy; without it, this process's own id, minted once at boot and
@@ -176,7 +180,7 @@ const handOn = (answer: IngressAnswer<IngressOutput<"announce">>, listeners: Ann
 
 // The same body on every announce, the heartbeat's included, fixed for this process's life; only what the history volume
 // holds rides beside it, read at each announce (announceOnce).
-const announceBodyOf = (config: Config): AnnounceBody => ({
+export const announceBodyOf = (config: Config): AnnounceBody => ({
     daemonUrl: config.sandbox.publicUrl,
     version,
     instance: instanceId(),
@@ -223,17 +227,33 @@ const laterListeners = (listeners: AnnounceListeners) => {
     };
 };
 
+// A copy that was on standby and was told to run here still has that record, and once the takeover is gone the next boot
+// and ic's `fix` would believe it (2026-12-31), so the record goes first.
+const settleTakeover = async (historyRoot: string, active: boolean | undefined): Promise<void> => {
+    if (active !== false) {
+        await clearStandby(historyRoot);
+    }
+    await removeTakeover(historyRoot);
+};
+
 // One announce: the fixed body, with the moment the first turn a person started here finished once one has
 // (first-turn.ts) and the takeover ic left for this copy when there is one (deleted once an announce carrying it is
 // accepted), and the platform's answer handed on and read as a verdict.
 const announceOnce = async (
-    { config, logger, listeners, body }: { config: Config; logger: Logger; listeners: AnnounceListeners; body: AnnounceBody },
+    {
+        config,
+        logger,
+        listeners,
+        body,
+        onNamed,
+    }: { config: Config; logger: Logger; listeners: AnnounceListeners; body: AnnounceBody; onNamed: (named: boolean) => void },
     signal: AbortSignal,
 ): Promise<AnnounceState> => {
     const historyRoot = config.historyRoot;
     // A daemon with no history volume (a headless run's) has neither to send.
     const [takeover, firstTurnAt] = historyRoot === "" ? [] : await Promise.all([readTakeover(historyRoot), readFirstTurn(historyRoot)]);
     const input: AnnounceBody = { ...body, ...opt("firstTurnAt", firstTurnAt), ...opt("takeover", takeover) };
+    const askedAt = Date.now();
     let answer: IngressAnswer<IngressOutput<"announce">>;
     try {
         answer = await callIngress(config, { route: "announce", input, signal });
@@ -246,16 +266,23 @@ const announceOnce = async (
         };
     }
     if (answer.status === 200 && takeover !== undefined) {
-        void removeTakeover(historyRoot).catch((error: Error) => logger.warn({ err: error }, "announce: the takeover marker could not be removed"));
+        void settleTakeover(historyRoot, answer.data?.active).catch((error: Error) => logger.warn({ err: error }, "announce: the takeover marker could not be removed"));
         logger.info({ by: takeover.by, active: answer.data?.active }, "announce: the platform took this copy's takeover");
     }
     handOn(answer, listeners);
+    if (answer.status === 200 && answer.data !== undefined && historyRoot !== "") {
+        await followSecond(historyRoot, answer.data, askedAt).then(onNamed, (error: Error) =>
+            logger.warn({ err: error }, "announce: which second computer is named could not be kept"),
+        );
+    }
     return verdictOf(answer, Date.now());
 };
 
 export const createAnnouncer = (config: Config, logger: Logger, listeners: AnnounceListeners = {}): Announcer => {
     let fastUntil = 0;
     let backoff = 2_000;
+    // Whether a second computer is named for this sandbox, as of the last accepted announce.
+    let named = false;
     let lastLoggedAt = 0;
     let status: AnnounceState = { state: "off" };
     // From start() to stop(). A stop aborts it, which cuts the registration in flight and ends whatever wait is
@@ -273,7 +300,7 @@ export const createAnnouncer = (config: Config, logger: Logger, listeners: Annou
     const announceBody = announceBodyOf(config);
 
     const register = (signal: AbortSignal): Promise<AnnounceState> =>
-        flight.run("announce", () => announceOnce({ config, logger, listeners: heard, body: announceBody }, signal));
+        flight.run("announce", () => announceOnce({ config, logger, listeners: heard, body: announceBody, onNamed: (is) => void (named = is) }, signal));
 
     // Every attempt while fast, then once per quiet window, so a sandbox the platform forgot doesn't fill its log. A
     // heartbeat that lands is logged only when it is news: the first registration, or one after a failure.
@@ -298,7 +325,7 @@ export const createAnnouncer = (config: Config, logger: Logger, listeners: Annou
     const gapAfter = (next: AnnounceState): number | undefined => {
         if (next.state === "registered") {
             backoff = 2_000;
-            return heartbeatDelay();
+            return heartbeatDelay(named);
         }
         if (next.retrying === false) {
             return undefined;

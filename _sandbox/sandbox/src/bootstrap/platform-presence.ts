@@ -10,6 +10,8 @@ import type { ActiveHost,WakeDoor } from "@intentic/api-contract/ingress";
 import { keepsAwake, looksEvery } from "@intentic/sandbox-contract/schemas/automations";
 import type { OrgPolicy } from "@intentic/sandbox-contract/schemas/organisation";
 import type { MemberTier } from "@intentic/sandbox-contract/schemas/shared";
+import { announceBodyOf } from "../system/boot/announce.js";
+import { awaitWord, bootAsk } from "../system/standby/second.js";
 import { clearStandby, standbyNotice, standbyTurn, writeStandby } from "../system/standby/standby.js";
 import { LINK_LOST_EXIT } from "../system/boot/restarts/daemon-stop.js";
 import { opt } from "../opt.js";
@@ -38,6 +40,7 @@ import { subscribeWorkspaceChanges } from "../workspace/watch/workspace-watch.js
 import { runningJobsOf } from "../agent/tools/jobs/background-jobs.js";
 import { firstTurnRecorder } from "../system/activation/first-turn.js";
 import { startUsageReports } from "../product-usage/usage-report.js";
+import { startPushLoans } from "../push/push-loans.js";
 
 // Webhooks have no durable ingress outside this daemon; gateway listeners need their live connection. A sandbox on
 // somebody's own computer keeps receiving until the owner disables them (or they expire): staying up costs it only
@@ -197,7 +200,19 @@ const followStanding = async (
 // Container role only: a guest daemon or a local folder speaks for nobody.
 export const startPlatformPresence = ({ config, logger, role, services, shutdown, stop, standby }: BootPhase, reach: ReachPosture): void => {
     // Started with the listeners so it can't queue behind the sweeps it reports through.
-    if (config.platform.url !== "" && config.sandbox.publicUrl !== "" && config.connectToken !== "" && role.container) {
+    const speaks = config.platform.url !== "" && config.sandbox.publicUrl !== "" && config.connectToken !== "" && role.container;
+    if (speaks && standby?.waitingFor !== undefined) {
+        // It asks for itself until there is an answer, and the daemon restarts into that (standby/second.ts).
+        const waiting = new AbortController();
+        shutdown.push(() => waiting.abort());
+        const settled = (reason: string): void => {
+            logger.warn(reason);
+            stop(LINK_LOST_EXIT, { action: "restart", reason });
+        };
+        void awaitWord({ historyRoot: config.historyRoot, ask: bootAsk(config, announceBodyOf(config)), logger }, settled, waiting.signal).catch((error: Error) =>
+            logger.error({ err: error }, "standby: the platform's word could not be settled"),
+        );
+    } else if (speaks) {
         services.announcer.onStanding((standing) => void followStanding({ config, logger, stop, standby }, standing));
         services.announcer.start();
         // A standby copy reports no reach: its boot report would overwrite the active copy's with an address it never dials.
@@ -206,6 +221,7 @@ export const startPlatformPresence = ({ config, logger, role, services, shutdown
         if (standby === undefined) {
             services.reach.start(reach);
             shutdown.push(startUsageReports(services));
+            shutdown.push(startPushLoans(services));
         }
     }
     // The first turn a person gets done here, recorded once on the history volume and announced at once rather than at

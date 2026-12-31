@@ -58,6 +58,8 @@ import {
     WalletStatusBodySchema,
     WalletSignerStatusSchema,
 } from "./wallet-schemas.js";
+import { EdgeTunnelsBodySchema, HostGoingBodySchema, PushLoansBodySchema, SandboxGoingBodySchema } from "./silence-schemas.js";
+import { HostSecondAnswerSchema, HostSecondAskSchema } from "./second-schemas.js";
 import { CallRelayBodySchema, CallRelaySchema } from "./call-relay-schemas.js";
 import {
     WalletCardIdBodySchema,
@@ -148,6 +150,20 @@ export const PLATFORM_INGRESS = {
         input: HostWakesAskSchema,
         output: HostWakesAnswerSchema,
     },
+    // (2026-12-31) The computer is about to sleep or be switched off, so its sandboxes going silent is no news
+    // (silence-schemas.ts). Keys in the body like a wakes ask's; 204 whatever matched, and 404 from a platform from before.
+    hostGoing: { method: "POST", path: "/host-report/going", auth: "none", body: "json", answer: "empty", input: HostGoingBodySchema },
+    // (2026-12-31) The computer named to take a sandbox over says it is there, and hears whether its owner pressed for it
+    // (second-schemas.ts). 404 from a platform from before, which it asks again rarely.
+    hostSecond: {
+        method: "POST",
+        path: "/host-report/second",
+        auth: "none",
+        body: "json",
+        answer: "json",
+        input: HostSecondAskSchema,
+        output: HostSecondAnswerSchema,
+    },
     // The container is gone (`ic`, the site's cleanup script).
     farewell: {
         method: "POST",
@@ -228,6 +244,26 @@ export const PLATFORM_INGRESS = {
     hostedSelfBuild: { method: "GET", path: "/sandbox/hosted/self-build", auth: "connect", body: "none", answer: "json", output: HostedBuildStatusSchema },
     // A row made again for a sandbox the registry has no record of, on its owner's ticket.
     adopt: { method: "POST", path: "/sandbox/adopt", auth: "connect", body: "json", answer: "json", input: AdoptionBodySchema, output: AdoptedSchema },
+    // (2026-12-31) It is about to stop, and why, so its silence is not taken for a failure; and the owner's browsers it lends
+    // for the day it cannot reach them itself (silence-schemas.ts). A platform from before either answers 404.
+    sandboxGoing: {
+        method: "POST",
+        path: "/sandbox/going",
+        auth: "connect",
+        body: "json",
+        answer: "json",
+        input: SandboxGoingBodySchema,
+        output: IngressOkSchema,
+    },
+    pushLoans: {
+        method: "POST",
+        path: "/sandbox/push-loans",
+        auth: "connect",
+        body: "json",
+        answer: "json",
+        input: PushLoansBodySchema,
+        output: IngressOkSchema,
+    },
     // Whether its public address answers, its boot progress and its missing environment.
     bootReport: {
         method: "POST",
@@ -550,6 +586,17 @@ export const PLATFORM_INGRESS = {
     edgeCertificate: { method: "GET", path: "/api/ingress/certificate", auth: "platform-token", body: "none", answer: "json", output: EdgeCertificateSchema },
     // (2026-12-24) A platform from before own domains answers 404, which the edge takes as none.
     edgeDomains: { method: "GET", path: "/api/ingress/domains", auth: "platform-token", body: "none", answer: "json", output: EdgeDomainsSchema },
+    // (2026-12-31) The sandboxes whose tunnel this edge machine holds, every minute (silence-schemas.ts). A platform from
+    // before it answers 404, and the edge goes on saying it.
+    edgeTunnels: {
+        method: "POST",
+        path: "/api/ingress/tunnels",
+        auth: "platform-token",
+        body: "json",
+        answer: "json",
+        input: EdgeTunnelsBodySchema,
+        output: IngressOkSchema,
+    },
     // (2026-11-27) Whether a plain request to a hosted sandbox holding no tunnel may wake it: asked by the edge with the
     // digests of what the request carries, answered at once whatever the machine then does (wake-schemas.ts). A platform
     // from before it answers 404, which the edge takes as no.

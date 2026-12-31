@@ -75,6 +75,12 @@ const FEATURE_GATES: readonly {
             `The agent on "${id}", or the ic it drives, is too old to delete a sandbox's backup from its disk. Nothing was changed. Update that device's agent, then try again.`,
     },
     {
+        asks: (input) => input.op === "second",
+        feature: "second-computer",
+        refusal: (id) =>
+            `The agent on "${id}", or the ic it drives, is too old to take a sandbox over from another computer. Nothing was changed. Update that device's agent, then try again.`,
+    },
+    {
         asks: (input) => input.op === "restore-create",
         feature: "restore-create",
         refusal: (id) =>

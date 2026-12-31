@@ -1,0 +1,111 @@
+/// `ic sandbox take-over [slug]`: this computer becomes the one that runs a sandbox whose own computer is lost, from the
+/// newest backup outside it. Never on its own: the agent runs it on its owner's press, and a person at this computer.
+///
+/// It asks the platform first, and again when the files are there and nothing runs yet. A sandbox that can be reached
+/// where it is, or could a moment ago, is not taken over, and neither is one the platform cannot be asked about: two
+/// computers must never run one sandbox.
+namespace ic.sandbox.second
+
+/// What this computer would do, or the sentence it stops with.
+priv fn chosen(slug: Option<str>) -> Named needs { ic.Device } fails { ic.Fail } {
+    let known = all()
+    if slug is .Some(given) {
+        for named in known { if named.slug == given || named.name == .Some(given.clone()) { return named.clone() } }
+        fail ic.Fail { said: "this computer is not named to take $given over. A sandbox that has a backup on a drive comes back with `ic sandbox backup-restore <slug> --snapshot latest --create --repo <where> --key-file <file>`." }
+    }
+    match known.len() {
+        0 => fail ic.Fail { said: "this computer is named to take over no sandbox." },
+        1 => known[0].clone(),
+        _ => fail ic.Fail { said: "this computer is named for ${std.text.join([named.slug.clone() for named in known], ", ")}: say which, `ic sandbox take-over <slug>`." },
+    }
+}
+
+/// Why it is not taken over now, as the platform has it; `.None` to go ahead.
+fn standing_in_the_way(named: Named) -> Option<str> needs { ic.Device } {
+    let .Some(heard) = asked(named.platform, [named.clone()]) else {
+        return .Some("Intentic could not be asked whether the sandbox still runs on its own computer. Nothing was changed. Connect this computer to the internet, then try again.")
+    }
+    let id = ic.sandbox.fix.report.tunnel_id(named.slug) ?? ""
+    if heard.forget.contains(id) {
+        return .Some("this computer is not the one named to take it over any more. Nothing was changed.")
+    }
+    if heard.held.contains(id) {
+        return .Some("it can be reached on its own computer, or could until a few minutes ago. Nothing was changed. If it is gone, try again in ten minutes; if it is not, move it here instead.")
+    }
+    .None
+}
+
+/// Asked by a restore that is about to start what it made ([[ic.sandbox.device_move.from_backup]]): the first computer may
+/// have come back while the files were copied. Only a takeover is held back, and only by a platform that says so.
+pub fn withdrawn(slug: str) -> Option<str> needs { ic.Device } {
+    let named = read(slug)?
+    let _under_way = named.taking_since.clone()?
+    let heard = asked(named.platform, [named.clone()])?
+    if !heard.held.contains(ic.sandbox.fix.report.tunnel_id(slug) ?? "") { return .None }
+    .Some("its own computer came back while it was restored here, so it goes on running there and nothing changed.")
+}
+
+/// How old a backup is, in the largest unit that says it.
+fn age(ms: u64) -> str {
+    let minutes = ms / 60_000
+    if minutes < 2 { return "a minute" }
+    if minutes < 120 { return ic.util.plural(minutes, "minute") }
+    let hours = minutes / 60
+    if hours < 48 { return ic.util.plural(hours, "hour") }
+    ic.util.plural(hours / 24, "day")
+}
+
+pub fn take_over(slug: Option<str>, yes: bool, json: bool) needs { ic.Device } fails { ic.Fail } {
+    ic.docker.require_daemon()?
+    let named = looked(chosen(slug)?)
+    write(named)?
+    if standing_in_the_way(named) is .Some(why) { fail stopped(named, why) }
+    let (snapshot, at) = match (named.snapshot.clone(), named.backup_at) {
+        (.Some(id), .Some(at)) => (id, at),
+        _ => fail stopped(named, named.problem.clone() ?? "there is no backup of it that this computer can restore."),
+    }
+    let old = age(ic.util.now_ms().saturating_sub(at))
+    if !json {
+        let agreed = ic.ui.confirm(
+            "Run ${named.shown()} on this computer from now on?",
+            "Its newest backup is $old old. What changed on the other computer since then stays there, and that copy goes on standby when the computer is back.",
+            yes,
+        )?
+        if !agreed { ic.ui.Screen.cancelled(); return }
+    }
+    let taking = named.clone()
+    taking.taking_since = .Some(ic.util.now_ms())
+    taking.taking_by = .Some(std.os.current_pid())
+    taking.failed = .None
+    write(taking)?
+    let _told = asked(taking.platform, [taking.clone()])
+    let made = try ic.sandbox.backup.restore(ic.sandbox.backup.Restore {
+        slug: named.slug.clone(),
+        snapshot,
+        to: .None,
+        into: .None,
+        yes: true,
+        repo: .Some(named.repo.clone()),
+        key_file: .Some(key_file(named.slug)),
+        create: true,
+        json,
+    })
+    if made is .Err(e) {
+        taking.taking_since = .None
+        taking.taking_by = .None
+        taking.failed = .Some(ic.util.clip(e.said, MOST_SAID))
+        write(taking)?
+        let _heard = asked(taking.platform, [taking.clone()])
+        fail e.clone()
+    }
+    // It runs here: what it was named with has served.
+    forget(named.slug)
+    if json {
+        tell([("slug", ic.json.str(named.slug)), ("tookOver", ic.json.bool(true)), ("backupAt", ic.json.num(at))])
+        return
+    }
+    ic.ui.Screen.done("${named.shown()} runs on this computer now, from a backup that is $old old. The other computer's copy goes on standby when it is back.")
+    ic.ui.Screen.later([("go back to the other computer's copy", "ic sandbox claim (there)")])
+}
+
+priv fn stopped(named: Named, why: str) -> ic.Fail { ic.Fail { said: "${named.shown()} was not taken over: $why" } }

@@ -1,6 +1,7 @@
 import { computed, ref, type Ref } from "vue";
 import PushQuestionBody from "./PushQuestionBody.vue";
 import { holdSandboxOutage } from "./sandboxOutage";
+import { holdSandboxSilence } from "./sandboxSilence";
 import type { Evidence } from "../../features/sandbox/diagnosis/diagnose";
 import UploadProgressBody from "../../features/workspace/files/upload/UploadProgressBody.vue";
 import { holdReadAloudNotice } from "../../features/chat/voice/readAloud";
@@ -372,6 +373,7 @@ export const startNotificationSources = (): void => {
     });
 
     holdSandboxOutage(signInAgain);
+    holdSandboxSilence(router);
     holdStuckBoot(() => router.currentRoute.value);
     holdStaleAnswer();
 

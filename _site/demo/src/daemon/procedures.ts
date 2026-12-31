@@ -49,6 +49,7 @@ import { remoteDoors } from "./machine/remote.handler";
 import { runsDoors } from "./board/runs.handler";
 import { safetyDoors } from "./account/safety.handler";
 import { sandboxMovesDoors } from "./moves/sandboxMoves.handler";
+import { secondHostDoors } from "./moves/secondHost.handler";
 import { sandboxBackupsDoors } from "./backups/sandboxBackups.handler";
 import { deviceBatchesDoors } from "./batches/deviceBatches.handler";
 import { undertakingsDoors } from "./undertakings/undertakings.handler";
@@ -87,6 +88,8 @@ export const procedures = {
     system: systemDoors,
     // Carrying a sandbox between two of the demo's computers: the gate's plan, then the move (sandboxMoves.handler.ts).
     sandboxMoves: sandboxMovesDoors,
+    // Naming the computer that takes it over if its own is lost (secondHost.handler.ts).
+    secondHost: secondHostDoors,
     // A computer's backups onto a folder, its recovery kit, a restore and its daily round (sandboxBackups.handler.ts).
     sandboxBackups: sandboxBackupsDoors,
     // Copying from another of the account's sandboxes (copies/copies.handler.ts).

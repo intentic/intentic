@@ -148,6 +148,12 @@ export const SETTINGS_CARDS: readonly SettingEntry[] = [
         shown: () => supportsRoute(`push.reach`),
     },
     {
+        id: `sandbox-silence`,
+        slug: `notifications`,
+        title: () => t(`settings.settingsNotifications.silence`),
+        terms: () => [t(`settings.search.silence`)],
+    },
+    {
         id: `status-badge`,
         slug: `notifications`,
         title: (reader) => (reader.app ? t(`settings.settingsNotifications.appIcon`) : t(`settings.settingsNotifications.browserTab`)),

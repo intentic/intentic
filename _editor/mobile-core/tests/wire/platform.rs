@@ -48,6 +48,8 @@ fn platform_calls() {
     samples.checked::<PushDevice>("push.register:input");
     samples.checked::<PushGrant>("push.register:output");
     samples.checked::<PushDeviceId>("push.unregister:input");
+    samples.checked::<SilenceNotice>("sandbox.silenceNotice:output");
+    assert_eq!(silence_query("silence-tell_1"), "?tag=silence-tell_1");
     samples.checked::<Done>("push.unregister:output");
     // A payment card's yes (2026-12-21): the owner's wallet, and their approval of exactly one payment.
     samples.checked::<WalletNetwork>("wallet.status:input");
@@ -97,6 +99,7 @@ fn platform_calls() {
         ("desktop.redeem", platform::DESKTOP_REDEEM),
         ("push.register", platform::PUSH_REGISTER),
         ("push.unregister", platform::PUSH_UNREGISTER),
+        ("sandbox.silenceNotice", platform::SILENCE_NOTICE),
         ("wallet.status", platform::WALLET_STATUS),
         ("wallet.approve", platform::WALLET_APPROVE),
     ] {

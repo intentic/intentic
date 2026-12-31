@@ -8,6 +8,7 @@ Playwright tests that drive the real web app in Chromium, a suite that breaks sa
 | `compat/` | Today's editor against the released sandbox |
 | `copies/` | One sandbox made like another, by a person pressing Copy |
 | `backups/` | A throwaway sandbox's backups over weeks: kept, damaged, shrunken, restored |
+| `takeover/` | A lost computer's sandbox run by a second one, and the first one back |
 | `faults/` | One thing broken in a throwaway sandbox, and what else stopped |
 | `accessibility/` | WCAG checks |
 | `access/` | Every screen as each role, expecting no refused request |
@@ -37,6 +38,7 @@ pnpm e2e:signin       # needs Docker
 pnpm e2e:compat
 pnpm e2e:copies
 pnpm --filter @intentic/e2e e2e:backups --ic <binary>       # needs Docker; its own sandbox and folder, removed after
+pnpm --filter @intentic/e2e e2e:takeover --ic <binary> --image <ref> --database <url>   # needs Docker; its own computers, removed after
 pnpm e2e:faults       # needs Docker; <case...>, --list, --image <ref>, --checkout, --parts all, --json <file>
 pnpm e2e:mobile
 pnpm e2e:skeletons --origin=http://127.0.0.1:47146          # a first visit's placeholders

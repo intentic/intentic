@@ -73,8 +73,11 @@ export function useDevices({ poll = true, wanted = true }: { poll?: MaybeRefOrGe
 // One string field from a loosely-parsed stream frame, or undefined.
 const frameText = (line: Record<string, unknown>, key: string): string | undefined => (typeof line[key] === `string` ? line[key] : undefined);
 
-// Backup actions use the sandboxBackups routes.
-type ManagedSandboxOp = Exclude<DeviceSandboxOp, (typeof DEVICE_BACKUP_OP_NAMES)[number] | (typeof DEVICE_BACKUP_GENERATION_OP_NAMES)[number]>;
+// Backup actions use the sandboxBackups routes, and naming a second computer the secondHost ones.
+type ManagedSandboxOp = Exclude<
+    DeviceSandboxOp,
+    (typeof DEVICE_BACKUP_OP_NAMES)[number] | (typeof DEVICE_BACKUP_GENERATION_OP_NAMES)[number] | "second"
+>;
 
 /** Takes a flow's lines as they arrive, each with what it says where the machine's ic said it in events. */
 export type FlowSink = (line: string, event?: IcEvent) => void;

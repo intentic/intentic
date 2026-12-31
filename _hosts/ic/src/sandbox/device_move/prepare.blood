@@ -12,6 +12,7 @@ struct Prepared {
 /// `fresh_nix`: the Nix store does not arrive, so its bytes need no room.
 fn prepare(plan: Plan, fresh_nix: bool, log: ic.logfile.Log) -> Prepared needs { ic.Device } fails { ic.Fail } {
     let slug = plan.slug.clone()
+    set_standby_aside(slug, log)?
     for name in [ic.sandbox.container_of(slug), ic.sandbox.parked_of(slug)] {
         match ic.docker.container_presence(name) {
             .Absent => (),
@@ -38,6 +39,19 @@ fn prepare(plan: Plan, fresh_nix: bool, log: ic.logfile.Log) -> Prepared needs {
     }
     if helper is .Some(image) { refuse_a_full_disk(plan, fresh_nix, kept, image)? }
     Prepared { needs_image, kept }
+}
+
+/// A copy on standby gives way to a move back here (2026-12-31): the sandbox was taken over on another computer while this
+/// one was away, and comes home. The copy is kept for its days like one a move leaves, and is what the move sends only the
+/// changes onto. One with a takeover waiting is what its owner asked to run, and stays in the way.
+priv fn set_standby_aside(slug: str, log: ic.logfile.Log) needs { ic.Device } fails { ic.Fail } {
+    let container = ic.sandbox.container_of(slug)
+    if !(ic.docker.container_presence(container) is .Exists) { return }
+    let .Found { value } = ic.sandbox.inside.read(container, ic.sandbox.takeover.STANDBY_PATH) else { return }
+    if ic.sandbox.takeover.pending(container) { return }
+    let host = ic.json.text(value, "/activeHost/host") ?? "another computer"
+    log.line("sets $slug's copy on standby aside: $host runs it")
+    park(slug, host, "standby-$slug-${ic.util.now_ms()}", 0)?
 }
 
 /// A key is never written over another: this move has to bring the one that is here.

@@ -5,7 +5,7 @@
 //! Every `sandbox_id` sent here is the platform's row id, [`SandboxSummary::id`], not the 12-hex id a daemon's
 //! `/health` reports and its session tokens are bound to: the platform maps one to the other.
 
-use super::endpoint::Endpoint;
+use super::endpoint::{Endpoint, query};
 use super::session::MemberTier;
 use serde::{Deserialize, Serialize};
 
@@ -35,6 +35,11 @@ pub const IDENTITY: Endpoint = Endpoint::get("/api/identity");
 /// Registers this install with the push relay: [`PushDevice`] in, [`PushGrant`] out.
 pub const PUSH_REGISTER: Endpoint = Endpoint::post("/rpc/push/register");
 pub const PUSH_UNREGISTER: Endpoint = Endpoint::post("/rpc/push/unregister");
+/// What a notification of the platform's own said, with [`silence_query`]: [`SilenceNotice`] (2026-12-31). Its tag begins
+/// with [`SILENCE_TAG`]: a sandbox that cannot be reached, which can say nothing itself, or its return. 404 for a tag no
+/// message of this account's was sent under.
+pub const SILENCE_NOTICE: Endpoint = Endpoint::get("/rpc/sandbox/silence-notice");
+pub const SILENCE_TAG: &str = "silence-";
 /// The account's deleted sandboxes that its recovery window still holds: [`TrashList`] (redesign area 3, the account
 /// sheet's "Recently deleted").
 pub const SANDBOX_TRASH: Endpoint = Endpoint::get("/rpc/sandbox/trash");
@@ -336,6 +341,7 @@ pub struct Redeemed {
 /// woken (`{kind: "wake"}`), the editor app told what to fetch (`{kind: "notify", tag, url, sandbox, ...}`), and the
 /// words never leave the platform for either. One row per sandbox, so re-registering one rotates only its secret.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PushDevice {
     pub platform: PushPlatform,
     /// The FCM registration token (or APNs device token), 1 to 400 characters.
@@ -346,6 +352,25 @@ pub struct PushDevice {
     /// The platform id of the sandbox this row relays for, handed back in each notify.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sandbox: Option<String>,
+    /// True from an app that asks [`SILENCE_NOTICE`] for the words of a tag beginning [`SILENCE_TAG`]; without it the
+    /// platform sends this phone no such message.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub platform_words: Option<bool>,
+}
+
+pub fn silence_query(tag: &str) -> String {
+    query(&[("tag", Some(tag.to_owned()))])
+}
+
+/// The words of a notification of the platform's own (`SilenceNoticeSchema`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SilenceNotice {
+    pub title: String,
+    pub body: String,
+    /// The in-app path it opens.
+    pub url: String,
+    /// Shown without a sound: the sandbox is back.
+    pub quiet: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

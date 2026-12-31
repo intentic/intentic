@@ -4,6 +4,7 @@ import {
     DEVICE_FEATURE_SANDBOX_MOVE,
     DEVICE_FEATURE_SANDBOX_MOVE_PQ,
     DEVICE_FEATURE_SANDBOX_MOVE_WARM,
+    DEVICE_FEATURE_SECOND_COMPUTER,
     type DeviceFacts,
     deviceSupports,
 } from "@intentic/sandbox-contract/schemas/hosts";
@@ -496,3 +497,12 @@ export const moveTargets = (placement: Placement, sandbox: PlacedSandbox, from: 
         verdict: moveVerdict(sandbox, from, computer),
     })),
 ];
+
+/** The same computers, as ones that could take the sandbox over on the day its own is lost: the same room, and an app that can. */
+export const secondTargets = (placement: Placement, sandbox: PlacedSandbox, from: PlacementColumn): MoveTarget[] =>
+    moveTargets(placement, sandbox, from).map((target) => {
+        const door = target.machine.environments.find((side) => side.device.hostId === target.column?.hostId)?.device;
+        return target.column === undefined || deviceSupports(door?.facts, DEVICE_FEATURE_SECOND_COMPUTER)
+            ? target
+            : { ...target, column: undefined, verdict: verdictOf(`cannot`, { kind: `blocked`, blocker: { kind: `agent-old` } }) };
+    });

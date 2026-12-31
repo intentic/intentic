@@ -1,0 +1,202 @@
+/// NAMING, between two `ic`s with the daemon carrying what each says to the other (contract schemas/second-host.ts):
+/// `second key` here makes a key for this one handover, `second give` on the computer that runs the sandbox seals to it, and
+/// `second take` here opens that. The daemon reads nothing of it: what is sealed holds the backups' key.
+///
+/// The key pair waits on disk between two commands, readable by its owner alone, and goes with the handover. Sealed with
+/// hkem/1 (X25519 and ML-KEM-1024) as a move's stream is, bound to the sandbox.
+namespace ic.sandbox.second
+
+const INFO: str = "intentic-second-v1"
+const MOST_SEALED: u64 = 64 * 1024
+
+priv fn context(slug: str) -> Vec<u8> { std.bytes.of_str("$INFO $slug") }
+
+fn pair_file(slug: str) -> str needs { std.sys.Env } { ic.files.join(home(), "$slug.pair") }
+
+/// What the first computer seals. The values of a remote address's credentials are not among it: each computer has its
+/// own, and `needs` names them.
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+struct Handed {
+    v: u32
+    slug: str
+    name: Option<str> = .None
+    repo: str
+    /// The folder the repository is under, for one that this computer may reach by another path; `.None` for an address.
+    folder: Option<str> = .None
+    @jsonx.Json(default: true)
+    needs: Vec<str> = []
+    /// The backups' key file, base64.
+    key: str
+    platform: str
+    report_key: str
+    named_at: u64
+}
+
+/// `ic sandbox second key <slug>`: a key pair for this handover; its public half is the answer.
+pub fn make_key(slug: str) needs { ic.Device } fails { ic.Fail } {
+    if !ic.sandbox.is_slug(slug) { fail ic.Fail { said: ic.sandbox.missing(slug) } }
+    let x_public: [u8; 32] = [0; 32]
+    let x_secret: [u8; 32] = [0; 32]
+    let kem_public: Vec<u8> = Vec.filled(awslc.MLKEM1024_PUBLIC_BYTES, 0)
+    let kem_secret: Vec<u8> = Vec.filled(awslc.MLKEM1024_SECRET_BYTES, 0)
+    defer std.crypto.Wipe.wipe_in_place(mut x_secret)
+    defer std.crypto.Wipe.wipe_in_place(mut kem_secret)
+    try {
+        // allow(crypto-primitives): hkem/1's own pair, made in parts because `take` opens it in a later run; both halves go back into its KeyPair there.
+        awslc.x25519_keypair_into(mut x_public, mut x_secret)?
+        // allow(crypto-primitives): its other half
+        awslc.mlkem1024_keypair_into(mut kem_public, mut kem_secret)?
+    } catch { awslc.Refused { .. } => fail ic.Fail { said: "could not make a key for the handover." } }
+    let public = pq_suite.hkem.PublicKey { x25519: x_public, mlkem1024: kem_public }
+    let pair: Vec<u8> = x_secret.to_vec()
+    pair.append_copy(kem_secret)
+    pair.append_copy(public.to_bytes())
+    defer std.crypto.Wipe.wipe_in_place(mut pair)
+    put(pair_file(slug), pair)?
+    tell([("slug", ic.json.str(slug)), ("key", ic.json.str(ic.sandbox.device_move.wire.encode_key(public)))])
+}
+
+/// Opens what was sealed to the waiting pair.
+priv fn opened(slug: str, sealed: str) -> Handed needs { awslc.Native, std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    let .Ok(pair) = try std.sys.Fs.read(pair_file(slug)) else {
+        fail ic.Fail { said: "no handover of $slug is waiting on this computer: name it again." }
+    }
+    defer std.crypto.Wipe.wipe_in_place(mut pair)
+    let x_end = awslc.X25519_BYTES
+    let kem_end = x_end + awslc.MLKEM1024_SECRET_BYTES
+    let broken = ic.Fail { said: "what the other computer sealed for $slug does not open here: name it again." }
+    if pair.len() != kem_end + pq_suite.hkem.PUBLIC_BYTES { fail broken }
+    let .Ok(bytes) = try std.enc.base64_decode_vec(sealed.trim(), .UrlNoPad) else { fail broken }
+    let head = pq_suite.hkem.ENC_BYTES + pq_suite.hkem.NONCE_BYTES
+    if bytes.len() < head + pq_suite.hkem.TAG_BYTES { fail broken }
+    let nonce: [u8; 12] = [0; 12]
+    let _ = std.slice.copy_bytes(mut nonce, bytes[pq_suite.hkem.ENC_BYTES..head])
+    let plain = try {
+        let message = pq_suite.hkem.Sealed {
+            enc: pq_suite.hkem.Encapsulation.from_bytes(bytes[..pq_suite.hkem.ENC_BYTES])?,
+            nonce,
+            ciphertext: bytes[head..].to_vec(),
+        }
+        let keys = pq_suite.hkem.KeyPair.from_parts(
+            pair[..x_end],
+            pair[x_end..kem_end],
+            pq_suite.hkem.PublicKey.from_bytes(pair[kem_end..])?,
+        )?
+        defer keys.wipe()
+        keys.open(message, context(slug), INFO)?
+    } catch { _ => fail broken }
+    let handed = try { jsonx.decode<Handed>(std.text.from_utf8_lossy(plain))? } catch { _ => fail broken }
+    if handed.v != VERSION || handed.slug != slug { fail broken }
+    handed
+}
+
+fn sealed_to(peer: pq_suite.hkem.PublicKey, handed: Handed) -> str needs { awslc.Native } fails { ic.Fail } {
+    let plain: Vec<u8> = std.bytes.of_str(jsonx.encode(handed))
+    defer std.crypto.Wipe.wipe_in_place(mut plain)
+    let message = try { pq_suite.hkem.seal(peer, plain, context(handed.slug), INFO)? } catch {
+        _ => fail ic.Fail { said: "the other computer's key does not seal anything: name it again." },
+    }
+    let bytes: Vec<u8> = message.enc.to_bytes()
+    bytes.append_copy(message.nonce.to_vec())
+    bytes.append_copy(message.ciphertext)
+    std.enc.base64_str(bytes, .UrlNoPad)
+}
+
+/// Where a sandbox's backups outlive this computer: the place kept for them all, else a repository of its own that is an
+/// address. `.None` when every backup of it is on this computer.
+priv fn outside(slug: str) -> Option<(ic.sandbox.backup_repo.Location, Vec<str>, Option<str>)>
+    needs { ic.ui.Screen, std.sys.Env, std.sys.Fs }
+{
+    if ic.sandbox.backup.outside_of(slug) is .Some(location) {
+        let folder: Option<str> =
+            if ic.sandbox.backup.outside_place() is .Some(.Folder { path }) { .Some(path.clone()) } else { .None }
+        return .Some((location.clone(), ic.sandbox.backup.outside_needs(slug), folder))
+    }
+    let saved = ic.sandbox.backup_repo.saved(slug)?
+    if !saved.is_remote() { return .None }
+    .Some((saved.clone(), ic.sandbox.backup_repo.needs_in(ic.logfile.intentic_home(), slug), .None))
+}
+
+/// `ic sandbox second give <slug> --peer <key>`: on the computer that runs it, what the other needs, sealed to that key.
+pub fn give(slug: str, peer: str) needs { ic.Device } fails { ic.Fail } {
+    ic.docker.require_daemon()?
+    let container = ic.sandbox.container_of(slug)
+    if !(ic.docker.container_presence(container) is .Exists) {
+        fail ic.Fail { said: "$slug is not on this computer, so there is nothing of it to hand over." }
+    }
+    let .Some(to) = ic.sandbox.device_move.wire.decode_key(peer) else { fail ic.Fail { said: "that is not a handover's key." } }
+    let .Some((location, needs, folder)) = outside(slug) else {
+        fail ic.Fail { said: "every backup of this sandbox is on this computer itself, so none is left when it is lost. Choose a place outside it first, on the Backups page or with `ic sandbox backup-outside <folder on another drive, or a restic address>`." }
+    }
+    let .Ok(key) = try std.sys.Fs.read(ic.sandbox.backup.key_path(slug)) else {
+        fail ic.Fail { said: "this sandbox has no backup yet. Take one first, then name the second computer." }
+    }
+    defer std.crypto.Wipe.wipe_in_place(mut key)
+    let env = ic.sandbox.fix.chain.Env.parse(std.text.from_utf8_lossy(ic.docker.container_env_nul(container)?))
+    let record = (try ic.record.read(slug)).ok() ?? ic.record.ChannelRecord {}
+    let forced = ic.sandbox.fix.report.forced_platform()
+    let .Some(target) = ic.sandbox.fix.report.target_of(slug, env.token, env.platform, record, forced) else {
+        fail ic.Fail { said: "this sandbox is not connected to a platform, which is what a press to take it over goes through." }
+    }
+    let name: Option<str> = .None
+    for (_, shown) in ic.sandbox.loopback.display_names([slug.clone()]) { name = shown.clone() }
+    let place = folder.clone() ?? location.spelled()
+    let sealed = sealed_to(to, Handed {
+        v: VERSION,
+        slug: slug.clone(),
+        name,
+        repo: location.spelled(),
+        folder,
+        needs,
+        key: std.enc.base64_str(key, .Standard),
+        platform: target.platform.clone(),
+        report_key: target.key.clone(),
+        named_at: ic.util.now_ms(),
+    })?
+    tell([("slug", ic.json.str(slug)), ("sealed", ic.json.str(sealed)), ("place", ic.json.str(place))])
+}
+
+/// The repository as this computer reaches it: under `place` when the first computer's folder is somewhere else here.
+fn repo_here(handed: Handed, place: Option<str>) -> str fails { ic.Fail } {
+    let .Some(given) = place else { return handed.repo.clone() }
+    match ic.sandbox.backup_repo.parse(given)? {
+        .Folder { path } => ic.sandbox.backup_drive.drive_repo(path, handed.slug),
+        .Remote { url } => url,
+    }
+}
+
+/// `ic sandbox second take <slug> --sealed <text|-> [--place <where>]`: opened, kept, and looked at once whether the
+/// backups can be read from here. A backup that cannot be read yet is said and is no failure: the drive may come later.
+pub fn accept(slug: str, sealed: str, place: Option<str>) needs { ic.Device } fails { ic.Fail } {
+    let text = if sealed == "-" { typed()? } else { sealed.clone() }
+    let handed = opened(slug, text)?
+    let .Ok(key) = try std.enc.base64_decode_vec(handed.key, .Standard) else {
+        fail ic.Fail { said: "the backup key that the other computer sealed does not read: name this one again." }
+    }
+    defer std.crypto.Wipe.wipe_in_place(mut key)
+    put(key_file(slug), key)?
+    let named = looked(Named {
+        v: VERSION,
+        slug: slug.clone(),
+        name: handed.name.clone(),
+        repo: repo_here(handed, place)?,
+        needs: handed.needs.clone(),
+        platform: handed.platform.clone(),
+        report_key: handed.report_key.clone(),
+        named_at: handed.named_at,
+    })
+    write(named)?
+    let _spent = try std.sys.Fs.remove(pair_file(slug))
+    let said: Vec<(str, std.json.Value)> = [("slug", ic.json.str(slug)), ("host", ic.json.str(this_computer()))]
+    if named.backup_at is .Some(at) { said.push(("backupAt", ic.json.num(at))) }
+    if named.problem is .Some(why) { said.push(("problem", ic.json.str(why))) }
+    tell(said)
+}
+
+priv fn typed() -> str needs { std.sys.Stdio } fails { ic.Fail } {
+    let bytes = try { std.sys.Stdio.read_all_bytes(MOST_SEALED)? } catch {
+        e => fail ic.Fail { said: "could not read stdin (${bounded.words(e.kind)})" },
+    }
+    std.text.from_utf8_lossy(bytes)
+}

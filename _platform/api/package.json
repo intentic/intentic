@@ -43,6 +43,7 @@
         "pino": "catalog:",
         "pino-pretty": "catalog:",
         "prisma": "catalog:",
+        "web-push": "catalog:",
         "zod": "catalog:"
     },
     "devDependencies": {
@@ -50,6 +51,7 @@
         "@intentic/tsconfig": "workspace:*",
         "@types/bun": "catalog:",
         "@types/pg": "catalog:",
+        "@types/web-push": "catalog:",
         "bun": "catalog:",
         "testcontainers": "catalog:"
     }

@@ -1,0 +1,19 @@
+namespace ic.sandbox.backup
+
+priv fn snapshots(text: str) -> Vec<Generation> { generations_in(ic.json.list(ic.fake.json(text), "")) }
+
+test "the newest backup is the newest whole one, else the newest that carries the workspace" {
+    assert newest_of([]) is .None
+    let two = snapshots(r#"[
+        {"id":"bbbb2222","short_id":"bbbb2222","time":"2026-12-21T10:00:00Z","tags":["intentic"],"paths":["/src/work"]},
+        {"id":"aaaa1111","short_id":"aaaa1111","time":"2026-12-20T10:00:00Z","tags":["intentic"],"paths":["/src/work"]}
+    ]"#)
+    assert newest_of(two).get()?.id == "bbbb2222"
+    // One taken without its workspace is passed over for the one before it, and is nothing to restore alone.
+    let bare = snapshots(r#"[
+        {"id":"aaaa1111","short_id":"aaaa1111","time":"2026-12-20T10:00:00Z","tags":["intentic"],"paths":["/src/work"]},
+        {"id":"cccc3333","short_id":"cccc3333","time":"2026-12-22T10:00:00Z","tags":["intentic"],"paths":["/src/history"]}
+    ]"#)
+    assert newest_of(bare).get()?.id == "aaaa1111"
+    assert newest_of(bare[1..]) is .None
+}

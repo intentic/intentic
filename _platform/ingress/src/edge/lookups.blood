@@ -21,6 +21,8 @@ priv enum Purpose {
     Certificate
     /// Which domains sandboxes have of their own.
     Domains
+    /// The platform being told what is held here.
+    Held
     /// A message to a peer.
     Holds { peer: ingress.peers.Peer, op: ingress.cluster.Op }
     /// What a peer that has just been met holds.
@@ -80,6 +82,11 @@ fn Edge.on_outcome(mut e: Edge, purpose: Purpose, outcome: ingress.calls.Outcome
             if e.own.heard(outcome, e.certificates) is .Some(keeping) { e.jobs.push(.KeepDomains { keeping }) }
             // allow(product-polling): the platform holds no connection to an edge to say it on; an unchanged list answers 304.
             e.l.arm(e.relisting, e.own.again_in())
+        },
+        .Held => {
+            e.held_report.heard(outcome)
+            // allow(product-polling): only this machine knows what it holds, and that it is still here to say so is half of it.
+            e.l.arm(e.reporting, e.held_report.again_in())
         },
         .Holds { peer, op } => e.on_holds_sent(peer, op, outcome),
         .Greeting { peer } => e.on_greeted(peer, outcome),
