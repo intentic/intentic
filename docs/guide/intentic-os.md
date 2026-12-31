@@ -4,8 +4,6 @@ Turn a spare 64-bit Intel or AMD PC with UEFI into a host for your sandboxes. [W
 
 ## Install it
 
-**This is a test release.** No independent expert reviewed it. A flaw could let a sandbox take over the PC or read your sign-ins, so use no important account.
-
 **Installing erases the PC's disk.** You need a 4 GB USB stick.
 
 1. **Get the image** from [intentic.dev/os](https://intentic.dev/os/).
