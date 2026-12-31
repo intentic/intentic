@@ -238,7 +238,7 @@
     background-attachment: scroll;
 }
 
-/* Session cards and panels of rows keep their state colours on solid slate. Usage left, a raised card's child tray and the off-board search list (`[data-beyond]`) share the glass below. */
+/* Session cards and panels of rows keep their state colours on solid slate. Usage left, a raised card's child tray, the off-board search list (`[data-beyond]`) and Home's Earlier chip share the glass below. */
 [data-skin="sanctum-sunset"][data-wallpaper] .agents-board .session-card {
     --session-card-fill-hi: var(--sunset-pane-hi);
     --session-card-fill-lo: var(--sunset-pane-lo);
@@ -250,7 +250,7 @@
     --sheet-ledge: var(--sunset-ledge);
     --tray-elbow: rgb(196 208 245 / 0.32);
 }
-[data-skin="sanctum-sunset"][data-wallpaper] .agents-board .board-plate {
+[data-skin="sanctum-sunset"][data-wallpaper] :is(.agents-board .board-plate, .home-room .home-earlier) {
     border-color: transparent;
     background: var(--sunset-pane) border-box;
     -webkit-backdrop-filter: none;
@@ -258,7 +258,7 @@
     box-shadow: var(--sunset-ledge), var(--wallpaper-card-drop);
     text-shadow: none;
 }
-[data-skin="sanctum-sunset"][data-wallpaper] .agents-board :is(.board-plate:not(.ground-rows), .child-tray:not(.ground-rows *)) {
+[data-skin="sanctum-sunset"][data-wallpaper] :is(.agents-board :is(.board-plate:not(.ground-rows), .child-tray:not(.ground-rows *)), .home-room .home-earlier) {
     background: linear-gradient(180deg, rgb(24 30 50 / 0.52), rgb(18 23 40 / 0.52)) border-box;
     -webkit-backdrop-filter: blur(24px) saturate(1.4) brightness(0.8);
     backdrop-filter: blur(24px) saturate(1.4) brightness(0.8);
@@ -266,13 +266,22 @@
 }
 /* Over the dusk, which is dark already, a dark tint made it one more solid card: here the glass is a breath of light, thin
    enough for the ridges and the mist to be made out through it, on a drop that lets it float (2026-12-26, the owner). */
-[data-skin="sanctum-sunset"][data-wallpaper="sunset"] .agents-board :is(.board-plate:not(.ground-rows), .child-tray:not(.ground-rows *)) {
+[data-skin="sanctum-sunset"][data-wallpaper="sunset"] :is(.agents-board :is(.board-plate:not(.ground-rows), .child-tray:not(.ground-rows *)), .home-room .home-earlier) {
     --color-muted: #c9baa2;
     --color-subtle: #bbab91;
     background: linear-gradient(180deg, rgb(190 200 235 / 0.07), rgb(190 200 235 / 0.045)) border-box;
     -webkit-backdrop-filter: blur(14px) saturate(1.2) brightness(0.88);
     backdrop-filter: blur(14px) saturate(1.2) brightness(0.88);
     box-shadow: inset 0 1px 0 rgb(214 224 255 / 0.08), 0 14px 24px -16px rgb(0 0 0 / 0.55);
+}
+@media (hover: hover) {
+    [data-skin="sanctum-sunset"][data-wallpaper] .home-room .home-earlier:hover {
+        background: linear-gradient(180deg, rgb(24 30 50 / 0.62), rgb(18 23 40 / 0.62)) border-box;
+        color: var(--color-content);
+    }
+    [data-skin="sanctum-sunset"][data-wallpaper="sunset"] .home-room .home-earlier:hover {
+        background: linear-gradient(180deg, rgb(190 200 235 / 0.12), rgb(190 200 235 / 0.08)) border-box;
+    }
 }
 /* Docked edge to edge under the lanes, the search list keeps its top hairline rather than a floating card's drop. */
 [data-skin="sanctum-sunset"][data-wallpaper] .agents-board .board-plate[data-beyond] {
