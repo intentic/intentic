@@ -8,6 +8,8 @@ import { unstubbed } from "@intentic/testing";
 import { agentCard, pipelineRun } from "../../testing.js";
 import type { PipelinesDaemon } from "../daemon.js";
 import type { CiProject, Repair } from "../repair.js";
+import type { OwnerStepKept, RepairStore } from "../repair-store.js";
+import { releaseAgents } from "../release-fixer/release-failures.js";
 import { branchFixer } from "./branch-fixer.js";
 
 /* A failing branch that is no main line is owed the board's own Fix without a press (2026-12-21): what the sandbox is told
@@ -29,6 +31,11 @@ const harness = () => {
         read: [] as number[],
         // How often the sandbox was told that what is owed may have moved.
         moved: 0,
+        // What each run's failed job printed; absent, a failing test.
+        logs: {} as Record<number, string>,
+        // The store's own: the failed releases, and the step each fix agent left.
+        releases: {} as Awaited<ReturnType<RepairStore["releases"]>>,
+        left: {} as Record<string, OwnerStepKept>,
         // The owner's two push settings.
         pushBranchFixes: true,
         pushFixes: true,
@@ -50,7 +57,12 @@ const harness = () => {
                 state.read.push(runId);
                 return state.steps[runId] ?? [{ job: "verify", id: runId * 10, step: "Run tests", steps: ["Run tests"] }];
             },
-            jobLog: async () => "FAIL src/a.test.ts > adds",
+            jobLog: async (_repo, jobId) => state.logs[jobId / 10] ?? "FAIL src/a.test.ts > adds",
+        }),
+        store: unstubbed<RepairStore>("store", {
+            releases: async () => state.releases,
+            changeReleases: async (change) => (state.releases = change(state.releases)),
+            ownerSteps: async () => state.left,
         }),
         // Told on the branches' own job alone: main's repair is owed nothing.
         desks: {
@@ -64,7 +76,14 @@ const harness = () => {
         logsRoot: mkdtempSync(join(tmpdir(), "ci-logs-")),
     });
     const fixer = branchFixer(repair);
-    return { state, fails, fixer, owed: async () => (await fixer.owed()).map(({ id }) => id) };
+    // A release's run of the publish workflow, as the feed tells of it: the only one the board still lists by then.
+    const release = async (runId: number, over: Partial<PipelineRun> = {}): Promise<PipelineRun> => {
+        const run = pipelineRun({ runId, branch: `v1.${runId}.0`, sha: `rel${runId}`, workflow: "webstore publish", createdAt: runId * 1_000, ...over });
+        state.runs = [run];
+        await fixer.heard({ kind: "run", run });
+        return run;
+    };
+    return { state, repair, fails, release, fixer, owed: async () => (await fixer.owed()).map(({ id }) => id) };
 };
 
 test("a failed branch is owed the press's own turn, read off the forge only once one is about to start on it", async () => {
@@ -118,11 +137,10 @@ test("a run the runner failed needs no agent, is owed none again, and its branch
     expect(await owed()).toEqual([ciFixConversationId("web", 7)]);
 });
 
-test("a run that finished on a branch, and one of this extension's fix agents ending, move what is owed; a main line, a release, a run still going or anybody else's turn does not", async () => {
+test("a run that finished on a branch, and one of this extension's fix agents ending, move what is owed; a main line, a run still going or anybody else's turn does not", async () => {
     const { state, fails, fixer } = harness();
     const failed = fails(7);
     await fixer.heard({ kind: "run", run: pipelineRun({ runId: 8, branch: "main" }) });
-    await fixer.heard({ kind: "run", run: pipelineRun({ runId: 9, branch: "v1.4.0" }) });
     await fixer.heard({ kind: "run", run: { ...failed, status: "running" } });
     fixer.settled("chat-about-lunch");
     expect(state.moved).toBe(0);
@@ -132,4 +150,40 @@ test("a run that finished on a branch, and one of this extension's fix agents en
     // One it is on is owed none.
     state.agents.push(agentCard(ciFixConversationId("web", 7)));
     expect(await fixer.owed()).toEqual([]);
+});
+
+// 2027-01-01: "Release v1.508.0 failed" waited in the Inbox for a press, where every other branch got its agent by itself.
+test("a failed release is owed an agent too, whose fix goes through review and who is told to leave the tag alone", async () => {
+    const { state, release, fixer, owed } = harness();
+    await release(7);
+    expect(state.moved).toBe(1);
+    expect(await owed()).toEqual([ciFixConversationId("web", 7)]);
+    const brief = (await (await fixer.owed())[0]?.problem())?.brief;
+    expect(brief).toStartWith("v1.7.0 is a release's tag");
+    expect(brief).toContain("failed on branch v1.7.0");
+    expect(brief).toContain("commit your fix and it goes through review");
+    expect(brief).not.toContain("YOU PUSH YOUR FIX");
+});
+
+// That publish failed on one missing field of the store's dashboard for forty releases in a row, with one agent's step for it.
+test("a later release that fails on what an earlier one's agent left a step for starts nobody and wears that step; one that fails on something else gets an agent", async () => {
+    const { state, repair, release, fixer, owed } = harness();
+    const refused = (version: string): string => `Error: publish failed (400): ${version} does not meet the requirements`;
+    const agent = ciFixConversationId("web", 7);
+    state.logs = { 7: refused("1.7.0"), 8: refused("1.8.0"), 9: refused("1.9.0"), 10: "Error: publish failed (401): the token has expired" };
+    await release(7);
+    state.agents.push(agentCard(agent, { status: "idle" }));
+    state.left[agent] = { step: "Fill the privacy field, then Re-run.", at: 1 };
+    for (const runId of [8, 9]) {
+        const run = await release(runId);
+        expect(await releaseAgents(repair, state.runs)).toEqual([]);
+        expect(await owed()).toEqual([ciFixConversationId("web", runId)]);
+        expect(await (await fixer.owed())[0]?.problem()).toBeUndefined();
+        expect(await owed()).toEqual([]);
+        expect(await releaseAgents(repair, state.runs)).toEqual([{ repo: "web", runId: run.runId, conversationId: agent }]);
+    }
+    await release(10);
+    const [different] = await fixer.owed();
+    expect(different?.id).toBe(ciFixConversationId("web", 10));
+    expect((await different?.problem())?.brief).toStartWith(`Fix agents already worked on the releases' webstore publish since it last passed, and it still fails: ${agent}.`);
 });

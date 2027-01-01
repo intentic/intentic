@@ -46,7 +46,7 @@ import { t } from "./i18n.js";
 // that is failing says so once at the head of its repository's runs, with the one fix agent the daemon put on it.
 
 const api = host();
-const { repos: allRepos, runs: allRuns, failures: allFailures, ownerSteps, pushes, loaded, rerun, cancel, dispatch, forget, fix } = usePipelines();
+const { repos: allRepos, runs: allRuns, failures: allFailures, ownerSteps, pushes, releaseAgents, loaded, rerun, cancel, dispatch, forget, fix } = usePipelines();
 // The open project's rows only (api.workspace.inProject): runs come from the CI routes, not from repos(), so the view
 // narrows them itself and says on its chip how many repositories it put out of sight.
 const repos = computed(() => allRepos.value.filter((repo) => api.workspace.inProject(repo.repo)));
@@ -125,7 +125,7 @@ const { agents, invalidate: refreshFixes } = useCiFixes(fixesWanted);
 const refreshVerdict = useVerdictRefresh();
 // The HTTP status a refused press carries, when the sandbox answered it.
 const AnsweredSchema = z.object({ status: z.number() });
-const fixByRun = computed(() => fixesByRun(runs.value, agents.value));
+const fixByRun = computed(() => fixesByRun(runs.value, agents.value, releaseAgents.value));
 
 // Failing main lines with their one fix agent each, joined by the fixer's own id rather than a run's (mainFailures.ts).
 const mainFailures = computed(() => mainFailuresOf(failures.value, agents.value, runs.value, ownerSteps.value));

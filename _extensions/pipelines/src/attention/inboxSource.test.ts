@@ -73,6 +73,10 @@ it(`says a step outside the repository whole under the row, with an agent to tak
     // A release says it the same way.
     const release = pipelineRun({ runId: 1, branch: `v1.504.0`, workflow: `webstore publish` });
     expect(stepped(fixer(`idle`), release)).toMatchObject([{ title: `Release v1.504.0 failed`, fix: { label: `Have agent do it` }, done: { label: `Re-run` } }]);
+    // The next release failed on the same thing: that agent's step is its own, though the run it was put on is off the board.
+    const next = pipelineRun({ runId: 9, branch: `v1.505.0`, workflow: `webstore publish` });
+    const carried = { runs: [next], ownerSteps: [{ conversationId: fixer(`idle`).id, step: `Renew the key.`, at: 1 }], releaseAgents: [{ repo: next.repo, runId: 9, conversationId: fixer(`idle`).id }] };
+    expect(findings(carried, [fixer(`idle`)])).toMatchObject([{ title: `Release v1.505.0 failed`, outcome: { step: `Renew the key.` }, fix: { label: `Have agent do it` } }]);
     // Its agent holds a fix to review beside the step: that comes first.
     expect(stepped(fixer(`ready`))).toMatchObject([{ agent: { label: `Your step` }, fix: undefined, done: { label: `Re-run` } }]);
     // The yes to a step that may be in production is a maintainer's.

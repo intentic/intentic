@@ -6,7 +6,7 @@ import { fixStepGrant } from "@intentic/sandbox-contract/state/fix-closing";
 import { type BranchPush, branchPushNote } from "./branch-fixer/branch-push.js";
 import { digestOf, excerptOf } from "./failure-digest.js";
 import { jobVerdict } from "./fleet-verdict.js";
-import { jobLogPath, keepJobLog, keptJobLog } from "./job-logs.js";
+import { isReadLog, jobLogPath, keepJobLog, keptJobLog } from "./job-logs.js";
 import { opt } from "./opt.js";
 import { STEP_MAX } from "./owner-steps/owner-steps.js";
 import type { CiProject, Repair } from "./repair.js";
@@ -64,7 +64,7 @@ export interface CiFailureEvidence {
 
 // What a fix conversation is handed about a failed run, and whether the run failed on the fleet rather than the code.
 // Each read that fails is logged and left out; missing evidence never reads as the fleet's failure.
-export const ciFailureEvidence = async (repair: Pick<Repair, "daemon" | "logger" | "logsRoot">, project: CiProject, runId: number): Promise<CiFailureEvidence> => {
+export const ciFailureEvidence = async (repair: Pick<Repair, "daemon" | "logger" | "logsRoot">, project: CiProject, runId: number): Promise<ReadEvidence> => {
     const missing =
         <T>(what: string, empty: T) =>
         (error: unknown): T => {
@@ -90,23 +90,29 @@ export const ciFailureEvidence = async (repair: Pick<Repair, "daemon" | "logger"
                 : keepJobLog(root, jobOf(failed), logs[index] ?? "").catch(missing<string | undefined>(`kept copy of ${failed.job}'s log`, undefined)),
         ),
     );
+    const excerpts = failedSteps.map((failed, index) =>
+        excerptOf({
+            name: failed.job,
+            steps: failed.steps ?? (failed.step === undefined ? [] : [failed.step]),
+            log: logs[index] ?? "",
+            logPath: kept[index],
+        }),
+    );
     return {
         failedJobs: failedSteps.map(({ job }) => job),
         failedJobIds: failedSteps.map(({ id }) => id),
-        logs: digestOf(
-            failedSteps.map((failed, index) =>
-                excerptOf({
-                    name: failed.job,
-                    steps: failed.steps ?? (failed.step === undefined ? [] : [failed.step]),
-                    log: logs[index] ?? "",
-                    logPath: kept[index],
-                }),
-            ),
-        ),
+        logs: digestOf(excerpts),
+        named: logs.every(isReadLog) ? excerpts.flatMap(({ name, errors, ends }) => [...errors, ...ends].map((said) => `${name}: ${said}`)) : [],
         infra: infraReasons.length > 0,
         infraReasons,
     };
 };
+
+// A failed run's evidence as it was read: with every error and ending its jobs' logs named, each under its job, which is what
+// tells one run's failure from another's (release-failures.ts). Empty when a log could not be read: what it failed on is not known.
+export interface ReadEvidence extends CiFailureEvidence {
+    readonly named: readonly string[];
+}
 
 // One failing workflow's evidence, read off its newest failed run.
 export interface WorkflowEvidence {
@@ -141,7 +147,8 @@ export interface CiFixRequest {
     readonly project: CiProject;
     readonly runId: number;
     // The failure the attempts are at, which the first wears as its id: the run's own (ciFixBase) unless the run
-    // is part of a failing streak on main, whose one fix agent every failure goes to.
+    // is part of a failing streak on main, whose one fix agent every failure goes to, or a release that failed on what an
+    // earlier one did, whose fix agent speaks for it (release-failures.ts).
     readonly base?: string;
     // The run, when the caller already read it; looked up otherwise.
     readonly run?: PipelineRun | undefined;

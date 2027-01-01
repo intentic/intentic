@@ -43,7 +43,19 @@ export interface RunnerFailure {
     readonly says: string;
     readonly retryAt?: number | undefined;
 }
-export type BoardRuns = CiRunsResponse & { readonly runnerFailures?: readonly RunnerFailure[] | undefined };
+
+/** (2027-01-01) A failed release's run that an earlier release's fix agent speaks for: its fix is still going, or this release
+ *  failed on what that one did and its step still stands. The run has no agent of its own. */
+export interface ReleaseAgent {
+    readonly repo: string;
+    readonly runId: number;
+    readonly conversationId: string;
+}
+
+export type BoardRuns = CiRunsResponse & {
+    readonly runnerFailures?: readonly RunnerFailure[] | undefined;
+    readonly releaseAgents?: readonly ReleaseAgent[] | undefined;
+};
 
 // What a daemon from before the backend answers the same at, for the way back (backendCall.ts): the two it took off its
 // contract. The runs and a run's jobs are still the contract's, reached through its typed client.

@@ -5,7 +5,7 @@ import { ciFixConversationId } from "@intentic/sandbox-contract/ids/conversation
 import type { CiFailedStep, CiFailure, CiRepairHandOver, PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
 import { SETTLES, waitFor } from "@intentic/testing/bun";
 import manifestFile from "../../intentic-extension.json";
-import { FIX_ROUTE, RUN_ROUTE } from "../backendRoutes.js";
+import { FIX_ROUTE, RUN_ROUTE, RUNS_ROUTE } from "../backendRoutes.js";
 import { resetMainFixer } from "./main-fixer.js";
 import { opt } from "./opt.js";
 import { repairStore } from "./repair-store.js";
@@ -494,6 +494,40 @@ test("a maintainer has an agent take the step one left, in the words they read, 
         // Not beside the words that call a store's dashboard the owner's alone.
         expect(words).not.toContain("IF THE CAUSE IS OUTSIDE THIS REPOSITORY");
     }
+});
+
+// 2027-01-01: each release is a run of its own, so the step one release's agent left was nowhere on the next one's row, which
+// offered a fresh fix for it. The board now says whose step it is, and the press on the later run goes to that agent.
+test("a later release that failed the same is shown with the earlier one's agent, and a press for its step continues that agent", async () => {
+    const state = fresh();
+    const release = (runId: number): PipelineRun => ({ ...run(runId, "failed"), branch: `v1.${runId}.0`, workflow: "webstore publish", createdAt: Date.now() - 60_000 + runId });
+    const fake = await started(state, { carried: true });
+    const fixer = ciFixConversationId("web", 51);
+    for (const runId of [51, 52]) {
+        fake.emit({ kind: "ci", event: { kind: "run", run: release(runId) } });
+    }
+    await waitFor(async () => expect((await repairStore(fake.api).releases())["web\nwebstore publish"]).toHaveLength(2), SETTLES);
+    state.agents.set(fixer, summary(fixer, "idle"));
+    const step = "In the store's dashboard, fill in `privacy`, then Re-run.";
+    fake.emit({ kind: "run", conversationId: fixer, run: "r1", outcome: "done", closing: `Owner step: ${step}` });
+    await waitFor(async () => expect((await repairStore(fake.api).ownerSteps())[fixer]?.step).toBe(step), SETTLES);
+
+    // The board lists the newest few runs, the earlier release's no longer among them.
+    state.runs = [release(52)];
+    const [owed] = await fake.owed(FIX);
+    expect(owed?.id).toBe(ciFixConversationId("web", 52));
+    expect(await fake.openOwed(FIX, owed?.id ?? "")).toBeUndefined();
+    const board = await fake.route(RUNS_ROUTE, { method: "GET" }, { caller: DEV });
+    expect(await board.json()).toMatchObject({ releaseAgents: [{ repo: "web", runId: 52, conversationId: fixer }] });
+
+    const pressed = await fake.route(
+        FIX_ROUTE,
+        { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ repo: "web", runId: 52, step }) },
+        { caller: { ...DEV, tier: "maintainer" } },
+    );
+    expect(pressed.status).toBe(200);
+    expect(fake.attempts).toMatchObject([{ job: FIX, problem: { id: fixer } }]);
+    expect(fake.attempts[0]?.problem.nudge).toContain("on branch v1.52.0");
 });
 
 // The board asks before it offers Fix: a run cancelled under its jobs, no step of its own failing, is no code failure and

@@ -81,7 +81,7 @@
             {
                 "id": "pipeline-fix",
                 "label": "Pipeline fixes",
-                "explanation": "The agent Fix starts on a failed pipeline. While this job is on a rung, the sandbox also starts it by itself on a failed run of any branch but main's, never on a fork's pull request, and leaves a branch to you once three fixes in a row did not help.",
+                "explanation": "The agent Fix starts on a failed pipeline. While this job is on a rung, the sandbox also starts it by itself on a failed release and on a failed run of any branch but main's, never on a fork's pull request, and leaves a branch or a release to you once three fixes in a row did not help.",
                 "icon": "wave-pulse",
                 "setup": "high"
             },

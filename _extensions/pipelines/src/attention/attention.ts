@@ -210,7 +210,7 @@ const branchBreakage = (
 /** Every breakage, owed or handled, in the order read: failing main lines, other branches, releases, stuck queues. `now` is
  *  the clock, for a branch gone quiet (ciStreaks.ts), a push nothing measured and a queue nothing takes; absent, none ages. */
 export const ciAttention = (
-    { runs, failures, ownerSteps: steps, pushes, runnerFailures = [] }: Omit<BoardRuns, "repos">,
+    { runs, failures, ownerSteps: steps, pushes, runnerFailures = [], releaseAgents }: Omit<BoardRuns, "repos">,
     agents: readonly AgentSummary[],
     now?: number,
 ): Breakage[] => {
@@ -235,7 +235,7 @@ export const ciAttention = (
         };
     });
 
-    const fixes = fixesByRun(runs, agents);
+    const fixes = fixesByRun(runs, agents, releaseAgents);
     const byBranch = branchFixes(fixes);
     const mainKeys = new Set(mains.map(branchKey));
     const open = Map.groupBy(openFailures(runs), branchKey);

@@ -2,6 +2,7 @@ import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import { ciFixBase, latestFixAttempt } from "@intentic/sandbox-contract/ids/conversation-ids";
 import { fixStance } from "@intentic/sandbox-contract/state/fix-stance";
 import type { CiFixPush, CiOwnerStep, PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
+import type { ReleaseAgent } from "../backendRoutes";
 import { branchKey } from "../ciStreaks";
 
 // Joins a fix agent to its run by re-deriving the conversation id (conversation-ids.ts); nothing else records the
@@ -15,15 +16,22 @@ export interface CiFix {
 
 // Fix agents filed under the runs they started from; an agent whose run has scrolled out of the board's window simply
 // has no row here. A failure may have had several ATTEMPTS (conversation-ids.ts, fixAttemptId): the latest speaks for
-// it, since every earlier one was set aside by the act of starting a later one.
-export const fixesByRun = (runs: readonly PipelineRun[], agents: readonly AgentSummary[]): Map<PipelineRun, AgentSummary> => {
+// it, since every earlier one was set aside by the act of starting a later one. A release's run with none of its own is
+// spoken for by an earlier release's, where the backend says so (`releaseAgents`).
+export const fixesByRun = (
+    runs: readonly PipelineRun[],
+    agents: readonly AgentSummary[],
+    releaseAgents: readonly ReleaseAgent[] = [],
+): Map<PipelineRun, AgentSummary> => {
     const fixes = new Map<PipelineRun, AgentSummary>();
     const ids = agents.map((agent) => agent.id);
     for (const run of runs) {
         // Under the spelling the sandbox minted it with: a fix started before the ids were shortened keeps its own.
-        const latest = latestFixAttempt(ciFixBase(run.repo, run.runId, ids), agents);
-        if (latest !== undefined) {
-            fixes.set(run, latest.agent);
+        const own = latestFixAttempt(ciFixBase(run.repo, run.runId, ids), agents)?.agent;
+        const earlier = releaseAgents.find((each) => each.repo === run.repo && each.runId === run.runId)?.conversationId;
+        const agent = own ?? agents.find(({ id }) => id === earlier);
+        if (agent !== undefined) {
+            fixes.set(run, agent);
         }
     }
     return fixes;

@@ -57,6 +57,9 @@ const RepairSchema = z.object({
     ownerSteps: z.record(z.string(), OwnerStepKeptSchema).default({}),
     // (2026-12-22) Keyed by fix conversation id: the commit its latest turn said it pushed itself (owner-steps.ts).
     pushes: z.record(z.string(), z.object({ sha: z.string(), at: z.number() })).default({}),
+    // (2027-01-01) Keyed "<repo>\n<workflow>": the release runs of a workflow that failed since one of it passed, newest first,
+    // and for one that failed on what an earlier release did, that one's run (release-failures.ts).
+    releases: z.record(z.string(), z.array(z.object({ runId: z.number(), branch: z.string(), at: z.number(), sameAs: z.number().optional() }))).default({}),
     // Whether what the daemon kept was taken over (repair.ts takeOver): asked once, whatever it answered.
     handedOver: z.boolean().default(false),
     // Keyed by workspace repo: the newest run id whose news was taken, from the feed or a catch-up.
@@ -66,6 +69,7 @@ const RepairSchema = z.object({
     jobCarried: z.boolean().default(false),
 });
 type RepairState = z.infer<typeof RepairSchema>;
+type Releases = RepairState["releases"];
 
 export interface OwnerStepKept {
     readonly step: string;
@@ -114,6 +118,9 @@ export interface RepairStore {
     // agent's, or forgetting it with undefined.
     readonly pushes: () => Promise<Readonly<Record<string, PushKept>>>;
     readonly push: (conversationId: string, kept: PushKept | undefined) => Promise<void>;
+    // (2027-01-01) The release runs that failed since their workflow last passed on one, and changing them.
+    readonly releases: () => Promise<Releases>;
+    readonly changeReleases: (change: (current: Releases) => Releases) => Promise<Releases>;
     // The newest run whose news was taken for the repository, and recording a newer one.
     readonly caughtUp: (repo: string) => Promise<number | undefined>;
     readonly catchUp: (repo: string, runId: number) => Promise<void>;
@@ -227,6 +234,14 @@ export const repairStore = (api: Pick<ExtensionServerApi, "document">): RepairSt
                     : { ...state, pushes: keepNewest(state.pushes, conversationId, kept, PUSHES_KEPT) },
             );
         },
+        releases: async () => (await file.read()).releases,
+        changeReleases: async (change) =>
+            (
+                await file.update((state) => {
+                    const releases = change(state.releases);
+                    return releases === state.releases ? state : { ...state, releases };
+                })
+            ).releases,
         caughtUp: async (repo) => (await file.read()).caughtUp[repo],
         catchUp: async (repo, runId) => {
             await file.update((state) => ((state.caughtUp[repo] ?? 0) >= runId ? state : { ...state, caughtUp: { ...state.caughtUp, [repo]: runId } }));

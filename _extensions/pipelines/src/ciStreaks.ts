@@ -138,16 +138,16 @@ export const arrivesOpen = (runs: readonly PipelineRun[]): ReadonlySet<PipelineR
 // A RELEASE'S FAILURES, read per workflow rather than per commit: each release tag is a commit of its own, so nothing
 // newer ever lands on it, and what says a release workflow works again is a later release's run of the same workflow
 // passing (or the failed run itself re-run to a pass, which keeps its id and so is simply no longer failed).
-const workflowKey = (run: PipelineRun): string => `${run.repo}\n${run.workflow ?? ``}`;
+export const releaseKey = (run: Pick<PipelineRun, "repo" | "workflow">): string => `${run.repo}\n${run.workflow ?? ``}`;
 
 // Each workflow's newest finished release run, when it failed: the release failures still open. An older failed one
 // behind it is history either way, superseded by a pass (releaseSupersededBy) or by the newer failure.
 export const releaseFailures = (runs: readonly PipelineRun[]): ReadonlySet<PipelineRun> => {
     const newest = new Map<string, PipelineRun>();
     for (const run of runs.filter((each) => isTagRef(each.branch) && isTerminal(each))) {
-        const held = newest.get(workflowKey(run));
+        const held = newest.get(releaseKey(run));
         if (held === undefined || run.createdAt > held.createdAt) {
-            newest.set(workflowKey(run), run);
+            newest.set(releaseKey(run), run);
         }
     }
     return new Set([...newest.values()].filter((run) => run.status === `failed`));
@@ -159,7 +159,7 @@ const releaseSupersededBy = (runs: readonly PipelineRun[]): Map<PipelineRun, Pip
     const releases = runs.filter((run) => isTagRef(run.branch) && isTerminal(run)).toSorted((a, b) => a.createdAt - b.createdAt);
     for (const failure of releases.filter((run) => run.status === `failed`)) {
         const recovery = releases.find(
-            (run) => run.status === `success` && run.createdAt > failure.createdAt && workflowKey(run) === workflowKey(failure),
+            (run) => run.status === `success` && run.createdAt > failure.createdAt && releaseKey(run) === releaseKey(failure),
         );
         if (recovery !== undefined) {
             superseded.set(failure, recovery);

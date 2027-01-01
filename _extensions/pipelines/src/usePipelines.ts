@@ -141,6 +141,8 @@ export function usePipelines() {
         ownerSteps: computed(() => query.data.value?.ownerSteps ?? []),
         // The commits fix agents pushed themselves; absent reads as none.
         pushes: computed(() => query.data.value?.pushes ?? []),
+        // The failed releases an earlier release's fix agent speaks for; absent reads as none.
+        releaseAgents: computed(() => query.data.value?.releaseAgents ?? []),
         // Waiting until the first response, including while the sandbox is not answering yet; never an empty board.
         loaded,
         rerun,

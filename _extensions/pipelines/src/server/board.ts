@@ -16,6 +16,7 @@ import { ciFailureEvidence, fixBaseOf, type FixJob, jointEvidence, PIPELINE_REPA
 import { fixPressed, forgetFailure, mainFailures, streakFixerFor, streakRunsBeside } from "./main-fixer.js";
 import { opt } from "./opt.js";
 import { fixPushes, ownerSteps, stepStanding } from "./owner-steps/owner-steps.js";
+import { releaseAgents, releaseBaseFor } from "./release-fixer/release-failures.js";
 import { projectOf, type Repair } from "./repair.js";
 import { runnerFailures } from "./runner-waits.js";
 import { resolveRun, type RunJob } from "./workflow-graph.js";
@@ -96,8 +97,11 @@ const fix = async (repair: Repair, input: FixParam, caller: ExtensionCaller): Pr
     }
     const { run, evidence, handed } = await pressEvidence(repair, project, input.runId);
     const streak = run === undefined ? undefined : await streakFixerFor(repair, run);
+    // What the press continues where it is not the run's own attempt: main's one fix agent, or the earlier release's agent
+    // that speaks for this one.
+    const base = streak ?? (run === undefined ? undefined : await releaseBaseFor(repair, run));
     // The yes is to the words that were read, and to no others.
-    if (step !== undefined && (await stepStanding(repair, await fixBaseOf(repair, { project, runId: input.runId, ...opt("base", streak) }))) !== step) {
+    if (step !== undefined && (await stepStanding(repair, await fixBaseOf(repair, { project, runId: input.runId, ...opt("base", base) }))) !== step) {
         return json(409, { error: "that step has changed since you read it" });
     }
     // A run that died in its runner's own setup, or whose log names the fleet, never ran a line of this repository: an
@@ -118,7 +122,7 @@ const fix = async (repair: Repair, input: FixParam, caller: ExtensionCaller): Pr
     const start = () =>
         startCiFix(
             repair,
-            { project, runId: input.runId, run, ...opt("base", streak), ...opt("pushTo", pushTo), ...opt("pushBranch", pushBranch), ...opt("job", job), ...opt("step", step), evidence },
+            { project, runId: input.runId, run, ...opt("base", base), ...opt("pushTo", pushTo), ...opt("pushBranch", pushBranch), ...opt("job", job), ...opt("step", step), evidence },
             // A model with no allowance left was chosen for later, booked as a composer's send is.
             { as: caller, mode: input.mode, pick: input.pick, sendAt: input.sendAt, sendAtReopen: input.sendAtReopen },
         );
@@ -153,14 +157,16 @@ export const boardRoute = async (repair: Repair, request: Request, caller: Exten
     const route = new URL(request.url).pathname.replace(/^\/+/u, "");
     try {
         if (request.method === "GET" && route === RUNS_ROUTE) {
-            const [runs, failures, steps, pushes, runners] = await Promise.all([
-                repair.daemon.runs(),
+            const board = repair.daemon.runs();
+            const [runs, failures, steps, pushes, runners, releases] = await Promise.all([
+                board,
                 mainFailures(repair),
                 ownerSteps(repair),
                 fixPushes(repair),
                 runnerFailures(repair),
+                board.then(({ runs: listed }) => releaseAgents(repair, listed)),
             ]);
-            return json(200, { ...runs, failures, ownerSteps: steps, pushes, runnerFailures: runners });
+            return json(200, { ...runs, failures, ownerSteps: steps, pushes, runnerFailures: runners, releaseAgents: releases });
         }
         if (request.method !== "POST") {
             return undefined;
