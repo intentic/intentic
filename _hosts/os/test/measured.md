@@ -32,11 +32,16 @@ Two more runs, begun while another was still ending, made 337.7 and 258.6 and ar
 
 The same laptop on a 3840×2160 TV at 29.97 Hz, on the NVIDIA card's HDMI port, while the Intel chip draws. A made-up mouse moves right at 800 points a second for 5 seconds, and what the card shows is read at each refresh. This is not on the page.
 
-| 31 December 2026 | Pictures of 150 | Longest time without a new one |
+| 1 January 2027 | Pointer drawn into the picture | [Our patch](../nix/wlroots-second-card.patch): the card's own pointer |
 | --- | --- | --- |
-| Before [our patch](../nix/wlroots-second-card.patch), pointer drawn into the picture | 128 | 563 ms |
+| Places shown, of 150 refreshes | 149 to 150 | 149 to 150 |
+| Longest time in one place | 53 ms | 53 ms |
+| The same beside 11 busy programs | 47 ms | 36 ms |
+| NVIDIA card busy while the hand moves | 22 to 27% | 0% |
+| Copied into it | 893 to 1028 MB/s | nothing |
+| sway, of one thread | 29% | 5% |
 
-Beside that one there were nine gaps of 50 to 100 ms. The laptop's own screen had 654 pictures in as long, and none.
+So the patch takes the work away and not the steps: those are the TV's 30 refreshes a second. An earlier figure here, 128 pictures and 563 ms without one, was the measuring program's mistake: it had begun to count before the mouse moved.
 
 ## Sound
 
