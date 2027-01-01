@@ -40,6 +40,16 @@ test "a change goes to the base whole, and what it refuses is said" {
     }
 }
 
+test "a copy of ic that the base does not listen to says which one to type" {
+    if !(std.os.target() is .Linux) { return }
+    assert is_a_copy("/home/me/.intentic/ic/bin/ic") && !is_a_copy("/usr/bin/ic")
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        // What runs these tests is no /usr/bin/ic either.
+        says(std.json.encode(base.Request.SetSsh(base.SshChange { on: .Some(false) })), standing("elsewhere"))
+        assert (try change(Wish { on: .Some(false) }, false)).err().get()?.said.contains("/usr/bin/ic os ssh")
+    }
+}
+
 test "an agent changes nothing and the base is not even asked" {
     if !(std.os.target() is .Linux) { return }
     provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {

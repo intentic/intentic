@@ -93,6 +93,7 @@ pub fn pair(address: str, json: bool) needs { ic.Device } fails { ic.Fail } {
     if json { ic.os.emit_json(ic.json.object([("device", now.value())])) }
     if why is .Some(said) { return ic.ui.Screen.warn("$name is paired, and not connected: $said") }
     ic.ui.Screen.done("$name is paired and connected. It comes back by itself from now on.")
+    if now.sounds && ic.os.sound.play_on(now.name) { ic.ui.Screen.done("Sound plays on $name now.") }
 }
 
 /// The device, looked for when BlueZ has not heard of it (or no longer: it forgets what nobody pairs with).

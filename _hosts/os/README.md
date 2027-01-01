@@ -154,6 +154,7 @@ Any of them may hold `"wifi": {"ssid", "password"}`, `"unattended": true`, `"own
 For a PC that is used from elsewhere: [the guide](../../docs/guide/intentic-os-ssh.md). [base/ssh](base/ssh) takes the connections and has OpenSSH serve each. OpenSSH rather than dropbear: it costs the image 8 MB and not one, but what reads the network before a sign-in is a process of its own there, without rights and in an empty folder.
 
 - **An agent is a program of the owner's**, so no file of the owner's and no word of `ic` lets anybody in. What does is asked on the system's own screen, which no program reads or types into, or stands on the install stick.
+- The base listens to `/usr/bin/ic` alone. The `ic` a connect script puts into the owner's home is refused, since any program of the owner's can write there.
 - The keys are in `/var/lib/os/ssh`. `~/.ssh/authorized_keys` counts for nothing.
 - Whoever signs in is the owner, without new rights, and finds `/var/lib/os` empty. Nothing is forwarded.
 - Each connection is a group of processes that ends as a whole.

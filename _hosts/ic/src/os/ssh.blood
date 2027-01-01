@@ -16,6 +16,12 @@ const LONGEST_KEYS: u64 = 64 << 10
 
 const OWNER_ONLY: str = "Only the owner can let somebody sign in over SSH: in System settings, System, or with this command typed at the machine. This command came from an agent, so nothing was changed; ask the owner to do it themselves."
 
+/// The one the base listens to here (base/ssh/settings.blood). A machine that is connected to a sandbox has another in the
+/// owner's home as well, which a terminal finds first where a setup script from before 2027 linked it.
+const SYSTEMS_OWN: str = "/usr/bin/ic"
+
+fn is_a_copy(here: str) -> bool { std.os.target() is .Linux && here != SYSTEMS_OWN }
+
 /// A change to who may sign in.
 @derive(Eq, Show)
 pub struct Wish {
@@ -129,6 +135,7 @@ priv fn answered(request: base.Request, limit: std.time.Duration) -> base.SshRep
 /// Says how it stands now, or why nothing was changed. A program is told both, and says it in its own words.
 priv fn told(r: base.SshReply, json: bool) needs { ic.Device } fails { ic.Fail } {
     if json { return ic.os.emit_json(ic.json.parse(std.json.encode(r)) ?? .Null) }
+    if r.refused == "elsewhere" && (try std.os.self_path()) is .Ok(here) && is_a_copy(here) { fail ic.Fail { said: ic.ui.explain("Only this machine's own ic may change that, and this one is a copy, $here.", .None, .Some("$SYSTEMS_OWN os ssh")) } }
     if r.refused != "" { fail ic.Fail { said: refusal(r.refused) } }
     if !r.on { ic.ui.Screen.done("SSH is off. Nothing on this machine listens for it.") } else {
         if r.listening { ic.ui.Screen.done("SSH is on, for ${if r.home { "this machine's own network" } else { "anywhere that reaches it" }}.") } else { ic.ui.Screen.warn("SSH is on, but does not answer yet. Look again in a moment, and then at ic os ssh log.") }

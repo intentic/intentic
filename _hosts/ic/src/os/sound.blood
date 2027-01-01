@@ -264,6 +264,44 @@ pub fn output(id: u32) needs { ic.Device } fails { ic.Fail } {
     ic.ui.Screen.done("Sound plays on $name now.")
 }
 
+/// How long the sound server is given to have an output for a device that has just connected: a second or two as a rule.
+const COMES_UP: std.time.Duration = std.time.seconds(6)
+
+/// Plays on the output called `name` from now on, once it is there, and answers whether it does. WirePlumber stays with the
+/// output somebody once chose, so headphones somebody has just paired would be silent. It keeps this choice too: they have
+/// the sound whenever they are there, and what had it before has it back while they are not.
+pub fn play_on(name: str) -> bool needs { ic.Device } {
+    // Listened to from before the first look, so that none comes unheard.
+    let .Ok(sound) = try bounded.Programs.start(ic.os.tool.in_session("pactl", ["subscribe"]), bounded.Streams { stderr: .Nothing }) else { return false }
+    defer bounded.Programs.finish(move sound)
+    let until = std.sys.Clock.now() + COMES_UP.ns.to_u64()
+    let over = false
+    loop {
+        let .Ok(said) = try wpctl(["status"]) else { return false }
+        for sink in sinks(said) {
+            if sink.name != name { continue }
+            return sink.default || (try wpctl(["set-default", "${sink.id}"])) is .Ok(_)
+        }
+        if over { return false }
+        over = !hears_of_an_output(mut sound, until)
+    }
+}
+
+/// Waits until `pactl subscribe` says something of an output. Looking is a client coming and going, which it says as well.
+priv fn hears_of_an_output(mut sound: bounded.Running, until: u64) -> bool needs { bounded.Programs, std.sys.Clock } {
+    let said = std.bytes.Bytes.new()
+    loop {
+        let now = std.sys.Clock.now()
+        if now >= until { return false }
+        match bounded.Programs.next(mut sound, std.time.nanos(until - now)) {
+            .Out { bytes } => said.push_bytes(bytes),
+            .Err { .. } => {},
+            .Quiet | .Exited { .. } => return false,
+        }
+        if (std.text.from_utf8_slice(said.view_of()) ?? "").contains("' on sink #") { return true }
+    }
+}
+
 /// `ic os sound inputs [--json]`.
 pub fn inputs(json: bool) needs { ic.Device } fails { ic.Fail } {
     if json { ic.ui.Screen.human_to_stderr() }

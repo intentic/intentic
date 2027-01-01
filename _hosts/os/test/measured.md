@@ -101,6 +101,8 @@ On 1 January 2027 the laptop's own microphone heard its own speakers, left and r
 | A quiet room | -3 to -6 dBFS | -37 to -41 dBFS |
 | Three tones from its speakers, samples cut off | 13 to 52% | none |
 
+The same evening, heard by that microphone: a TV on HDMI and a Bluetooth speaker, each played three tones, all clear. In a Discord voice channel, from a sandbox, the ping was 14 ms and nothing was lost.
+
 ## Microphone and camera
 
 Measured in a virtual machine of 4 processors, with a microphone and a camera that only exist as programs ([call.c](call.c)): each beep and each picture says when it was made. So a real microphone's and a real webcam's own delay, and the room's echo, are not in it. This is not on the page.

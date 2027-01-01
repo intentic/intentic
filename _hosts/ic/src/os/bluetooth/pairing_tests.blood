@@ -98,3 +98,43 @@ test "a wrong code is said in words and nothing is trusted" {
         assert !asked().any({ line => line.starts_with("Set") })
     }
 }
+
+/// What `wpctl status` prints with these outputs, each with its star if it is the one in use.
+priv fn outputs(lines: Vec<str>) -> str { "Audio\n ├─ Sinks:\n${std.text.join([" │  $line [vol: 0.40]\n" for line in lines], "")} │  \n" }
+
+test "headphones just paired have the sound although another output was chosen before" {
+    let before = outputs(["*   53. Speakers"])
+    for (first, then, chosen) in [
+        // They are there a moment after they connected.
+        (before, outputs(["*   53. Speakers", "    67. WH-1000XM5"]), 1u64),
+        // And had it already.
+        (outputs(["    53. Speakers", "*   67. WH-1000XM5"]), "", 0),
+    ] {
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            ready_to_pair()
+            for status in [first.clone(), then.clone()] { bounded.Script.on("wpctl status", bounded.said(status)) }
+            bounded.Script.on_events("pactl subscribe", [
+                .Out(std.bytes.of_str("Event 'new' on client #70\nEvent 'new' on si")), .Out(std.bytes.of_str("nk #67\n")),
+            ])
+            bounded.Script.on("wpctl set-default 67", bounded.said(""))
+            pair(HEADPHONES, false)?
+            let lines = bounded.Script.lines()
+            assert lines[0] == "pactl subscribe" && lines.filter({ line => line == "wpctl set-default 67" }).len() == chosen
+            // It looks again when an output came, not when a program did.
+            assert lines.filter({ line => line == "wpctl status" }).len() == 1 + chosen
+        }
+    }
+}
+
+test "headphones without an output are paired all the same and a keyboard is no output" {
+    for device in [HEADPHONES, MOUSE] {
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            ready_to_pair()
+            bounded.Script.on("wpctl status", bounded.said(outputs(["*   53. Speakers"])))
+            bounded.Script.on_events("pactl subscribe", [.Out(std.bytes.of_str("Event 'new' on client #70\nEvent 'new' on sink-input #71\n"))])
+            pair(device, false)?
+            let lines = bounded.Script.lines()
+            assert lines.is_empty() == (device == MOUSE) && !lines.any({ line => line.contains("set-default") })
+        }
+    }
+}

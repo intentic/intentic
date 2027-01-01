@@ -203,7 +203,11 @@ ic_fetch() {
                 ic_why="what downloaded is not a working program: a captive portal, a cut-off download, or the wrong architecture."
             elif ic_said="$(mv -f "${dest}.tmp" "$dest" 2>&1)"; then
                 IC="$dest"
-                if [ "$(id -u)" != 0 ]; then
+                if [ -e /usr/lib/intentic-os/release.json ]; then
+                    # Intentic OS has an ic of its own, and lets only that one change who may sign in to it. A link of ours
+                    # would be what a person typing `ic` gets instead.
+                    [ "$(readlink "$HOME/.local/bin/ic" 2>/dev/null)" != "$dest" ] || rm -f "$HOME/.local/bin/ic"
+                elif [ "$(id -u)" != 0 ]; then
                     mkdir -p "$HOME/.local/bin"
                     ln -sf "$dest" "$HOME/.local/bin/ic"
                 fi
