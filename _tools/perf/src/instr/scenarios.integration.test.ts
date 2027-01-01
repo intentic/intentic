@@ -12,6 +12,7 @@ const scenarios = await Promise.all(
 
 describe("every instruction-count scenario", () => {
     it.each(scenarios)("%s builds its input and its work passes its own check", async (_name, scenario) => {
+        expect(scenario.covers.length).toBeGreaterThan(0);
         const work = await scenario.setup();
         expect(await work()).toEqual(expect.anything());
     });

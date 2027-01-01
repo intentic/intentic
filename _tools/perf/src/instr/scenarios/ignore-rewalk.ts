@@ -7,6 +7,7 @@ const WALKS_BEFORE = 8;
 
 export const scenario: Scenario = {
     what: "the same ignore check on a repeat walk, where the compiled matchers and their per-path answers are already cached",
+    covers: ["_shared/workspace-ignore/src/index.ts#makeScope"],
     setup: () => {
         const walk = ignoreWalk();
         for (let walks = 0; walks < WALKS_BEFORE; walks++) {

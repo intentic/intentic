@@ -7,6 +7,7 @@ const TYPED = "sandbox/sessionstore";
 
 export const scenario: Scenario = {
     what: "quick-open ranking (rankByFuzzy): 20 keystrokes, each re-ranking 20,000 paths",
+    covers: ["_tools/base/src/fuzzy.ts#rankByFuzzy"],
     setup: () => {
         const paths = repoPaths(3, 20_000);
         return () => {

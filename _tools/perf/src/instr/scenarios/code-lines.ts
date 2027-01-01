@@ -5,6 +5,7 @@ import type { Scenario } from "../scenario.js";
 
 export const scenario: Scenario = {
     what: "the review row's comment-free line counts (codeLineStat): both sides of a 40-function .ts file, walked by Shiki's tokenizer where they differ",
+    covers: ["_tools/code-read/src/stat.ts#codeLineStat"],
     setup: async () => {
         const before = typescriptModule(1, 40);
         const after = edited(before);

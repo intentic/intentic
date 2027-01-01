@@ -7,6 +7,7 @@ const TYPED = "sandbox/sessionstore";
 
 export const scenario: Scenario = {
     what: "quick-open as typed (fuzzyRanker): 20 keystrokes over 20,000 paths, each scoring only what the last one matched",
+    covers: ["_tools/base/src/fuzzy.ts#fuzzyRanker"],
     setup: () => {
         const paths = repoPaths(3, 20_000);
         return () => {

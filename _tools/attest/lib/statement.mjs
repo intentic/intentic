@@ -20,9 +20,18 @@ export const impliedBy = (criterion) => [criterion, ...(criteria[criterion]?.imp
 
 const criterionDigest = (criterion) => ({ sha256: sha256(criteria[criterion]?.description ?? "") });
 
-// `<file>#<key>`: the value a settings file gives a key, as `key=value` or `key: value`.
+// `<file>#<key>`: a settings value (`key=value` or `key: value`), or a dotted path through a JSON file. JSON paths let a
+// speed claim pin one scenario's count instead of going stale whenever an unrelated scenario is re-recorded.
 const pinAt = (root, reference) => {
     const [path, key] = reference.split("#");
+    if (path.endsWith(".json") && existsSync(join(root, path))) {
+        const value = key.split(".").reduce((at, part) => at?.[part], JSON.parse(readFileSync(join(root, path), "utf8")));
+        if (value === undefined) {
+            return undefined;
+        }
+        const encoded = JSON.stringify(value);
+        return encoded.startsWith('"') ? value : encoded;
+    }
     const line = existsSync(join(root, path))
         ? readFileSync(join(root, path), "utf8")
               .split("\n")

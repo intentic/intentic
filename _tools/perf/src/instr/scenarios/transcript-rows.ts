@@ -5,6 +5,7 @@ import { agentTurn } from "../turn.js";
 
 export const scenario: Scenario = {
     what: "reading a stored transcript back (JSON.parse + TranscriptRowSchema.safeParse per line): 20 settled 150-call turns",
+    covers: ["_shared/sandbox-contract/src/events/transcript.ts#TranscriptRowSchema"],
     setup: () => {
         const lines = Array.from({ length: 20 }, (_, turn) =>
             foldTurn([userRow(`turn ${turn}`, 1_767_225_600_000 + turn, [])], agentTurn(5 + turn, 150)),

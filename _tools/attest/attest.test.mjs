@@ -2,13 +2,14 @@
 // scripts lacks, so it is skipped there.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { parsers } from "../checks/lib/parsers.mjs";
+import { instructionCoverage, speedProof } from "./lib/speed-proof.mjs";
 import { criteria, impliedBy, judge, statementFor, statementsOf, subjectOf } from "./lib/statement.mjs";
-import { packageUnits, unitsOf } from "./lib/units.mjs";
+import { digestAt, packageUnits, unitsOf } from "./lib/units.mjs";
 
 const skip = parsers() === undefined ? "needs node_modules" : false;
 const digests = (text, path) => Object.fromEntries(unitsOf(text, path).map(({ name, digest }) => [name, digest]));
@@ -156,4 +157,127 @@ test("a claim holds until its code, what it rests on, a pin or its evidence move
     write("pkg/b.rs", A);
     rmSync(join(root, "pkg/a.rs"));
     assert.deepEqual(states(), { top: "holds", mid: "holds", alone: "holds" });
+});
+
+const speedFixture = (t) => {
+    const root = mkdtempSync(join(tmpdir(), "attest-speed-"));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const write = (path, text) => {
+        mkdirSync(join(root, path, ".."), { recursive: true });
+        writeFileSync(join(root, path), text);
+    };
+    spawnSync("git", ["init", "-q", root]);
+    write("pkg/a.rs", "pub fn top() -> u8 { 1 }\npub fn alone() -> u8 { 2 }\n");
+    write("_tools/perf/src/instr/scenarios/demo.ts", 'export const scenario = { covers: ["pkg/a.rs#top"], setup: () => () => 1 };\n');
+    const baseline = { scenarios: { demo: { instructions: 100 }, other: { instructions: 200 } } };
+    write("_tools/perf/baselines/instr.json", JSON.stringify(baseline));
+    const report = [
+        "# Speed",
+        "## What it costs",
+        "`demo` took 100 instructions on the largest input.",
+        "## What was tried",
+        "The alternative was slower.",
+        "## Not looked at",
+        "Other platforms.",
+        "",
+    ].join("\n");
+    write("pkg/attested/speed.md", report);
+    return { root, write, report, baseline };
+};
+
+test("speed proof names measured coverage, recorded counts and required report sections", { skip }, (t) => {
+    const { root, write, report } = speedFixture(t);
+    const proof = speedProof({ root, dir: "pkg", criterion: "speed/within-budget", units: ["a.rs#top"], report });
+    assert.deepEqual(proof, {
+        relies: ["_tools/perf/src/instr/scenarios/demo.ts"],
+        pins: ["_tools/perf/baselines/instr.json#scenarios.demo.instructions"],
+    });
+    assert.throws(
+        () => speedProof({ root, dir: "pkg", criterion: "speed/within-budget", units: ["a.rs#alone"], report }),
+        /a\.rs#alone is not exercised/u,
+    );
+    assert.throws(
+        () =>
+            speedProof({
+                root,
+                dir: "pkg",
+                criterion: "speed/within-budget",
+                units: ["a.rs#top"],
+                report: report.replace("## What was tried", "## Attempts"),
+            }),
+        /## What was tried/u,
+    );
+
+    rmSync(join(root, "_tools/perf/baselines/instr.json"));
+    write("_tools/perf/src/instr/instr-budgets.ts", 'export const INSTR_BUDGETS = [{ reads: ["demo"] }];\n');
+    assert.deepEqual(speedProof({ root, dir: "pkg", criterion: "speed/within-budget", units: ["a.rs#top"], report }), {
+        relies: ["_tools/perf/src/instr/instr-budgets.ts", "_tools/perf/src/instr/scenarios/demo.ts"],
+        pins: [],
+    });
+});
+
+test("small fixed work is explicit, and stronger speed claims need their own evidence", { skip }, (t) => {
+    const { root, report } = speedFixture(t);
+    const fixed = `${report}## Perf proof\n\n\`\`\`json\n{"fixed":{"a.rs#alone":"One bounded lookup."}}\n\`\`\`\n`;
+    const claim = (criterion, text = fixed) =>
+        speedProof({
+            root,
+            dir: "pkg",
+            criterion,
+            units: ["a.rs#alone"],
+            available: ["a.rs#top", "a.rs#alone"],
+            report: text,
+        });
+    assert.deepEqual(claim("speed/within-budget"), { relies: [], pins: [] });
+    assert.throws(() => claim("speed/best-known"), /## Best known/u);
+    assert.throws(() => claim("speed/optimal", `${fixed}## Best known\nThe published runner-up.\n`), /## Optimality proof/u);
+    assert.deepEqual(claim("speed/optimal", `${fixed}## Best known\nCompared.\n## Optimality proof\nA lower bound.\n`), {
+        relies: [],
+        pins: [],
+    });
+});
+
+test("a speed claim moves only with its own scenario count, not another scenario's", { skip }, (t) => {
+    const { root, write, report, baseline } = speedFixture(t);
+    const proof = speedProof({ root, dir: "pkg", criterion: "speed/within-budget", units: ["a.rs#top"], report });
+    const statement = statementFor({
+        root,
+        dir: "pkg",
+        criterion: "speed/within-budget",
+        subject: packageUnits(root, "pkg")
+            .filter(({ name }) => name === "a.rs#top")
+            .map(subjectOf),
+        ...proof,
+        evidence: "speed.md",
+        by: "test",
+        at: "2026-01-01",
+    });
+    const state = () => judge(root, "pkg", statement).units[0];
+    assert.equal(state().state, "holds");
+    write("_tools/perf/baselines/instr.json", JSON.stringify({ scenarios: { ...baseline.scenarios, other: { instructions: 201 } } }));
+    assert.equal(state().state, "holds");
+    write("_tools/perf/baselines/instr.json", JSON.stringify({ scenarios: { ...baseline.scenarios, demo: { instructions: 101 } } }));
+    assert.equal(state().state, "recheck");
+    assert.match(state().why.join("\n"), /scenarios\.demo\.instructions/u);
+});
+
+test("the repository's own scenarios and budgets resolve as speed proof", { skip }, () => {
+    const root = join(import.meta.dirname, "../..");
+    const proof = speedProof({
+        root,
+        dir: "_tools/code-read",
+        criterion: "speed/within-budget",
+        units: ["src/stat.ts#codeLineStat"],
+        report: readFileSync(join(root, "_tools/code-read/attested/speed.md"), "utf8"),
+    });
+    assert.deepEqual(proof.pins, [
+        "_tools/perf/baselines/instr.json#scenarios.code-lines-appended.instructions",
+        "_tools/perf/baselines/instr.json#scenarios.code-lines.instructions",
+    ]);
+    assert.ok(proof.relies.includes("_tools/perf/src/instr/fixtures.ts"));
+    for (const [scenario, units] of instructionCoverage(root)) {
+        for (const unit of units) {
+            assert.ok(digestAt(root, unit) !== undefined, `${scenario} names a live production unit: ${unit}`);
+        }
+    }
 });

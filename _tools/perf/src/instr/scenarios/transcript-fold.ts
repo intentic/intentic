@@ -4,6 +4,7 @@ import { agentTurn } from "../turn.js";
 
 export const scenario: Scenario = {
     what: "the daemon's per-frame transcript fold (TranscriptFold.apply): a 900-call turn, 14,400 frames, patch by patch",
+    covers: ["_shared/sandbox-contract/src/text/transcript-fold.ts#TranscriptFold"],
     setup: () => {
         const events = agentTurn(4, 900);
         const opening = [userRow("ship the review panel", 1_767_225_600_000, [])];

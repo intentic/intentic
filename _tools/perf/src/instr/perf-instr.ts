@@ -6,12 +6,13 @@ import { conclude, publish, recordingRefusal, rerecordOf, type Reading } from ".
 import { INSTR_BUDGETS } from "./instr-budgets.js";
 import { countInstructions, NODE_FLAGS, valgrindVersion } from "./cachegrind.js";
 
-const USAGE = `perf:instr [--update] [--only a,b] [--runs N] [--jobs N]
+const USAGE = `perf:instr [--update] [--only a,b] [--runs N] [--jobs N] [--base <ref>]
 
   Counts the instructions each scenario's work executes, under Valgrind with node --predictable. Fails only on a budget
   (src/instr/instr-budgets.ts); the diff against baselines/instr.json is a report, compared only on the CPU it was
   recorded on. --update re-records it, in the record workflow only; --runs N measures each scenario N times and reports
-  the spread.
+  the spread. --base builds <ref> in a temporary checkout, verifies identical scenario results, and compares both sides
+  on this machine. It cannot be combined with --update or --runs.
 `;
 
 const here = import.meta.dirname;
@@ -60,6 +61,86 @@ if (unknown.length > 0) {
 const names = only ?? available;
 const runs = Number(flag("--runs") ?? "1");
 const jobs = Number(flag("--jobs") ?? Math.max(1, Math.floor(availableParallelism() / 2)));
+const host = {
+    node: process.version,
+    flags: NODE_FLAGS.join(" "),
+    valgrind: version,
+    arch: process.arch,
+    cpu: cpus()[0]?.model.trim() ?? "unknown",
+};
+
+const baseRef = flag("--base");
+if (args.includes("--base") && baseRef === undefined) {
+    process.stderr.write("--base needs a git revision\n");
+    process.exit(2);
+}
+if (baseRef !== undefined && (args.includes("--update") || args.includes("--runs"))) {
+    process.stderr.write("--base compares one run per side and cannot be combined with --update or --runs\n");
+    process.exit(2);
+}
+if (baseRef !== undefined) {
+    const { withBaseCheckout } = await import("./base-checkout.js");
+    const { decide } = await import("../baseline.js");
+    const { scenarioResult } = await import("./scenario-result.js");
+    const outcome = await withBaseCheckout(join(packageDir, "..", ".."), baseRef, async (base) => {
+        const basePackage = join(base.dir, "_tools", "perf");
+        const baseHere = join(basePackage, "dist", "instr");
+        const baseProbe = join(baseHere, "counted-process.js");
+        const missing = names.filter((name) => !readdirSync(join(baseHere, "scenarios")).includes(`${name}.js`));
+        if (missing.length > 0) {
+            throw new Error(`${baseRef} has no ${missing.join(", ")} scenario; add the scenario before the change being compared`);
+        }
+
+        // A lower count is evidence only when both revisions still compute the same thing. Do this cheap check before
+        // either Valgrind run; the result runner is the new checkout's, so an older base needs no support for it.
+        for (const name of names) {
+            const [before, after] = await Promise.all([
+                scenarioResult(join(baseHere, "scenarios", `${name}.js`), basePackage),
+                scenarioResult(join(here, "scenarios", `${name}.js`), packageDir),
+            ]);
+            if (before !== after) {
+                throw new Error(`${name}: results differ between ${baseRef} and the working tree\nbase: ${before}\nnew:  ${after}`);
+            }
+            process.stderr.write(`  ${name}: identical result\n`);
+        }
+
+        const measureSide = async (side: string, targetProbe: string, cwd: string): Promise<Record<string, Reading>> => {
+            const queue = [...names];
+            const measured: Record<string, Reading> = {};
+            const workers = Array.from({ length: Math.max(1, Math.ceil(jobs / 2)) }, async () => {
+                for (let name = queue.shift(); name !== undefined; name = queue.shift()) {
+                    const [setup, full] = await Promise.all([
+                        countInstructions(targetProbe, [name, "setup"], cwd),
+                        countInstructions(targetProbe, [name, "full"], cwd),
+                    ]);
+                    measured[name] = { instructions: full - setup };
+                    process.stderr.write(`  ${side} ${name}: ${(full - setup).toLocaleString("en-US")}\n`);
+                }
+            });
+            await Promise.all(workers);
+            return measured;
+        };
+        const before = await measureSide("base", baseProbe, basePackage);
+        const after = await measureSide("new", probe, packageDir);
+        return decide(
+            { host, scenarios: before },
+            {
+                path: `base ${base.commit.slice(0, 12)}`,
+                measured: after,
+                host,
+                tolerance: () => TOLERANCE,
+                budgets: INSTR_BUDGETS,
+                update: false,
+                complete: false,
+                binding: [],
+                rerecord: rerecordOf("instr"),
+            },
+        );
+    });
+    process.stdout.write(`${outcome.text}\n`);
+    publish(`perf:instr --base ${baseRef}`, outcome);
+    process.exit(outcome.ok ? 0 : 1);
+}
 
 // Each measurement is two processes, setup alone and setup + work; the work is their difference.
 const measure = async (name: string): Promise<number> => {
@@ -100,7 +181,7 @@ const measured: Record<string, Reading> = Object.fromEntries(names.map((name) =>
 const outcome = conclude({
     path: baselinePath,
     measured,
-    host: { node: process.version, flags: NODE_FLAGS.join(" "), valgrind: version, arch: process.arch, cpu: cpus()[0]?.model.trim() ?? "unknown" },
+    host,
     tolerance: () => TOLERANCE,
     budgets: INSTR_BUDGETS,
     update: args.includes("--update"),

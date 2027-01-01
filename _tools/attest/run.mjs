@@ -7,6 +7,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { root } from "../checks/lib/repo.mjs";
 import { criteria, fileOf, FOLDER, impliedBy, judge, statementFor, statementsOf, subjectOf } from "./lib/statement.mjs";
+import { speedProof } from "./lib/speed-proof.mjs";
 import { isShipped, packageUnits } from "./lib/units.mjs";
 
 const USAGE = `pnpm attested [<package>…]        what is claimed, how much of the package it covers, and what to read again
@@ -111,7 +112,8 @@ const claim = ([path, criterion, ...named], { evidence, by, relies = [], pin = [
     }
     const file = join(root, fileOf(dir, criterion));
     const earlier = !all && existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : undefined;
-    const fresh = (earlier !== undefined || named.length > 0 ? named.map((name) => units.get(name)) : [...units.values()]).map(subjectOf);
+    const claiming = earlier !== undefined || named.length > 0 ? named.map((name) => units.get(name)) : [...units.values()];
+    const fresh = claiming.map(subjectOf);
     // A unit that moved goes on under its new name, and one that was deleted has nothing left to claim.
     const byDigest = new Map([...units.values()].map((unit) => [unit.digest, unit.name]));
     const kept = (earlier?.subject ?? []).flatMap(({ name, digest }) => {
@@ -119,20 +121,32 @@ const claim = ([path, criterion, ...named], { evidence, by, relies = [], pin = [
         return now === undefined || named.includes(now) ? [] : [{ name: now, digest }];
     });
     const conditions = earlier?.predicate.attributes[0].conditions ?? {};
+    const proof = criterion.startsWith("speed/")
+        ? speedProof({
+              root,
+              dir,
+              criterion,
+              units: claiming.map((unit) => unit.name),
+              available: [...units.keys()],
+              report: readFileSync(join(root, dir, FOLDER, evidence), "utf8"),
+          })
+        : { relies: [], pins: [] };
+    const reliedOn = [...new Set([...relies, ...proof.relies])];
+    const pinned = [...new Set([...pin, ...proof.pins])];
     const statement = statementFor({
         root,
         dir,
         criterion,
         subject: [...kept, ...fresh],
-        relies,
-        pins: pin,
+        relies: reliedOn,
+        pins: pinned,
         evidence,
         by,
         at: new Date().toISOString().slice(0, 10),
     });
     const own = statement.predicate.attributes[0].conditions;
     // What an earlier claim rested on stays as it was unless it is named again: it was not looked at this time.
-    const rest = [...(conditions.relies ?? []).filter(({ name }) => !relies.includes(name)), ...(own.relies ?? [])].toSorted((a, b) =>
+    const rest = [...(conditions.relies ?? []).filter(({ name }) => !reliedOn.includes(name)), ...(own.relies ?? [])].toSorted((a, b) =>
         a.name.localeCompare(b.name),
     );
     const pins = { ...conditions.pins, ...own.pins };

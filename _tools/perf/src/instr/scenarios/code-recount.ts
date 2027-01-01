@@ -17,6 +17,7 @@ const memoryStore = (): CountStore & { readonly size: () => number } => {
 
 export const scenario: Scenario = {
     what: "the counting worker's recount of a pair it counted before (keptLineStat): answered from its store, no grammar walked",
+    covers: ["_tools/code-read/src/count-cache.ts#keptLineStat"],
     setup: async () => {
         const before = typescriptModule(1, 40);
         const saved = edited(before);
