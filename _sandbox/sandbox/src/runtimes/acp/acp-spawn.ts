@@ -40,7 +40,9 @@ export type MessageStream = Stream;
 export interface AgentProcess {
     readonly stream: MessageStream;
     readonly stderrTail: () => string;
-    readonly onExit: (heard: (code: number | null) => void) => void;
+    readonly onExit: (heard: (code: number | null, signal: NodeJS.Signals | null) => void) => void;
+    /** Resolves once all it printed is in `stderrTail`, which can be after its exit is heard. */
+    readonly drained: Promise<void>;
     /** Nothing more will be said to it. */
     readonly endInput: () => void;
     readonly stop: () => void;
@@ -124,6 +126,7 @@ export const warmAgent = (launch: AcpLaunch, cwd: string): AgentProcess => {
         stream: proc.stream,
         stderrTail: proc.stderrTail,
         onExit: (heard) => void proc.child.on("exit", heard),
+        drained: new Promise((resolve) => void proc.child.once("close", () => resolve())),
         endInput: () => void proc.child.stdin.end(),
         stop: () => stopAcpProcess(proc),
     };

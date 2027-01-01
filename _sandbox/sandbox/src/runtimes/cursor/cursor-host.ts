@@ -9,7 +9,7 @@ import { namespaceTargetOf, nsenterArgv, type NamespaceEntryReference } from "..
 import { spawnAs } from "../../workload/workload-class.js";
 import { stopTree } from "../../workload/process-group.js";
 import { DAEMON_OWNER, workloadStamp } from "../../seams/workload-stamp.js";
-import { outputTail } from "../stdio/child-output.js";
+import { endedBy, outputTail } from "../stdio/child-output.js";
 import type {
     CodedError,
     CallMethod,
@@ -205,7 +205,7 @@ const runtimeChannel = (child: RuntimeProcess, tools: Record<string, SDKCustomTo
     child.once("error", fail);
     child.once("exit", (code, signal) => {
         const detail = output.text().trim();
-        fail(new Error(`The Cursor runtime process exited (${signal ?? code ?? "unknown"})${detail === "" ? "" : `: ${detail}`}`));
+        fail(new Error(`The Cursor runtime process ${endedBy(code, signal)}${detail === "" ? "" : `: ${detail}`}`));
     });
 
     // A send the channel refuses means the process is gone; its exit is what fails the calls still waiting.

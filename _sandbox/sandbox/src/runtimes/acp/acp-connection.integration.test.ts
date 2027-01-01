@@ -3,7 +3,9 @@ import { unstubbed } from "@intentic/testing";
 import { createLogger } from "../../logger.js";
 import type { TerminalRunner } from "../../terminal/terminal-run.js";
 import { type AcpConnection, createAcpConnections, type TurnHooks, withConnection } from "./acp-connection.js";
-import { acpLaunchOf } from "./acp-spawn.js";
+import { type AcpLaunch, acpLaunchOf } from "./acp-spawn.js";
+import { failureOn } from "./acp-session-setup.js";
+import type { HeldTurn } from "./acp-held-connection.js";
 
 // The pool over a real agent process; only the reaper's clock is the test's own.
 
@@ -109,4 +111,55 @@ test("a session given up on mid-turn is refused what it asks, and the process li
     unbindOther();
     connection.abandon("other-conversation");
     expect(connection.alive()).toBe(false);
+});
+
+// The protocol says "ACP connection closed" of every death alike, so a turn memory killed read as one that stopped short and
+// was sent again into the same short memory (child-death.ts runtimeKilled).
+test.each([
+    ["SIGKILL", "The agent exited (SIGKILL). stderr: no room left"],
+    ["3", "The agent exited (3). stderr: no room left"],
+])("an agent that ends mid-turn by %s is said to have, with its last words", async (by, said) => {
+    jest.useRealTimers();
+    const connection = await connections.acquire("fake", acpLaunchOf({ command: `bun src/runtimes/acp/__fixtures__/fake-acp-process.ts dies ${by}` }), process.cwd());
+    const sessionId = await openSession(connection);
+    const failure = await connection.agent.request(methods.agent.session.prompt, { sessionId, prompt: [{ type: "text", text: "go" }] }).catch((error: unknown) => error);
+    expect(await failureOn(failure, connection)).toBe(said);
+});
+
+test("an agent the daemon ended is not said to have ended by itself", async () => {
+    jest.useRealTimers();
+    const connection = await acquire();
+    expect(await connection.endedBy()).toBeUndefined();
+    connection.kill();
+    expect(await connection.endedBy()).toBeUndefined();
+});
+
+// Devin keeps a session to one process and turns any other away from it.
+test("a held turn's process starts once the one before it has let go of their session", async () => {
+    jest.useRealTimers();
+    const exits: string[] = [];
+    const turnNamed = (name: string, sessionId: string | undefined): HeldTurn => ({
+        // SAFETY: a process started here stands in for the one a holder starts; the connection reads it as a child process.
+        held: unstubbed<HeldTurn["held"]>("held", {
+            spawn: ({ direct }) => {
+                exits.push(`${name} starts`);
+                const child = direct();
+                child.once("exit", () => exits.push(`${name} gone`));
+                return child as never;
+            },
+            note: async () => undefined,
+            takeover: undefined,
+        }),
+        sessionId,
+        conversationId: "c1",
+        spawnDepth: 0,
+    });
+    const held = (turn: HeldTurn): Promise<AcpConnection> => connections.acquire("fake", launch satisfies AcpLaunch, process.cwd(), turn);
+    const first = await held(turnNamed("first", undefined));
+    const session = await openSession(first);
+    first.bindTurn(session, hooksOf("allow"))();
+    first.letGo();
+    const second = await held(turnNamed("second", session));
+    expect(exits).toEqual(["first starts", "first gone", "second starts"]);
+    second.letGo();
 });

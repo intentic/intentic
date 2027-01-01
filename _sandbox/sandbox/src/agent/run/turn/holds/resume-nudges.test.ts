@@ -87,6 +87,7 @@ test("the link to the edge coming up wakes the pass, until it is unwired", () =>
             events: unstubbed<Services["events"]>("events", { subscribe: silent }),
             sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", { onSet: silent }),
             headroom: unstubbed<Services["headroom"]>("headroom", { onChange: silent }),
+            privacyShield: unstubbed<Services["privacyShield"]>("privacyShield", { onPolicySet: silent }),
         },
         { nudge: () => void (nudges += 1) },
     );

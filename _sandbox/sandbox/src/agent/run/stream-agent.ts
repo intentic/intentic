@@ -17,7 +17,7 @@ import { REPO_SYNC_NOTE_TITLE, type RepoSync, syncAdvisory, syncWorkspaceRepos }
 import { startAnchor, type TurnPlacement } from "../../conversations/worktrees/isolation.js";
 import { withSetupRetry } from "../../workload/namespace-holder.js";
 import { retryNote, setupNotes, type SetupRefusal, type SetupSink, withSetupRefusal } from "./placement/setup-refusal.js";
-import { fencedRefusal } from "./placement/fence-refusal.js";
+import { fencedRefusal, type IsolationRefusal } from "./placement/fence-refusal.js";
 import { warmTouchedCrates } from "../../conversations/worktrees/build-outputs/warm-touched.js";
 import { startDomainAnchor } from "../../conversations/worktrees/domain-anchor.js";
 import { authRootOf } from "../../state-paths.js";
@@ -460,7 +460,7 @@ const isolationOf = async (
     localCwd: string,
     cliEnv: Readonly<Record<string, string>>,
     sink: SetupSink,
-): Promise<TurnPlacement | undefined | { readonly refused: string }> => {
+): Promise<TurnPlacement | undefined | { readonly refused: string } | IsolationRefusal> => {
     const notes = setupNotes(services, input, sink);
     if (mode === "unprivileged") {
         return domainIsolationOf(services, input, worktree, localCwd, cliEnv["SSH_AUTH_SOCK"]);
@@ -468,7 +468,7 @@ const isolationOf = async (
     if (worktree?.fence !== undefined) {
         const refused = await fencedRefusal(services, input);
         if (refused !== undefined) {
-            return { refused };
+            return refused;
         }
         const plan = await services.turnIsolation.planFor(localCwd, worktree.fence);
         const access = await turnAccessOf(services, input);
@@ -591,7 +591,7 @@ const preflight = async (
     coldTrimBasis: ColdTrimBasis | undefined,
     replaced: Replaced,
     rollover: FreshContinuation | undefined,
-): Promise<Preflight | { readonly refused: string } | SetupRefusal> => {
+): Promise<Preflight | { readonly refused: string } | IsolationRefusal | SetupRefusal> => {
     const { held, way } = replaced;
     // The apps' state as the turn found it, snapshotted while the rest of the setup runs (app-state/app-state.ts).
     const appStateBefore = services.appState.beforeTurn(input.conversationId);

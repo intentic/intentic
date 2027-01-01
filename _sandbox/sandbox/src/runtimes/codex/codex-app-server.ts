@@ -12,7 +12,7 @@ import { type CodexSubagentThreads, codexSubagentThreads } from "./codex-subagen
 import { opt } from "../../opt.js";
 import { publishedCommands, reviewFrames, reviewProse, reviewTargetIn, skillInput } from "./commands/codex-commands.js";
 import { jsonLines } from "@intentic/base/json-lines";
-import { type OutputTail, outputTail } from "../stdio/child-output.js";
+import { endedBy, type OutputTail, outputTail } from "../stdio/child-output.js";
 import { CodexRpcError, codexSteering } from "./turn/codex-steering.js";
 import { z } from "zod";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
@@ -669,7 +669,7 @@ export const stdioConnector =
                 messages.end();
                 return;
             }
-            died(`exited (${signal ?? code ?? "unknown"})`);
+            died(endedBy(code, signal));
         });
 
         const write = (message: unknown): void => {

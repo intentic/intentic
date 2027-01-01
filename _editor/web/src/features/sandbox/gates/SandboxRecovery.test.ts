@@ -105,6 +105,19 @@ describe(`the one press`, () => {
         expect(words(folded(el))).not.toContain(`Fix it on this computer`);
     });
 
+    // The app runs the fix out of sight, and its first report can be minutes away (2026-12-31).
+    it(`says the app's fix was asked for, and sends it once however often it is pressed`, async () => {
+        reachedHere(true);
+        const el = await mount();
+        const fix = el.querySelector<HTMLButtonElement>(`[data-recovery-fix-here]`);
+        expect(el.textContent).not.toContain(`Sent to the app.`);
+        fix?.click();
+        await nextTick();
+        fix?.click();
+        expect(openDesktopLink).toHaveBeenCalledTimes(1);
+        expect(el.textContent).toContain(`Sent to the app. It asks before it restarts anything.`);
+    });
+
     it(`is a restart pressed through a sibling that reaches the machine, never a command to paste`, async () => {
         relays.value = [{ sandboxId: `lab`, devices: [rogWith(false)] }];
         const el = await mount();

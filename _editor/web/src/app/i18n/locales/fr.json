@@ -12760,6 +12760,7 @@
             "askHere": "Demander à un agent sur cet ordinateur",
             "fixIt": "Réparer",
             "fixAsks": "Demande avant de redémarrer quoi que ce soit.",
+            "fixSent": "Envoyé à l'application. Elle demande avant de redémarrer quoi que ce soit.",
             "runOn": "Exécutez ceci sur {machine} :",
             "runUnknown": "Exécutez ceci sur l'ordinateur où il tourne :",
             "terminalOn": "Ou tapez-le dans un terminal sur {machine} :",

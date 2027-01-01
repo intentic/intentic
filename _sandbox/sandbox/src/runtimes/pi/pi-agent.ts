@@ -164,7 +164,8 @@ const followed = <T>(held: HeldRun, pull: () => Promise<PiEvent | Relayed | T>):
 interface PiTurnState {
     readonly queue: (PiEvent | Relayed)[];
     exited: boolean;
-    exitCode: number | null;
+    // Its exit code, or the signal that ended it.
+    ending: string;
     readonly wait: IdleWait;
     // The running prompt's watchdog: what a card the daemon raises holds while a person answers. Absent between prompts,
     // when no tool runs.
@@ -304,7 +305,7 @@ async function* runPiTurn(
                     // The user stopped the turn and the process went down with it, that is the stop working.
                     return settled(true);
                 }
-                yield { kind: "error", message: withStderrTail(`Pi exited mid-turn (code ${state.exitCode ?? "?"})`, proc.stderrTail()) };
+                yield { kind: "error", message: withStderrTail(`Pi exited mid-turn (${state.ending})`, proc.stderrTail()) };
                 return settled(true);
             }
             if (yield* streamed(next, proc, request, mapper, clock.hold, repair)) {
@@ -388,7 +389,7 @@ async function* hooksReady(hooks: PiHooks, proc: PiProcess, stop: AbortSignal): 
 // spawn failure surfaces as an error frame, then done.
 export const createPiAgent = (spawnPi: PiSpawn, timeouts: TurnTimeouts = DEFAULT_TURN_TIMEOUTS) => {
     async function* runPiAgent(config: AcpAgentConfig, request: AgentRequest<ContainerCredential>, options: PiTurnOptions): AsyncGenerator<AgentEvent> {
-        const state: PiTurnState = { queue: [], exited: false, exitCode: null, wait: idleWait() };
+        const state: PiTurnState = { queue: [], exited: false, ending: "unknown", wait: idleWait() };
         const held = heldProcessOf(request.spec);
         const hooks = createPiHooks(request, { tmux: tmuxRunEnabled(), sealedAtDoor: new Set(request.tools.sealedAtDoor ?? []), held });
         // Where the daemon's own frames enter the turn: its queue, beside Pi's events.
@@ -407,15 +408,14 @@ export const createPiAgent = (spawnPi: PiSpawn, timeouts: TurnTimeouts = DEFAULT
                 yield mcpUnmounted(proc, servers);
             }
             // Resume: the recorded session id is the Pi session file the last turn reported. A file Pi no longer
-            // accepts is the coded self-heal every runtime shares: the client drops the id and the next send starts
-            // fresh.
+            // accepts is coded for the self-heal every runtime shares: the turn goes on in a fresh session.
             if (request.spec.sessionId !== undefined) {
                 const switched = await setup(proc, { type: "switch_session", sessionPath: request.spec.sessionId });
                 if (!switched.success) {
                     yield {
                         kind: "error",
                         code: "session-not-found",
-                        message: "Pi no longer has this chat's session. Send again to start fresh.",
+                        message: "Pi no longer has this chat's session.",
                     };
                     return;
                 }
@@ -484,9 +484,9 @@ export const createPiAgent = (spawnPi: PiSpawn, timeouts: TurnTimeouts = DEFAULT
                         state.queue.push(event);
                         state.wait.wake();
                     },
-                    onExit: (code) => {
+                    onExit: (code, signal) => {
                         state.exited = true;
-                        state.exitCode = code;
+                        state.ending = signal ?? (code === null ? "unknown" : `code ${code}`);
                         state.wait.wake();
                     },
                 }),

@@ -1618,6 +1618,19 @@ test("a session refused over the input it holds is re-run fresh, told the provid
     ]);
 });
 
+// A session its runtime lost opens fresh as well, told how far the turn got: nowhere, or partway.
+test.each([
+    [false, "door", RESUME_NOTES.door],
+    [true, "stopped", RESUME_NOTES.stopped],
+] as const)("a lost session is re-run fresh (answered: %s), told %s", async (ran, resume, note) => {
+    const services = fakeServices();
+    const { turns, tick } = passing(services, "c1");
+    hold(services, { ...overflow(), sessionLost: true, ran, ...(ran ? {} : { run: "run-7" }) }, RECORDED);
+    await tick(RECORDED + 5_000);
+    await tick(RECORDED + 10_000);
+    expect(turns.map((turn) => [turn.sessionId, turn.resume, turn.prompt, turn.unseenRuns])).toEqual([[undefined, resume, `${note}\n\nship the parser`, ran ? undefined : ["run-7"]]]);
+});
+
 // Recording the hold nudges a started pass, so the re-run goes out without waiting for a beat; the scheduler's backstop
 // here is an hour, so only the nudge could have sent it (2026-10-20).
 test("an overflow is re-run the moment it is held, with no pass's beat to wait for", async () => {
@@ -1626,8 +1639,9 @@ test("an overflow is re-run the moment it is held, with no pass's beat to wait f
     const scheduler = createTurnResumeScheduler(driven, 60 * 60_000);
     scheduler.start();
     const headroom = unstubbed<Services["headroom"]>("headroom", { onChange: () => () => undefined });
+    const privacyShield = unstubbed<Services["privacyShield"]>("privacyShield", { onPolicySet: () => () => undefined });
     const unhear = nudgeResumesOn(
-        { conversations: driven.conversations, events: driven.events, sandboxSettings: driven.sandboxSettings, headroom },
+        { conversations: driven.conversations, events: driven.events, sandboxSettings: driven.sandboxSettings, headroom, privacyShield },
         scheduler,
     );
     try {

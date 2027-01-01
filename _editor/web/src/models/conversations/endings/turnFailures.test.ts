@@ -85,10 +85,10 @@ describe(`a failure, by its code's course`, () => {
     const LEFT = {
         // The held words carry their own press: never the tab's failure. An old engine says where to install a newer one.
         door: (code) => ({ ...nothing, errorLine: code === `engine-version-floor` }),
-        // Nothing holds it and nothing here fixes it: failed, but a vanished session, whose next send starts fresh, and a
-        // kind the board calls held (a conversation busy with a turn of its own), which is a wait.
+        // Nothing holds it and nothing here fixes it: failed, but for a kind the board calls held (a conversation busy with
+        // a turn of its own), which is a wait.
         bare: (code) => ({
-            crashed: code !== `session-not-found` && failureTraitsOf(code)?.kind !== `held`,
+            crashed: failureTraitsOf(code)?.kind !== `held`,
             errorLine: code === `acp-auth-required`,
         }),
         // Stopped with nothing to repair: the card offers the way on, on a tab that reads as failed.
@@ -114,7 +114,7 @@ describe(`a failure, by its code's course`, () => {
         expect(left).toEqual(LEFT[failureCourseOf(code)](code));
         // Drawn once, by the coded row the daemon writes for it, never a second time above the composer (2026-10).
         expect(host.error.value ?? ``).not.toContain(`own words`);
-        // Only a vanished session is dropped, so the next send starts fresh; every other failure keeps the one it ran in.
+        // Only a vanished session is dropped; every other failure keeps the one it ran in.
         expect([code, host.session.value]).toEqual([code, code === `session-not-found` ? undefined : kept]);
     });
 
@@ -126,6 +126,7 @@ describe(`a failure, by its code's course`, () => {
             [{ code: `provider-outage`, offline: true, autoResume: `available` }, true],
             [{ code: `context-overflow`, autoResume: `scheduled` }, false],
             [{ code: `context-overflow` }, true],
+            [{ code: `session-not-found`, autoResume: `scheduled` }, false],
         ] as const) {
             const failures = new TurnFailures(hostOf(onClaude()));
             failures.apply({ kind: `error`, message: `The provider's own words.`, ...error });

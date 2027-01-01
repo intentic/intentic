@@ -37,7 +37,7 @@ const standing = { state: "no-code", paths: [], check: undefined } as const;
 // breaker's state for an outage (recorded only for one, stream-agent.ts), a credential to re-mint for a refused token,
 // the stream's reset for a spent allowance.
 const contextOn = (id: string, now: number, code?: string): FailureContext => ({
-    turn: { ...PROFILE, prompt: "Fix the parser", conversationId: id },
+    turn: { ...PROFILE, prompt: "Fix the parser", conversationId: id, sessionId: "s-1" },
     turnId: `t-${id}`,
     provider: "claude",
     model: "opus",

@@ -46,6 +46,7 @@ import { restartCost } from "../../../system/boot/restarts/restart-record.js";
 import { notResumedReason, type RestartResume } from "./recovery/restart-resume-policy.js";
 import { spentUntil } from "./holds/allowance-gate.js";
 import { releaseRoomHolds } from "./holds/room-holds.js";
+import { type PrivacyTries, releasePrivacyHolds } from "./holds/privacy-holds.js";
 import { releaseKeyHolds } from "./holds/key-move.js";
 import { releaseAccountHolds } from "./holds/account-refusal-release.js";
 import { memoryRerunsOf, memoryTail } from "./holds/memory-kill.js";
@@ -175,6 +176,9 @@ const rerunNote = (held: HeldTurn, routing: ResumeRouting | undefined): RerunNot
             return held.turnedAway === true && held.handoff === undefined ? doorNote(held, routing) : wallNote(held, routing);
         // The one wall whose own session is the obstacle: fresh whatever ran, with the hand-off the record seeds.
         case "overflow":
+            if (held.sessionLost === true) {
+                return { reason: held.ran ? "stopped" : "door", fresh: true, restate: true };
+            }
             return held.refusedInput === undefined
                 ? { reason: "overflow", fresh: true, restate: true }
                 : { reason: "inputRefused", fresh: true, restate: true, tail: `The provider's words: "${held.refusedInput}"` };
@@ -757,6 +761,7 @@ export const createTurnResumeScheduler = (services: Services, backstopMs = RESUM
     const toldBehind = new WeakSet<HeldRecord>();
     // What the pass learned of each refused credential's hold (runAuthHold), kept while that very record is held.
     const authWatches: AuthWatches = new WeakMap();
+    const privacyTries: PrivacyTries = new Map();
 
     const pass = async (now: number, due: DueAt): Promise<void> => {
         const notes: PassNotes = { told: toldBehind, auth: authWatches, due };
@@ -786,6 +791,11 @@ export const createTurnResumeScheduler = (services: Services, backstopMs = RESUM
             });
         } catch (error) {
             services.logger.error({ err: error }, "resume pass: what a refused API key held could not be sent on its sign-in, the next pass tries again");
+        }
+        try {
+            await releasePrivacyHolds(services, privacyTries, (held) => dispatch(false)(services, held));
+        } catch (error) {
+            services.logger.error({ err: error }, "resume pass: what the privacy shield held could not be let go, the next pass tries again");
         }
         try {
             await releaseAccountHolds(services);

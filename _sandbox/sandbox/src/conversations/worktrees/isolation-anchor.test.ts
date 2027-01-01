@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import { HISTORY_ROOT, WORKSPACE_ROOT } from "@intentic/constants";
-import { ANCHOR_READY, type IsolationPlan, type MountAnchorSeams, startMountAnchor } from "./isolation.js";
+import { ANCHOR_READY, askedUntilYes, type IsolationPlan, type MountAnchorSeams, startMountAnchor } from "./isolation.js";
 import { viewIsLive } from "./siblings/live-views.js";
 import { forgetNamespaceEntry, namespaceTargetOf, nsenterArgv, registerSandboxEntry } from "../../workload/namespace-entry.js";
 
@@ -135,4 +135,25 @@ test("no caller can send a fenced plan through the mount-only factory", async ()
         return fixture().child;
     }))).rejects.toThrow("requires its sandbox");
     expect(starts).toBe(0);
+});
+
+// 2026-12-28: one probe a loaded machine gave no time to answer refused every turn of a sandbox until it was restarted.
+test("a sandbox that could not be built is asked about again once the no is old enough, and a yes is kept", async () => {
+    jest.useFakeTimers();
+    try {
+        const answers = [false, true];
+        let asked = 0;
+        const ready = askedUntilYes(async () => answers[asked++] ?? false, 1_000);
+        expect(await Promise.all([ready(), ready()])).toEqual([false, false]);
+        jest.advanceTimersByTime(999);
+        expect(await ready()).toBe(false);
+        expect(asked).toBe(1);
+        jest.advanceTimersByTime(1);
+        expect(await ready()).toBe(true);
+        jest.advanceTimersByTime(60_000);
+        expect(await ready()).toBe(true);
+        expect(asked).toBe(2);
+    } finally {
+        jest.useRealTimers();
+    }
 });

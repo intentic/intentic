@@ -1,7 +1,9 @@
 import { failureFingerprint } from "@intentic/sandbox-contract/policy/failure-codes";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import { type Track, track } from "../../app/analytics";
+import { COUNTED_TURN_FAILURES_KEY } from "../../app/storage/browserStorage";
 import { type AgentStanding, turnInFlight } from "./agentStatus-standing";
+import { type CountedFailures, countedFailures } from "./countedFailures";
 import type { WayOut, WayOutKind } from "../conversations/endings/wayOut";
 
 /* HOW OFTEN A TURN FAILS, AND WHETHER THE WAY OUT WORKED. Observed from the server's summaries, not from what a window
@@ -29,8 +31,7 @@ const keyOf = (sandbox: string | undefined, id: string): string => JSON.stringif
 // Which failure this is: the same failure come back again counts again, since its count moved.
 const signatureOf = (card: FailureCard): string => JSON.stringify([failureFingerprint(card.failureCode, card.failure), card.failureRepeats ?? 1]);
 
-export const createTurnFailureTelemetry = (capture: Track) => {
-    const failed = new Map<string, string>();
+export const createTurnFailureTelemetry = (capture: Track, failed: CountedFailures = countedFailures()) => {
     const shown = new Set<string>();
     const pending = new Map<string, Pending>();
 
@@ -57,15 +58,12 @@ export const createTurnFailureTelemetry = (capture: Track) => {
             const key = keyOf(sandbox, card.id);
             settle(key, card);
             if (card.status !== `error`) {
-                failed.delete(key);
+                failed.over(key);
                 return;
             }
-            const signature = signatureOf(card);
-            if (failed.get(key) === signature) {
-                return;
+            if (failed.first(key, signatureOf(card))) {
+                capture(`turn_failed`, { code: card.failureCode ?? `uncoded`, repeats: card.failureRepeats ?? 1 });
             }
-            failed.set(key, signature);
-            capture(`turn_failed`, { code: card.failureCode ?? `uncoded`, repeats: card.failureRepeats ?? 1 });
         },
         /** A way out drawn for a failure: once per failure, whichever pane or window drew it. */
         shown: (card: FailureCard, sandbox: string | undefined, wayOut: WayOut): void => {
@@ -90,4 +88,4 @@ export const createTurnFailureTelemetry = (capture: Track) => {
     };
 };
 
-export const turnFailureTelemetry = createTurnFailureTelemetry(track);
+export const turnFailureTelemetry = createTurnFailureTelemetry(track, countedFailures(COUNTED_TURN_FAILURES_KEY));

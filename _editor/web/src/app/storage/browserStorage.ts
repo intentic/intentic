@@ -51,6 +51,9 @@ export const ACTIVE_SANDBOX_KEY = accountKey(`intentic.activeSandboxId`);
 export const DESKTOP_ASSISTANT_KEY = accountKey(`intentic.desktopAssistant`);
 // The sandboxes this browser last reached over loopback, by row id (client/endpoint/onThisComputer.ts).
 export const ON_THIS_COMPUTER_KEY = accountKey(`intentic.onThisComputer`);
+/** The standing failures already counted (models/agent-status/countedFailures.ts): turns that failed, and lands. */
+export const COUNTED_TURN_FAILURES_KEY = accountKey(`intentic.countedTurnFailures`);
+export const COUNTED_LAND_FAILURES_KEY = accountKey(`intentic.countedLandFailures`);
 
 // Which classes each extension bundle last run here names (extension-host/classes/extensionClasses.ts).
 export const EXTENSION_CLASSES_KEY = accountKey(`intentic.extensionClasses`);

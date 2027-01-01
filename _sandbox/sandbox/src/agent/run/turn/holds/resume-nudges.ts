@@ -36,7 +36,7 @@ export const holdsAnything = (conversations: Pick<Services["conversations"], "st
 
 /** Wires every event that may make a held turn due to a nudge of the pass; answers the unsubscribe of them all. */
 export const nudgeResumesOn = (
-    services: Pick<Services, "conversations" | "events" | "sandboxSettings" | "headroom">,
+    services: Pick<Services, "conversations" | "events" | "sandboxSettings" | "headroom" | "privacyShield">,
     scheduler: Pick<TurnResumeScheduler, "nudge">,
 ): (() => void) => {
     const nudge = (): void => scheduler.nudge();
@@ -51,6 +51,8 @@ export const nudgeResumesOn = (
         services.events.subscribe("workspace", nudge),
         // A conversation's or the sandbox's answer to a wall decides whether its hold fires at all.
         services.sandboxSettings.onSet(nudge),
+        // A provider trusted, or the shield turned off, lets go what it had turned away (privacy-holds.ts).
+        services.privacyShield.onPolicySet(nudge),
         // An account back to ready is a reopen the holds on it wait for, and may serve a held turn's model before the
         // instant it was refused with, or take a booked move whose account is spent (held-verdict.ts, 2026-11-08).
         onAccountReopened(nudge),

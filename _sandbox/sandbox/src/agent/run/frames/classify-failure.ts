@@ -515,12 +515,32 @@ const FRESH_WITHOUT_INPUT =
 const INPUT_STILL_REFUSED =
     "A fresh session was refused the same way: the message, an attachment or a tool output it read is of a kind this model does not take here. Leave it out, or pick another model for this chat.";
 
+// The same for a session its runtime no longer has.
+const FRESH_FOR_LOST = "The turn is being sent again in a fresh session that carries the conversation so far and where the work stands.";
+
 // The re-runs that already opened a fresh session over what the last one held: one refused in turn is not sent a third time.
 const OPENED_FRESH: ReadonlySet<ResumeReason | undefined> = new Set<ResumeReason>(["overflow", "inputRefused"]);
+
+// A session its runtime lost (a process that restarted and keeps none, a store cleared): the conversation still has it on
+// record, so every send after it was refused the same way, four in a row in one chat (2026-12-31). A turn that asked for no
+// session had none to lose, so it is not sent again for it. One lost before the model saw a word leaves its run's rows out
+// of the hand-off, as a door refusal's are, since the re-run carries the same words.
+const dressLost = (event: ErrorFrame, context: FailureContext, conversationId: string): Dressed => {
+    if (context.turn.sessionId === undefined) {
+        return bare(event);
+    }
+    const frame: ErrorFrame = { ...event, message: withClause(event.message, FRESH_FOR_LOST), held: { ran: context.answered }, autoResume: "scheduled" };
+    const unseen = context.answered ? undefined : context.run;
+    const held = { ...heldBase(context, conversationId), reason: "overflow" as const, ...leftBy(context), sessionLost: true as const, ...opt("run", unseen) };
+    return { frame, held };
+};
 
 // A session that is itself the obstacle is held for a fresh one at once, on no policy; the fresh re-run stopped the same way
 // says what to change instead.
 const dressOverflow = (event: ErrorFrame, context: FailureContext, conversationId: string): Dressed => {
+    if (event.code === "session-not-found") {
+        return dressLost(event, context, conversationId);
+    }
     const refused = event.code === "input-refused";
     if (OPENED_FRESH.has(context.turn.resume)) {
         return bare({ ...event, message: withClause(event.message, refused ? INPUT_STILL_REFUSED : TOO_LARGE) });

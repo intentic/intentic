@@ -21,8 +21,11 @@ test("while it is wanted a Claude Code turn is jailed, saying why, and one that 
     for (const reason of ["private", "invitee"] as const) {
         expect(await jailDecision(asks(reason), claude)).toEqual({ jailed: true, reason });
         // A runtime the jail cannot carry, and a sandbox that cannot build one.
-        expect(await jailDecision(asks(reason), codex)).toEqual({ refused: expect.stringContaining("only Claude Code can run in one so far") });
-        expect(await jailDecision(asks(reason, false), claude)).toEqual({ refused: expect.stringContaining("cannot build one (bubblewrap with user namespaces)") });
+        expect(await jailDecision(asks(reason), codex)).toEqual({ refused: expect.stringContaining("only Claude Code can run in one so far"), code: "isolation-unsupported" });
+        expect(await jailDecision(asks(reason, false), claude)).toEqual({
+            refused: expect.stringContaining("cannot build one (bubblewrap with user namespaces)"),
+            code: "isolation-unavailable",
+        });
     }
 });
 

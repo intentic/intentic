@@ -161,7 +161,7 @@ const codedError = async (error: unknown, sdk: Awaited<ReturnType<typeof cursorS
         return { kind: "error", message, code: "agent-busy" };
     }
     if (error instanceof sdk.AgentNotFoundError) {
-        // This machine lost the named agent (store cleared, a rebuild); client drops it, next send opens fresh.
+        // This machine lost the named agent (store cleared, a rebuild): the turn goes on in a fresh one.
         return { kind: "error", message, code: "session-not-found" };
     }
     // UnknownAgentError is deliberately not matched above: it is the SDK's catch-all for any error it cannot classify

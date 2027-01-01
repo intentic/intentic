@@ -12,8 +12,9 @@ import { CHILDREN } from "./child-records.js";
 
 export type KillCause = "memory" | "outside";
 
-// The SDK's own sentences for a runtime that died by signal; 137 and 143 are SIGKILL and SIGTERM through a shell.
-const KILLED = /exited with code (?:137|143)\b|terminated by signal SIG(?:KILL|TERM)\b/u;
+// The sentences for a runtime that died by signal; 137 and 143 are SIGKILL and SIGTERM through a shell. Claude's SDK has
+// words of its own; every loop whose process the daemon starts says `exited (SIGKILL)` (runtimes/stdio/child-output.ts endedBy).
+const KILLED = /exited with code (?:137|143)\b|terminated by signal SIG(?:KILL|TERM)\b|exited[^().]* \((?:code )?(?:137|143|SIGKILL|SIGTERM)\)/u;
 
 /** Whether a failure is the child's runtime being killed rather than the child failing. */
 export const runtimeKilled = (failure: string): boolean => KILLED.test(failure);

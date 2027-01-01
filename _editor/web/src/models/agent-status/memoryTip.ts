@@ -13,6 +13,8 @@ import { t } from "@intentic/ui/i18n";
 const NUMBER = String.raw`(\d+(?:\.\d+)?)`;
 const ANY_NUMBER = String.raw`\d+(?:\.\d+)?`;
 
+const RESERVED = new RegExp(`${NUMBER} GiB held`);
+
 // In the order the card lists them, each with the phrase that names it in the daemon's sentence.
 const FIGURES = [
     { label: () => t(`chat.chatHeld.memoryTip.resident`), pattern: new RegExp(`${NUMBER} GiB resident`), unit: `gib` },
@@ -20,7 +22,7 @@ const FIGURES = [
     { label: () => t(`chat.chatHeld.memoryTip.used`), pattern: new RegExp(`${NUMBER} GiB of ${ANY_NUMBER} GiB used`), unit: `gib` },
     { label: () => t(`chat.chatHeld.memoryTip.limit`), pattern: new RegExp(`(?:against ${NUMBER} GiB|of ${NUMBER} GiB used)`), unit: `gib` },
     { label: () => t(`chat.chatHeld.memoryTip.machineFree`), pattern: new RegExp(`has ${NUMBER} GiB available`), unit: `gib` },
-    { label: () => t(`chat.chatHeld.memoryTip.reserved`), pattern: new RegExp(`${NUMBER} GiB held`), unit: `gib` },
+    { label: () => t(`chat.chatHeld.memoryTip.reserved`), pattern: RESERVED, unit: `gib` },
     { label: () => t(`chat.chatHeld.memoryTip.stalled`), pattern: new RegExp(`for ${NUMBER}% of the last`), unit: `percent` },
 ] as const;
 
@@ -51,8 +53,9 @@ export const sendAnywayTip = (): Tip => ({ title: t(`chat.chatHeld.startsNow`), 
 
 /**
  * The hold's figures in a few characters, as the notice over the composer says them ("4.9/8.0 GiB"): what is counted
- * against the limit (the resident part, and the swapped part too where the sentence says swap is full), or undefined
- * when the sentence names neither (a stall names no ceiling), and the line says "low" alone.
+ * against the limit (the resident part, the swapped part too where the sentence says swap is full, and what is held for
+ * work that just started), or undefined when the sentence names neither (a stall names no ceiling), and the line says
+ * "low" alone. Without what is held, a turn kept back by two that had just started read "low (1.8/3.7 GiB)" (2027-01-01).
  */
 export const memoryShare = (reading: string | undefined): string | undefined => {
     if (reading === undefined) {
@@ -61,5 +64,6 @@ export const memoryShare = (reading: string | undefined): string | undefined => 
     const [resident, swapped, used, limit] = FIGURES.slice(0, 4).map(({ pattern }) => figureIn(reading, pattern));
     const counted = resident !== undefined && reading.includes(`with swap full`) ? resident + (swapped ?? 0) : resident;
     const inUse = counted ?? used;
-    return inUse === undefined || limit === undefined ? undefined : `${formatFixed(inUse, 1)}/${formatFixed(limit, 1)} GiB`;
+    const reserved = figureIn(reading, RESERVED) ?? 0;
+    return inUse === undefined || limit === undefined ? undefined : `${formatFixed(inUse + reserved, 1)}/${formatFixed(limit, 1)} GiB`;
 };

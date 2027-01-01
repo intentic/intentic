@@ -11551,6 +11551,7 @@
             "askHere": "Zapytaj agenta na tym komputerze",
             "fixIt": "Napraw",
             "fixAsks": "Zapyta, zanim cokolwiek zrestartuje.",
+            "fixSent": "Wysłano do aplikacji. Zapyta, zanim cokolwiek zrestartuje.",
             "runOn": "Uruchom to na {machine}:",
             "runUnknown": "Uruchom to na komputerze, na którym działa:",
             "terminalOn": "Albo wpisz to w terminalu na {machine}:",

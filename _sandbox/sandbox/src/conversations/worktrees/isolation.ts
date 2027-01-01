@@ -573,7 +573,33 @@ export interface TurnIsolationOptions {
     readonly root: string;
     readonly historyRoot: string;
     readonly logger: Logger;
+    // How long a sandbox that could not be built is taken as still so (askedUntilYes).
+    readonly reaskMs?: number;
 }
+
+const REASK_MS = 30_000;
+
+/**
+ * `ask` with its yes kept for the daemon's life, since what this container can build it goes on being able to. A no can be
+ * the moment's instead: the probe has seconds to answer in, and a machine busy starting everything at once may not give
+ * them. Kept as the yes is, one such no refused every turn until a restart (2026-12-28: a sandbox whose turns had all run
+ * the day before), so it is asked again by the first turn that wants it once it is `reaskMs` old.
+ */
+export const askedUntilYes = (ask: () => Promise<boolean>, reaskMs = REASK_MS): (() => Promise<boolean>) => {
+    let held: { readonly answer: Promise<boolean>; refusedAt?: number } | undefined;
+    return () => {
+        if (held === undefined || (held.refusedAt !== undefined && Date.now() - held.refusedAt >= reaskMs)) {
+            const asked: NonNullable<typeof held> = { answer: ask() };
+            held = asked;
+            void asked.answer.then((ok) => {
+                if (!ok) {
+                    asked.refusedAt = Date.now();
+                }
+            });
+        }
+        return held.answer;
+    };
+};
 
 export const createTurnIsolation = (options: TurnIsolationOptions): TurnIsolation => {
     const { root, historyRoot, logger } = options;
@@ -591,16 +617,13 @@ export const createTurnIsolation = (options: TurnIsolationOptions): TurnIsolatio
         });
         return probe;
     };
-    let sandboxProbe: Promise<boolean> | undefined;
-    const sandboxReady = (): Promise<boolean> => {
-        sandboxProbe ??= sandboxAvailable(historyRoot).then((ok) => {
-            if (!ok) {
-                logger.warn({}, "fenced turns unavailable: bubblewrap could not build a sandbox here, so conversations started by fenced members are refused");
-            }
-            return ok;
-        });
-        return sandboxProbe;
-    };
+    const sandboxReady = askedUntilYes(
+        () =>
+            sandboxAvailable(historyRoot, (error) =>
+                logger.warn({ err: error }, "fenced turns unavailable: bubblewrap could not build a sandbox here, so turns that must run in one are refused until it can"),
+            ),
+        options.reaskMs,
+    );
     return {
         available,
         sandboxAvailable: sandboxReady,

@@ -323,7 +323,10 @@ watch(
         }
         const box = active.value;
         if (box !== undefined) {
-            noteUnreachable(box);
+            noteUnreachable(box, {
+                failure: state.failure.kind,
+                back: () => activeSandboxId.value === id && connection.value.onlineSince !== undefined,
+            });
         }
         // wake() already recorded the refusal for the gate and sent sandbox_wake with its outcome
         void wake(id, `switch`).catch(() => undefined);

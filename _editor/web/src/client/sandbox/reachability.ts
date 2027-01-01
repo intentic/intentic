@@ -11,6 +11,17 @@ import { answerOf, type SandboxAnswer } from "./wake/sandboxAnswer";
 // left: a reload, a link, a closed tab.
 const SETTLE_MS = 1_000;
 
+// How long the open sandbox has to come back by itself first. Its connection redials after 1, 2 and 4 seconds, so one cut
+// stream or one missed dial is repaired inside this, the page painting its last state meanwhile: in the week to 2027-01-01
+// most of these reports were such a beat, several sent by two windows of one person in the same second.
+const BACK_WITHIN_MS = 10_000;
+
+/** What the open sandbox's connection says of its failure: how it failed, and whether it has come back since. */
+interface OpenConnection {
+    readonly failure: string;
+    readonly back: () => boolean;
+}
+
 // The words `sandbox_unreachable` has always used, and `machine-offline` for a sleeper whose computer is off.
 const causeOf = (answer: SandboxAnswer): `asleep` | `machine-offline` | `starting` | `down` =>
     answer === `asleep` ? `asleep` : answer === `unwakeable` ? `machine-offline` : answer === `starting` ? `starting` : `down`;
@@ -25,22 +36,29 @@ export const createReachabilityTelemetry = (
     // Every reader shares this session ledger: the switcher and the agents' placement menu can fail on the same box together. A box is in
     // it from its first failure, so a second one while the first waits out SETTLE_MS is not a second report.
     const reported = new Set<string>();
-    return (sandbox: SandboxSummary): void => {
+    return (sandbox: SandboxSummary, open?: OpenConnection): void => {
         if (reported.has(sandbox.id) || page.leaving()) {
             return;
         }
         reported.add(sandbox.id);
         // A machine that is booting is neither asleep nor broken, and counting it as down would inflate the outage rate;
         // nor is one its own computer put to sleep, which counted as down until 2026-10-29 (wake/sandboxAnswer.ts).
-        const properties = { cause: causeOf(answerOf(sandbox, false)), hosted: sandbox.hosted != null };
-        page.later(() => {
-            if (page.leaving()) {
-                // Not an outage after all; if the page stays, the box's next failure is its own to report.
-                reported.delete(sandbox.id);
-                return;
-            }
-            capture(`sandbox_unreachable`, properties);
-        }, SETTLE_MS);
+        const properties = {
+            cause: causeOf(answerOf(sandbox, false)),
+            hosted: sandbox.hosted != null,
+            ...(open === undefined ? {} : { failure: open.failure }),
+        };
+        page.later(
+            () => {
+                if (page.leaving() || open?.back() === true) {
+                    // Not an outage after all; if the page stays, the box's next failure is its own to report.
+                    reported.delete(sandbox.id);
+                    return;
+                }
+                capture(`sandbox_unreachable`, properties);
+            },
+            open === undefined ? SETTLE_MS : BACK_WITHIN_MS,
+        );
     };
 };
 export const noteUnreachable = createReachabilityTelemetry(track);

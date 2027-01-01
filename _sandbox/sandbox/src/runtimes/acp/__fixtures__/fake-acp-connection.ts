@@ -40,6 +40,7 @@ export const fakeAcpConnection = (app: AgentApp, capabilities: AgentCapabilities
         capabilities,
         alive: () => !dead,
         stderrTail: () => "",
+        endedBy: async () => undefined,
         sessions: new Set<string>(),
         models: routing.models,
         thoughts: routing.thoughts,
@@ -61,7 +62,7 @@ export const fakeAcpConnection = (app: AgentApp, capabilities: AgentCapabilities
                 dead = true;
             }
         },
-        release: (sessionId) => releaseSession(connection, sessionId, () => {}),
+        release: (sessionId) => void releaseSession(connection, sessionId, () => {}),
         letGo: () => {},
         kill: () => {
             dead = true;

@@ -24,7 +24,11 @@ export const overlayOptions = (lower: string, upper: string, work: string): stri
 };
 
 /** Whether `attempt` succeeds over a scratch overlay's four directories in `dir`, made fresh and removed again: how each capability here is probed. */
-export const probeOverlay = async (dir: string, attempt: (parts: { readonly lower: string; readonly upper: string; readonly work: string; readonly merged: string }) => Promise<unknown>): Promise<boolean> => {
+export const probeOverlay = async (
+    dir: string,
+    attempt: (parts: { readonly lower: string; readonly upper: string; readonly work: string; readonly merged: string }) => Promise<unknown>,
+    failed: (error: unknown) => void = () => undefined,
+): Promise<boolean> => {
     const parts = { lower: join(dir, "lower"), upper: join(dir, "upper"), work: join(dir, "work"), merged: join(dir, "merged") };
     try {
         await rm(dir, { recursive: true, force: true });
@@ -33,8 +37,9 @@ export const probeOverlay = async (dir: string, attempt: (parts: { readonly lowe
         }
         await attempt(parts);
         return true;
-    } catch {
-        // any failure is the answer: this container cannot do it.
+    } catch (error) {
+        // any failure is the answer: this container cannot do it now.
+        failed(error);
         return false;
     } finally {
         // the probe's scratch is removed again by the next probe's first step.

@@ -379,6 +379,27 @@ describe("a session holding input the provider refuses", () => {
     });
 });
 
+// The conversation keeps the dead session on record, so each send after it was refused the same way (2026-12-31).
+describe("a session its runtime lost", () => {
+    const lost: ErrorFrame = { kind: "error", code: "session-not-found", message: "The agent no longer has this chat's session." };
+    const resuming = { ...input, sessionId: "s-1" };
+
+    test("is sent again in a fresh session at once, its unread run left out of the hand-off", async () => {
+        const plan = await classify(lost, { turn: resuming, answered: false, run: "run-7" });
+        expect(plan.frame).toStrictEqual({ ...lost, message: expect.stringContaining("fresh session"), held: { ran: false }, autoResume: "scheduled" });
+        expect(plan.held).toStrictEqual({ input: resuming, reason: "overflow", sessionId: "s-1", ran: false, standing, contextTokens: 9_000, sessionLost: true, run: "run-7" });
+    });
+
+    test("keeps the run's rows where the model answered before it was lost", async () => {
+        expect((await classify(lost, { turn: resuming, run: "run-7" })).held).toStrictEqual({ input: resuming, reason: "overflow", sessionId: "s-1", ran: true, standing, contextTokens: 9_000, sessionLost: true });
+    });
+
+    test("by a turn that resumed none ends, since a fresh session was what it had", async () => {
+        const plan = await classify(lost, { turn: { ...input, resume: "door" } });
+        expect([plan.frame, plan.held]).toStrictEqual([lost, undefined]);
+    });
+});
+
 test("the log keeps a failure's sentence to its first stretch", async () => {
     expect((await classify({ kind: "error", message: "x".repeat(ERROR_MESSAGE_CHARS + 50) })).log.fields["reason"]).toBe("x".repeat(ERROR_MESSAGE_CHARS));
 });
@@ -415,7 +436,8 @@ describe("whether a failure holds the turn", () => {
     };
     const codes = [...AgentErrorCodeSchema.options, undefined].map((code) => [code ?? "uncoded", code] as const);
     test.each(codes)("%s is held as its course says, on a conversation and on its wall's own fact alone", async (_name, code) => {
-        const { held, fact } = WALLS[failureCourseOf(code)];
+        // A lost session's other fact is that the turn asked for one.
+        const { held, fact = code === "session-not-found" ? { turn: { ...input, sessionId: "s-1" } } : undefined } = WALLS[failureCourseOf(code)];
         const event: ErrorFrame = { kind: "error", code, message: "words" };
         const plan = await classify(event, fact);
         expect(plan.held?.reason).toBe(held);

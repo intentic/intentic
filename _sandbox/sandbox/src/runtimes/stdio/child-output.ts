@@ -33,3 +33,9 @@ export const outputTail = (chars: number): OutputTail => {
         text: () => tail,
     };
 };
+
+/**
+ * How a process ended, for the sentence its turn ends on: `exited (SIGKILL)`, `exited (1)`. One wording for every runtime,
+ * since a kill for memory is known by it (agent/subagents/child-death.ts).
+ */
+export const endedBy = (code: number | null, signal: NodeJS.Signals | null): string => `exited (${signal ?? code ?? "unknown"})`;

@@ -169,12 +169,30 @@ export const machineStanding = (report: HostReport): MachineStanding => {
     return report.outcome === `healthy` || report.outcome === `fixed` ? `fixed` : `needs-you`;
 };
 
+// How long a machine's finished "needs you" still says more than the crash seen from here: past it, what it found may have
+// been mended since, and the crash is what is left.
+const NEEDS_YOU_FRESH_MS = 2 * 60_000;
+
+/* A SERVICE THAT KEEPS STOPPING, unless the machine under it is at work on it or waiting for an answer: then that is the
+   cause, and its question the one thing to do. Judged by the last probe alone, the notice went from "waiting for you" to
+   "keeps crashing" and back every few seconds as the service came and went, and the question was never answered (2026-12-31). */
+const crashing = (input: DiagnosisInput, restarts: number): Diagnosis => {
+    const report = input.lane === `own` ? freshReport(input.hostReport, input.outageStartedAt, input.now) : undefined;
+    if (report !== undefined && report.asleep !== true) {
+        const standing = machineStanding(report);
+        if (report.stage !== `done` || (standing === `needs-you` && input.now - reportTime(report) <= NEEDS_YOU_FRESH_MS)) {
+            return { kind: `machine`, report, standing };
+        }
+    }
+    return { kind: `crashing`, restarts };
+};
+
 const vitalsDiagnosis = (vitals: SandboxVitals, input: DiagnosisInput): Diagnosis => {
     if (vitals.node === `up`) {
         return { kind: `busy`, vitals, longMs: input.outageMs };
     }
     if (vitals.restarts >= CRASH_LOOP_RESTARTS || input.outageMs >= RESTARTING_PATIENCE_MS) {
-        return { kind: `crashing`, restarts: vitals.restarts };
+        return crashing(input, vitals.restarts);
     }
     return { kind: `restarting`, restarts: vitals.restarts };
 };
@@ -249,7 +267,7 @@ const fromNetd = (netd: NetdProbe, input: DiagnosisInput): Diagnosis => {
         case `answered`:
             return { kind: `busy`, vitals: undefined, longMs: input.outageMs };
         case `restarting`:
-            return input.outageMs >= RESTARTING_PATIENCE_MS ? { kind: `crashing`, restarts: 0 } : { kind: `restarting`, restarts: 0 };
+            return input.outageMs >= RESTARTING_PATIENCE_MS ? crashing(input, 0) : { kind: `restarting`, restarts: 0 };
         case `edge`:
             return detached(input);
         case `silent`:

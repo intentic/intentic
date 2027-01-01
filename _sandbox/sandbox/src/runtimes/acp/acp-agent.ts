@@ -25,7 +25,6 @@ import {
 } from "../decorators/turn-watchdog.js";
 import { answerVendorAsk } from "../decorators/vendor-ask.js";
 import { whenAborted } from "@intentic/base/async";
-import { withStderrTail } from "../../engines/failure-sentences.js";
 import { textPlanTurn, vendorTurn } from "../decorators/vendor-turn.js";
 import { type AcpConnection, type AcpConnections, releasingSession, type TurnHooks } from "./acp-connection.js";
 import type { HeldTurn } from "./acp-held-connection.js";
@@ -37,7 +36,7 @@ import { allowedBy, refusePermission } from "@intentic/acp-events/answers";
 import { admittedPrograms, callAskOf, decidePermission, type PermissionPhase, permissionCommand } from "./acp-permissions.js";
 import { acpTerminalShell, terminalProgram } from "./acp-terminal.js";
 import { type AcpTimeouts, cancelOnStop, openToolCalls, phasePull, sealedWords } from "./acp-prompt.js";
-import { failureFrame, failureOf, openPhaseSession } from "./acp-session-setup.js";
+import { failureFrame, failureOn, openPhaseSession } from "./acp-session-setup.js";
 import { tmuxRunEnabled } from "../../agent/tools/agent-terminals.js";
 import { opt } from "../../opt.js";
 
@@ -278,9 +277,9 @@ const bindPhase = (connection: AcpConnection, request: AgentRequest, session: st
 
 // What the prompt's own answer says once it settles: a thrown failure, or a stop reason the agent gave up on. End_turn
 // or a cancel is a normal finish; a cancel surfaces nothing extra, the user stopped it.
-const settledFailure = (response: PromptResponse | undefined, failure: unknown, stderrTail: () => string): string | undefined => {
+const settledFailure = async (response: PromptResponse | undefined, failure: unknown, connection: AcpConnection): Promise<string | undefined> => {
     if (failure !== undefined) {
-        return withStderrTail(failureOf(failure), stderrTail());
+        return failureOn(failure, connection);
     }
     const stopReason = response?.stopReason;
     if (stopReason === "refusal") {
@@ -383,7 +382,7 @@ async function* runAcpTurn(
         }
         await promptPromise;
         yield* used();
-        const failed = settledFailure(response, failure, connection.stderrTail);
+        const failed = await settledFailure(response, failure, connection);
         if (failed !== undefined) {
             yield failureFrame(failed, failure);
         }
@@ -419,7 +418,7 @@ export const createAcpAgent = (connections: AcpConnections, timeouts: AcpTimeout
             close: (connection) => connection.letGo(),
             unopened: "ACP agent failed to start",
             // A session/new failure or a connection torn down mid-turn, with the agent's own stderr folded in.
-            failure: (error, connection) => withStderrTail(failureOf(error), connection.stderrTail()),
+            failure: failureOn,
             async *serve (connection, gate, taint) {
                 // Starts as a no-op; each phase repoints it at its own queue, while the gate outlives the phase.
                 const sink = { push: (_event: AgentEvent) => {} };

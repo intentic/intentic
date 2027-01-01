@@ -12760,6 +12760,7 @@
             "askHere": "Preguntar a un agente en este equipo",
             "fixIt": "Arreglarlo",
             "fixAsks": "Pregunta antes de reiniciar nada.",
+            "fixSent": "Enviado a la aplicación. Pregunta antes de reiniciar nada.",
             "runOn": "Ejecuta esto en {machine}:",
             "runUnknown": "Ejecuta esto en el ordenador donde se ejecuta:",
             "terminalOn": "O escríbelo en una terminal de {machine}:",

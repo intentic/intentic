@@ -619,7 +619,9 @@ pub(crate) fn failure_kind_of(code: &str) -> Option<FailureKind> {
         | "sandbox-memory-low"
         | "workspace-setup"
         | "workspace-broken"
-        | "sandbox-disk-low" => Held,
+        | "sandbox-disk-low"
+        | "isolation-unavailable"
+        | "isolation-unsupported" => Held,
         "engine-version-floor" => Update,
         "safeguard-flagged" => Flagged,
         _ => return None,

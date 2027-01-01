@@ -460,7 +460,7 @@ fn kind_of_code(code: str) -> Option<mobile.bridge.FailureKind> {
         "effort-invalid" | "request-refused" => .Some(.Settings)
         "privacy-unshielded" | "privacy-instructions" => .Some(.Privacy)
         "tools-unenforced" | "agent-domain-refused" | "standby" | "agent-busy" | "sandbox-memory-low" | "workspace-setup" | "workspace-broken" |
-            "sandbox-disk-low" => .Some(.Held)
+            "sandbox-disk-low" | "isolation-unavailable" | "isolation-unsupported" => .Some(.Held)
         "engine-version-floor" => .Some(.Update)
         "safeguard-flagged" => .Some(.Flagged)
         _ => .None

@@ -17,7 +17,7 @@ export interface VendorTurn<S> {
     // the daemon's own tools (turn-relay.ts) so a result that brought the outside in marks the turn.
     readonly serve: (handle: S, gate: CommandGuard, taint: TurnTaint) => AsyncGenerator<AgentEvent>;
     // A throw from `serve` as the sentence its error frame carries; a throwing turn surfaces, never swallows.
-    readonly failure: (error: unknown, handle: S) => string;
+    readonly failure: (error: unknown, handle: S) => string | Promise<string>;
     // Runs once the turn is over, before its gate is released.
     readonly close?: (handle: S) => void;
 }
@@ -40,7 +40,7 @@ export async function* vendorTurn<S>(
     try {
         yield* turn.serve(handle, gate, taint);
     } catch (error) {
-        yield { kind: "error", message: turn.failure(error, handle) };
+        yield { kind: "error", message: await turn.failure(error, handle) };
     } finally {
         turn.close?.(handle);
         release();

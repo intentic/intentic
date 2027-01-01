@@ -10,7 +10,7 @@ import { stopTree } from "../../workload/process-group.js";
 import type { HeldRun } from "../../agent/run/held/held-run.js";
 import type { z } from "zod";
 import { opt } from "../../opt.js";
-import { type OutputTail, outputTail } from "../stdio/child-output.js";
+import { endedBy, type OutputTail, outputTail } from "../stdio/child-output.js";
 import { pastOf } from "./muse-held.js";
 import { InitializeAnswerSchema, type MuseNotification, type MuseParams } from "./muse-wire.js";
 
@@ -139,7 +139,7 @@ export const openMuseHost: MuseHostOpener = async (launch) => {
         });
         child.once("exit", (code, signal) => {
             const detail = stderr.text().trim();
-            resolve(closing ? undefined : `Muse Code exited (${signal ?? code ?? "unknown"})${detail === "" ? "" : `: ${detail}`}`);
+            resolve(closing ? undefined : `Muse Code ${endedBy(code, signal)}${detail === "" ? "" : `: ${detail}`}`);
         });
     });
     const connection = new Connection(stdioTransport(child));

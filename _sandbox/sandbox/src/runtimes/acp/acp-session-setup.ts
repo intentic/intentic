@@ -60,13 +60,19 @@ const ReasonSchema = z.union([
 // The protocol's stock words for a failure, which say nothing of what failed.
 const SAYS_NOTHING = /^\s*(?:internal error|invalid params|invalid request)?\.?\s*$/iu;
 
-export const failureOf = (error: unknown): string => {
+const failureOf = (error: unknown): string => {
     const said = error instanceof Error ? error.message : "";
     if (!SAYS_NOTHING.test(said)) {
         return said;
     }
     const reason = ReasonSchema.safeParse((error as { data?: unknown } | undefined)?.data);
     return reason.success && reason.data.trim() !== "" ? reason.data : said === "" ? "ACP agent failed" : said;
+};
+
+/** A failure on `connection` in words: how the agent's process ended where that is what failed, else what the agent said. */
+export const failureOn = async (error: unknown, connection: Pick<AcpConnection, "endedBy" | "stderrTail">): Promise<string> => {
+    const how = error instanceof acpSdk().RequestError ? undefined : await connection.endedBy();
+    return withStderrTail(how === undefined ? failureOf(error) : `The agent ${how}`, connection.stderrTail());
 };
 
 export type ErrorFrame = Extract<AgentEvent, { kind: "error" }>;
@@ -77,7 +83,8 @@ export const failureFrame = (message: string, error: unknown): ErrorFrame =>
     error instanceof acpSdk().RequestError && error.code === acpSdk().RequestError.authRequired().code ? { kind: "error", message, code: "acp-auth-required" } : { kind: "error", message };
 
 // The session a phase runs on: the one asked for when this process holds it or can load it, else a new one, announced. A
-// session the agent can't bring back is the coded self-heal every runtime shares: the next send starts fresh.
+// session the agent can't bring back is coded for the self-heal every runtime shares: the turn goes on in a fresh one
+// (classify-failure.ts dressLost).
 async function* sessionFor(
     connection: AcpConnection,
     request: AgentRequest,
@@ -94,7 +101,7 @@ async function* sessionFor(
             yield {
                 kind: "error",
                 code: "session-not-found",
-                message: "The agent restarted and cannot resume this chat's session. Send again to start fresh.",
+                message: "The agent restarted and cannot resume this chat's session.",
             };
             return undefined;
         }
@@ -120,7 +127,7 @@ async function* sessionFor(
                 },
             );
         if (refused) {
-            yield { kind: "error", code: "session-not-found", message: "The agent no longer has this chat's session. Send again to start fresh." };
+            yield { kind: "error", code: "session-not-found", message: "The agent no longer has this chat's session." };
             return undefined;
         }
         connection.sessions.add(sessionId);
@@ -232,7 +239,7 @@ export interface PhaseSession {
 }
 
 // Why setup failed, as the frame the turn ends on; nothing on a stop, which the person asked for.
-const setupFailure = (error: unknown, connection: AcpConnection, signal: AbortSignal): ErrorFrame | undefined => {
+const setupFailure = async (error: unknown, connection: AcpConnection, signal: AbortSignal): Promise<ErrorFrame | undefined> => {
     if (signal.aborted) {
         return undefined;
     }
@@ -242,7 +249,7 @@ const setupFailure = (error: unknown, connection: AcpConnection, signal: AbortSi
     if (error instanceof ModeNotLeft) {
         return { kind: "error", message: error.message };
     }
-    return failureFrame(withStderrTail(failureOf(error), connection.stderrTail()), error);
+    return failureFrame(await failureOn(error, connection), error);
 };
 
 /** Opens the phase's session and settles its options; a failure is said here and comes back as `failed`. */
@@ -268,7 +275,7 @@ export async function* openPhaseSession(
             // process ends when no other turn is on it, and the next send self-heals.
             connection.abandon(session);
         }
-        const frame = setupFailure(error, connection, request.signal);
+        const frame = await setupFailure(error, connection, request.signal);
         if (frame !== undefined) {
             yield frame;
         }

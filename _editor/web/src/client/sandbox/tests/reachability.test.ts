@@ -26,6 +26,23 @@ test("unreachable telemetry names the cause and is shared once per sandbox in a 
     ]);
 });
 
+test("the open sandbox is reported only once it has not come back by itself, with how its connection failed", () => {
+    const capture = jest.fn();
+    const waiting: { readonly run: () => void; readonly ms: number }[] = [];
+    const note = createReachabilityTelemetry(capture, { leaving: () => false, later: (run, ms) => waiting.push({ run, ms }) });
+    let back = true;
+    const open = { failure: "detached", back: () => back };
+    note(sandbox(null), open);
+    waiting.shift()?.run();
+    expect(capture).not.toHaveBeenCalled();
+    // The next time it stays away: its own report, after the same wait.
+    back = false;
+    note(sandbox(null), open);
+    expect(waiting.map(({ ms }) => ms)).toEqual([10_000]);
+    waiting.shift()?.run();
+    expect(capture.mock.calls).toEqual([["sandbox_unreachable", { cause: "down", hosted: false, failure: "detached" }]]);
+});
+
 // In the week to 2026-10-27, 201 of 245 of these reports came from pages within 100 ms of leaving: the page cut its own
 // requests, and each cut read like the sandbox going away.
 test("a page on its way out reports nothing, however its failures arrive", () => {

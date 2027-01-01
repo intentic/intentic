@@ -52,8 +52,8 @@ export type FailureCourse =
     | "outage"
     // A Claude token refused mid-turn: held while the daemon re-mints it, then re-run.
     | "remint"
-    // The session itself is what fails (it outgrew the model's window, or holds input the provider refuses): re-run once in
-    // a fresh session.
+    // The session itself is what fails (it outgrew the model's window, holds input the provider refuses, or is gone from the
+    // runtime that held it): re-run once in a fresh session.
     | "overflow"
     // The provider's safety classifier stopped it: held for a person to choose the way on each time.
     | "flagged"
@@ -80,8 +80,8 @@ export interface FailureTraits {
 // Every code the wire names, with its kind and its course. The privacy shield's own refusals (privacy-egress.ts
 // isPrivacyRefusal) are all the privacy kind and all turned away at the door.
 export const FAILURE_CODES = {
-    // The session vanished mid-turn: the next send starts fresh.
-    "session-not-found": { kind: "cutShort", course: "bare" },
+    // The runtime lost the session: resumed, it is only refused again, so the turn goes on in a fresh one.
+    "session-not-found": { kind: "cutShort", course: "overflow" },
     rate_limit: { kind: "limit", course: "limit" },
     "codex-advisory": { kind: "advisory", course: "note" },
     "codex-reauth": { kind: "signedOut", course: "bare" },
@@ -143,6 +143,10 @@ export const FAILURE_CODES = {
     // so nothing is held at the door for it.
     "runner-unfit": { kind: "held", course: "bare", repeats: true, runners: true },
     "sandbox-disk-low": { kind: "held", course: "door", runners: true },
+    // The isolated environment the turn must run in. Not `repeats`, whose way out is a new conversation: that one would
+    // have to run in the same environment.
+    "isolation-unavailable": { kind: "held", course: "door" },
+    "isolation-unsupported": { kind: "held", course: "door", anotherModelClears: true },
     // The turn reached its own iteration or time ceiling, its work perhaps half done: carried on by a press, never by a
     // clock, since a re-run on a timer is the runaway the ceiling exists to stop.
     "turn-cap": { kind: "cutShort", course: "carry" },

@@ -111,7 +111,7 @@ const fakePi = (
         emit,
         exit: (code) => {
             exited = true;
-            handlers?.onExit(code);
+            handlers?.onExit(code, null);
         },
         killed: () => killed,
     };
@@ -189,7 +189,7 @@ test("a resume loads the recorded session file; one Pi rejects is the coded self
     const refusing = fakePi([], { switch_session: { success: false, error: "no such session" } });
     const events = await collect(createPiAgent(refusing.spawn)(CONFIG, request({ spec: { sessionId: "/gone.jsonl" } })));
     expect(events).toEqual([
-        { kind: "error", code: "session-not-found", message: "Pi no longer has this chat's session. Send again to start fresh." },
+        { kind: "error", code: "session-not-found", message: "Pi no longer has this chat's session." },
         { kind: "done" },
     ]);
 });

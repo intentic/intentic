@@ -289,7 +289,9 @@ priv fn memory_share(message: str, locale: mobile.words.Locale) -> Option<str> {
     let against: str = "against "
     let limit: Option<f64> = if found_at(message, against) is .Some(at) { number_before(message[at + against.len()..], " GiB") } else { number_before("$used|", "|") }
     let point: str = if locale == .En { "." } else { "," }
-    .Some("${tenths(share, point)}/${tenths(limit?, point)} GiB")
+    // What is held for work that just started counts too, or a turn it keeps back reads "low" with half the memory free.
+    let held: f64 = number_before(message, " GiB held") ?? 0.0
+    .Some("${tenths(share + held, point)}/${tenths(limit?, point)} GiB")
 }
 
 /// The number that ends where `phrase` starts.

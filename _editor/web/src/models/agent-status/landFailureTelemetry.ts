@@ -1,5 +1,7 @@
 import type { AgentSummary, LandConflict } from "@intentic/sandbox-contract/schemas/agents";
 import { type Track, track } from "../../app/analytics";
+import { COUNTED_LAND_FAILURES_KEY } from "../../app/storage/browserStorage";
+import { type CountedFailures, countedFailures } from "./countedFailures";
 
 type FailureAgent = Pick<AgentSummary, `id` | `landFailure` | `status` | `attention` | `conflictCauses` | `diff`>;
 interface FailureProperties {
@@ -10,19 +12,17 @@ interface FailureProperties {
 
 // Observe server summaries, not component renders: the same agent can have several cards and a review open at once.
 // Only categories and counts leave the editor; git's message and the refused paths can contain workspace content.
-export const createLandFailureObserver = (capture: Track) => {
-    const seen = new Map<string, string>();
+export const createLandFailureObserver = (capture: Track, seen: CountedFailures = countedFailures()) => {
     return (agent: FailureAgent, sandbox: string | undefined, conflicts?: readonly LandConflict[]): void => {
         const key = JSON.stringify([sandbox, agent.id]);
         const failure = agent.landFailure;
         const conflict = agent.attention.conflict || agent.status === `conflict`;
         const signature = failure !== undefined ? `failure:${failure.at}` : conflict ? `conflict` : undefined;
         if (signature === undefined) {
-            seen.delete(key);
+            seen.over(key);
             return;
         }
-        if (seen.get(key) === signature) { return; }
-        seen.set(key, signature);
+        if (!seen.first(key, signature)) { return; }
         const code = failure === undefined
             ? agent.conflictCauses?.length === 1 ? agent.conflictCauses[0] ?? `conflict` : `conflict`
             : failure.code ?? `git_failed`;
@@ -37,4 +37,4 @@ export const createLandFailureObserver = (capture: Track) => {
     };
 };
 
-export const observeLandFailure = createLandFailureObserver(track);
+export const observeLandFailure = createLandFailureObserver(track, countedFailures(COUNTED_LAND_FAILURES_KEY));

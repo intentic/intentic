@@ -32,7 +32,8 @@ export const sameModel = (served: string, asked: string): boolean => {
 };
 
 // Refusals no wait soon answers: the account itself refused, an account the people the child works for may not spend, a
-// routed provider whose accounts left wait on their owner's verification, a model off the plan, a spent allowance with
+// routed provider whose accounts left wait on their owner's verification, a model off the plan, one whose runtime
+// cannot run where the child must, a spent allowance with
 // no re-run booked (none named, or one past the child's horizon, children.ts childRerunHorizonMs), and the free trial,
 // retired on 2026-12-21.
 const REFUSED_OUTRIGHT: ReadonlySet<string> = new Set([
@@ -41,6 +42,7 @@ const REFUSED_OUTRIGHT: ReadonlySet<string> = new Set([
     "account-not-verified",
     "claude-not-entitled",
     "model-unavailable",
+    "isolation-unsupported",
     "key-refused",
     "trial-unavailable",
 ]);
@@ -58,6 +60,8 @@ const SANDBOX_SIDE: ReadonlySet<string> = new Set([
     "workspace-broken",
     "runner-unfit",
     "sandbox-disk-low",
+    "isolation-unavailable",
+    "isolation-unsupported",
     "privacy-unshielded",
     "privacy-instructions",
     "tools-unenforced",

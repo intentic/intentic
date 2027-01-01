@@ -73,7 +73,11 @@ export class TurnFailures {
                 }
                 return;
             case `overflow`:
-                // The daemon re-runs it once in a fresh session by itself; one that overflows too is over.
+                // The daemon re-runs it once in a fresh session by itself; one that overflows too is over. A session the
+                // runtime lost is dropped here too, so nothing names it again.
+                if (error.code === `session-not-found`) {
+                    this.host.session.value = undefined;
+                }
                 this.crashed.value = error.autoResume !== `scheduled`;
                 return;
             case `flagged`:
@@ -141,11 +145,6 @@ export class TurnFailures {
     // would only re-fail, and the tab reads as failed until the next turn.
     private applyBareError(error: TurnError): void {
         const { code } = error;
-        if (code === `session-not-found`) {
-            // Session vanished mid-turn: drop the dead id so the next send starts fresh. No error line.
-            this.host.session.value = undefined;
-            return;
-        }
         // A kind the board calls held is a wait, never a failure (the conversation was busy with a turn of its own): the
         // tab reads as the board's corner does, not as failed.
         if (failureTraitsOf(code)?.kind === `held`) {

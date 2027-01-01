@@ -63,7 +63,8 @@ export const ANALYTICS_EVENTS = {
 
     // Reaching a sandbox.
     sandbox_wake: z.strictObject({ source: z.enum([`retry`, `switch`]), outcome: token }),
-    sandbox_unreachable: z.strictObject({ cause: z.enum([`asleep`, `machine-offline`, `starting`, `down`]), hosted: flag }),
+    // `failure` is how the open sandbox's connection failed (client/sandbox/connection.ts); absent for a read of another one.
+    sandbox_unreachable: z.strictObject({ cause: z.enum([`asleep`, `machine-offline`, `starting`, `down`]), hosted: flag, failure: token.optional() }),
 
     // Adding and setting up a sandbox.
     sandbox_add_started: z.strictObject({ target: token, mode: token.optional(), resumed: flag.optional() }),

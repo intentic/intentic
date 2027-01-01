@@ -1,6 +1,6 @@
 import type { AgentCapabilities, ClientApp, ClientConnection } from "@agentclientprotocol/sdk/unstable";
 import { acpSdk } from "./acp-sdk.js";
-import { withTimeout } from "@intentic/base/async";
+import { within, withTimeout } from "@intentic/base/async";
 import { z } from "zod";
 import { opt } from "../../opt.js";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
@@ -17,6 +17,7 @@ import { AgentPosition, heldAgent, type HeldTurn, turnAwaited, windDown } from "
 import { heldTerminals, leftRunning } from "./acp-held-terminals.js";
 import { type AcpTerminals, createAcpTerminals } from "./acp-terminal.js";
 import { type AcpLaunch, type AgentProcess, warmAgent } from "./acp-spawn.js";
+import { endedBy } from "../stdio/child-output.js";
 
 // One warm subprocess per agent capability, kept across turns since ACP multiplexes sessions over one connection;
 // reaped when idle, respawned after an exit or config change. Turn-scoped hooks bind per session id, so concurrent
@@ -36,6 +37,11 @@ const IDLE_REAP_MS = 15 * 60_000;
 // each) sat out their whole 15-minute reap after a composer open, one from the model probe, one from a helper, with no
 // Devin conversation in the sandbox.
 const UNHELD_GRACE_MS = 30_000;
+// How long a closed connection waits to hear how its process ended, and then for the last of what it printed.
+const LAST_WORDS_MS = 1_000;
+// How long a held turn waits for the process before it to let go of their session: longer than one has to put it away and
+// end (acp-held-connection.ts windDown), then to be killed.
+const LETS_GO_WITHIN_MS = 5_000;
 
 // How long an idle process lives: `idleMs` while a conversation's session is open on it, `unheldMs` when none is.
 export interface AcpReapTimes {
@@ -48,6 +54,10 @@ export interface AcpConnection {
     readonly capabilities: AgentCapabilities;
     readonly alive: () => boolean;
     readonly stderrTail: () => string;
+    // How the agent's process ended, where it did by itself and took the connection with it: what the protocol's own
+    // "connection closed" leaves out, and what a kill for memory is known by (child-death.ts). Undefined while it is
+    // there, and for one the daemon ended.
+    readonly endedBy: () => Promise<string | undefined>;
     // Session ids this process has served; one absent here needs session/load to resume.
     readonly sessions: Set<string>;
     // Each session's model option as the agent last stated it (acp-events model.ts): set from what session/new, session/load
@@ -108,8 +118,8 @@ interface Pooled {
     // Opens one use of the connection (AcpConnection.letGo ends it).
     readonly enter: () => void;
     // Forgets a session another process of the agent goes on with, which this one's copy is behind from there on: a later
-    // turn here loads it again.
-    readonly forget: (sessionId: string) => void;
+    // turn here loads it again. Settles once the agent has put it away, or refused to.
+    readonly forget: (sessionId: string) => Promise<void>;
 }
 
 // The method that ends a session in the agent, preferring `delete` (gone from its list too) over `close`; undefined when
@@ -126,22 +136,19 @@ const closeMethod = (capabilities: AgentCapabilities) => (capabilities.sessionCa
 
 // What `release` does, shared with the in-process fixture: forget the session's recorded state, then end it in the agent,
 // by `method`. A refusal is only said: a session that never ends costs idle CPU, not correctness.
-export const releaseSession = (
+export const releaseSession = async (
     connection: Pick<AcpConnection, "agent" | "capabilities" | "alive" | "sessions" | "models" | "thoughts" | "modes" | "usage">,
     sessionId: string,
     refused: (reason: string) => void,
     method: ReturnType<typeof endMethod> = endMethod(connection.capabilities),
-): void => {
+): Promise<void> => {
     connection.sessions.delete(sessionId);
     connection.models.delete(sessionId);
     connection.thoughts.delete(sessionId);
     connection.modes.delete(sessionId);
     connection.usage.forget(sessionId);
     if (method !== undefined && connection.alive()) {
-        connection.agent.request(method, { sessionId }).then(
-            () => undefined,
-            (error: Error) => refused(error.message),
-        );
+        await connection.agent.request(method, { sessionId }).catch((error: Error) => refused(error.message));
     }
 };
 
@@ -398,11 +405,13 @@ const connect = async (
         footing.gone(published);
     };
 
-    proc.onExit((code) => {
+    const exited = Promise.withResolvers<string | undefined>();
+    proc.onExit((code, signal) => {
+        exited.resolve(dead ? undefined : endedBy(code, signal));
         // A leader that exited on its own leaves its children in its group; stamped as the daemon's, nothing else
         // would ever end them.
         kill();
-        logger.info({ agent: id, code }, "acp: agent process exited");
+        logger.info({ agent: id, code, signal }, "acp: agent process exited");
     });
 
     const app = serveTerminals(routeSessions(acpSdk().client({ name: "intentic" }), routing), terminals, (sessionId) => turns.get(sessionId) ?? awaited?.());
@@ -442,6 +451,17 @@ const connect = async (
         capabilities: init.agentCapabilities ?? {},
         alive: () => !dead,
         stderrTail: proc.stderrTail,
+        endedBy: async () => {
+            if (!dead && !conn.signal.aborted) {
+                return undefined;
+            }
+            // The streams close before the exit is heard, and the last of what it printed can come after both.
+            const how = await within(exited.promise, LAST_WORDS_MS, undefined);
+            if (how !== undefined) {
+                await within(proc.drained, LAST_WORDS_MS, undefined);
+            }
+            return how;
+        },
         sessions,
         models: routing.models,
         thoughts: routing.thoughts,
@@ -470,7 +490,7 @@ const connect = async (
             }
         },
         release: (sessionId) => {
-            releaseSession(connection, sessionId, (reason) => logger.warn({ agent: id, reason }, "acp: could not end a session nobody resumes"));
+            void releaseSession(connection, sessionId, (reason) => logger.warn({ agent: id, reason }, "acp: could not end a session nobody resumes"));
             reaper.settle();
         },
         letGo: () => (footing.over === undefined ? reaper.letGo() : footing.over(connection, kill)),
@@ -509,12 +529,34 @@ const connectWarm = async (deps: PoolDeps, id: string, launch: AcpLaunch, cwd: s
         configKey,
         connection,
         enter: reaper.enter,
-        forget: (sessionId) => {
+        forget: async (sessionId) => {
             if (connection.sessions.has(sessionId)) {
-                releaseSession(connection, sessionId, (reason) => logger.warn({ agent: id, reason }, "acp: could not close a session another process goes on with"), closeMethod(connection.capabilities));
+                const closed = releaseSession(connection, sessionId, (reason) => logger.warn({ agent: id, reason }, "acp: could not close a session another process goes on with"), closeMethod(connection.capabilities));
                 reaper.settle();
+                await closed;
             }
         },
+    };
+};
+
+/**
+ * The sessions whose held turn is over and whose process is still on its way out. An agent that keeps a session to one
+ * process turns the next turn's away while the last one's has it (2026-12-31: a turn sent a second after one a limit ended
+ * failed with Devin's "Session … is already open in another process").
+ */
+const leavingSessions = () => {
+    const leaving = new Map<string, Promise<void>>();
+    return {
+        leaves: (session: string, exited: Promise<void>): void => {
+            leaving.set(session, exited);
+            void exited.then(() => {
+                if (leaving.get(session) === exited) {
+                    leaving.delete(session);
+                }
+            });
+        },
+        /** Settles once no process on its way out has the session. */
+        free: async (session: string): Promise<void> => within(leaving.get(session) ?? Promise.resolve(), LETS_GO_WITHIN_MS, undefined),
     };
 };
 
@@ -525,6 +567,7 @@ const NEVER_REAPED: Reaper = { start: () => undefined, enter: () => undefined, l
 const connectHeld = async (
     deps: Pick<PoolDeps, "logger" | "terminalRun">,
     left: ReturnType<typeof leftRunning>,
+    leaving: ReturnType<typeof leavingSessions>,
     id: string,
     launch: AcpLaunch,
     cwd: string,
@@ -549,6 +592,7 @@ const connectHeld = async (
     }
     const terminals = await heldTerminals({ held, past, runner: terminalRun, workload: { class: "agentRuntime", spawnDepth: turn.spawnDepth }, logger });
     const awaited = turnAwaited();
+    const exited = new Promise<void>((resolve) => proc.onExit(() => resolve()));
     let session = turn.sessionId;
     const { connection } = await connect(deps, id, launch, {
         proc,
@@ -564,13 +608,14 @@ const connectHeld = async (
             }
             return awaited.bind(hooks);
         },
-        over: (connection, kill) => {
+        over: (ending, kill) => {
             awaited.end();
             if (session !== undefined) {
+                leaving.leaves(session, exited);
                 // As the warm process would, which outlives the turn: a dev server is there after the turn that started it.
                 left.idle(id, session, terminals.letGo());
             }
-            void (connection.alive() ? windDown(connection, proc, session) : Promise.resolve()).finally(kill);
+            void (ending.alive() ? windDown(ending, proc, session) : Promise.resolve()).finally(kill);
         },
         gone: (dead) => {
             awaited.end();
@@ -593,6 +638,7 @@ export const createAcpConnections = (
     // The processes held turns have to themselves, by whose they are.
     const own = new Map<AcpConnection, string>();
     const left = leftRunning(reapAfter.idleMs);
+    const leaving = leavingSessions();
     // What each launch answered `resumes` with.
     const resuming = new Map<string, boolean>();
 
@@ -638,9 +684,9 @@ export const createAcpConnections = (
                 return warm(id, launch, cwd);
             }
             if (turn.sessionId !== undefined) {
-                pool.get(id)?.forget(turn.sessionId);
+                await Promise.all([leaving.free(turn.sessionId), within(pool.get(id)?.forget(turn.sessionId) ?? Promise.resolve(), LETS_GO_WITHIN_MS, undefined)]);
             }
-            const connection = await connectHeld(deps, left, id, launch, cwd, turn, (dead) => dead !== undefined && own.delete(dead));
+            const connection = await connectHeld(deps, left, leaving, id, launch, cwd, turn, (dead) => dead !== undefined && own.delete(dead));
             if (connection === undefined) {
                 return warm(id, launch, cwd);
             }

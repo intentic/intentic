@@ -213,14 +213,14 @@ describe("a tool call the agent runs without a word", () => {
     });
 });
 
-// session-not-found makes the client drop the id for good, so only an agent that says the session is gone earns it.
+// session-not-found moves the chat to a fresh session for good, so only an agent that says the session is gone earns it.
 describe("reopening a chat's session", () => {
     const devinData = { "cognition.ai/errorKind": "session_not_found", "cognition.ai/retryable": false };
     test.each([
         ["an agent that cannot load sessions", undefined, false],
         ["resource-not-found", { code: -32002, message: "Session missing" }, true],
         ["Devin's own session_not_found, tagged in data", { code: -32016, message: "Session not found", data: devinData }, true],
-    ])("%s starts the next send fresh", async (_title, failure, loadSession) => {
+    ])("%s is a lost session", async (_title, failure, loadSession) => {
         const connection = fake(failure === undefined ? {} : { failure: { method: "load", ...failure } }, { loadSession });
         expect(errorOf(await run(connection, request("hello", { sessionId: "stale-id" })))).toMatchObject({ code: "session-not-found" });
     });

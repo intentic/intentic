@@ -88,6 +88,21 @@ describe(`a daemon netd is restarting`, () => {
         expect(diagnose(input({ evidence: evidence({ netd: { kind: `restarting` } }) }))).toEqual({ kind: `restarting`, restarts: 0 });
         expect(diagnose(input({ outageMs: RESTARTING_PATIENCE_MS, evidence: evidence({ netd: { kind: `restarting` } }) }))).toEqual({ kind: `crashing`, restarts: 0 });
     });
+
+    // The service comes and goes under a machine that is mending it, so the probes alone took its question off the page
+    // every few seconds (2026-12-31).
+    it(`is its machine's to say while that machine works on it or waits for an answer, and a crash again once its word is old`, () => {
+        const crashed = (over: Partial<HostReport>, later: Partial<DiagnosisInput> = {}) =>
+            diagnose(input({ evidence: evidence({ netd: { kind: `vitals`, vitals: vitals({ node: `restarting`, restarts: CRASH_LOOP_RESTARTS }) } }), hostReport: report(over), ...later })).kind;
+        const needsYou = { stage: `done`, outcome: `needs-you` } as const;
+        expect([crashed({}), crashed({ stage: `asking` }), crashed(needsYou)]).toEqual([`machine`, `machine`, `machine`]);
+        expect([
+            crashed(needsYou, { now: OUTAGE_AT + 10 * 60_000 }),
+            crashed({ stage: `done`, outcome: `fixed` }),
+            crashed({ at: new Date(OUTAGE_AT - 60 * 60_000).toISOString() }),
+            crashed({}, { lane: `hosted` }),
+        ]).toEqual([`crashing`, `crashing`, `crashing`, `crashing`]);
+    });
 });
 
 describe(`this side of the connection`, () => {

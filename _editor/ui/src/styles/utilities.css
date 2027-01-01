@@ -186,6 +186,15 @@
     .ui-nav-index [data-row].min-h-8 {
         min-height: calc(var(--spacing) * 9);
     }
+    /* The strip between two rows is the upper one's: a press that landed in it did nothing, twice in a row (2027-01-01). */
+    .ui-nav-index .ui-row-select[data-row] {
+        position: relative;
+    }
+    .ui-nav-index .ui-row-select[data-row]::after {
+        content: "";
+        position: absolute;
+        inset: 100% 0 calc(var(--spacing) * -0.5);
+    }
     .ui-nav-index [data-row-title].text-xs {
         font-size: 0.8125rem;
         line-height: 1.25rem;

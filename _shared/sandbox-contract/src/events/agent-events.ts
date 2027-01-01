@@ -125,6 +125,13 @@ export const AgentErrorCodeSchema = z.enum([
     // up to one: nothing was sent there, and sending again ends the same way until the runner is updated or the
     // conversation is moved off it.
     "runner-unfit",
+    // (2027-01-01) The turn has to run in an isolated environment (conversations here can be private, this one is limited
+    // to some folders, or it acts for someone below Full access) and this sandbox cannot build one: nothing ran, and the
+    // words wait for the sandbox to be able to, or for the rule that asks for it to change.
+    "isolation-unavailable",
+    // The same, where the sandbox can build one and the turn's runtime cannot run in it: the words wait for a model whose
+    // runtime can.
+    "isolation-unsupported",
     // The history volume cannot fit a new conversation checkout while keeping its free-space floor.
     "sandbox-disk-low",
     // The runtime hit its own iteration ceiling and stopped; the work may be half done, so the user

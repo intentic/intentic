@@ -58,7 +58,7 @@ export type PiEvent = { readonly type: string } & Record<string, unknown>;
 export interface PiProcessHandlers {
     readonly onEvent: (event: PiEvent) => void;
     // The process died, with the tail of what it said on the way down. Fired once.
-    readonly onExit: (code: number | null) => void;
+    readonly onExit: (code: number | null, signal: NodeJS.Signals | null) => void;
 }
 
 export interface PiProcess {
@@ -335,14 +335,14 @@ export const piSpawner = (sessionDir: string): PiSpawn => {
         proc.on("error", (error) => {
             // A command that isn't on PATH surfaces as a spawn error, not an exit, same terminal state.
             stderr.append(String(error.message));
-            settleExit(null);
+            settleExit(null, null);
         });
-        proc.on("exit", (code) => settleExit(code));
+        proc.on("exit", (code, signal) => settleExit(code, signal));
         // A Pi that died before reading a command fails the write; its exit is what settles the turn.
         proc.stdin.on("error", () => undefined);
 
         let exitSettled = false;
-        const settleExit = (code: number | null): void => {
+        const settleExit = (code: number | null, signal: NodeJS.Signals | null): void => {
             if (exitSettled) {
                 return;
             }
@@ -353,7 +353,7 @@ export const piSpawner = (sessionDir: string): PiSpawn => {
             for (const resolve of waiting) {
                 resolve({ success: false, error: "the pi process exited" });
             }
-            handlers.onExit(code);
+            handlers.onExit(code, signal);
         };
 
         const onLine = (line: string): void => {

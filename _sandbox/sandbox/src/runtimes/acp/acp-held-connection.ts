@@ -122,6 +122,8 @@ export const heldAgent = (launch: AcpLaunch, cwd: string, { held, conversationId
         stream: positioned(stream, position),
         stderrTail: stderr.text,
         onExit: (heard) => void child.once("exit", heard),
+        // What holds it hands on each thing it prints before it says it is gone.
+        drained: Promise.resolve(),
         endInput: () => void child.stdin.end(),
         stop: () => void child.kill(),
     };

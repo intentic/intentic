@@ -44,6 +44,8 @@ interface HeldBase {
     // An `overflow` hold whose session holds input the provider refuses, rather than more than the window: the provider's
     // words for it, told to the re-run.
     readonly refusedInput?: string | undefined;
+    // An `overflow` hold whose session the runtime no longer has: the re-run is told of a stop or a refusal, not of size.
+    readonly sessionLost?: true | undefined;
 }
 
 // What a memory kill's hold knows of the kill, which its re-run and its card say.

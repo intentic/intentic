@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Button, type CommandOs, ConfirmDialog, DeviceRunLog, Notice, osOptions, SegmentedControl, ui, useOsPreference } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { computed, ref } from "vue";
+import { computed, onScopeDispose, ref } from "vue";
 import { useRouter } from "vue-router";
 import { apiClient } from "../../../lib/useApi";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
@@ -152,10 +152,22 @@ const fixCode = useFixCode(
     computed(() => active.value?.id),
     ownMachine,
 );
+// The app runs it out of sight, and its first report can be minutes away, so the press itself says it was heard: one that
+// changed nothing on the page was pressed three times in a row (2026-12-31). Held a while, then pressable again: a fix still running
+// ignores a second link, and one that never started gets another.
+const FIX_HEARD_MS = 30_000;
+const fixSent = ref(false);
+const fixHeld = ref(false);
+let releaseFix: ReturnType<typeof setTimeout> | undefined;
+onScopeDispose(() => clearTimeout(releaseFix));
 const fixHere = (): void => {
-    if (slug.value !== undefined) {
-        openDesktopLink(desktopFixLink(slug.value, fixCode.value));
+    if (slug.value === undefined || fixHeld.value) {
+        return;
     }
+    openDesktopLink(desktopFixLink(slug.value, fixCode.value));
+    fixSent.value = true;
+    fixHeld.value = true;
+    releaseFix = setTimeout(() => (fixHeld.value = false), FIX_HEARD_MS);
 };
 const askRepair = (): void => {
     const reason = checks.value.findings.map((check) => check.problem ?? check.label).join(`; `) || undefined;
@@ -224,10 +236,10 @@ const toggleInFold = computed(() => primary.value !== `fix-command`);
             </Button>
         </div>
         <div v-else-if="primary === `fix-here`" class="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <Button tier="accent" size="small" :label="t(`sandbox.diagnosis.fixIt`)" data-recovery-fix-here @click="fixHere">
+            <Button tier="accent" size="small" :label="t(`sandbox.diagnosis.fixIt`)" :loading="fixHeld" data-recovery-fix-here @click="fixHere">
                 <template #icon><Icon name="wrench" /></template>
             </Button>
-            <span class="text-xs text-subtle">{{ t(`sandbox.diagnosis.fixAsks`) }}</span>
+            <span class="text-xs text-subtle" role="status">{{ fixSent ? t(`sandbox.diagnosis.fixSent`) : t(`sandbox.diagnosis.fixAsks`) }}</span>
         </div>
         <div v-else-if="primary === `restart-through` && door" class="flex min-w-0 flex-col gap-2">
             <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -272,7 +284,7 @@ const toggleInFold = computed(() => primary.value !== `fix-command`);
                         :label="t(`capabilities.hostRecreate.rollBackVerb`)"
                         @click="rollingBack = true"
                     />
-                    <Button v-if="fixHereOther" size="small" tier="boring" :label="t(`sandbox.diagnosis.fixInApp`)" @click="fixHere">
+                    <Button v-if="fixHereOther" size="small" tier="boring" :label="t(`sandbox.diagnosis.fixInApp`)" :loading="fixHeld" @click="fixHere">
                         <template #icon><Icon name="wrench" /></template>
                     </Button>
                     <template v-if="ownWays && door">

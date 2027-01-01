@@ -367,5 +367,7 @@ fn memory_share(message: &str) -> Option<String> {
         .split_once("against ")
         .and_then(|(_, rest)| number(rest.split_once(" GiB")?.0));
     let limit = against.or_else(|| number(used?.1))?;
+    // What is held for work that just started counts too, or a turn it keeps back reads "low" with half the memory free.
+    let in_use = in_use + before(" GiB held").unwrap_or(0.0);
     Some(format!("{in_use:.1}/{limit:.1} GiB").replace('.', decimal_point()))
 }

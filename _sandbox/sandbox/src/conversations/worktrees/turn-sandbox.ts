@@ -485,13 +485,16 @@ const execFileAsync = promisify(execFile);
 
 // Whether this container can build a fenced turn's sandbox at all: bubblewrap with user and pid namespaces, and overlays
 // inside one. Without it a fenced turn is refused rather than run with a fence it lacks.
-export const sandboxAvailable = (scratch: string): Promise<boolean> =>
-    probeOverlay(join(scratch, ".sandbox-probe"), ({ lower, upper, work }) =>
-        execFileAsync(
-            "bwrap",
-            ['--unshare-user', '--uid', String(SANDBOX_UID), '--unshare-pid', '--disable-userns', '--cap-drop', 'ALL', '--ro-bind', '/', '/', '--tmpfs', '/tmp', '--overlay-src', lower, '--overlay', upper, work, '/tmp/merged', '--', 'true'],
-            { timeout: 10_000 },
-        ),
+export const sandboxAvailable = (scratch: string, failed?: (error: unknown) => void): Promise<boolean> =>
+    probeOverlay(
+        join(scratch, ".sandbox-probe"),
+        ({ lower, upper, work }) =>
+            execFileAsync(
+                "bwrap",
+                ['--unshare-user', '--uid', String(SANDBOX_UID), '--unshare-pid', '--disable-userns', '--cap-drop', 'ALL', '--ro-bind', '/', '/', '--tmpfs', '/tmp', '--overlay-src', lower, '--overlay', upper, work, '/tmp/merged', '--', 'true'],
+                { timeout: 10_000 },
+            ),
+        failed,
     );
 
 // Starts a fenced turn's sandbox and answers once it is up. Rejects on any failure with the sandbox torn down: a

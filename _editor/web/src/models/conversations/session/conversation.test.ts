@@ -1176,11 +1176,15 @@ describe(`Conversation`, () => {
         daemon.mockImplementation(turnDaemon([{ kind: `session`, sessionId: `s-1` }]));
         await conversation.turn.send(`first`, settings);
 
-        // The daemon reseeds a lost session itself when it can; this path fires only for the one runtime whose sessions
-        // it can't see.
+        // A runtime whose sessions the daemon can't see says so only once asked; the daemon books the fresh re-run itself.
         daemon.mockImplementation(
             turnDaemon([
-                { kind: `error`, code: `session-not-found`, message: `The agent restarted and cannot resume this chat's session.` },
+                {
+                    kind: `error`,
+                    code: `session-not-found`,
+                    message: `The agent restarted and cannot resume this chat's session.`,
+                    autoResume: `scheduled`,
+                },
                 { kind: `done` },
             ]),
         );

@@ -6,6 +6,7 @@ import { sealJailWanted } from "../../../conversations/seal/seal-jail.js";
 import { startAnchor, type TurnPlacement,type AnchorOptions } from "../../../conversations/worktrees/isolation.js";
 import { jailPlanOf, peopleShellArgs } from "../../../conversations/worktrees/turn-sandbox.js";
 import type { RoutedTurn } from "../../../seams/turn-starter.js";
+import type { IsolationRefusal } from "./fence-refusal.js";
 import { enterJailStore, leaveJailStore } from "../../../sessions/jail-store.js";
 import { armShellJail, disarmShellJail, shellJailFiles } from "../../../terminal/shell-jail.js";
 import { gitsRoot } from "../../../workspace/layout/git-dir-owners.js";
@@ -28,7 +29,7 @@ import { opt } from "../../../opt.js";
 // Why a turn is jailed: conversations here can be private, or this one acts for someone below Full access.
 export type JailReason = "private" | "invitee";
 
-export type JailDecision = { readonly jailed: false } | { readonly jailed: true; readonly reason: JailReason } | { readonly refused: string };
+export type JailDecision = { readonly jailed: false } | { readonly jailed: true; readonly reason: JailReason } | IsolationRefusal;
 
 export interface JailAsks {
     readonly wanted: () => Promise<JailReason | undefined>;
@@ -50,10 +51,10 @@ export const jailDecision = async (asks: JailAsks, input: Pick<RoutedTurn, "agen
     }
     const capabilities = capabilitiesOf(input.agent, input.harness);
     if (capabilities.isolation !== "namespace" || capabilities.runtime !== "claude-code") {
-        return { refused: `${BECAUSE[reason]}, and only Claude Code can run in one so far. Switch this conversation to a Claude model to continue.` };
+        return { refused: `${BECAUSE[reason]}, and only Claude Code can run in one so far. Switch this conversation to a Claude model to continue.`, code: "isolation-unsupported" };
     }
     if (!(await asks.sandboxAvailable())) {
-        return { refused: `${BECAUSE[reason]}, and this sandbox cannot build one (bubblewrap with user namespaces). Ask a maintainer to recreate the sandbox.` };
+        return { refused: `${BECAUSE[reason]}, and this sandbox cannot build one (bubblewrap with user namespaces). Ask a maintainer to recreate the sandbox.`, code: "isolation-unavailable" };
     }
     return { jailed: true, reason };
 };
@@ -138,7 +139,7 @@ export const jailedPlacementOf = async (
     localCwd: string,
     sshSocket: string | undefined,
     notes: AnchorOptions,
-): Promise<TurnPlacement | { readonly refused: string } | undefined> => {
+): Promise<TurnPlacement | IsolationRefusal | undefined> => {
     const also = { people: input.owner === undefined ? [] : [input.owner.email], services: input.runAs === undefined ? [] : [input.runAs] };
     const decision = await jailDecision(
         { wanted: () => jailReasonOf(services, input.conversationId, also), sandboxAvailable: () => services.turnIsolation.sandboxAvailable() },

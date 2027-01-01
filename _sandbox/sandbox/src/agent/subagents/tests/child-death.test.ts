@@ -7,6 +7,13 @@ test.each([
     ["Claude Code process exited with code 1", false],
     ["Claude Code process exited with code 1370", false],
     ["Claude Code process terminated by signal SIGINT", false],
+    // Each loop whose process the daemon starts (child-output.ts endedBy), and OpenCode's and Pi's own forms.
+    ["Codex app-server exited (SIGKILL): connection closed", true],
+    ["The agent exited (137)", true],
+    ["Pi exited mid-turn (SIGTERM)", true],
+    ["OpenCode's server exited (code 137). It said: listening", true],
+    ["The agent exited (1). stderr: killed 137 rows", false],
+    ["Muse Code exited (SIGINT)", false],
     ["API Error: 500 Internal server error", false],
 ])("whether %j is a runtime killed under its child: %p", (failure, killed) => {
     expect(runtimeKilled(failure)).toBe(killed);
