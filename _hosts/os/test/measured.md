@@ -26,7 +26,23 @@ Xonotic 0.8.6 plays its own recording `the-big-keybench` full screen at 1920×10
 
 Two more runs, begun while another was still ending, made 337.7 and 258.6 and are not counted.
 
-**With nearly every thread busy the game can stop.** Beside twelve such loops, 11 of the 12 threads, two runs of three went down to less than one picture a second and stayed there until they were stopped: one with Sandbox priority off, one with it on **Full-screen windows**. The third, with it on, made 220.1. While it stands still the graphics card is idle, sway does nothing, and the game's driver waits 3.8 seconds in `DRM_IOCTL_SYNCOBJ_TIMELINE_WAIT` for each picture. Both stopped within their first 330 pictures. Later that day, with a TV on the NVIDIA card's HDMI port, three runs played for 27, 17 and 8 seconds and none stopped: a screen there has the card interrupt 30 times a second, which may be what frees it. The page does not say that a game runs beside a full processor.
+**With nearly every thread busy the game could stop.** On 31 December, beside twelve such loops, 11 of the 12 threads, two runs of three went down to less than one picture a second and stayed there until they were stopped. The third made 220.1. The card was idle, sway did nothing, and the game's driver waited 3.8 seconds in `DRM_IOCTL_SYNCOBJ_TIMELINE_WAIT` for each picture.
+
+On 1 January 2027 a test build of NVIDIA's driver could switch [our patch](../kernel/nvidia/04-look-again-for-a-finished-picture.patch) off and on and counted what it found. Each run is a new start of the game beside twelve loops, with no TV: the port was told to be empty (`echo off` to its `status` in `/sys/class/drm`), and for the patch as it ships the cable was out.
+
+| | Runs | The card sent no interrupt at all | Of those, the game froze |
+| --- | --- | --- | --- |
+| NVIDIA's own way, 40 seconds | 8 | 2 | 2 |
+| With the patch, 50 seconds | 8 | 1 | 0 |
+| With the patch as it ships | 27 | 5 | 0 |
+
+- The card had finished all 11 pictures that were given up after 5 seconds. Nobody had been told.
+- In all six silent runs with the patch the game played on for the 45 or 50 seconds. In the one that was counted, the driver saw about 3,000 finished pictures by looking.
+- Of the 27, 7 lasted 32 seconds, the 5 silent ones 45, and 15 were ended after 11, once the card had sent interrupts.
+- Switched on under a frozen game, the patch had it going again within three seconds.
+- Between runs the card sleeps, and of the eight silent runs seven were followed by one with interrupts. With a TV on the port it does not sleep, which fits the three runs of 31 December that did not freeze with one.
+
+The page does not say that a game runs beside a full processor.
 
 ## The pointer on a TV
 

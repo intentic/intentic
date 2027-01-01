@@ -1,0 +1,81 @@
+Look again for a picture the card has finished.
+
+Another program's picture waits on a fence, and the driver lets it go when the card says it is done. NVIDIA's own waits for
+that word alone, and looks for itself only when the fence is five seconds old. A card that slept with no TV on its port can
+wake and never say a word again until it has slept once more. A full-screen game then drew a picture every few seconds
+(2026-12-31). So the driver now looks for itself every 4 ms while a fence is pending. Measured in ../../test/measured.md.
+
+--- a/kernel-open/nvidia-drm/nvidia-drm-fence.c
++++ b/kernel-open/nvidia-drm/nvidia-drm-fence.c
+@@ -744,6 +744,36 @@ __nv_drm_get_semsurf_ctx_seqno(struct nv
+     return semVal;
+ }
+ 
++/* INTENTIC OS: see __nv_drm_semsurf_ctx_look_again(). */
++#define NV_DRM_SEMAPHORE_SURFACE_LOOK_AGAIN_MS 4
++
++/*
++ * INTENTIC OS: A FENCE DOES NOT DEPEND ON ONE NOTIFICATION. A context waits for RM
++ * to say that its semaphore moved, and for nothing else until a fence is five
++ * seconds old. The card can wake from its sleep without ever saying a word, and a
++ * full-screen game then draws a picture every few seconds. So while anything is
++ * pending the timer comes back every few milliseconds, and its callback reads the
++ * semaphore. A fence nobody finishes is still given up after its five seconds.
++ *
++ * Only called from the workthread or before a fence is handed out, never from
++ * the timer: the workthread is shut down before the timer is stopped.
++ */
++static void
++__nv_drm_semsurf_ctx_look_again(struct nv_drm_semsurf_fence_ctx *ctx)
++{
++    unsigned long flags;
++    bool pending;
++
++    spin_lock_irqsave(&ctx->lock, flags);
++    pending = !list_empty(&ctx->pending_fences);
++    spin_unlock_irqrestore(&ctx->lock, flags);
++
++    if (pending) {
++        nv_drm_mod_timer(&ctx->timer,
++                         nv_drm_timeout_from_ms(NV_DRM_SEMAPHORE_SURFACE_LOOK_AGAIN_MS));
++    }
++}
++
+ static void
+ __nv_drm_semsurf_force_complete_pending(struct nv_drm_semsurf_fence_ctx *ctx)
+ {
+@@ -1033,6 +1063,8 @@ __nv_drm_semsurf_ctx_reg_callbacks(struc
+             /* No fences remain, so no callback is needed. */
+             nv_drm_free(newCallback);
+             newCallback = NULL;
++            /* INTENTIC OS: or one is registered for the first of them already. */
++            __nv_drm_semsurf_ctx_look_again(ctx);
+             return;
+         }
+ 
+@@ -1074,10 +1106,11 @@ __nv_drm_semsurf_ctx_reg_callbacks(struc
+          * guarantee forward progress in those cases.
+          */
+         nv_drm_free(newCallback);
++        __nv_drm_semsurf_ctx_look_again(ctx);
+         return;
+     }
+ 
+-    nv_drm_mod_timer(&ctx->timer, newTimeout);
++    __nv_drm_semsurf_ctx_look_again(ctx);
+ 
+     if (!__nv_drm_semsurf_ctx_store_callback(ctx,
+                                              newWaitValue,
+@@ -1202,6 +1235,12 @@ __nv_drm_semsurf_ctx_timeout_callback(nv
+         container_of(timer, typeof(*ctx), timer);
+ 
+     /*
++     * INTENTIC OS: signal what is finished here and now. The worker is a thread like
++     * any other, and on a busy computer it waits for its turn.
++     */
++    __nv_drm_semsurf_ctx_process_completed(ctx, NULL, NULL);
++
++    /*
+      * Schedule work to register new waiter & timer on a worker thread.
+      *
+      * It does not matter if this fails. There are two possible failure cases:
