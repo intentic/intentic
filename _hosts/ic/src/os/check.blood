@@ -80,7 +80,7 @@ fn report(reply: base.CheckReply, share: std.json.Value) -> std.json.Value {
         ("version", ic.json.str(reply.version)),
         ("questions", ic.json.items(questions)),
         ("told", told(reply)),
-        ("share", share),
+        ("share", share.clone()),
     ])
 }
 

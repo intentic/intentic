@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { download } from "@intentic/base/download";
+import type { ArchiveQuery } from "@intentic/sandbox-contract/schemas/native-apps";
 import { AppRefusal } from "../../source.js";
 import { linuxCatalog } from "../linux-catalog.js";
 import {
@@ -14,7 +15,6 @@ import {
     type ArchiveHit,
     type ArchiveIndex,
     type ArchiveLookup,
-    type ArchiveQuery,
     parseDep11,
     searchArchive,
 } from "./archive.js";

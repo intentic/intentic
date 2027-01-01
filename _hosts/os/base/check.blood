@@ -67,11 +67,11 @@ pub fn check_reply(facts: CheckFacts) -> CheckReply {
         let device = CheckDevice { bus: "pci", id: id.clone(), driver: kept_driver(one.driver), name: kept_local(one.name) }
         if one.class.starts_with("03") { graphics.push(device.clone()) }
         if one.class.starts_with("02") { network.push(device.clone()) }
-        push_device(mut devices, device)
+        push_device(mut devices, move device)
     }
-    for one in facts.usb { push_device(mut devices, CheckDevice { bus: "usb", id: pair(one.vendor, one.product), driver: kept_driver(one.driver), name: kept_local(one.name) }) }
-    for one in facts.hda { push_device(mut devices, CheckDevice { bus: "hda", id: hda_id(one.id), driver: kept_driver(one.driver), name: kept_local(one.name) }) }
-    for one in facts.acpi { push_device(mut devices, CheckDevice { bus: "acpi", id: if acpi_ok(one.id) { one.id.clone() } else { "" }, driver: kept_driver(one.driver), name: kept_local(one.name) }) }
+    for one in facts.usb { push_device(mut devices, move CheckDevice { bus: "usb", id: pair(one.vendor, one.product), driver: kept_driver(one.driver), name: kept_local(one.name) }) }
+    for one in facts.hda { push_device(mut devices, move CheckDevice { bus: "hda", id: hda_id(one.id), driver: kept_driver(one.driver), name: kept_local(one.name) }) }
+    for one in facts.acpi { push_device(mut devices, move CheckDevice { bus: "acpi", id: if acpi_ok(one.id) { one.id.clone() } else { "" }, driver: kept_driver(one.driver), name: kept_local(one.name) }) }
     let kept: Vec<CheckDevice> = []
     for i in 0..devices.len() { if kept.len() < DEVICE_CAP { kept.push(devices[i].clone()) } }
     let questions: Vec<str> = []
@@ -117,7 +117,7 @@ pub fn check_now() -> CheckReply needs { Kernel } {
         capture: sound_end("c"),
         camera: list_dir("/sys/class/video4linux").len() > 0,
         bluetooth: list_dir("/sys/class/bluetooth").len() > 0,
-        controller: named_in("/sys/class/input", "js"),
+        controller: any_in("/sys/class/input", "js"),
         screens: screens_now(),
         tpm: list_dir("/sys/class/tpm").len() > 0,
         secureBoot: secure_word(),
@@ -129,10 +129,10 @@ pub fn check_now() -> CheckReply needs { Kernel } {
     check_reply(facts)
 }
 
-fn push_device(mut all: Vec<CheckDevice>, device: CheckDevice) {
+fn push_device(mut all: Vec<CheckDevice>, move device: CheckDevice) {
     if device.id == "" { return }
     for i in 0..all.len() { if all[i].bus == device.bus && all[i].id == device.id { return } }
-    all.push(device)
+    all.push(move device)
 }
 
 /// A maker or a model a report may carry: letters, no address, no name of a network card's station.
@@ -283,7 +283,7 @@ fn sound_end(end: str) -> bool needs { Kernel } {
     false
 }
 
-fn named_in(dir: str, prefix: str) -> bool needs { Kernel } {
+fn any_in(dir: str, prefix: str) -> bool needs { Kernel } {
     for name in list_dir(dir) { if name.starts_with(prefix) { return true } }
     false
 }

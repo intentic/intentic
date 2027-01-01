@@ -20,7 +20,7 @@ fn laptop() -> base.CheckReply {
     }
 }
 
-fn share_of(reply: base.CheckReply, answers: [(str, str)]) -> str {
+fn share_of(reply: base.CheckReply, answers: Vec<(str, str)>) -> str {
     jsonx.encode(document(reply, answers))
 }
 
