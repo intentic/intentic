@@ -2,6 +2,7 @@ import type {
     IntenticOsBarStatus,
     IntenticOsDisplayList,
     IntenticOsDisplayMode,
+    IntenticOsDisplaySpot,
     IntenticOsKeyboardLayouts,
     IntenticOsKeyboardStatus,
     IntenticOsNetworkStatus,
@@ -12,6 +13,8 @@ import type {
 } from "@intentic/sandbox-contract/schemas/intentic-os";
 import { ref } from "vue";
 import {
+    osDisplayArrange,
+    osDisplayIdentify,
     osDisplayList,
     osDisplaySeen,
     osDisplaySet,
@@ -95,7 +98,7 @@ export const loadMicrophone = async (): Promise<void> => {
 
 /** The screens; not while a change of one is being made, whose own read says what came of it. */
 export const loadDisplays = async (): Promise<void> => {
-    if (displayChanging.value !== undefined) {
+    if (displayChanging.value !== undefined || arranging) {
         return;
     }
     const before = hasHalfColours(trial?.output);
@@ -320,6 +323,54 @@ export const setDisplay = async (output: string, change: Readonly<DisplayChange>
         return;
     }
     startTrial({ output, mode, scale });
+};
+
+/** Where the screens are to stand, the last said, while one before it is still being made so. */
+let wanted: readonly IntenticOsDisplaySpot[] | undefined;
+let arranging = false;
+
+/** Put the screens where the reader put them on the map. It shows them there at once. */
+export const arrangeDisplays = async (spots: readonly IntenticOsDisplaySpot[]): Promise<void> => {
+    if (displays.value === undefined) {
+        return;
+    }
+    displays.value = {
+        ...displays.value,
+        outputs: displays.value.outputs.map((each) => {
+            const spot = spots.find((one) => one.output === each.name);
+            return spot === undefined || each.place === undefined ? each : { ...each, place: { ...each.place, x: spot.x, y: spot.y } };
+        }),
+    };
+    wanted = spots;
+    if (arranging) {
+        return;
+    }
+    arranging = true;
+    displayError.value = undefined;
+    try {
+        while (wanted !== undefined) {
+            const now: readonly IntenticOsDisplaySpot[] = wanted;
+            wanted = undefined;
+            // oxlint-disable-next-line no-await-in-loop -- one after the other: the last said is what stands
+            await osDisplayArrange(now);
+        }
+    } catch (error) {
+        wanted = undefined;
+        displayError.value = String(error);
+    } finally {
+        arranging = false;
+        await readInto(`screens`, osDisplayList, displays, displayError);
+    }
+};
+
+/** Show on each screen the number it has on the map. */
+export const identifyDisplays = async (): Promise<void> => {
+    displayError.value = undefined;
+    try {
+        await osDisplayIdentify();
+    } catch (error) {
+        displayError.value = String(error);
+    }
 };
 
 /* THE KEYBOARD. */

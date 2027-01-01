@@ -13,7 +13,7 @@ const OUTPUTS: str = r#"[
         ],
         "current_mode": { "width": 2256, "height": 1504, "refresh": 59999, "picture_aspect_ratio": "none" },
         "scale": 1.5, "scale_filter": "smart", "transform": "normal", "adaptive_sync_status": "disabled",
-        "current_workspace": "1", "focused": true
+        "current_workspace": "1", "focused": true, "rect": { "x": -1504, "y": 78, "width": 1504, "height": 1002 }
     },
     {
         "id": 4, "type": "output", "name": "DP-2", "active": true, "dpms": true, "power": true,
@@ -28,13 +28,13 @@ const OUTPUTS: str = r#"[
         ],
         "current_mode": { "width": 3840, "height": 2160, "refresh": 60000, "picture_aspect_ratio": "none" },
         "scale": 2.0, "scale_filter": "smart", "transform": "normal", "adaptive_sync_status": "disabled",
-        "current_workspace": "2", "focused": false
+        "current_workspace": "2", "focused": false, "rect": { "x": 0, "y": 0, "width": 1920, "height": 1080 }
     },
     {
         "type": "output", "name": "HDMI-A-1", "active": false, "dpms": false, "power": false,
         "primary": false, "make": "Unknown", "model": "Unknown", "serial": "Unknown", "non_desktop": false,
         "modes": [ { "width": 1920, "height": 1080, "refresh": 60000, "picture_aspect_ratio": "none" } ],
-        "current_workspace": null
+        "current_workspace": null, "rect": { "x": 0, "y": 0, "width": 0, "height": 0 }
     }
 ]"#
 
@@ -58,6 +58,7 @@ test "every screen list the contract shows is what the mapping makes" {
         assert list_value(tv(60000), [("HDMI-A-1", .HalfColours)]) == ic.json.list(golden, "/displayList")[2]
         // One just plugged in, which nobody has said they see a picture on.
         assert list_value(tv(60000), [], ["HDMI-A-1"]) == ic.json.list(golden, "/displayList")[3]
+        assert list_value(tv(60000), [], ["HDMI-A-1"], ["HDMI-A-1"]) == ic.json.list(golden, "/displayList")[4]
         assert jsonx.encode(list_value(.Null)) == "{\"outputs\":[]}"
     }
 }
@@ -103,6 +104,10 @@ test "the settings file keeps one line per screen and what was not changed" {
     assert both.split("# Written by").len() == 2
     // Setting again is the same file: nothing accumulates.
     assert config_with(both, "eDP-1", .None, .Some(2.0)) == both
+    // Where it stands is one more thing that stays, and can be left of the others.
+    let placed = config_with(both, "eDP-1", .None, .None, .Some((-1504, 78)))
+    assert placed.ends_with("scale 1.5\noutput eDP-1 scale 2 position -1504 78\n")
+    assert config_with(placed, "eDP-1", .None, .Some(1.0)).ends_with("output eDP-1 scale 1 position -1504 78\n")
     // A line of the owner's own stays, and a comment goes.
     let own = config_with("  # mine\noutput * bg #000 solid_color  \noutput DP-20 scale 2\n", "DP-2", .None, .Some(1.0))
     assert own.ends_with("set.\noutput * bg #000 solid_color\noutput DP-2 scale 1\noutput DP-20 scale 2\n")
@@ -136,6 +141,25 @@ test "a screen is set in the file and on the screen" {
         assert asked.len() == 2
         assert asked[1].cmd.args == ["-s", "/run/sway.sock", "-r", "output DP-2 mode 1920x1080@60.000Hz scale 1.25"]
         assert std.sys.Stdio.Capture.stdout_text()?.contains("DP-2 is set, now and at every start.")
+    }
+}
+
+const PLACED: str = "/os/var/lib/intentic-os/screens-placed.json"
+
+test "a screen of another size keeps the others beside it" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        desk()
+        // The laptop is left of the screen, and their bottom edges are in line.
+        ic.fake.file(PLACED, r#"{"screens":[{"name":"eDP-1","x":-1504,"y":78,"width":1504,"height":1002},{"name":"DP-2","x":0,"y":0,"width":1920,"height":1080}]}"#)
+        set("eDP-1", .None, .Some(1.0))?
+        let told = "output eDP-1 scale 1; output eDP-1 position -1504 78; output DP-2 position 752 502"
+        assert bounded.Script.ran()[1].cmd.args[3] == told
+        assert ic.files.text(FILE).get()?.ends_with("\noutput DP-2 position 752 502\noutput eDP-1 scale 1 position -1504 78\n")
+        // Only tried, the file stays as it is.
+        let kept = ic.files.text(FILE)
+        set("eDP-1", .None, .Some(2.0), true)?
+        assert bounded.Script.ran()[3].cmd.args[3] == "output eDP-1 scale 2; output eDP-1 position -1504 78; output DP-2 position -376 -250"
+        assert ic.files.text(FILE) == kept
     }
 }
 

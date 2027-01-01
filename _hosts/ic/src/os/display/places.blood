@@ -1,0 +1,237 @@
+/// WHERE THE SCREENS STAND BESIDE EACH OTHER, which is where the pointer goes over from one to the next. sway puts each new
+/// one to the right of the others. `ic os display arrange` (System settings, Displays) says it otherwise.
+///
+/// What is kept is the arrangement as it was made, with the size each screen had then. A screen is another size when its
+/// mode or its scale is, and an edge that touched then leaves a gap no pointer gets over, or lies under the next screen. So
+/// the places are worked out anew from what was made, by [[settled]]: each screen keeps its side of the one it stood at, and
+/// the edge it was in line with. [[ic.os.display.link]] has sway do that whenever something about a screen is another way.
+///
+/// Places are in points: what a screen shows, divided by its scale. They can be below zero, as the screen somebody is at
+/// stays where it is: the pointer does not move with the screens, and would be on another one.
+namespace ic.os.display.places
+
+@derive(Eq, Show)
+struct Place {
+    name: str
+    x: i64
+    y: i64
+    width: i64
+    height: i64
+}
+
+fn Place.right(p: Place) -> i64 { p.x + p.width }
+fn Place.below(p: Place) -> i64 { p.y + p.height }
+
+fn Place.overlaps(a: Place, b: Place) -> bool { a.x < b.right() && b.x < a.right() && a.y < b.below() && b.y < a.below() }
+
+/// Which side of another screen one is at.
+@derive(Copy, Eq, Show)
+enum Side { Right, Left, Below, Above }
+
+/// How far `b` is beyond each edge of `a`, and the side it is farthest beyond. Screens that lie over each other are at the
+/// side where they do least.
+priv fn side(a: Place, b: Place) -> (i64, Side) {
+    let best = (b.x - a.right(), Side.Right)
+    for one in [(a.x - b.right(), Side.Left), (b.y - a.below(), Side.Below), (a.y - b.below(), Side.Above)] {
+        if one.0 > best.0 { best = one }
+    }
+    best
+}
+
+/// How much of an edge two screens share at least, so that there is a way over.
+const SHARED: i64 = 100
+
+/// Where a screen starts along the edge it shares with another: in line with what it was in line with. `a` and `b` are where
+/// each started and how long it was, `now` is where the other one is, and `long` how long this one is.
+priv fn along(a: (i64, i64), b: (i64, i64), now: (i64, i64), long: i64) -> i64 {
+    let start = if b.0 == a.0 {
+        now.0
+    } else if b.0 + b.1 == a.0 + a.1 {
+        now.0 + now.1 - long
+    } else {
+        // Its middle stays at the same part of the other one.
+        now.0 + ((2 * (b.0 - a.0) + b.1) * now.1 / std.num.max(a.1, 1) - long) / 2
+    }
+    let least = std.num.min(SHARED, std.num.min(now.1, long))
+    std.num.max(now.0 - long + least, std.num.min(start, now.0 + now.1 - least))
+}
+
+/// Where the screens in `now` stand, given where they were put in `made`. The first of them stays where it is, and one that is
+/// not in `made` is left out. Nothing where they stand as they were put.
+fn settled(made: [Place], now: [Place]) -> Vec<Place> {
+    let left: Vec<(Place, Place)> = []
+    for one in now {
+        for was in made { if was.name == one.name { left.push((was.clone(), one.clone())) } }
+    }
+    if left.len() < 2 { return [] }
+    let stand: Vec<(Place, Place)> = [left[0].clone()]
+    left = left[1..].to_vec()
+    while !left.is_empty() {
+        // The next is the one nearest to any that stands already, beside that one.
+        let nearest: Option<(i64, u64, u64)> = .None
+        for s in 0..stand.len() {
+            for l in 0..left.len() {
+                let gap = std.num.max(side(stand[s].0, left[l].0).0, 0)
+                if !(nearest is .Some(n) && n.0 <= gap) { nearest = .Some((gap, s, l)) }
+            }
+        }
+        let .Some((_, s, l)) = nearest else { break }
+        let (was, one) = left[l].clone()
+        left = [left[i].clone() for i in 0..left.len() if i != l]
+        let (near_was, near) = stand[s].clone()
+        let at = side(near_was, was).1
+        if at == .Right || at == .Left {
+            one.x = if at == .Right { near.right() } else { near.x - one.width }
+            one.y = along((near_was.y, near_was.height), (was.y, was.height), (near.y, near.height), one.height)
+        } else {
+            one.y = if at == .Below { near.below() } else { near.y - one.height }
+            one.x = along((near_was.x, near_was.width), (was.x, was.width), (near.x, near.width), one.width)
+        }
+        // Another screen has grown into that: on beyond it, the same way.
+        for _ in 0..stand.len() {
+            for other in stand {
+                if !one.overlaps(other.1) { continue }
+                match at {
+                    .Right => one.x = other.1.right(),
+                    .Left => one.x = other.1.x - one.width,
+                    .Below => one.y = other.1.below(),
+                    .Above => one.y = other.1.y - one.height,
+                }
+            }
+        }
+        stand.push((was, one))
+    }
+    [one.1.clone() for one in stand]
+}
+
+/// The screens in use as sway has them, the one somebody is at first.
+fn places_in(outputs: std.json.Value) -> Vec<Place> {
+    let here: Vec<Place> = []
+    let others: Vec<Place> = []
+    for output in ic.json.list(outputs, "") {
+        if ic.json.flag(output, "/active") != .Some(true) || ic.json.flag(output, "/non_desktop") == .Some(true) { continue }
+        let .Some(one) = place_in(output, "/rect") else { continue }
+        if ic.json.flag(output, "/focused") == .Some(true) { here.push(one) } else { others.push(one) }
+    }
+    here.append_move(others)
+    here
+}
+
+fn place_in(value: std.json.Value, at: str) -> Option<Place> {
+    let place = Place {
+        name: ic.json.text(value, "/name")?,
+        x: ic.json.integer(value, "$at/x")?,
+        y: ic.json.integer(value, "$at/y")?,
+        width: ic.json.integer(value, "$at/width")?,
+        height: ic.json.integer(value, "$at/height")?,
+    }
+    if place.width > 0 && place.height > 0 { .Some(place) } else { .None }
+}
+
+/// As `ic os display list` says it, and the record.
+fn Place.fields(p: Place) -> Vec<(str, std.json.Value)> {
+    [
+        ("height", std.json.Value.from_i64(p.height)),
+        ("width", std.json.Value.from_i64(p.width)),
+        ("x", std.json.Value.from_i64(p.x)),
+        ("y", std.json.Value.from_i64(p.y)),
+    ]
+}
+
+/// sway's command that puts a screen there.
+fn Place.sway(p: Place) -> str { "output ${p.name} position ${p.x} ${p.y}" }
+
+/// What sway is to be told so that the screens stand as they were arranged. Nothing where they do.
+fn moves(made: [Place], now: [Place]) -> Vec<str> {
+    let told: Vec<str> = []
+    for one in settled(made, now) { if !now.any({ other => other == one }) { told.push(one.sway()) } }
+    told
+}
+
+// The record.
+
+fn record_file(paths: ic.os.Paths) -> str { ic.files.join(ic.os.devices.grants_folder(paths), "screens-placed.json") }
+
+/// The arrangement as it was made, of screens that are not plugged in now as well.
+fn made(paths: ic.os.Paths) -> Vec<Place> needs { std.sys.Fs } { made_in(ic.os.read_json(record_file(paths))) }
+
+fn made_in(record: Option<std.json.Value>) -> Vec<Place> {
+    let places: Vec<Place> = []
+    for one in ic.json.list(record ?? .Null, "/screens") {
+        if place_in(one, "") is .Some(place) && ic.os.display.is_output_name(place.name) { places.push(place) }
+    }
+    places
+}
+
+fn record_of(places: [Place]) -> str {
+    let screens: Vec<std.json.Value> = []
+    for place in places {
+        let fields = place.fields()
+        fields.push(("name", ic.json.str(place.name)))
+        screens.push(ic.json.object(fields))
+    }
+    "${jsonx.encode(ic.json.object([("screens", ic.json.items(screens))]))}\n"
+}
+
+/// `before` with `places` in it. A screen that is not plugged in goes along with the ones it was arranged with.
+fn with(before: [Place], places: [Place]) -> Vec<Place> {
+    let by: (i64, i64) = (0, 0)
+    for one in places { for was in before { if was.name == one.name { by = (one.x - was.x, one.y - was.y); break } } }
+    let all: Vec<Place> = [one.clone() for one in places]
+    for was in before {
+        if places.any({ one => one.name == was.name }) { continue }
+        all.push(Place { x: was.x + by.0, y: was.y + by.1, ..was.clone() })
+    }
+    all
+}
+
+// The command.
+
+/// Where a screen is asked to stand: `HDMI-A-1:-1920,0`.
+fn asked_in(typed: str) -> Option<(str, i64, i64)> {
+    let colon = (try typed.find(":")).ok()?
+    let name = typed[..colon].clone()
+    let at = typed[colon + 1..].clone()
+    let comma = (try at.find(",")).ok()?
+    let across: Option<i64> = try std.num.parse_i64(at[..comma])
+    let down: Option<i64> = try std.num.parse_i64(at[comma + 1..])
+    let (x, y) = (across?, down?)
+    // Farther than any row of screens reaches.
+    if x.abs() > 100_000 || y.abs() > 100_000 || !ic.os.display.is_output_name(name) { return .None }
+    .Some((name, x, y))
+}
+
+/// `ic os display arrange <output>:<x>,<y>…`: where the screens stand, now and at every start. Ones that lie over each other
+/// or apart are put edge to edge, and one that is not named stays where it is.
+pub fn arrange(typed: [str]) needs { ic.Device } fails { ic.Fail } {
+    ic.os.sway.require_screen()?
+    let wanted: Vec<(str, i64, i64)> = []
+    for one in typed {
+        let .Some(asked) = asked_in(one) else {
+            fail ic.Fail { said: "${std.text.fmt_quoted(one)} is not a place: write it like HDMI-A-1:1920,0." }
+        }
+        wanted.push(asked)
+    }
+    let socket = ic.os.sway.require_socket()?
+    let now = places_in(ic.os.sway.get(socket, "get_outputs")?)
+    let asked = now.clone()
+    for (name, x, y) in wanted {
+        let .Some(at) = asked.find_index({ one => one.name == name }) else {
+            fail ic.Fail { said: ic.ui.explain("There is no screen called $name in use on this machine.", .None, .Some("ic os display list")) }
+        }
+        asked[at] = Place { x, y, ..asked[at].clone() }
+    }
+    let places = settled(asked, now)
+    if places.is_empty() { fail ic.Fail { said: "There is one screen in use, and nothing to put it beside." } }
+    let paths = ic.os.Paths.here()
+    let record = record_file(paths)
+    let all = with(made(paths), places)
+    ic.os.changing(record, { => .Some(record_of(all)) })?
+    let config = ic.os.display.config_path(paths)
+    ic.os.changing(config, { => .Some(all.fold(ic.files.text(config) ?? "", { text, one =>
+        ic.os.display.config_with(text, one.name, .None, .None, .Some((one.x, one.y)))
+    })) })?
+    let told = [one.sway() for one in places]
+    ic.os.sway.command(socket, told)?
+    ic.ui.Screen.done("The screens stand as you put them, now and at every start.")
+}

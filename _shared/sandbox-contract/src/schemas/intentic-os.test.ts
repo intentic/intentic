@@ -5,6 +5,7 @@ import { DeviceFactsSchema } from "./hosts.js";
 import {
     displayModeArg,
     icOsChannelArgs,
+    icOsDisplayArrangeArgs,
     icOsDisplaySetArgs,
     icOsDriveEjectArgs,
     icOsDriveFilesArgs,
@@ -245,6 +246,12 @@ test("numbers reach ic as it takes them: a whole volume, a refresh rate to three
     expect(icOsSoundSetArgs({ volume: 39.6, muted: false })).toEqual(["os", "sound", "set", "--volume", "40", "--unmute", "--json"]);
     expect(displayModeArg({ width: 2256, height: 1504, refresh: 59.9994 })).toBe("2256x1504@59.999");
     expect(displayModeArg({ width: 3840, height: 2160, refresh: 60 })).toBe("3840x2160@60");
+    expect(
+        icOsDisplayArrangeArgs([
+            { output: "eDP-1", x: 0, y: 40 },
+            { output: "HDMI-A-1", x: -1920, y: 0 },
+        ]),
+    ).toEqual(["os", "display", "arrange", "eDP-1:0,40", "HDMI-A-1:-1920,0"]);
 });
 
 test("a screen that never goes dark is said in a word, and an agent's sleep waits for the agents", () => {
@@ -291,6 +298,9 @@ test("a value that would reach ic as a flag, a path out, or nothing to change ne
         () => icOsDisplaySetArgs("--all", { scale: 1 }),
         () => icOsDisplaySetArgs("DP-2", {}),
         () => icOsDisplaySetArgs("DP-2", { scale: 9 }),
+        () => icOsDisplayArrangeArgs([]),
+        () => icOsDisplayArrangeArgs([{ output: "--all", x: 0, y: 0 }]),
+        () => icOsDisplayArrangeArgs([{ output: "DP-2", x: 0.5, y: 0 }]),
         () => icOsKeyboardSetArgs("-de"),
         () => icOsKeyboardSetArgs("de", "x y"),
         () => icOsDriveImportArgs("/etc/passwd", "work"),

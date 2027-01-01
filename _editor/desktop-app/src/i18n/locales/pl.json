@@ -1092,6 +1092,10 @@
             "trial": "Zachować to ustawienie? Ekran sam wróci do poprzedniego za {count} sekundę. | Zachować to ustawienie? Ekran sam wróci do poprzedniego za {count} sekundy. | Zachować to ustawienie? Ekran sam wróci do poprzedniego za {count} sekund.",
             "keep": "Zachowaj",
             "undo": "Przywróć poprzednie",
+            "numberedName": "{number}. {name}",
+            "arrange": "Przeciągnij ekrany tam, gdzie stoją. Kursor przechodzi tam, gdzie się stykają.",
+            "identify": "Zidentyfikuj",
+            "move": "{name}. Przeciągnij go lub użyj strzałek, aby ustawić go z innej strony.",
             "didntChange": "Ekran nie został zmieniony"
         },
         "brightness": {

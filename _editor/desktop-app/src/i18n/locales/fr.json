@@ -1092,6 +1092,10 @@
             "trial": "Garder ce réglage ? L'écran revient en arrière tout seul dans {count} seconde. | Garder ce réglage ? L'écran revient en arrière tout seul dans {count} secondes.",
             "keep": "Garder",
             "undo": "Revenir en arrière",
+            "numberedName": "{number}. {name}",
+            "arrange": "Faites glisser les écrans là où ils se trouvent. Le pointeur passe là où ils se touchent.",
+            "identify": "Identifier",
+            "move": "{name}. Faites-le glisser ou utilisez les flèches pour le mettre d'un autre côté.",
             "didntChange": "L'écran n'a pas changé"
         },
         "brightness": {

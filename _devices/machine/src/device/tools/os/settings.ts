@@ -3,6 +3,7 @@ import { plural } from "@intentic/base/format";
 import type { DeviceScopes } from "@intentic/sandbox-contract/schemas/capabilities";
 import {
     IC_OS_WIFI_PASSWORD_EXIT,
+    icOsDisplayArrangeArgs,
     icOsDisplayListArgs,
     icOsDisplaySetArgs,
     icOsKeyboardLayoutsArgs,
@@ -25,6 +26,8 @@ import {
     type IntenticOsDisplayMode,
     IntenticOsDisplayModeSchema,
     IntenticOsDisplayNameSchema,
+    type IntenticOsDisplaySpot,
+    IntenticOsDisplaySpotSchema,
     type IntenticOsKeyboardLayout,
     IntenticOsKeyboardLayoutsSchema,
     IntenticOsKeyboardStatusSchema,
@@ -259,6 +262,17 @@ const displaySet = async (
     return `${said(run, `Changed ${output}.`)}\n\nos_display_list shows it as it is now.`;
 };
 
+const displayArrange = async (screens: readonly IntenticOsDisplaySpot[], scopes: DeviceScopes, deps: OsDeps = OS_DEPS): Promise<string> => {
+    assertScope(scopes, "sandboxes");
+    const run = await icOs(deps, {
+        args: icOsDisplayArrangeArgs(screens),
+        deadlineMs: CHANGE_DEADLINE_MS,
+        failed: "The screens could not be arranged.",
+        refusal: NO_SCREEN,
+    });
+    return `${said(run, "Arranged the screens.")}\n\nos_display_list shows where each stands now.`;
+};
+
 const keyboardStatus = async (scopes: DeviceScopes, deps: OsDeps = OS_DEPS): Promise<string> =>
     answerJson(
         await readOs(
@@ -418,7 +432,7 @@ const SOUND_TOOLS = (deps: OsDeps): McpTool<DeviceScopes>[] => [
 const SCREEN_TOOLS = (deps: OsDeps): McpTool<DeviceScopes>[] => [
     deviceTool({
         name: "os_display_list",
-        description: `This device's screens, as JSON from its \`ic os display list\`: each by its connector \`name\` (\`eDP-1\`, \`HDMI-A-1\`), what it says it is (\`make\`, \`model\`), whether it is \`enabled\`, the mode it shows now (\`current\`: width, height and refresh in Hz), every mode it offers (\`modes\`) and its \`scale\`. One with a \`loweredFrom\` was set to that mode and got no picture in it, so it shows a slower one: its cable or port does not carry more. One with \`halfColours\` shows the mode it was set to, with colours in less detail for the same reason. One that is \`unseen\` was just plugged in, and nobody at the machine has said yet that there is a picture on it; \`safer\` is the mode to try when there is none. The server edition has no screen and says so. Changes nothing. ${SEEING}`,
+        description: `This device's screens, as JSON from its \`ic os display list\`: each by its connector \`name\` (\`eDP-1\`, \`HDMI-A-1\`), what it says it is (\`make\`, \`model\`), whether it is \`enabled\`, the mode it shows now (\`current\`: width, height and refresh in Hz), every mode it offers (\`modes\`) and its \`scale\`. One with a \`loweredFrom\` was set to that mode and got no picture in it, so it shows a slower one: its cable or port does not carry more. One with \`halfColours\` shows the mode it was set to, with colours in less detail for the same reason. One that is \`unseen\` was just plugged in, and nobody at the machine has said yet that there is a picture on it; \`safer\` is the mode to try when there is none. \`place\` is where one in use stands beside the others, in points: the pointer goes over where two of them touch. The server edition has no screen and says so. Changes nothing. ${SEEING}`,
         input: z.object({}),
         run: async (_args, scopes) => textResult(await displayList(scopes, deps)),
     }),
@@ -431,6 +445,14 @@ const SCREEN_TOOLS = (deps: OsDeps): McpTool<DeviceScopes>[] => [
             scale: IntenticOsScaleSchema.optional().describe("1 for none, 2 for twice the size; 0.5-4."),
         }),
         run: async ({ output, mode, scale }, scopes) => textResult(await displaySet(output, { mode, scale }, scopes, deps)),
+    }),
+    deviceTool({
+        name: "os_display_arrange",
+        description: `Say where this device's screens stand beside each other, through its \`ic os display arrange\`: the pointer goes over where their edges touch. Each takes its \`output\` and the top left corner it is to have, in the points of \`place\` in os_display_list. Ones that would lie over each other or apart are put edge to edge, and one left out stays where it is. ${MANAGING}`,
+        input: z.object({
+            screens: z.array(IntenticOsDisplaySpotSchema).min(1).max(16).describe("The screens, each by its connector name from os_display_list, and its corner."),
+        }),
+        run: async ({ screens }, scopes) => textResult(await displayArrange(screens, scopes, deps)),
     }),
     deviceTool({
         name: "os_keyboard_status",

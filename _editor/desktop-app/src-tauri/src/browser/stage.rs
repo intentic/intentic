@@ -203,7 +203,7 @@ pub struct Plan {
     pub waits: bool,
     /// The tabs a window stands in, and where.
     pub programs: Vec<(u32, Place)>,
-    /// Those the host has a picture of that window in, for now.
+    /// Those the host has something over that window in, for now, and a picture of it under that.
     pub pictured: Vec<(u32, Place)>,
     /// Closed tabs whose pages are no longer looked at.
     pub close: Vec<u32>,
@@ -592,7 +592,7 @@ mod tests {
         stage.next(&[(1, Front::Program, 2.0), (2, Front::Page, 1.0)]);
         let said = stage.next(&[(1, Front::Program, 2.0), (2, Front::Page, 1.0)]);
         assert_eq!(stage.pane_of(1, &split), Some(said.programs[0].1));
-        // The host has a picture there now, and no window stands in it.
+        // Something of the host's hangs over the window now.
         stage.said(Some(PLACE), Vec::new(), &[1, 2], &[1], &[], &[1, 2]);
         let pictured = stage.next(&[(1, Front::Program, 2.0), (2, Front::Page, 1.0)]);
         assert!(pictured.programs.is_empty());
@@ -792,7 +792,7 @@ mod tests {
         assert_eq!(plan.programs[0].1, PLACE.panes(&[1.0, 1.0])[1]);
         stage.drew(1);
         assert_eq!(stage.shown(), [1], "no page is in the other");
-        // Something hangs over the window: the host has its picture there meanwhile.
+        // Something hangs over the window meanwhile.
         assert!(stage.said(Some(PLACE), Vec::new(), &[1, 2], &[2], &[], &[1, 2]));
         let plan = stage.next(&front);
         assert_eq!((laid(&plan), plan.programs), (vec![(1, true)], vec![]));

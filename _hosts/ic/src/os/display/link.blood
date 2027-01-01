@@ -25,7 +25,7 @@
 /// screen that keeps no such account, or whose wires cannot be told from another's, is left alone.
 namespace ic.os.display.link
 
-/// Which screens show less than they were set to, for `ic os display list`.
+/// Which screens show less than they were set to, and what they say of their picture, for `ic os display list`.
 fn record_file(paths: ic.os.Paths) -> str { paths.at("/run/intentic-os/links.json") }
 
 /// What a screen makes of its signal.
@@ -131,6 +131,8 @@ struct Watched {
     relit: bool = false
     /// Looks in a row without a picture.
     dark: u32 = 0
+    /// What it said last, once it was asked.
+    last: Option<Link> = .None
     /// The file its wires are read through, once looked for.
     bus: Option<str> = .None
     sought: bool = false
@@ -153,6 +155,7 @@ const SOON: u32 = 10
 /// Takes in what the screen said, which is asked every [[Watched.pause]].
 fn Watched.hears(mut w: Watched, link: Link, modes: [ic.os.display.Mode]) -> Act {
     let holds = link is .Holds
+    w.last = .Some(link)
     if w.is_less() {
         if w.sure { return .Nothing }
         if !holds {
@@ -189,6 +192,17 @@ fn Watched.hears(mut w: Watched, link: Link, modes: [ic.os.display.Mode]) -> Act
 
 /// Whether it is shown with less signal than its mode takes.
 fn Watched.is_less(w: Watched) -> bool { w.from is .Some(_) || w.halves == .On }
+
+/// Whether it says that it gets its picture.
+fn Watched.gets(w: Watched) -> bool { w.sure || w.last == .Some(.Holds) }
+
+/// Whether it may still say so: it was not asked yet, or something is being tried. Not when it says nothing at all, which one
+/// that is off does, and so does one that keeps no account.
+fn Watched.is_asked(w: Watched) -> bool {
+    if w.gets() || (w.sought && w.bus is .None) { return false }
+    if w.is_less() { return w.dark < SOON }
+    w.last is .None || w.last is .Some(.Lost { .. })
+}
 
 /// It has a picture: what was tried before says nothing about the next time it has none.
 priv fn Watched.starts_over(mut w: Watched) {
@@ -312,7 +326,35 @@ priv fn record(screens: [Watched]) -> std.json.Value {
             ("sure", ic.json.bool(one.sure)),
         ]))
     }
-    ic.json.object([("screens", ic.json.items(kept))])
+    let gets: Vec<str> = []
+    let asked: Vec<str> = []
+    for one in screens {
+        if one.gets() { gets.push(one.name.clone()) }
+        if one.is_asked() { asked.push(one.name.clone()) }
+    }
+    ic.json.object([
+        ("screens", ic.json.items(kept)),
+        ("gets", ic.json.strings(gets)),
+        ("asked", ic.json.strings(asked)),
+    ])
+}
+
+/// What the screens in use say of their picture, by name: the ones that get it, and the ones that may still say so.
+struct Asks {
+    gets: Vec<str> = []
+    asked: Vec<str> = []
+}
+
+fn asks_of(paths: ic.os.Paths, outputs: std.json.Value) -> Asks needs { std.sys.Fs } {
+    let record = ic.os.read_json(record_file(paths)) ?? .Null
+    let asks = Asks {}
+    for output in ic.json.list(outputs, "") {
+        if ic.json.flag(output, "/active") != .Some(true) { continue }
+        let .Some(name) = ic.json.text(output, "/name") else { continue }
+        if ic.json.texts(record, "/gets").contains(name) { asks.gets.push(name.clone()) }
+        if ic.json.texts(record, "/asked").contains(name) { asks.asked.push(name) }
+    }
+    asks
 }
 
 /// What an earlier run of the service found out.
@@ -473,6 +515,11 @@ fn Links.look(mut l: Links, socket: str) -> Option<std.time.Duration>
     // Before the change, which is what has System settings read it.
     if after != before { l.write(after) }
     l.tells(l.screens.any({ one => one.halves == .On }))
+    // A screen that is another size now, or is back, is put where it was arranged to stand, all of them at once.
+    if orders.is_empty() {
+        let moves = ic.os.display.places.moves(ic.os.display.places.made(l.paths), ic.os.display.places.places_in(outputs))
+        if !moves.is_empty() { orders.push(std.text.join(moves, "; ")) }
+    }
     for order in orders {
         if (try sway_ipc.command(socket, order)) is .Err(e) { l.said.warn("The screen did not take \"$order\": ${e.why}.") }
     }

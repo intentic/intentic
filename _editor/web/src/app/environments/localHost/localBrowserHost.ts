@@ -823,8 +823,8 @@ export interface LocalBrowserHost {
     /** Where what is in front is laid, less the parts something of this page's lies over; nowhere once this page goes. `tabs` are
      *  the ones side by side there as this page had them, each in its part of it (split/splitLayout.ts), and `own` those of them
      *  this page draws itself, or has drawn a picture of. `rows` are how much of its part this page keeps over the page of some,
-     *  from the top, and `hanging` is what lies over a program's window this page has a picture of. In `room` it has the person's
-     *  assistant. */
+     *  from the top, and `hanging` is what lies over programs' windows, which have a hole there once this page has a picture of
+     *  them under it. In `room` it has the person's assistant. */
     place(
         place: LocalBrowserPlace | undefined,
         cuts: readonly LocalBrowserCut[],
@@ -838,7 +838,7 @@ export interface LocalBrowserHost {
     picture(id: number): Promise<Blob | undefined>;
     /** The dialogs over programs' windows that this page is to draw while it has a picture of the ones in the tabs `own` and this
      *  is `hanging` over them, as they look now: one picture as large as this page, seen through everywhere else. None where
-     *  there are none. One that reaches onto another monitor stays there itself, or is for the page of that to draw too. */
+     *  there are none, or it reaches none. */
     dialogs(own: readonly number[], hanging: readonly LocalBrowserCut[]): Promise<Blob | undefined>;
     /** They are others now, or there are none. */
     onDialogs(listener: () => void): () => void;

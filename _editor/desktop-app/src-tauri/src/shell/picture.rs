@@ -1,6 +1,7 @@
-//! WHAT A PROGRAM'S WINDOW LOOKS LIKE NOW, which its tab shows in its place while something of the strip's hangs there: the
-//! window itself would lie over that (the web's local/browser/usePageStage.ts). It is as large as the window, to the pixel:
-//! the window is seen to jump otherwise.
+//! WHAT A PROGRAM'S WINDOW LOOKS LIKE NOW, which its tab shows under it while something of the strip's hangs there: the
+//! window has a hole for that (programs.rs), in which the page is seen, and so at the corners and in the shade of what hangs,
+//! and under a question's (the web's local/browser/usePageStage.ts). It is as large as the window, to the pixel: what is in
+//! the hole is seen to jump otherwise.
 //!
 //! What stands over it is a window of its own, a dialog, and may lie past its tab: over the one beside it, or over the strip.
 //! So all of those are one picture, as large as the strip's window and seen through everywhere else, which the page has over
@@ -12,7 +13,9 @@
 
 mod title;
 
+use std::io::Read as _;
 use std::process::{Command, Stdio};
+use std::time::Duration;
 
 use serde_json::Value;
 
@@ -135,14 +138,30 @@ fn own(window: &Value) -> Option<&str> {
     window["foreign_toplevel_identifier"].as_str()
 }
 
+/// How long a picture may take. A window that has drawn nothing yet has none, and sway leaves whoever asks waiting for it.
+const TAKES: Duration = Duration::from_secs(2);
+
 fn grim(asked: &[&str]) -> Option<Vec<u8>> {
-    let taken = Command::new("grim")
+    let mut taking = Command::new("grim")
         .args(asked)
         .arg("-")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
         .stderr(Stdio::null())
-        .output()
+        .spawn()
         .ok()?;
-    taken.status.success().then_some(taken.stdout)
+    let mut said = taking.stdout.take()?;
+    let picture = std::thread::spawn(move || {
+        let mut picture = Vec::new();
+        said.read_to_end(&mut picture).map(|_| picture)
+    });
+    let ended = intentic_bounded::wait_within(&mut taking, TAKES);
+    if !matches!(ended, Ok(Some(_))) {
+        let _ = taking.kill();
+        let _ = taking.wait();
+    }
+    let picture = picture.join().ok()?.ok()?;
+    matches!(ended, Ok(Some(status)) if status.success()).then_some(picture)
 }
 
 /// All of `place`, from its own corner.
@@ -554,11 +573,12 @@ mod tests {
             (6, rect(0, 440, 1200, 280)),
             (9, rect(1242, 500, 400, 160)),
         ];
-        assert_eq!(on(2, &all(dragged, true), &both, &[]), there);
+        let question = [area(0.0, 0.0, 1920.0, 1080.0)];
+        assert_eq!(on(2, &all(dragged, true), &both, &question), there);
         // Of the windows in front alone.
-        assert_eq!(on(2, &all(dragged, true), &both[1..], &[]).len(), 1);
+        assert_eq!(on(2, &all(dragged, true), &both[1..], &question).len(), 1);
         // Out of sight, each where it comes up again, whatever sway has made of its place there.
-        assert_eq!(on(2, &all(dragged, false), &both, &[]), there);
+        assert_eq!(on(2, &all(dragged, false), &both, &question), there);
     }
 
     #[test]
@@ -573,13 +593,13 @@ mod tests {
         // Over there altogether, it is there itself: on neither page.
         let there = rect(1000, 300, 302, 162);
         assert_eq!([1, 2].map(|nth| on(nth, there, panel)), [None, None]);
-        // Half of it here, beside the panel and under it: each page has its half.
+        // Half of it here, beside the panel and under it: it has a hole on this monitor alone.
         let across = rect(1820, 600, 302, 162);
         assert_eq!([1, 2].map(|nth| on(nth, across, panel)), [None, None]);
         let across = rect(1820, 300, 302, 162);
         assert_eq!(
             [1, 2].map(|nth| on(nth, across, panel)),
-            [Some(across), Some(rect(-100, 300, 302, 162))]
+            [None, Some(rect(-100, 300, 302, 162))]
         );
     }
 

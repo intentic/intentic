@@ -1,0 +1,26 @@
+Hear the card after it slept.
+
+A card that is woken by nothing but a cable said one or two things on its way up and then never again: no refresh, no
+finished picture (2027-01-01, an RTX 2060). It speaks by messages (MSI), and after each the driver has to allow
+the next one. It does so only while its interrupts are enabled, and they are not until the card is up. A message that came
+before was the last. So the next is allowed once they are enabled.
+
+--- a/src/nvidia/arch/nvalloc/unix/src/dynamic-power.c
++++ b/src/nvidia/arch/nvalloc/unix/src/dynamic-power.c
+@@ -86,6 +86,7 @@
+ #include <pex.h>
+ #include <acpidsmguids.h>
+ #include "kernel/gpu/intr/intr.h"
++#include "gpu/bif/kernel_bif.h"
+ 
+ #include <gpu/mem_sys/kern_mem_sys.h>
+ #include <gpu/subdevice/subdevice.h>
+@@ -2380,6 +2381,8 @@
+                     gpuResumeFromStandby(pGpu);
+                 }
+                 intrSetIntrEn(pIntr, nvp->pm_state.IntrEn);
++                // INTENTIC OS: osIsr() rearms MSI only while interrupts are enabled, so one that came on the way here was the last.
++                kbifCheckAndRearmMSI(pGpu, GPU_GET_KERNEL_BIF(pGpu));
+                 gpumgrSetBcEnabledStatus(pGpu, bcState);
+                 NvU32 ac_plugged = 0;
+ 

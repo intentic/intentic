@@ -19,11 +19,22 @@ import {
     screenNameOf,
 } from "../device/intenticOs/displayCard";
 import { games, gamesError, setGames } from "../device/intenticOs/games";
-import { displayChanging, displayError, displays, displayTrial, keepDisplay, setDisplay, undoDisplay } from "../device/intenticOs/settings";
+import {
+    arrangeDisplays,
+    displayChanging,
+    displayError,
+    displays,
+    displayTrial,
+    identifyDisplays,
+    keepDisplay,
+    setDisplay,
+    undoDisplay,
+} from "../device/intenticOs/settings";
 import GameHint from "./GameHint.vue";
+import ScreenMap, { type MappedScreen } from "./ScreenMap.vue";
 import SettingFailure from "./SettingFailure.vue";
 
-// THE SCREENS: each by what a person calls it, how big text and apps are drawn on it, its resolution and how often it
+// THE SCREENS: how they stand beside each other where there is more than one (ScreenMap.vue), and each by what a person calls it, how big text and apps are drawn on it, its resolution and how often it
 // redraws, how bright a laptop's own is, and what it does in a game (games.ts). A change of the rest is on trial: it goes back by itself unless the reader keeps it, since a screen that went black cannot
 // be read to undo it.
 
@@ -40,6 +51,21 @@ const nameOf = (display: IntenticOsDisplay, index: number): string => {
     }
     return name.kind === `named` ? name.name : t(`desktop.os.display.numbered`, { number: index + 1 });
 };
+
+/** The screens in use that stand somewhere, which an ic from before 2027 does not say. One alone stands beside nothing. */
+const mapped = computed<readonly MappedScreen[]>(() => {
+    const stand = screens.value.flatMap((display, index) =>
+        display.enabled && display.place !== undefined
+            ? [{ name: display.name, number: index + 1, label: nameOf(display, index), place: display.place }]
+            : [],
+    );
+    return stand.length > 1 ? stand : [];
+});
+const headingOf = (display: IntenticOsDisplay, index: number): string =>
+    mapped.value.length === 0 ? nameOf(display, index) : t(`desktop.os.display.numberedName`, { number: index + 1, name: nameOf(display, index) });
+
+const sectionOf = (name: string): string => `screen-${name}`;
+const shows = (name: string): void => document.getElementById(sectionOf(name))?.scrollIntoView({ block: `start`, behavior: `smooth` });
 
 const sizeOptions = (display: IntenticOsDisplay): PickerOption[] => {
     const recommended = recommendedOf(display);
@@ -95,7 +121,9 @@ const held = computed(() => displayChanging.value !== undefined);
         <SettingFailure v-model="brightnessError" :title="t(`desktop.os.brightness.didntChange`)" />
         <SettingFailure v-model="gamesError" :title="t(`desktop.os.games.didntChange`)" />
 
-        <RowGroup v-for="(display, index) in screens" :key="display.name" :label="nameOf(display, index)">
+        <ScreenMap v-if="mapped.length > 0" :screens="mapped" @arrange="arrangeDisplays" @pick="shows" @identify="identifyDisplays" />
+
+        <RowGroup v-for="(display, index) in screens" :id="sectionOf(display.name)" :key="display.name" :label="headingOf(display, index)">
             <Row v-if="!display.enabled || !display.current" :title="t(`desktop.os.display.off`)" />
             <template v-else>
                 <Notice v-if="display.loweredFrom" tone="warning" class="m-2 text-xs">

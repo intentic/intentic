@@ -56,6 +56,7 @@ const CALLS: Record<string, Record<string, unknown>> = {
     os_sound_input_set: { muted: true },
     os_sound_effects_set: { surround: true },
     os_display_set: { output: "DP-2", scale: 1.5 },
+    os_display_arrange: { screens: [{ output: "DP-2", x: 1920, y: 0 }] },
     os_keyboard_set: { layout: "de" },
     os_pointer_set: { device: "touchpad", tap: true },
     os_brightness_set: { percent: 40 },

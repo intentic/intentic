@@ -15,6 +15,21 @@ of reach. Among themselves they are as the list of them says, lowest first, also
 moved without the keyboard: sway alone leaves those where they were on the screen, and
 the pictures of them are laid over one another by that list (shell/picture.rs).
 
+While something of a strip's hangs over a window, the shell says where, and the windows that float have a hole there: what
+hangs is seen in it and pressed, and the rest of them goes on as it was. Until 2027-01-01 the window went to a workspace out
+of sight and the page drew a picture of it: each time a menu opened or closed, the wallpaper was seen for as long as one of
+the two was later than the other.
+
+--- a/include/sway/commands.h
++++ b/include/sway/commands.h
+@@ -146,6 +146,7 @@
+ sway_cmd cmd_hide_edge_borders;
+ sway_cmd cmd_include;
+ sway_cmd cmd_inhibit_idle;
++sway_cmd cmd_intentic_holes;
+ sway_cmd cmd_input;
+ sway_cmd cmd_seat;
+ sway_cmd cmd_ipc;
 --- a/include/sway/tree/container.h
 +++ b/include/sway/tree/container.h
 @@ -328,6 +328,13 @@
@@ -41,6 +56,59 @@ the pictures of them are laid over one another by that list (shell/picture.rs).
  
  	struct wl_listener commit;
  	struct wl_listener request_move;
+--- a/sway/commands/intentic_holes.c
++++ b/sway/commands/intentic_holes.c
+@@ -0,0 +1,40 @@
++#include <pixman.h>
++#include <stdlib.h>
++#include <wlr/types/wlr_scene.h>
++#include "sway/commands.h"
++#include "sway/input/cursor.h"
++#include "sway/tree/root.h"
++
++// INTENTIC OS: intentic_holes [<x> <y> <width> <height>]...
++//
++// The parts of the screens where what hangs from a strip is seen over the windows that float there, in place of those before
++// (shell/programs.rs). With none, they are whole again.
++struct cmd_results *cmd_intentic_holes(int argc, char **argv) {
++	if (argc % 4 != 0) {
++		return cmd_results_new(CMD_INVALID, "Expected 'intentic_holes [<x> <y> <width> <height>]...'");
++	}
++
++	pixman_region32_t holes;
++	pixman_region32_init(&holes);
++	struct cmd_results *failed = NULL;
++	for (int i = 0; i < argc && !failed; i += 4) {
++		int box[4];
++		for (int side = 0; side < 4; ++side) {
++			char *end;
++			box[side] = strtol(argv[i + side], &end, 10);
++			if (*end != '\0') {
++				failed = cmd_results_new(CMD_INVALID, "'%s' is no number of pixels", argv[i + side]);
++			}
++		}
++		if (!failed && box[2] > 0 && box[3] > 0) {
++			pixman_region32_union_rect(&holes, &holes, box[0], box[1], box[2], box[3]);
++		}
++	}
++	if (!failed) {
++		wlr_scene_tree_set_holes(root->layers.floating, &holes);
++		// What is under the pointer may be another though that has not moved.
++		cursor_rebase_all();
++	}
++	pixman_region32_fini(&holes);
++	return failed ? failed : cmd_results_new(CMD_SUCCESS, NULL);
++}
+--- a/sway/commands.c
++++ b/sway/commands.c
+@@ -119,6 +119,7 @@
+ 	{ "floating", cmd_floating },
+ 	{ "fullscreen", cmd_fullscreen },
+ 	{ "inhibit_idle", cmd_inhibit_idle },
++	{ "intentic_holes", cmd_intentic_holes },
+ 	{ "kill", cmd_kill },
+ 	{ "layout", cmd_layout },
+ 	{ "mark", cmd_mark },
 --- a/sway/desktop/transaction.c
 +++ b/sway/desktop/transaction.c
 @@ -547,6 +547,7 @@
@@ -69,9 +137,9 @@ the pictures of them are laid over one another by that list (shell/picture.rs).
  	return wlr_xdg_toplevel_set_size(view->wlr_xdg_toplevel,
  		width, height);
  }
-@@ -298,6 +300,27 @@
- 	}
- }
+@@ -288,6 +290,27 @@
+ 	.destroy = destroy,
+ };
  
 +// INTENTIC OS: a window in a tab took a size nobody told it. One that can have no other is given that by the shell, which
 +// hears of it here. Another is told once more to fill its tab, and what stays smaller after that is left in the middle.
@@ -97,7 +165,7 @@ the pictures of them are laid over one another by that list (shell/picture.rs).
  static void handle_commit(struct wl_listener *listener, void *data) {
  	struct sway_xdg_shell_view *xdg_shell_view =
  		wl_container_of(listener, xdg_shell_view, commit);
-@@ -332,7 +355,9 @@
+@@ -321,7 +344,9 @@
  		// containers, we resize the container to match. For tiling containers,
  		// we only recenter the surface.
  		memcpy(&view->geometry, new_geo, sizeof(struct wlr_box));
@@ -132,6 +200,16 @@ the pictures of them are laid over one another by that list (shell/picture.rs).
  	seatop_end(seat);
  
  	struct seatop_resize_floating_event *e =
+--- a/sway/meson.build
++++ b/sway/meson.build
+@@ -71,6 +71,7 @@
+ 	'commands/gesture.c',
+ 	'commands/hide_edge_borders.c',
+ 	'commands/inhibit_idle.c',
++	'commands/intentic_holes.c',
+ 	'commands/kill.c',
+ 	'commands/mark.c',
+ 	'commands/max_render_time.c',
 --- a/sway/tree/container.c
 +++ b/sway/tree/container.c
 @@ -953,7 +953,7 @@

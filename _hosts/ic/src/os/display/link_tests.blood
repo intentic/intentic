@@ -111,13 +111,16 @@ test "a screen that was not told is told once, and then shown less" {
     assert looks(mut tv, .Lost { told: true }, 100) == .Nothing
 }
 
+/// Without what it said last, which it always has.
+fn but_said(w: Watched) -> Watched { Watched { last: .None, ..w.clone() } }
+
 test "a picture that comes back by itself changes nothing" {
     let tv = fast()
     for _ in 0..4 {
         assert looks(mut tv, .Lost { told: true }, LOOKS - 1) == .Nothing
         assert looks(mut tv, .Holds, 1) == .Nothing
     }
-    assert tv == fast()
+    assert but_said(tv) == fast()
     // A TV that is off says nothing, however long.
     assert looks(mut tv, .Unknown, 1000) == .Nothing
     // Switched off and on it has forgotten again, and is told again.
@@ -133,7 +136,7 @@ test "a screen that was asleep gets its own mode back" {
     assert looks(mut tv, .Lost { told: true }, 500) == .Nothing
     assert tv.pause() != .Some(SOONER)
     assert looks(mut tv, .Holds, 1) == .Show { mode: mode(3840, 2160, 60000) }
-    assert tv == fast()
+    assert but_said(tv) == fast()
 }
 
 test "half the colours come before a slower mode" {
@@ -365,4 +368,67 @@ test "a step down is a slower signal on real screens" {
     let monitor = [mode(1920, 1200, 59950), mode(1680, 1050, 59954), mode(1280, 800, 59810), mode(1280, 720, 60000)]
     assert safer(monitor, monitor[0]) == .Some(monitor[1])
     assert safer(monitor, monitor[1]) == .Some(monitor[3])
+}
+
+test "a screen that says it gets its picture is nobody's to ask about" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        plugged()
+        says(0x03, 0x05)
+        ic.fake.script([("modprobe -q -- i2c-dev", bounded.Captured {})], [])
+        sway_ipc.Session.on(sway_ipc.RUN_COMMAND, r#"[{"success":true}]"#)
+        let now = outputs(mode(3840, 2160, 60000))
+        sway_ipc.Session.on(GET_OUTPUTS, now)
+        let links = Links { paths: here() }
+        let _ = links.look("/sway.sock")
+        assert asks_of(here(), ic.fake.json(now)).asked == ["HDMI-A-1"] && asks_of(here(), ic.fake.json(now)).gets.is_empty()
+        says(0x03, 0x0f)
+        let _ = links.look("/sway.sock")
+        assert asks_of(here(), ic.fake.json(now)).asked.is_empty() && asks_of(here(), ic.fake.json(now)).gets == ["HDMI-A-1"]
+        // Written down, as it may be asleep the next time.
+        assert ic.os.display.seen.unseen(here(), ic.fake.json(now)) == ["HDMI-A-1"]
+        ic.os.display.seen.take_told(here(), ic.fake.json(now), asks_of(here(), ic.fake.json(now)).gets)
+        assert ic.os.display.seen.unseen(here(), ic.fake.json(now)).is_empty()
+    }
+}
+
+test "a screen is asked for as long as it may still answer" {
+    let tv = fast()
+    assert tv.is_asked() && !tv.gets()
+    let _ = looks(mut tv, .Lost { told: true }, 1)
+    assert tv.is_asked()
+    // Off, or without such an account.
+    let _ = looks(mut tv, .Unknown, 1)
+    assert !tv.is_asked() && !tv.gets()
+    tv.bus = .None
+    tv.last = .None
+    assert !tv.is_asked()
+    // Shown less, it has a few looks to say that it was that.
+    let less = fast()
+    let _ = looks(mut less, .Lost { told: true }, LOOKS)
+    assert less.from is .Some(_) && less.is_asked()
+    let gets = less.clone()
+    let _ = looks(mut gets, .Holds, 1)
+    assert gets.gets() && !gets.is_asked()
+    let _ = looks(mut less, .Lost { told: true }, SOON)
+    assert !less.is_asked() && !less.gets()
+}
+
+/// The laptop, where somebody is, and the TV right of it.
+fn beside(width: u32) -> str {
+    "[{'name':'eDP-1','active':true,'focused':true,'rect':{'x':0,'y':0,'width':1920,'height':1080}},{'name':'HDMI-A-1','active':true,'rect':{'x':1920,'y':0,'width':$width,'height':1080}}]".replace("'", "\"")
+}
+
+test "screens that were arranged are put back in their places" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        sway_ipc.Session.on(sway_ipc.RUN_COMMAND, r#"[{"success":true}]"#)
+        sway_ipc.Session.on(GET_OUTPUTS, beside(1920))
+        let links = Links { paths: here() }
+        let _ = links.look("/sway.sock")
+        assert commands().is_empty()
+        // The TV was put at the left, and is half as wide since it was shown less.
+        ic.fake.file("/os/var/lib/intentic-os/screens-placed.json", r#"{"screens":[{"name":"eDP-1","x":0,"y":0,"width":1920,"height":1080},{"name":"HDMI-A-1","x":-1920,"y":0,"width":1920,"height":1080}]}"#)
+        sway_ipc.Session.on(GET_OUTPUTS, beside(960))
+        let _ = links.look("/sway.sock")
+        assert commands() == ["output HDMI-A-1 position -960 0"]
+    }
 }

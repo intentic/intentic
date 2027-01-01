@@ -5,7 +5,7 @@ import { isHint, overlaps, useCovers } from "./coverOf";
 import { type RoomFrame, roomPlaceOf } from "./desk/roomFrame";
 import { useDialogsOver } from "./dialogsOver";
 import { useLeaving } from "./leaving";
-import { presented } from "./presented";
+import { allPresented, presented } from "./presented";
 import { draw, imageOf } from "./stills";
 
 // THE RECTANGLE WHAT IS IN FRONT IS LAID OVER, one tab or a few side by side: said to the app as this page's layout moves,
@@ -13,16 +13,16 @@ import { draw, imageOf } from "./stills";
 // nobody sees it happen: a part of the page is cut out once what is to be seen there is drawn, and given back the moment it
 // is not (leaving.ts).
 //
-// A PROGRAM'S WINDOW is the system's, and lies over all of this page's whatever engine draws that: nothing can be cut out of
-// it. So while anything hangs there, its pane has a picture of it instead, and this page one of the dialogs over it
-// (dialogsOver.ts).
+// A PROGRAM'S WINDOW is the system's, and lies over all of this page's whatever engine draws that. While anything hangs there
+// the app has a hole cut in it along that and its shade (its shell/programs.rs), and the rest of it goes on. In the hole this
+// page is seen, so its pane has a picture of the window by then, and this page one of the dialogs over it (dialogsOver.ts).
 //
 // THE PERSON'S ASSISTANT IS IN A PAGE OF ITS OWN, which is no tab's (desk/): on Intentic OS's desktop, or over what is in front.
 // Where this page has room for it is said with the rest, so that the desktop comes and goes all at once.
 
 // Past this a dialog matters more than what is behind it.
 const PICTURE_MS = 300;
-// How long a program's window may take to be back over the picture of it.
+// How long a program's window may take to be whole again over the picture of it.
 const BACK_MS = 250;
 
 /** One of the tabs in front. */
@@ -140,7 +140,7 @@ export const usePageStage = (
         stage,
         host.seesThrough === true ? undefined : { ...leaving, hold: (records) => (panes.value.some(isLaid) ? leaving.hold(records) : undefined) },
     );
-    // What a program's window may not lie over: a tooltip gives way to it.
+    // What a program's window has a hole for: a tooltip gives way to it.
     const overPrograms = (): readonly LocalBrowserCut[] =>
         covers.value.surfaces.flatMap((surface, at) => (isHint(surface) ? [] : covers.value.cuts.slice(at, at + 1)));
     // Seen through its shade, a dialog has the page itself behind it, and no program's window.
@@ -178,15 +178,22 @@ export const usePageStage = (
             canvas.hidden = true;
         }
     };
-    const still = async ({ id, program }: StagePane, own: number): Promise<void> => {
-        const image = await imageOf(within(host.picture(id), PICTURE_MS, undefined));
-        const canvas = stillOf(id);
-        if (own === turn && image !== undefined && canvas !== null && canvas !== undefined) {
-            stills.add(id);
-            stand(canvas, image, program);
-            await draw(canvas, image);
-        }
-        image?.close();
+    // The tabs whose picture is wanted as of now.
+    let wanted: readonly number[] = [];
+    // One that comes too late for the dialog to wait for is put up all the same: round that, there is only the wallpaper till then.
+    const still = ({ id, program }: StagePane, own: number): Promise<void> => {
+        const put = async (): Promise<void> => {
+            const image = await imageOf(host.picture(id));
+            const canvas = stillOf(id);
+            const isWanted = own === turn || (wanted.includes(id) && !stills.has(id));
+            if (isWanted && image !== undefined && canvas !== null && canvas !== undefined) {
+                stills.add(id);
+                stand(canvas, image, program);
+                await draw(canvas, image);
+            }
+            image?.close();
+        };
+        return within(put(), PICTURE_MS, undefined);
     };
     // Pictures nothing hangs over any more go once what they are of is there: a page is as soon as it is said, a program's window
     // a moment later. One whose tab is no longer in front, or that this page draws something in the place of now, goes at once.
@@ -208,6 +215,7 @@ export const usePageStage = (
         const own = turn;
         const element = stage.value;
         if (element === null || panes.value.length === 0) {
+            wanted = [];
             over.end();
             over.putAway(() => false);
             return;
@@ -219,6 +227,7 @@ export const usePageStage = (
         const tabs = now.map(({ id }) => id);
         const pictured = now.filter(isStilled);
         const stilled = pictured.map(({ id }) => id);
+        wanted = stilled;
         const programs = pictured.filter(({ program }) => program).map(({ id }) => id);
         if (programs.length === 0) {
             // Before the app hears so: whatever hangs there next is over them as they are by then.
@@ -250,6 +259,10 @@ export const usePageStage = (
         }
         if (own === turn) {
             await drawn;
+            // A hole in a window before then shows what was under that, for as long as the first menu takes to be drawn.
+            if (own === turn && programs.some((id) => !gone.includes(id))) {
+                await allPresented(element);
+            }
         }
         if (own === turn) {
             const there = placeNow();
@@ -259,9 +272,9 @@ export const usePageStage = (
         }
     };
     const soon = (): void => void settle().catch((error: unknown) => console.warn(`browser: the page could not be placed`, error));
-    // Moved without a word: only what is on screen follows, a still one waits for its dialog to go.
+    // Moved without a word: only what is on screen follows, a still page waits for its dialog to go.
     const moved = (): void => {
-        if (room() !== undefined || panes.value.some((pane) => isLaid(pane) && !isStilled(pane))) {
+        if (room() !== undefined || panes.value.some((pane) => isLaid(pane) && (pane.program || !isStilled(pane)))) {
             soon();
         }
     };
@@ -272,6 +285,7 @@ export const usePageStage = (
     onMounted(soon);
     onBeforeUnmount(() => {
         turn += 1;
+        wanted = [];
         void say({ place: undefined, cuts: [], tabs: [], own: [], rows: [], hanging: [] });
     });
 };

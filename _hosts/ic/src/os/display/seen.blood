@@ -1,6 +1,6 @@
 /// WHICH SCREENS SOMEBODY SEES A PICTURE ON. A screen can be black with everything on this side in order: the cable, an
 /// adapter, a dock or its own port does not carry what it was sent. HDMI 2.0 has a way to ask it ([[ic.os.display.link]]) and
-/// the others have none, so the person is asked, once for each screen that is plugged in: `ic os display list` says which
+/// the others have none, so where the screen has not said it ([[take_told]]) the person is asked, once for each screen that is plugged in: `ic os display list` says which
 /// nobody has answered for (`unseen`) and what to show when they see nothing (`safer`). The app asks
 /// (_editor/desktop-app/src-tauri/src/shell/new_screen.rs), and writes the yes down here.
 ///
@@ -43,6 +43,18 @@ fn take_over(paths: ic.os.Paths, outputs: std.json.Value) needs { std.sys.Clock,
         if known_as(output) is .Some(known) && !screens.contains(known) { screens.push(known) }
     }
     let _ = try ic.os.changing(record_file(paths), { => .Some(record_of(screens)) })
+}
+
+/// The screens that say themselves that they get their picture ([[ic.os.display.link]]) are seen as well: nobody is asked what
+/// the screen has answered. Written down, as a TV that was asleep says nothing for a while the next time.
+fn take_told(paths: ic.os.Paths, outputs: std.json.Value, gets: [str]) needs { std.sys.Clock, std.sys.Fs } {
+    for output in ic.json.list(outputs, "") {
+        let name = ic.json.text(output, "/name") ?? ""
+        if !gets.any({ one => one == name }) { continue }
+        let .Some(known) = known_as(output) else { continue }
+        if seen_in(ic.os.read_json(record_file(paths))).contains(known) { continue }
+        let _ = try ic.os.changing(record_file(paths), { => with(seen_in(ic.os.read_json(record_file(paths))), known) })
+    }
 }
 
 /// The names of the screens in use that nobody said they see a picture on.

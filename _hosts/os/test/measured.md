@@ -48,6 +48,8 @@ The page does not say that a game runs beside a full processor.
 
 The same laptop on a 3840×2160 TV, on the NVIDIA card's HDMI port, while the Intel chip draws. What the card shows is read at each refresh. This is not on the page.
 
+On 1 January 2027, after the TV was plugged in beside a sleeping card, it showed one picture every 5.0 seconds. Sway spent each of them in `DRM_NVIDIA_SEMSURF_FENCE_WAIT`: the TV's picture waits for the Intel chip's, and the card never said that it had stopped for that. [Two](../kernel/nvidia/04-look-again-for-a-finished-picture.patch) [patches](../kernel/nvidia/06-hear-the-card-after-it-slept.patch) answer that, and what they add has not been tried on that laptop yet.
+
 At 29.97 Hz a made-up mouse moves right at 800 points a second for 5 seconds:
 
 | 1 January 2027 | Pointer drawn into the picture | [Our patch](../nix/wlroots-second-card.patch): the card's own pointer |

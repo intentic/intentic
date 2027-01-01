@@ -2,12 +2,12 @@ import { onScopeDispose, type ShallowRef } from "vue";
 import type { LocalBrowserCut, LocalBrowserHost } from "../../app/environments/localHost";
 import { draw, imageOf } from "./stills";
 
-// THE DIALOGS OVER A PROGRAM'S WINDOW, while this page has a picture of that (usePageStage.ts). Each is a window of its own and
-// no larger than its app made it: it may lie past its pane, over the one beside it or over the strip. So all there are over
-// the windows in front are one picture as large as this page, over whatever else it draws and under what hangs there.
+// THE DIALOGS OVER A PROGRAM'S WINDOW that something hangs over (usePageStage.ts), which have a hole there as that has. Each is a
+// window of its own and no larger than its app made it: it may lie past its pane, over the one beside it or over the strip. So
+// all that have a hole are one picture as large as this page, over whatever else it draws and under what hangs there.
 //
-// One may come up meanwhile, or go: what a panel is open over goes on. And one that lies across two monitors is over this page
-// too while its window is on the other's, where something hangs: that is for the app to say (its shell/programs.rs).
+// One may come up meanwhile, or go: what a panel is open over goes on. Which there are is for the app to say (its
+// shell/programs.rs).
 
 // A window that has just opened may have drawn nothing yet, and draws the rest once it was looked at.
 const DRAWN_MS = 400;
@@ -98,7 +98,7 @@ export const useDialogsOver = (
         clearTimeout(again);
     });
     return {
-        show: (ids, at) => (up !== undefined && up.ids.join() === ids.join() ? up.done : start(ids, at)),
+        show: (ids, at) => (up !== undefined && up.ids.join(`,`) === ids.join(`,`) ? up.done : start(ids, at)),
         follow: (at) => {
             if (up !== undefined && up.at !== at) {
                 void start(up.ids, at);

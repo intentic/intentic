@@ -107,6 +107,7 @@ fn settings(verb: ic.commands.Os) needs { ic.Device } fails { ic.Fail } {
         .Display(display) => match display {
             .List { json } => ic.os.display.list(json)?,
             .Set { output, mode, scale, tried } => ic.os.display.set(output, mode, scale, tried)?,
+            .Arrange { places } => ic.os.display.places.arrange(places)?,
             .Seen { output } => ic.os.display.seen.mark(output)?,
             .Brightness { level, json } => ic.os.brightness.run(level, json)?,
         },

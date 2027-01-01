@@ -1,0 +1,140 @@
+The desktop shell has a menu of its own page seen over a program's window, which stands over that page (sway-tabs.patch).
+Nothing a client draws can do that, and a window taken away meanwhile left the wallpaper for as long as the picture of it was
+late. So a tree can have holes: what is in it is not drawn there and hears no press, and is otherwise as it was. What is
+under it is drawn there and has frames to draw in, which another node of the same surface would end for both.
+../test/tabs.py has it. Delete this file once the strip's window can be seen through, and lies over the programs' by itself.
+
+--- a/include/wlr/types/wlr_scene.h
++++ b/include/wlr/types/wlr_scene.h
+@@ -92,6 +92,8 @@
+ 	struct wlr_scene_node node;
+ 
+ 	struct wl_list children; // wlr_scene_node.link
++
++	pixman_region32_t *holes; // may be NULL
+ };
+ 
+ /** The root scene-graph node. */
+@@ -391,6 +393,12 @@
+ struct wlr_scene_tree *wlr_scene_tree_create(struct wlr_scene_tree *parent);
+ 
+ /**
++ * INTENTIC OS: nothing in the tree is drawn in these parts of it, from its own corner, nor hears of the pointer there.
++ * What is under it does both.
++ */
++void wlr_scene_tree_set_holes(struct wlr_scene_tree *tree, const pixman_region32_t *holes);
++
++/**
+  * Add a node displaying a single surface to the scene-graph.
+  *
+  * The child sub-surfaces are ignored. See wlr_scene_subsurface_tree_create()
+--- a/types/scene/wlr_scene.c
++++ b/types/scene/wlr_scene.c
+@@ -156,6 +156,11 @@
+ 				&scene_tree->children, link) {
+ 			wlr_scene_node_destroy(child);
+ 		}
++
++		if (scene_tree->holes != NULL) {
++			pixman_region32_fini(scene_tree->holes);
++			free(scene_tree->holes);
++		}
+ 	}
+ 
+ 	assert(wl_list_empty(&node->events.destroy.listener_list));
+@@ -256,6 +261,20 @@
+ 	return _scene_nodes_in_box(node, box, iterator, user_data, x, y);
+ }
+ 
++// INTENTIC OS: takes the holes of the trees `node` is in out of `region`, which is where the node at `x` and `y` is.
++static void scene_node_leave_holes(struct wlr_scene_node *node, int x, int y,
++		pixman_region32_t *region) {
++	for (; node->parent != NULL; node = &node->parent->node) {
++		x -= node->x;
++		y -= node->y;
++		if (node->parent->holes != NULL) {
++			pixman_region32_translate(region, -x, -y);
++			pixman_region32_subtract(region, region, node->parent->holes);
++			pixman_region32_translate(region, x, y);
++		}
++	}
++}
++
+ static void scene_node_opaque_region(struct wlr_scene_node *node, int x, int y,
+ 		pixman_region32_t *opaque) {
+ 	int width, height;
+@@ -281,12 +300,14 @@
+ 			pixman_region32_copy(opaque, &scene_buffer->opaque_region);
+ 			pixman_region32_intersect_rect(opaque, opaque, 0, 0, width, height);
+ 			pixman_region32_translate(opaque, x, y);
++			scene_node_leave_holes(node, x, y, opaque);
+ 			return;
+ 		}
+ 	}
+ 
+ 	pixman_region32_fini(opaque);
+ 	pixman_region32_init_rect(opaque, x, y, width, height);
++	scene_node_leave_holes(node, x, y, opaque);
+ }
+ 
+ struct scene_update_data {
+@@ -590,6 +611,7 @@
+ 	pixman_region32_union(&node->visible, &node->visible, data->visible);
+ 	pixman_region32_intersect_rect(&node->visible, &node->visible,
+ 		lx, ly, box.width, box.height);
++	scene_node_leave_holes(node, lx, ly, &node->visible);
+ 
+ 	if (data->calculate_visibility) {
+ 		pixman_region32_t opaque;
+@@ -758,6 +780,35 @@
+ 	pixman_region32_fini(damage);
+ }
+ 
++void wlr_scene_tree_set_holes(struct wlr_scene_tree *tree, const pixman_region32_t *holes) {
++	if (tree->holes == NULL) {
++		if (!pixman_region32_not_empty(holes)) {
++			return;
++		}
++		tree->holes = calloc(1, sizeof(*tree->holes));
++		if (tree->holes == NULL) {
++			return;
++		}
++		pixman_region32_init(tree->holes);
++	} else if (pixman_region32_equal(tree->holes, holes)) {
++		return;
++	}
++
++	pixman_region32_t changed;
++	pixman_region32_init(&changed);
++	pixman_region32_union(&changed, tree->holes, holes);
++	pixman_region32_copy(tree->holes, holes);
++
++	int x, y;
++	if (wlr_scene_node_coords(&tree->node, &x, &y)) {
++		struct wlr_scene *scene = scene_node_get_root(&tree->node);
++		pixman_region32_translate(&changed, x, y);
++		scene_update_region(scene, &changed);
++		scene_damage_outputs(scene, &changed);
++	}
++	pixman_region32_fini(&changed);
++}
++
+ struct wlr_scene_rect *wlr_scene_rect_create(struct wlr_scene_tree *parent,
+ 		int width, int height, const float color[static 4]) {
+ 	assert(parent);
+@@ -1395,6 +1446,15 @@
+ 	double rx = at_data->lx - lx;
+ 	double ry = at_data->ly - ly;
+ 
++	pixman_region32_t at;
++	pixman_region32_init_rect(&at, floor(at_data->lx), floor(at_data->ly), 1, 1);
++	scene_node_leave_holes(node, lx, ly, &at);
++	bool in_hole = !pixman_region32_not_empty(&at);
++	pixman_region32_fini(&at);
++	if (in_hole) {
++		return false;
++	}
++
+ 	if (node->type == WLR_SCENE_NODE_BUFFER) {
+ 		struct wlr_scene_buffer *scene_buffer = wlr_scene_buffer_from_node(node);
+ 

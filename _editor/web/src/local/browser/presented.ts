@@ -30,6 +30,15 @@ const heard = (entries: PerformanceObserverEntryList): void => {
 
 const tells = (): boolean => typeof PerformanceObserver !== `undefined` && PerformanceObserver.supportedEntryTypes.includes(`element`);
 
+/** Resolves once all that this page has drawn by now is on screen, a picture without a word in it too. `stage` has the word
+ *  that is waited for, under what fills it. */
+export const allPresented = async (stage: Element): Promise<void> => {
+    const word = Object.assign(document.createElement(`span`), { textContent: `·`, ariaHidden: `true`, className: `pointer-events-none absolute top-1/2 left-1/2` });
+    stage.prepend(word);
+    await presented(word);
+    word.remove();
+};
+
 /** Resolves once what is new in `surface` is on screen. Called before the frame that draws it, or it is not told. */
 export const presented = (surface: Element): Promise<void> => {
     const fresh = tells() ? [surface, ...surface.querySelectorAll(`*`)].filter((element) => !told.has(element) && hasWords(element)) : [];

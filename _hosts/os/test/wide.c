@@ -8,6 +8,14 @@ static gboolean paint(GtkWidget *widget, cairo_t *cr, gpointer data) {
     return TRUE;
 }
 
+// A menu of the browser's own page, which is under the window in its tab (tabs.py has the same place).
+static gboolean paint_menu(GtkWidget *widget, cairo_t *cr, gpointer data) {
+    cairo_set_source_rgb(cr, 128 / 255.0, 0, 0);
+    cairo_rectangle(cr, 300, 300, 100, 100);
+    cairo_fill(cr);
+    return FALSE;
+}
+
 // Discord's window: 10 pixels of shadow all round it, which are no part of the window and stay when it stands in a tab.
 static const int SHADOW = 10;
 
@@ -50,6 +58,7 @@ int main(int argc, char **argv) {
     GtkWidget *browser = gtk_window_new(GTK_WINDOW_TOPLEVEL);
     gtk_window_set_title(GTK_WINDOW(browser), "Browser");
     gtk_window_set_decorated(GTK_WINDOW(browser), FALSE);
+    g_signal_connect_after(browser, "draw", G_CALLBACK(paint_menu), NULL);
     gtk_widget_show(browser);
 
     GtkWidget *window = gtk_window_new(GTK_WINDOW_TOPLEVEL);

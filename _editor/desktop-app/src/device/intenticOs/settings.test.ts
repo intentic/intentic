@@ -288,3 +288,26 @@ it(`keeps a screen's new mode only at the reader's word, and puts it back by its
     expect(settings.displayTrial.value).toBeUndefined();
     expect(settings.displayError.value).toContain(`does not offer that mode`);
 });
+
+it(`puts the screens where the map has them at once, and the last place said is the one that stands`, async () => {
+    const settings = await load();
+    await readAll(settings);
+    const at = (x: number) => [{ output: `eDP-1`, x, y: 0 }];
+    const placeOf = () => settings.displays.value?.outputs.find((each) => each.name === `eDP-1`)?.place?.x;
+
+    const first = settings.arrangeDisplays(at(1920));
+    expect(placeOf()).toBe(1920);
+    // Two more before the first is done: only the last of them is made so. A look at the screens in between shows the map
+    // what it has.
+    const more = [settings.arrangeDisplays(at(100)), settings.arrangeDisplays(at(-1504))];
+    await settings.loadDisplays();
+    expect(placeOf()).toBe(-1504);
+    await Promise.all([first, ...more]);
+    expect(asked(`os_display_arrange`).map((call) => call.args)).toEqual([{ spots: at(1920) }, { spots: at(-1504) }]);
+
+    // Refused, it is said, and the map shows how they stand.
+    failing.set(`os_display_arrange`, `There is one screen in use`);
+    await settings.arrangeDisplays(at(700));
+    expect(settings.displayError.value).toContain(`one screen in use`);
+    expect(placeOf()).toBe(-1504);
+});

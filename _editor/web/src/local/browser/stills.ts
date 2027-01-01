@@ -1,6 +1,6 @@
 import { afterPaint } from "../../lib/afterPaint";
 
-// PICTURES OF WHAT IS NOT THERE for as long as something hangs in its place: a page, a program's window, the dialogs over that.
+// PICTURES OF WHAT IS NOT SEEN for as long as something hangs there: a page, a program's window in its hole, the dialogs over that.
 
 /** `picture`, ready to be drawn; none where it will not be read, and what hangs there is shown without. */
 export const imageOf = async (picture: Promise<Blob | undefined>): Promise<ImageBitmap | undefined> => {

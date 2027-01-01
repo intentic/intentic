@@ -1,6 +1,7 @@
 import type {
     IntenticOsDisplayList,
     IntenticOsDisplayMode,
+    IntenticOsDisplaySpot,
     IntenticOsDrive,
     IntenticOsDriveFiles,
     IntenticOsDriveImport,
@@ -218,6 +219,10 @@ export const osDisplayList = async (): Promise<IntenticOsDisplayList | null> =>
     (await invoke<IntenticOsDisplayList | null>(`os_display_list`)) ?? null;
 export const osDisplaySet = (output: string, change: { readonly mode?: IntenticOsDisplayMode; readonly scale?: number }): Promise<void> =>
     invoke(`os_display_set`, { output, mode: change.mode ?? null, scale: change.scale ?? null });
+/** Where the screens stand beside each other: each one's top left corner, in points. */
+export const osDisplayArrange = (spots: readonly IntenticOsDisplaySpot[]): Promise<void> => invoke(`os_display_arrange`, { spots });
+/** Each screen shows its number for a moment: its place in the list, from 1. */
+export const osDisplayIdentify = (): Promise<void> => invoke(`os_display_identify`);
 /** Somebody sees a picture on it, so nobody is asked about it (shell/new_screen.rs). */
 export const osDisplaySeen = (output: string): Promise<void> => invoke(`os_display_seen`, { output });
 /** The built-in screen's; both null on a computer without one. */

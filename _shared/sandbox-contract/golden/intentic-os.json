@@ -167,7 +167,8 @@
             { "width": 2256, "height": 1504, "refresh": 59.999 },
             { "width": 2256, "height": 1504, "refresh": 48 }
           ],
-          "scale": 1.5
+          "scale": 1.5,
+          "place": { "x": -1504, "y": 78, "width": 1504, "height": 1002 }
         },
         {
           "name": "DP-2",
@@ -182,7 +183,8 @@
             { "width": 1920, "height": 1080, "refresh": 60 },
             { "width": 1920, "height": 1080, "refresh": 59.94 }
           ],
-          "scale": 2
+          "scale": 2,
+          "place": { "x": 0, "y": 0, "width": 1920, "height": 1080 }
         },
         {
           "name": "HDMI-A-1",
@@ -243,6 +245,25 @@
           ],
           "scale": 2,
           "unseen": true,
+          "safer": { "width": 3840, "height": 2160, "refresh": 30 }
+        }
+      ]
+    },
+    {
+      "outputs": [
+        {
+          "name": "HDMI-A-1",
+          "make": "Panasonic Industry Company",
+          "model": "Panasonic-TV",
+          "enabled": true,
+          "current": { "width": 3840, "height": 2160, "refresh": 60 },
+          "modes": [
+            { "width": 3840, "height": 2160, "refresh": 60 },
+            { "width": 3840, "height": 2160, "refresh": 30 }
+          ],
+          "scale": 2,
+          "unseen": true,
+          "asked": true,
           "safer": { "width": 3840, "height": 2160, "refresh": 30 }
         }
       ]

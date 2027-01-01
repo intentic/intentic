@@ -408,11 +408,12 @@ priv fn os_power_spec() -> ic.cli.Spec {
 /// `ic os display`: its commands and arguments, and what the help says of them.
 priv fn os_display_spec() -> ic.cli.Spec {
     ic.cli.family("display", """
-        The screens: resolution and size (desktop edition; exit 4 on the server edition)
+        The screens: resolution, size and where each stands (desktop edition; exit 4 on the server edition)
         """, [
         ic.cli.command("list", """
             Every screen: its name, make and model, whether it is on, its mode, the modes it offers, its scale. One
-            nobody said they see a picture on is "unseen", with the mode to try when they do not as "safer"
+            nobody said they see a picture on is "unseen", with the mode to try when they do not as "safer", and "asked"
+            while the screen itself may still say it. "place" is where it stands beside the others
             """, [
             ic.cli.flag("json", "One line of JSON; every human line goes to stderr"),
         ]),
@@ -427,6 +428,15 @@ priv fn os_display_spec() -> ic.cli.Spec {
                 How much bigger everything is drawn: 1 is actual size, 2 twice as big (0.5 to 4)
                 """).of(.Real),
             ic.cli.flag("try", "Until the next start only"),
+        ]),
+        ic.cli.command("arrange", """
+            Where the screens stand beside each other, now and at every start: the pointer goes over where their edges
+            meet. Ones that lie over each other or apart are put edge to edge
+            """, [
+            ic.cli.operand("places", """
+                A screen and where its top left corner is, in points (what it shows divided by its scale), as
+                HDMI-A-1:1920,0. One that is not named stays where it is
+                """).must().repeated(),
         ]),
         ic.cli.command("seen", "Say that there is a picture on a screen, so nobody is asked about it", [
             ic.cli.operand("output", "The screen, by its connector name").must(),

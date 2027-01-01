@@ -295,6 +295,26 @@ pub fn display_set_args(
     Ok(args)
 }
 
+/// Farther than any row of screens reaches, and as far as the contract's `IntenticOsDisplaySpotSchema` lets one go.
+const FARTHEST: u32 = 100_000;
+
+pub fn display_arrange_args(spots: &[Spot]) -> Result<Vec<String>, String> {
+    if spots.is_empty() {
+        return Err("an arrangement names a screen and where it stands".into());
+    }
+    let mut args = owned(&["os", "display", "arrange"]);
+    for Spot { output, x, y } in spots {
+        if !is_output_name(output) {
+            return Err(format!("{output:?} is not a screen's name"));
+        }
+        if x.unsigned_abs() > FARTHEST || y.unsigned_abs() > FARTHEST {
+            return Err(format!("{x}, {y} is no place for a screen"));
+        }
+        args.push(format!("{output}:{x},{y}"));
+    }
+    Ok(args)
+}
+
 /// Somebody sees a picture on it.
 pub fn display_seen_args(output: &str) -> Result<Vec<String>, String> {
     if !is_output_name(output) {
@@ -627,9 +647,32 @@ pub struct Display {
     /// It is in use, and nobody has said they see a picture on it (ic's os/display/seen.blood). There only then.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unseen: Option<bool>,
+    /// The screen itself may still say that it gets its picture, and then nobody is asked. There only beside `unseen`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asked: Option<bool>,
     /// The mode to try when they do not, where there is one below this.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub safer: Option<Mode>,
+    /// Where it stands beside the others while it is in use, from an ic that says it (2027-01).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<Place>,
+}
+
+/// A screen's place among the others, in points: its pixels divided by its scale.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Place {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// Where a screen is to stand: its top left corner.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Spot {
+    pub output: String,
+    pub x: i32,
+    pub y: i32,
 }
 
 /// `ic os display list --json`: every screen, by the connector the other verbs name it by.
@@ -649,6 +692,10 @@ impl Answer for DisplayList {
                 .chain(&output.safer);
             output.modes.iter().chain(shown).all(Mode::valid)
                 && output.scale.is_none_or(|scale| scale > 0.0)
+                && output
+                    .place
+                    .as_ref()
+                    .is_none_or(|place| place.width > 0 && place.height > 0)
         })
     }
 }
@@ -1137,6 +1184,14 @@ pub async fn os_display_set(
 ) -> Result<(), String> {
     intentic_os()?;
     let args = display_set_args(&output, mode.as_ref(), scale, false)?;
+    off_thread(move |image| change(image, &args, CHANGE_LIMIT).map(drop)).await
+}
+
+/// `ic os display arrange <output>:<x>,<y>…`: where the screens stand beside each other.
+#[tauri::command]
+pub async fn os_display_arrange(spots: Vec<Spot>) -> Result<(), String> {
+    intentic_os()?;
+    let args = display_arrange_args(&spots)?;
     off_thread(move |image| change(image, &args, CHANGE_LIMIT).map(drop)).await
 }
 
@@ -2006,7 +2061,7 @@ mod tests {
         assert_eq!(POINTER_STATUS_ARGS, ["os", "pointer", "status", "--json"]);
         assert_eq!(CLOCK_STATUS_ARGS, ["os", "clock", "status", "--json"]);
         assert_eq!(TIME_ZONES_ARGS, ["os", "clock", "zones", "--json"]);
-        let cases: [Case; 27] = [
+        let cases: [Case; 28] = [
             (
                 sound_set_effects_args(Some(true), None, Some(false)),
                 &[
@@ -2147,6 +2202,21 @@ mod tests {
             (
                 display_set_args("eDP-1", None, Some(2.0), true),
                 &["os", "display", "set", "eDP-1", "--scale", "2", "--try"],
+            ),
+            (
+                display_arrange_args(&[
+                    Spot {
+                        output: "eDP-1".into(),
+                        x: 0,
+                        y: 40,
+                    },
+                    Spot {
+                        output: "HDMI-A-1".into(),
+                        x: -1920,
+                        y: 0,
+                    },
+                ]),
+                &["os", "display", "arrange", "eDP-1:0,40", "HDMI-A-1:-1920,0"],
             ),
             (
                 keyboard_set_args("de", Some("nodeadkeys")),
@@ -2351,6 +2421,14 @@ mod tests {
         assert!(display_set_args("DP-2", None, Some(5.0), false).is_err());
         assert!(display_set_args("DP-2", None, Some(f64::NAN), false).is_err());
         assert!(display_set_args("--all", None, Some(1.0), false).is_err());
+        let spot = |output: &str, x| Spot {
+            output: output.into(),
+            x,
+            y: 0,
+        };
+        assert!(display_arrange_args(&[]).is_err());
+        assert!(display_arrange_args(&[spot("--all", 0)]).is_err());
+        assert!(display_arrange_args(&[spot("DP-2", i32::MIN)]).is_err());
         let flat = Mode {
             width: 0,
             height: 1080,

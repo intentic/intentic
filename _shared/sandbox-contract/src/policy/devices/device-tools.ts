@@ -371,6 +371,7 @@ export const DEVICE_TOOLS = {
     os_sound_effects_set: { effect: "write", provenance: "control", shows: ["fuller", "even", "surround"] },
     os_display_list: { effect: "read", provenance: "control", shows: [] },
     os_display_set: { effect: "write", provenance: "control", shows: ["output", "mode", "scale"] },
+    os_display_arrange: { effect: "write", provenance: "control", shows: ["screens"] },
     os_keyboard_status: { effect: "read", provenance: "control", shows: [] },
     os_keyboard_layouts: { effect: "read", provenance: "control", shows: ["search"] },
     os_keyboard_set: { effect: "write", provenance: "control", shows: ["layout", "variant"] },

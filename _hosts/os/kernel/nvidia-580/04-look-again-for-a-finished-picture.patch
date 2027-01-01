@@ -1,18 +1,52 @@
-Look again for a picture the card has finished.
+Look again for a picture the card has finished, and for one it is waiting to begin.
 
 Another program's picture waits on a fence, and the driver lets it go when the card says it is done. NVIDIA's own waits for
 that word alone, and looks for itself only when the fence is five seconds old. A card that slept with no TV on its port can
 wake and never say a word again until it has slept once more. A full-screen game then drew a picture every few seconds
 (2026-12-31). So the driver now looks for itself every 4 ms while a fence is pending. Measured in ../../test/measured.md.
 
+A picture that is made of another card's stops first, until that one is done. Where that one was quicker, the word that the
+card had stopped was what let it go on, and a TV on a laptop's second card showed a picture every five seconds (2027-01-01).
+Now the driver looks for that too, every millisecond.
+
 --- a/kernel/nvidia-drm/nvidia-drm-fence.c
 +++ b/kernel/nvidia-drm/nvidia-drm-fence.c
-@@ -744,6 +744,36 @@ __nv_drm_get_semsurf_ctx_seqno(struct nv
+@@ -637,6 +637,13 @@
+ 
+     NvU64 pre_wait_value;
+     NvU64 post_wait_value;
++
++    /*
++     * INTENTIC OS: the fence is signaled, only the card has not stopped at
++     * pre_wait_value yet, and how long that is looked for.
++     */
++    bool ready;
++    unsigned long give_up;
+ };
+ 
+ struct nv_drm_semsurf_fence_ctx {
+@@ -744,9 +751,61 @@
      return semVal;
  }
  
 +/* INTENTIC OS: see __nv_drm_semsurf_ctx_look_again(). */
 +#define NV_DRM_SEMAPHORE_SURFACE_LOOK_AGAIN_MS 4
++#define NV_DRM_SEMAPHORE_SURFACE_LOOK_AGAIN_TO_BEGIN_MS 1
++
++/* INTENTIC OS: a wait whose fence is signaled. Call with ctx->lock held. */
++static struct nv_drm_sync_fd_wait_data*
++__nv_drm_semsurf_ready_wait(struct nv_drm_semsurf_fence_ctx *ctx)
++{
++    struct nv_drm_sync_fd_wait_data *wait_data;
++
++    list_for_each_entry(wait_data, &ctx->pending_waits, pending_node) {
++        if (wait_data->ready) {
++            return wait_data;
++        }
++    }
++
++    return NULL;
++}
 +
 +/*
 + * INTENTIC OS: A FENCE DOES NOT DEPEND ON ONE NOTIFICATION. A context waits for RM
@@ -22,6 +56,8 @@ wake and never say a word again until it has slept once more. A full-screen game
 + * pending the timer comes back every few milliseconds, and its callback reads the
 + * semaphore. A fence nobody finishes is still given up after its five seconds.
 + *
++ * NOR DOES A PICTURE THAT WAITS TO BEGIN, see __nv_drm_semsurf_wait_fence_work_cb().
++ *
 + * Only called from the workthread or before a fence is handed out, never from
 + * the timer: the workthread is shut down before the timer is stopped.
 + */
@@ -29,22 +65,44 @@ wake and never say a word again until it has slept once more. A full-screen game
 +__nv_drm_semsurf_ctx_look_again(struct nv_drm_semsurf_fence_ctx *ctx)
 +{
 +    unsigned long flags;
-+    bool pending;
++    bool pending, begin;
 +
 +    spin_lock_irqsave(&ctx->lock, flags);
 +    pending = !list_empty(&ctx->pending_fences);
++    begin = __nv_drm_semsurf_ready_wait(ctx) != NULL;
 +    spin_unlock_irqrestore(&ctx->lock, flags);
 +
-+    if (pending) {
++    if (pending || begin) {
 +        nv_drm_mod_timer(&ctx->timer,
-+                         nv_drm_timeout_from_ms(NV_DRM_SEMAPHORE_SURFACE_LOOK_AGAIN_MS));
++                         nv_drm_timeout_from_ms(begin ?
++                            NV_DRM_SEMAPHORE_SURFACE_LOOK_AGAIN_TO_BEGIN_MS :
++                            NV_DRM_SEMAPHORE_SURFACE_LOOK_AGAIN_MS));
 +    }
 +}
 +
  static void
  __nv_drm_semsurf_force_complete_pending(struct nv_drm_semsurf_fence_ctx *ctx)
  {
-@@ -1033,6 +1063,8 @@ __nv_drm_semsurf_ctx_reg_callbacks(struc
++    struct nv_drm_sync_fd_wait_data *wait_data;
+     unsigned long flags;
+ 
+     /*
+@@ -774,8 +833,14 @@
+      * The pending waits are also referenced by the fences they are waiting on,
+      * but those fences are guaranteed to complete in finite time. Just keep the
+      * the context alive until they do so.
++     *
++     * INTENTIC OS: those of completed fences are referenced from here alone.
+      */
+     spin_lock_irqsave(&ctx->lock, flags);
++    while ((wait_data = __nv_drm_semsurf_ready_wait(ctx)) != NULL) {
++        list_del(&wait_data->pending_node);
++        nv_drm_free(wait_data);
++    }
+     while (!list_empty(&ctx->pending_waits)) {
+         spin_unlock_irqrestore(&ctx->lock, flags);
+         nv_drm_yield();
+@@ -1033,6 +1098,8 @@
              /* No fences remain, so no callback is needed. */
              nv_drm_free(newCallback);
              newCallback = NULL;
@@ -53,7 +111,7 @@ wake and never say a word again until it has slept once more. A full-screen game
              return;
          }
  
-@@ -1074,10 +1106,11 @@ __nv_drm_semsurf_ctx_reg_callbacks(struc
+@@ -1074,10 +1141,11 @@
           * guarantee forward progress in those cases.
           */
          nv_drm_free(newCallback);
@@ -66,7 +124,44 @@ wake and never say a word again until it has slept once more. A full-screen game
  
      if (!__nv_drm_semsurf_ctx_store_callback(ctx,
                                               newWaitValue,
-@@ -1202,6 +1235,12 @@ __nv_drm_semsurf_ctx_timeout_callback(nv
+@@ -1187,10 +1255,36 @@
+     nv_drm_free(nv_fence_context);
+ }
+ 
++/* Forward declaration */
++static void
++__nv_drm_semsurf_wait_fence_work_cb(void *arg);
++
+ static void
+ __nv_drm_semsurf_ctx_timeout_work(void *data)
+ {
+     struct nv_drm_semsurf_fence_ctx *ctx = data;
++    struct nv_drm_sync_fd_wait_data *wait_data, *due;
++    NvU64 currentSeqno = __nv_drm_get_semsurf_ctx_seqno(ctx);
++    unsigned long flags;
++
++    /* INTENTIC OS: the waits whose turn it is. This thread alone takes them away. */
++    do {
++        due = NULL;
++        spin_lock_irqsave(&ctx->lock, flags);
++        list_for_each_entry(wait_data, &ctx->pending_waits, pending_node) {
++            if (wait_data->ready &&
++                (wait_data->pre_wait_value <= currentSeqno ||
++                 wait_data->give_up <= nv_drm_timer_now())) {
++                due = wait_data;
++                break;
++            }
++        }
++        spin_unlock_irqrestore(&ctx->lock, flags);
++
++        if (due) {
++            __nv_drm_semsurf_wait_fence_work_cb(due);
++        }
++    } while (due);
+ 
+     __nv_drm_semsurf_ctx_reg_callbacks(ctx);
+ }
+@@ -1202,6 +1296,12 @@
          container_of(timer, typeof(*ctx), timer);
  
      /*
@@ -79,3 +174,38 @@ wake and never say a word again until it has slept once more. A full-screen game
       * Schedule work to register new waiter & timer on a worker thread.
       *
       * It does not matter if this fails. There are two possible failure cases:
+@@ -1581,6 +1681,34 @@
+     struct nv_drm_semsurf_fence_ctx *ctx = wait_data->ctx;
+     struct nv_drm_device *nv_dev = ctx->base.nv_dev;
+     NvKmsKapiRegisterWaiterResult ret;
++    unsigned long flags;
++    bool early;
++
++    /*
++     * INTENTIC OS: NOT BEFORE THE CARD HAS STOPPED THERE. To draw on with what
++     * another card drew, it stops at one value of its semaphore and goes on at the
++     * next, which is written here once the other card is done. If that one was done
++     * first, RM was left to write it when this card says that it stopped. A card
++     * that says nothing then stood still until the picture's fence was five seconds
++     * old, and a TV on the port of a laptop's second card showed a picture every five
++     * seconds (2027-01-01). So until the card has stopped, the context looks again
++     * itself. RM is still asked in the end, for a program that does not hand its card
++     * the work.
++     */
++    spin_lock_irqsave(&ctx->lock, flags);
++    if (!wait_data->ready) {
++        wait_data->give_up = nv_drm_timeout_from_ms(
++            NV_DRM_SEMAPHORE_SURFACE_FENCE_MAX_TIMEOUT_MS);
++    }
++    early = wait_data->pre_wait_value > __nv_drm_get_semsurf_ctx_seqno(ctx) &&
++        wait_data->give_up > nv_drm_timer_now();
++    wait_data->ready = early;
++    spin_unlock_irqrestore(&ctx->lock, flags);
++
++    if (early) {
++        __nv_drm_semsurf_ctx_look_again(ctx);
++        return;
++    }
+ 
+     /*
+      * Note this command applies "newValue" immediately if the semaphore has

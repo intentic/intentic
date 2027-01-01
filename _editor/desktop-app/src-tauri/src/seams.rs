@@ -246,9 +246,9 @@ pub struct Standing {
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub struct InFront {
     pub tabs: Vec<u32>,
-    /// The windows that stand in them.
+    /// The windows that stand in them, with nothing over them.
     pub windows: Vec<Standing>,
-    /// Those the strip's page has a picture of instead, for as long as something of its own hangs over them.
+    /// Those something of the strip's own hangs over, under which its page has a picture of them.
     pub pictured: Vec<Standing>,
     /// And where that hangs.
     pub hanging: Vec<Area>,
@@ -288,8 +288,8 @@ pub trait Screen: Sync {
     fn picture_of(&self, _app: &AppHandle, _window: i64) -> Option<Vec<u8>> {
         None
     }
-    /// The same of every dialog that is out of sight on the strip of `label` once it has this in `front`, though its window's tab
-    /// is there: one picture as large as that strip, seen through everywhere else, or none. Blocks.
+    /// The same of every dialog that something hangs over on the strip of `label` once it has this in `front`: one picture as
+    /// large as that strip, seen through everywhere else, or none. Blocks.
     fn picture_over(&self, _app: &AppHandle, _label: &str, _front: InFront) -> Option<Vec<u8>> {
         None
     }

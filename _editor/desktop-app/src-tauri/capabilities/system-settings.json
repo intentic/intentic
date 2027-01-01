@@ -108,6 +108,8 @@
         "allow-os-sound-set-effects",
         "allow-os-display-list",
         "allow-os-display-set",
+        "allow-os-display-arrange",
+        "allow-os-display-identify",
         "allow-os-display-seen",
         "allow-os-brightness-status",
         "allow-os-brightness-set",

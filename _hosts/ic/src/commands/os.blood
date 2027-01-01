@@ -295,6 +295,7 @@ pub fn OsPower.read(m: ic.cli.Matches, at: u64) -> OsPower fails { Unread } {
 pub enum OsDisplay {
     List { json: bool },
     Set { output: str, mode: Option<str>, scale: Option<f64>, tried: bool },
+    Arrange { places: Vec<str> },
     Seen { output: str },
     Brightness { level: Option<str>, json: bool },
 }
@@ -303,6 +304,7 @@ pub fn OsDisplay.read(m: ic.cli.Matches, at: u64) -> OsDisplay fails { Unread } 
     match m.word(at) {
         "list" => .List { json: m.on("json") },
         "set" => .Set { output: m.must("output"), mode: m.text("mode"), scale: m.real("scale"), tried: m.on("try") },
+        "arrange" => .Arrange { places: m.all("places") },
         "seen" => .Seen { output: m.must("output") },
         "brightness" => .Brightness { level: m.text("level"), json: m.on("json") },
         word => fail Unread { word: word.clone() }

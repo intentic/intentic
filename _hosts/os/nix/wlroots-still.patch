@@ -1,0 +1,37 @@
+Two pictures of one window at once (`grim -T`, a call that shares it), and the second was drawn only when the window itself drew
+something new: never, for one that stands still, and no picture of it after that either, since the second went on waiting. The
+app asks twice as a menu opens (its shell/picture.rs), so the wallpaper was behind that in the window's place for as long as the
+window took, or as the menu was up. ../test/tabs.py asks for four at once.
+
+--- a/types/ext_image_capture_source_v1/scene.c
++++ b/types/ext_image_capture_source_v1/scene.c
+@@ -21,6 +21,7 @@
+ 	struct wlr_scene_output *scene_output;
+ 
+ 	size_t num_started;
++	bool wanted; // INTENTIC OS: a picture is waited for, and there may be no news
+ 
+ 	struct wl_listener node_destroy;
+ 	struct wl_listener scene_output_destroy;
+@@ -148,6 +149,7 @@
+ 		wlr_output_send_frame(&source->output);
+ 	}
+ 	if (schedule_frame) {
++		source->wanted = true;
+ 		wlr_output_update_needs_frame(&source->output);
+ 	}
+ }
+@@ -297,8 +299,11 @@
+ 		return;
+ 	}
+ 
+-	// We can only emit frames with damage
+-	if (!pixman_region32_empty(&source->scene_output->pending_commit_damage)) {
++	// INTENTIC OS: upstream sends a frame only where something is new, so a second picture of a window that stands still waited for
++	// as long as that did, and every one after it with it. Whoever asked has a frame now; with nothing new in it, the others have
++	// no reason to ask for one more.
++	if (source->wanted || !pixman_region32_empty(&source->scene_output->pending_commit_damage)) {
++		source->wanted = false;
+ 		source_render(source);
+ 	}
+ 

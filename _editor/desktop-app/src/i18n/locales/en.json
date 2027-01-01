@@ -1092,6 +1092,10 @@
             "trial": "Keep this? The screen goes back by itself in {count} second. | Keep this? The screen goes back by itself in {count} seconds.",
             "keep": "Keep",
             "undo": "Go back",
+            "numberedName": "{number}. {name}",
+            "arrange": "Drag the screens to where they stand. The pointer goes over where they touch.",
+            "identify": "Identify",
+            "move": "{name}. Drag it or use the arrow keys to put it on another side.",
             "didntChange": "The screen didn't change"
         },
         "brightness": {

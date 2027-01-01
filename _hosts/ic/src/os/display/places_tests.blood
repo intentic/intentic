@@ -1,0 +1,102 @@
+namespace ic.os.display.places
+
+fn at(name: str, x: i64, y: i64, width: i64, height: i64) -> Place { Place { name: name.clone(), x, y, width, height } }
+
+/// `here` at 0, 0 and `tv`, each 1920 by 1080.
+fn here() -> Place { at("here", 0, 0, 1920, 1080) }
+fn tv(x: i64, y: i64) -> Place { at("tv", x, y, 1920, 1080) }
+
+/// A screen put at `one` among the others.
+fn of(one: Place) -> Place { at(one.name, one.x, one.y, one.width, one.height) }
+
+/// Where the TV stands when it is `width` by `height` now.
+fn stands(was: Place, width: i64, height: i64) -> (i64, i64) {
+    let now = settled([here(), of(was)], [here(), at("tv", 5000, 5000, width, height)])
+    assert now.len() == 2 && now[0] == here()
+    (now[1].x, now[1].y)
+}
+
+test "screens that fit stand as they were put" {
+    for one in [tv(1920, 0), tv(-1920, 0), tv(0, 1080), tv(0, -1080), tv(1920, 417), tv(-1920, -980), tv(333, 1080), tv(-1700, -1080)] {
+        let both = [here(), of(one)]
+        assert settled(both, both) == both
+        assert moves(both, both).is_empty()
+        // The one somebody is at stays, whichever it is.
+        assert settled(both, [of(one), here()]) == [of(one), here()]
+    }
+}
+
+test "a screen of another size stays at its side and in line" {
+    assert stands(tv(1920, 0), 2560, 1440) == (1920, 0)
+    assert stands(tv(-1920, 0), 2560, 1440) == (-2560, 0)
+    assert stands(tv(-1920, 0), 960, 540) == (-960, 0)
+    assert stands(at("tv", -2560, -360, 2560, 1440), 1920, 1080) == (-1920, 0)
+    assert stands(at("tv", -320, 1080, 2560, 1440), 960, 540) == (480, 1080)
+    assert stands(at("tv", -320, -1440, 2560, 1440), 960, 540) == (480, -540)
+    // Much taller, and next to only a corner: there is still a way over.
+    assert stands(tv(1920, -1000), 400, 200) == (1920, -100)
+}
+
+test "screens that were put apart or over each other are edge to edge" {
+    let cases: Vec<(Place, (i64, i64))> = [
+        (tv(2100, 30), (1920, 30)), (tv(1700, 30), (1920, 30)), (tv(-3000, 0), (-1920, 0)), (tv(100, 900), (100, 1080)),
+        (tv(60, -1300), (60, -1080)), (tv(0, 0), (0, 1080)), (tv(2400, 2000), (1820, 1080)),
+    ]
+    for (asked, stood) in cases { assert stands(asked, 1920, 1080) == stood }
+}
+
+test "a third screen goes on beyond one that grew" {
+    let made = [at("a", 0, 0, 1000, 1000), at("b", 1000, 0, 1000, 1000), at("c", 2000, 0, 1000, 1000)]
+    assert settled(made, [made[0].clone(), at("b", 1000, 0, 2000, 1000), made[2].clone()]) == [
+        made[0].clone(), at("b", 1000, 0, 2000, 1000), at("c", 3000, 0, 1000, 1000),
+    ]
+    // Without the one between them they stand side by side.
+    assert settled(made, [made[0].clone(), made[2].clone()]) == [made[0].clone(), at("c", 1000, 0, 1000, 1000)]
+    // Two at one side, of which the upper grew.
+    let stacked = [at("a", 0, 0, 1000, 2000), at("b", 1000, 0, 1000, 1000), at("c", 1000, 1000, 1000, 1000)]
+    let now = settled(stacked, [stacked[0].clone(), at("b", 1000, 0, 1000, 1500), stacked[2].clone()])
+    for i in 0..3 { for j in 0..i { assert !now[i].overlaps(now[j]) } }
+}
+
+test "one screen, or one that was never put anywhere, is left alone" {
+    assert settled([here(), tv(1920, 0)], [here()]).is_empty()
+    assert settled([], [here(), tv(1920, 0)]).is_empty()
+    assert settled([here()], [here(), tv(0, 0)]).is_empty()
+    assert moves([], []).is_empty()
+}
+
+test "the record keeps a screen that is not plugged in beside the ones it was put beside" {
+    let before = [here(), tv(-1920, 0)]
+    let moved = at("here", 1920, 0, 1920, 1080)
+    let all = with(before, [moved.clone(), at("desk", 3840, 0, 1920, 1080)])
+    assert all == [moved, at("desk", 3840, 0, 1920, 1080), tv(0, 0)]
+    assert made_in(ic.json.parse(record_of(all))) == all
+    assert made_in(.None).is_empty()
+    assert made_in(ic.json.parse(r#"{"screens":[{"name":"a b","x":0,"y":0,"width":1,"height":1},{"name":"DP-1","x":0,"y":0,"width":0,"height":1}]}"#)).is_empty()
+}
+
+test "a place is typed as the contract writes it" {
+    assert asked_in("HDMI-A-1:-1920,0") == .Some(("HDMI-A-1", -1920, 0))
+    for bad in ["", "DP-1", "DP-1:1", "DP-1:1,", "DP-1:1,b", "DP-1:1.5,0", "D P:1,0", ":1,0", "DP-1:100001,0"] { assert asked_in(bad) is .None }
+}
+
+const OUTPUTS: str = "[{'name':'eDP-1','active':true,'focused':false,'rect':{'x':0,'y':0,'width':1920,'height':1080}},{'name':'HDMI-A-1','active':true,'focused':true,'rect':{'x':1920,'y':0,'width':1920,'height':1080}},{'name':'DP-1','active':false,'rect':{'x':0,'y':0,'width':0,'height':0}}]"
+
+test "the screens are arranged on the screen, in the file and in the record" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Env.Test.set("SWAYSOCK", "/run/sway.sock")
+        std.sys.Env.Test.set(ic.os.ROOT_VAR, "/os")
+        ic.fake.file("/run/sway.sock", "")
+        ic.fake.file("/os/usr/lib/intentic-os/release.json", r#"{"edition": "desktop"}"#)
+        ic.fake.file("/os/etc/intentic/sway.d/50-display.conf", "output HDMI-A-1 mode 3840x2160@60.000Hz scale 2\n")
+        bounded.Script.on("swaymsg -s /run/sway.sock -r -t get_outputs", bounded.said(OUTPUTS.replace("'", "\"")))
+        bounded.Script.on("swaymsg -s /run/sway.sock -r output", bounded.said(r#"[{"success": true},{"success": true}]"#))
+        // The laptop to the other side of the TV, which somebody is at: the TV stays and the laptop goes.
+        arrange(["eDP-1:2000,0", "HDMI-A-1:0,0"][..])?
+        assert bounded.Script.ran()[1].cmd.args[3] == "output HDMI-A-1 position 1920 0; output eDP-1 position 3840 0"
+        assert ic.files.text("/os/etc/intentic/sway.d/50-display.conf").get()?.ends_with("\noutput HDMI-A-1 mode 3840x2160@60.000Hz scale 2 position 1920 0\noutput eDP-1 position 3840 0\n")
+        assert made(ic.os.Paths.here()) == [at("HDMI-A-1", 1920, 0, 1920, 1080), at("eDP-1", 3840, 0, 1920, 1080)]
+        assert (try arrange(["DP-1:0,0"][..])) is .Err(e) && e.said.contains("There is no screen called DP-1 in use")
+        assert (try arrange(["left"][..])) is .Err(f) && f.said.contains("is not a place")
+    }
+}

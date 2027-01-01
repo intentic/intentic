@@ -77,6 +77,19 @@ def check_picture(title, width, height):
         raise AssertionError(f"Expected a picture of {title} alone, {width} {height}, and got {seen}") from error
 
 
+def check_pictures_at_once(title):
+    """The app asks for a window's picture twice as a menu opens, and a window that stands still draws nothing for the second."""
+    one = window(title)["foreign_toplevel_identifier"]
+    asked = [subprocess.Popen(["grim", "-t", "ppm", "-T", one, "-"], stdout=subprocess.DEVNULL) for _ in range(4)]
+    end = time.monotonic() + 10
+    while time.monotonic() < end and any(each.poll() is None for each in asked):
+        time.sleep(0.05)
+    had = [each.poll() for each in asked]
+    for each in asked:
+        each.kill()
+    assert had == [0] * 4, f"Expected four pictures of {title} asked for at once, and got {had}"
+
+
 def check_corner(title, width, height, corner):
     """A dialog is drawn over the window it is of (shell/picture.rs), whose picture is seen where the dialog leaves it free."""
     one = window(title)["foreign_toplevel_identifier"]
@@ -136,6 +149,53 @@ def click(x, title, y=350):
     # Aim at pixel centres. Sway converts these coordinates to single-precision fractions of the output.
     command(f"seat seat0 cursor set {x + 0.5} {y + 0.5}; seat seat0 cursor press button1; seat seat0 cursor release button1")
     assert window(title)["focused"], f"Expected a click at {x} to focus {title}"
+
+
+RED, BLUE = b"\x80\x00\x00", b"\x00\x00\xff"
+MENU = 300, 300, 100, 100  # wide.c has it on the browser's page
+
+
+def check_holes(wide, dialog):
+    """What hangs from a strip is seen over the windows that float there, which are where they were and whole again after it."""
+    x, y, width, height = MENU
+    over = f"intentic_holes {x} {y} {width} {height}"
+    command(f'[con_id={wide}] move container to workspace "1", resize set 1920 px 1000 px, move absolute position 0 px 80 px')
+    check_box(0, 1920)
+
+    def seen():
+        """How many pixels of the window's room are the menu's, and how many are neither its nor the window's."""
+        pixels = subprocess.check_output(["grim", "-t", "ppm", "-g", "0,80 1920x1000", "-"])[-3 * 1920 * 1000:]
+        red = pixels.count(RED)
+        return red, 1920 * 1000 - red - pixels.count(BLUE)
+
+    # Never anything else, however soon one looks.
+    for _ in range(10):
+        command(over)
+        assert seen() == (width * height, 0)
+        command("intentic_holes")
+        assert seen() == (0, 0)
+    # Two menus, one of them past the window and the screen, in place of the one before.
+    command(f"{over}; intentic_holes 1900 20 60 100 {x} {y} {width // 2} {height}")
+    assert seen() == (width * height // 2, 20 * 40)
+    assert json.loads(subprocess.run(["swaymsg", "-r", "intentic_holes 1 2 3"], stdout=subprocess.PIPE).stdout)[0]["success"] is False
+    # A press there is the menu's, though the pointer has not moved since, and one beside it is the window's as ever.
+    command("intentic_holes")
+    click(x + 10, "Wide", y=y + 10)
+    command(over)
+    click(x + 10, "Browser", y=y + 10)
+    click(x - 1, "Wide", y=y + 10)
+    click(x + width, "Wide", y=y + 10)
+    click(x + width - 1, "Browser", y=y + 10)
+    # All that floats has the hole, and what fills the screen has none.
+    command(f'[con_id={dialog}] move container to workspace "1", move absolute position 250 px 250 px')
+    check_above("Dialog", x - 10, y + 10, b"\x00\xff\x00")
+    check_above("Dialog", x + 10, y + 10, RED)
+    command(f'[con_id={dialog}] move container to workspace "99:Out of sight"; [con_id={wide}] fullscreen enable')
+    check_box(0, 1920, top=0)
+    command(f"[con_id={wide}] fullscreen disable")
+    until(lambda: seen() == (width * height, 0))
+    command("intentic_holes")
+    command(f'[con_id={wide}] move container to workspace "99:Out of sight"')
 
 
 def check_grown(client, small):
@@ -224,6 +284,7 @@ def check(client):
             'move container to workspace "1", resize set 1920 px 1000 px, move absolute position 0 px 80 px')
     check_box(0, 1920, title="Shadowed")
     check_picture("Shadowed", 1920, 1000)
+    check_pictures_at_once("Shadowed")
     # Another size, and out of sight, as it is by the time the menu is up.
     command(f"[con_id={shadowed}] resize set 635 px 960 px, move absolute position 0 px 120 px")
     check_box(0, 635, top=120, title="Shadowed")
@@ -258,6 +319,7 @@ def check(client):
     command(f'[con_id={small}] mark --replace intentic-tab-{small}, move container to workspace "99:Out of sight"')
     command(f'[con_id={dialog}] move container to workspace "99:Out of sight"')
     command(f'[con_id={shadowed}] move container to workspace "99:Out of sight"')
+    check_holes(number, dialog)
     command(f'[con_id={small}] move container to workspace "1"')
 
     # The small window of a video stays above a tab that comes after it, and above one that is pressed.

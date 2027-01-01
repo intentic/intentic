@@ -122,7 +122,7 @@ let
   # a screen of the second graphics card. A picture of a window has nothing around that window. What has screens and cannot
   # draw, as a USB dock does, gets its pictures from the card that can.
   sway = (pkgs.sway-unwrapped.override {
-    wlroots_0_20 = pkgs.wlroots_0_20.overrideAttrs (was: { patches = (was.patches or [ ]) ++ [ ./wlroots-clock.patch ./wlroots-busy.patch ./wlroots-picture.patch ./wlroots-second-card.patch ./wlroots-leave.patch ./wlroots-only-shows.patch ]; });
+    wlroots_0_20 = pkgs.wlroots_0_20.overrideAttrs (was: { patches = (was.patches or [ ]) ++ [ ./wlroots-clock.patch ./wlroots-busy.patch ./wlroots-picture.patch ./wlroots-second-card.patch ./wlroots-leave.patch ./wlroots-only-shows.patch ./wlroots-holes.patch ./wlroots-still.patch ]; });
   }).overrideAttrs (was: { patches = was.patches ++ [ ./sway-unseen.patch ./sway-pace.patch ./sway-again.patch ./sway-picture.patch ./sway-dark.patch ]; });
 
   # The Print Screen key's clipboard and recorder (the app's shell/capture.rs), without what only their packages bring: a

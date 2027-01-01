@@ -8,9 +8,10 @@
 //! A dialog comes up in the middle of its window, and stays where somebody drags it from there: out of sight and back too
 //! ([`Dialog`]). Sway says nothing of a drag, so where one stands is looked at before it is put anywhere else.
 //!
-//! While something of the strip's hangs over a window, that is out of sight and the page has a picture of it, and of its
-//! dialogs (picture.rs). One that reaches onto another monitor would be gone from there, where nothing hangs: it stays, unless
-//! it lies over what hangs too ([`Programs::is_clear`]).
+//! While something of the strip's hangs over a window, that has a hole there, and the page is seen and pressed in it
+//! ([`Programs::holes`]): what hangs, and a picture of the window round that, and of the dialogs that reach there (picture.rs).
+//! The window stays where it is. Until 2027-01-01 it was out of sight meanwhile, and the wallpaper was seen for a moment as it
+//! went and as it came.
 //!
 //! What can have one size alone has a tab only while its program has no other window: many show a small one first (Discord's
 //! updater), and the one they are after takes that tab, whether it comes over the small one or once that is gone
@@ -37,8 +38,12 @@ const FIXED: &str = "-fixed";
 const OVER: &str = "intentic-over-";
 // Above all the others, which the compositor sees to (sway-tabs.patch).
 const SMALL: &str = "intentic-small-";
+/// The compositor's own command (sway-tabs.patch).
+const HOLES: &str = "intentic_holes";
 /// How far from the edges of the screen that one is.
 const MARGIN: i64 = 16;
+/// The shade round what hangs, which is the page's too: as far as the engine gives it over a web page (its windows.rs).
+const SHADE: i64 = 40;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Rect {
@@ -88,6 +93,19 @@ impl Rect {
     pub fn has(self, (x, y): (f64, f64)) -> bool {
         let within = |at: f64, from: i64, size: i64| at >= from as f64 && at < (from + size) as f64;
         within(x, self.x, self.width) && within(y, self.y, self.height)
+    }
+
+    /// As far as it is in `other`, if it is.
+    fn within(self, other: Rect) -> Option<Rect> {
+        let (x, y) = (self.x.max(other.x), self.y.max(other.y));
+        let right = (self.x + self.width).min(other.x + other.width);
+        let foot = (self.y + self.height).min(other.y + other.height);
+        self.meets(other).then_some(Rect {
+            x,
+            y,
+            width: right - x,
+            height: foot - y,
+        })
     }
 
     pub fn meets(self, other: Rect) -> bool {
@@ -394,16 +412,66 @@ impl Programs {
         })
     }
 
-    /// The dialogs the page of `strip` is to draw, each with its place on the screens: out of sight, though the tab of its
-    /// window is in front.
+    /// The dialogs the page of `strip` is to draw, each with its place on the screens: one that has a hole there.
     pub fn drawn_on(&self, strip: &Strip, strips: &[Strip]) -> BTreeMap<i64, Rect> {
+        let hangs = self.hangs(strip);
         let place = |(window, _): (i64, Dialog)| {
-            let (its, at, is_seen) = self.stands(window, strips)?;
-            let is_there =
-                at.meets(strip.rect) && (its.label == strip.label || strip.is_beside(its));
-            (is_there && !is_seen).then_some((window, at))
+            let (its, at) = self.stands(window, strips)?;
+            let is_there = its.label == strip.label || strip.is_beside(its);
+            let is_met = hangs.iter().any(|over| at.meets(*over));
+            (is_there && is_met).then_some((window, at))
         };
         self.dialogs().filter_map(place).collect()
+    }
+
+    /// Where what hangs from `strip` is seen over its windows, on the screens: nowhere while none has the page's picture under
+    /// that.
+    fn hangs(&self, strip: &Strip) -> Vec<Rect> {
+        let front = self.fronts.get(&strip.label);
+        let front = front.filter(|front| !front.pictured.is_empty());
+        let hanging = front.into_iter().flat_map(|front| &front.hanging);
+        let with_shade = hanging.map(|over| {
+            let Rect {
+                x,
+                y,
+                width,
+                height,
+            } = strip.on_screen(*over);
+            Rect {
+                x: x - SHADE,
+                y: y - SHADE,
+                width: width + 2 * SHADE,
+                height: height + 2 * SHADE,
+            }
+        });
+        with_shade
+            .filter_map(|over| over.within(strip.rect))
+            .collect()
+    }
+
+    /// The command by which the windows have holes where something hangs over them, in place of those before.
+    pub fn holes(&self, strips: &[Strip]) -> String {
+        let all = strips.iter().flat_map(|strip| self.hangs(strip));
+        let all = all.map(
+            |Rect {
+                 x,
+                 y,
+                 width,
+                 height,
+             }| format!(" {x} {y} {width} {height}"),
+        );
+        format!("{HOLES}{}", all.collect::<String>())
+    }
+
+    /// The window of the strip that has something over all of `window`, a question with its shade say: nobody would see what
+    /// they type there.
+    pub fn covered(&self, window: i64, strips: &[Strip]) -> Option<i64> {
+        let (strip, at) = self.stands(window, strips)?;
+        let seen = at.within(strip.rect);
+        let mut hangs = self.hangs(strip).into_iter();
+        hangs
+            .any(|over| over.within(at) == seen)
+            .then_some(strip.window)
     }
 
     /// Sway has `windows` like this now: a dialog that is not where it was put was moved there, and stays so far from the middle
@@ -521,71 +589,54 @@ impl Programs {
         self.fronts.insert(label.to_string(), front);
     }
 
-    /// The strip the tab of `window` is in front on, the place of that on the screens, all of which the window may not fill, and
-    /// whether it is there and no picture of it.
-    fn tab<'a>(&self, window: i64, strips: &'a [Strip]) -> Option<(&'a Strip, Rect, bool)> {
+    /// The strip the tab of `window` is in front on, the place of that on the screens, all of which the window may not
+    /// fill.
+    fn tab<'a>(&self, window: i64, strips: &'a [Strip]) -> Option<(&'a Strip, Rect)> {
         strips.iter().find_map(|strip| {
             let front = self.fronts.get(&strip.label)?;
-            let there = front.windows.iter().map(|its| (its, true));
-            let mut all = there.chain(front.pictured.iter().map(|its| (its, false)));
-            let (its, is_there) = all.find(|(its, _)| its.window == window)?;
-            Some((strip, strip.on_screen(its.at), is_there))
+            let mut all = front.windows.iter().chain(&front.pictured);
+            let its = all.find(|its| its.window == window)?;
+            Some((strip, strip.on_screen(its.at)))
         })
     }
 
     /// The place on the screens of the tab `window` stands in.
     fn room(&self, window: i64, strips: &[Strip]) -> Option<Rect> {
-        let (_, room, is_there) = self.tab(window, strips)?;
-        is_there.then_some(room)
+        self.tab(window, strips).map(|(_, room)| room)
     }
 
     /// Where `window` is to be, with `strips` as they are.
     fn place(&self, window: i64, strips: &[Strip]) -> Option<Put> {
-        let (strip, at, is_seen) = self.stands(window, strips)?;
-        is_seen.then(|| (strip.workspace.clone(), at))
+        let (strip, at) = self.stands(window, strips)?;
+        Some((strip.workspace.clone(), at))
     }
 
-    /// Whether a dialog `at` this place, whose window is on `strip` and out of sight, can stay: it reaches onto another
-    /// monitor, and lies over nothing that hangs on this one.
-    fn is_clear(&self, at: Rect, strip: &Strip, others: &[Rect]) -> bool {
-        let front = self.fronts.get(&strip.label);
-        let mut hanging = front.into_iter().flat_map(|front| &front.hanging);
-        others.iter().any(|other| at.meets(*other))
-            && !hanging.any(|over| at.meets(strip.on_screen(*over)))
-    }
-
-    /// The strip `window` is in front on, where it stands on the screens, and whether it is seen there: with something hanging
-    /// over it, that is where it was and will be again.
-    fn stands<'a>(&self, window: i64, strips: &'a [Strip]) -> Option<(&'a Strip, Rect, bool)> {
+    /// The strip `window` is in front on, and where it stands on the screens.
+    fn stands<'a>(&self, window: i64, strips: &'a [Strip]) -> Option<(&'a Strip, Rect)> {
         let known = self.known.get(&window)?;
         match &known.kind {
             Kind::Tab { fixed } => {
-                let (strip, room, is_there) = self.tab(window, strips)?;
+                let (strip, room) = self.tab(window, strips)?;
                 let at = if *fixed {
                     room.middle(known.size)
                 } else {
                     room
                 };
-                Some((strip, at, is_there))
+                Some((strip, at))
             }
             Kind::OverWindow(of) => {
-                let (strip, at, is_there) = self.stands(*of, strips)?;
+                let (strip, at) = self.stands(*of, strips)?;
                 let others = strip.others(strips);
-                let place = known.dialog()?.place(at, strip.rect, &others);
-                Some((
-                    strip,
-                    place,
-                    is_there || self.is_clear(place, strip, &others),
-                ))
+                Some((strip, known.dialog()?.place(at, strip.rect, &others)))
             }
             Kind::OverTab { strip: label, tab } => {
                 let strip = strips.iter().find(|strip| strip.label == *label)?;
                 let is_front = self.fronts.get(label)?.tabs.contains(tab);
-                is_front.then(|| (strip, strip.rect.middle(known.size), true))
+                is_front.then(|| (strip, strip.rect.middle(known.size)))
             }
             Kind::Small { strip: label } => {
                 let strip = strips.iter().find(|strip| strip.label == *label)?;
-                Some((strip, strip.rect.corner(known.size), true))
+                Some((strip, strip.rect.corner(known.size)))
             }
         }
     }
@@ -716,8 +767,9 @@ impl Programs {
 
     /// Whether a window that is in front on the strip of `label` may fill the screen: going to that strip leaves it be.
     pub fn stands_on(&self, label: &str, window: i64) -> bool {
-        let front = self.fronts.get(label);
-        front.is_some_and(|front| front.windows.iter().any(|at| at.window == window))
+        let front = self.fronts.get(label).into_iter();
+        let mut standing = front.flat_map(|front| front.windows.iter().chain(&front.pictured));
+        standing.any(|at| at.window == window)
     }
 }
 
@@ -1042,7 +1094,7 @@ mod tests {
         assert_eq!(stands(0.0, 1920.0), (260, 680));
     }
 
-    /// The page has a picture of window 41 on the first monitor, over all of which its tab is, and this hangs there.
+    /// Something hangs over window 41 on the first monitor, over all of which its tab is, here.
     fn pictured(hanging: (f64, f64, f64, f64)) -> InFront {
         let (x, y, width, height) = hanging;
         let hanging = Area {
@@ -1063,11 +1115,13 @@ mod tests {
     fn under_a_panel(right: i64, down: i64) -> (Programs, Vec<String>) {
         let (mut programs, said) = with_a_dialog();
         let dragged = said(&programs, right, down);
-        programs.stand("browser-1", pictured((1500.0, 40.0, 400.0, 300.0)));
-        assert!(programs.moves_a_dialog(&strips()));
         programs.dragged(&dragged.iter().collect::<Vec<_>>());
         arrange(&mut programs);
-        assert_eq!(at(&programs, 41), None);
+        programs.stand("browser-1", pictured((1500.0, 40.0, 400.0, 300.0)));
+        assert!(
+            arrange(&mut programs).is_empty(),
+            "each window stays where it is"
+        );
         let strips = strips();
         let on = strips
             .iter()
@@ -1077,28 +1131,54 @@ mod tests {
     }
 
     #[test]
-    fn a_dialog_on_another_monitor_stays_there_while_a_panel_hangs_over_its_window() {
-        // Its middle is at 960, 580. On this monitor alone, it goes with its window.
-        let (programs, on) = under_a_panel(-300, 0);
-        assert_eq!((at(&programs, 51), on), (None, vec!["browser-1".into()]));
-        // Over there.
-        let (mut programs, on) = under_a_panel(2000, 100);
-        assert_eq!((at(&programs, 51), on), (Some((2760, 580)), Vec::new()));
-        // Nor is it told anything once its window is back.
+    fn what_hangs_over_a_window_is_seen_in_a_hole_in_it_with_its_shade() {
+        let (mut programs, _) = with_a_dialog();
+        assert_eq!(programs.holes(&strips()), "intentic_holes");
+        // As far as the monitor goes.
+        programs.stand("browser-1", pictured((1500.0, 20.0, 400.0, 300.0)));
+        assert_eq!(programs.holes(&strips()), "intentic_holes 1460 0 460 360");
+        assert_eq!(programs.covered(41, &strips()), None);
+        // On the other one too, where nothing is under what hangs: the page sees to that itself.
+        let mut free = pictured((0.0, 0.0, 300.0, 300.0));
+        free.pictured.clear();
+        programs.stand("browser-2", free);
+        assert_eq!(programs.holes(&strips()), "intentic_holes 1460 0 460 360");
         programs.stand("browser-1", front(vec![5], vec![standing(41, 0.0, 1920.0)]));
-        assert!(!arrange(&mut programs).contains("con_id=51"));
-        // Behind another tab, it is out of sight wherever it was.
+        assert_eq!(programs.holes(&strips()), "intentic_holes");
+    }
+
+    #[test]
+    fn nobody_types_into_a_window_a_question_lies_over() {
+        let (mut programs, _) = with_a_dialog();
+        programs.stand("browser-1", pictured((0.0, 0.0, 1920.0, 1080.0)));
+        assert_eq!(programs.covered(41, &strips()), Some(1));
+        assert_eq!(programs.covered(51, &strips()), Some(1));
+        assert_eq!(programs.covered(99, &strips()), None, "nobody's");
+    }
+
+    #[test]
+    fn a_dialog_is_drawn_where_it_has_a_hole() {
+        let first = || vec!["browser-1".to_string()];
+        // Its middle is at 960, 580: the panel does not reach it, nor one on the other monitor.
+        assert_eq!(under_a_panel(0, 0).1, Vec::<String>::new());
+        assert_eq!(under_a_panel(2000, 100).1, Vec::<String>::new());
+        // Under the panel, and across both monitors: this page has its part to draw, and over there it is whole.
+        assert_eq!(under_a_panel(600, -300).1, first());
+        let (mut programs, on) = under_a_panel(1000, -300);
+        assert_eq!((at(&programs, 51), on), (Some((1760, 180)), first()));
+        // It is for the page it lies on to draw, whosever window it is of.
+        programs.stand("browser-1", front(vec![5], vec![standing(41, 0.0, 1920.0)]));
+        let mut over = pictured((0.0, 100.0, 300.0, 300.0));
+        over.pictured = vec![standing(42, 0.0, 1920.0)];
+        programs.stand("browser-2", over);
+        let strips = strips();
+        let drawn = strips.iter().map(|strip| programs.drawn_on(strip, &strips));
+        assert_eq!(drawn.map(|each| each.len()).collect::<Vec<_>>(), [0, 1]);
+        // Behind another tab it is out of sight.
         programs.stand("browser-1", front(vec![6], Vec::new()));
         arrange(&mut programs);
         assert_eq!(at(&programs, 51), None);
-        let first = &strips()[0];
-        assert!(programs.drawn_on(first, &strips()).is_empty());
-        // Across both, beside the panel, and under it: there each page has its part to draw.
-        let (programs, on) = under_a_panel(1000, 100);
-        assert_eq!((at(&programs, 51), on), (Some((1760, 580)), Vec::new()));
-        let (programs, on) = under_a_panel(1000, -300);
-        let both = vec!["browser-1".into(), "browser-2".into()];
-        assert_eq!((at(&programs, 51), on), (None, both));
+        assert!(programs.drawn_on(&strips[1], &strips).is_empty());
     }
 
     #[test]

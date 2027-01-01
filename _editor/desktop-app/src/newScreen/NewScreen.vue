@@ -6,8 +6,6 @@ import { clearForCardShadow } from "../cardShadow";
 import { dragWindow } from "../dragWindow";
 import { answerNewScreen, newScreenNow, newScreenView, type NewScreenAnswer, type NewScreenTold, onNewScreen } from "./newScreen";
 
-const { there } = defineProps<{ there: boolean }>();
-
 const t = useT();
 const ownShadow = clearForCardShadow();
 
@@ -20,7 +18,7 @@ const hears = (next: NewScreenTold): void => {
     pressed.value = false;
 };
 
-const view = computed(() => (told.value === undefined ? undefined : newScreenView(told.value, there)));
+const view = computed(() => (told.value === undefined ? undefined : newScreenView(told.value)));
 const now = useNow(() => endsAt.value !== undefined);
 const seconds = computed(() => (endsAt.value === undefined ? undefined : Math.max(0, Math.ceil((endsAt.value - now.value) / 1000))));
 

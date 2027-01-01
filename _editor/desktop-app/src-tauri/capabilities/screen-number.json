@@ -1,0 +1,7 @@
+{
+    "$schema": "../gen/schemas/desktop-schema.json",
+    "identifier": "screen-number",
+    "description": "A screen's number, shown on it for a moment on Intentic OS (shell/identify.rs): a card of the app's own bundle that asks and changes nothing.",
+    "windows": ["screen-number-*"],
+    "permissions": ["core:default"]
+}

@@ -50,7 +50,7 @@ struct Seen {
     /// Where the app's main window is on one.
     own: Option<String>,
     programs: Programs,
-    /// The dialogs each strip's page has a picture of, or was told to draw.
+    /// The dialogs each strip's page has a picture of, or was told to draw, where they have a hole.
     drawn: HashMap<String, BTreeSet<i64>>,
 }
 
@@ -229,8 +229,9 @@ fn rules(pid: u32) -> String {
             // The small window of a video whose tab was left (programs.rs), while the person types into another.
             format!("for_window {small} \"floating enable\""),
             format!("no_focus {small}"),
-            // Whether a screen just plugged in has a picture (new_screen.rs): whoever is typing goes on.
-            format!("no_focus [pid={pid} title=\"^New screen\"]"),
+            // Whether a screen just plugged in has a picture (new_screen.rs), and each screen's number (identify.rs): whoever is
+            // typing goes on.
+            format!("no_focus [pid={pid} title=\"^(New screen|Screen number)\"]"),
             format!("for_window [app_id=\"^xdg-desktop-portal\"] {floats}"),
             // Where it is typed is for a press to say: with two windows side by side, the pointer only passes over one.
             "focus_follows_mouse no".to_string(),
@@ -545,6 +546,10 @@ struct Shell {
     /// Asked to end by their tab, which stays until they do.
     ending: HashSet<i64>,
     passing: Vec<Passing>,
+    /// The window that has the keyboard.
+    typed_in: Option<i64>,
+    /// Where the windows have holes, as sway was told last ([`Programs::holes`]).
+    holes: Option<String>,
 }
 
 impl Shell {
@@ -561,6 +566,8 @@ impl Shell {
             offered: HashSet::new(),
             ending: HashSet::new(),
             passing: Vec::new(),
+            typed_in: None,
+            holes: None,
         }
     }
 
@@ -647,9 +654,7 @@ impl Shell {
         let change = event["change"].as_str().unwrap_or_default();
         let window = event["container"]["id"].as_i64();
         if kind == ipc::EVENT_WINDOW && matches!(change, "new" | "title") {
-            super::new_screen::window_named(
-                event["container"]["name"].as_str().unwrap_or_default(),
-            );
+            super::cards::window_named(event["container"]["name"].as_str().unwrap_or_default());
         }
         match (kind, change) {
             (ipc::EVENT_BINDING, _) => {
@@ -706,6 +711,7 @@ impl Shell {
                 let Some(window) = window else {
                     return;
                 };
+                self.typed_in = Some(window);
                 if let Some(strip) = self.strips.iter().find(|strip| strip.window == window) {
                     self.is_at(strip);
                 } else if let Some(window) = self.programs.has_keys(window) {
@@ -1000,12 +1006,22 @@ impl Shell {
 
     /// Every window where it is to be, and whoever asks told where that is.
     fn settle(&mut self) {
-        if self.programs.moves_a_dialog(&self.strips) {
+        let holes = Some(self.programs.holes(&self.strips));
+        // Which of the dialogs something hangs over is by where they are.
+        let hangs = holes != self.holes && self.programs.dialogs().next().is_some();
+        if hangs || self.programs.moves_a_dialog(&self.strips) {
             if let Ok(tree) = ipc::tree() {
                 self.programs.dragged(&intentic_sway_ipc::windows(&tree));
             }
         }
         self.programs.arrange(&self.strips, sway);
+        if holes != self.holes && holes.as_deref().is_some_and(sway) {
+            self.holes = holes;
+            let typed_in = self.typed_in;
+            if let Some(strip) = typed_in.and_then(|id| self.programs.covered(id, &self.strips)) {
+                sway(&format!("[con_id={strip}] focus"));
+            }
+        }
         let own = self.own.and_then(|window| self.programs.seen(window));
         let own = own.map(|(workspace, _)| workspace.clone());
         let is_news = {

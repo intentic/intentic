@@ -53,6 +53,7 @@ const laidOver = (first: readonly StagePane[], { seesThrough = false } = {}) => 
     // The dialogs there are, as the app has them in one picture: none, until one is put here.
     const [dialogs, over] = [canvasOf(), [] as (Blob | undefined)[]];
     let asks = (): void => {};
+    const pictures = { ready: Promise.resolve() };
     // The app answers nothing it is told from here on, until what this gives is called.
     const holdUp = (): (() => void) => {
         const { promise, resolve } = Promise.withResolvers<void>();
@@ -62,6 +63,11 @@ const laidOver = (first: readonly StagePane[], { seesThrough = false } = {}) => 
             resolve();
         };
     };
+    const main = box(document.createElement(`main`));
+    const wider = (): void => {
+        main.getBoundingClientRect = () => new DOMRect(0, 0, 1040, 600);
+        window.dispatchEvent(new Event(`resize`));
+    };
     const root = document.createElement(`div`);
     root.id = `app`;
     document.body.append(root);
@@ -69,7 +75,10 @@ const laidOver = (first: readonly StagePane[], { seesThrough = false } = {}) => 
         setup: () => {
             const host = {
                 place,
-                picture: async (id: number) => new Blob([`page ${id}`]),
+                picture: async (id: number) => {
+                    await pictures.ready;
+                    return new Blob([`page ${id}`]);
+                },
                 dialogs: async (own: readonly number[], hanging: readonly LocalBrowserCut[]) => {
                     under.dialogs = [own, hanging];
                     return over.at(-1);
@@ -82,7 +91,7 @@ const laidOver = (first: readonly StagePane[], { seesThrough = false } = {}) => 
             };
             usePageStage(
                 host,
-                shallowRef(box(document.createElement(`main`))),
+                shallowRef(main),
                 computed(() => panes.value),
                 (id) => stills.get(id),
                 shallowRef(dialogs),
@@ -108,7 +117,7 @@ const laidOver = (first: readonly StagePane[], { seesThrough = false } = {}) => 
         dialogIs(one);
         asks();
     };
-    return { app, told, bars, room, rooms, box, next, dialog, menu, panes, bar, holdUp, stills, stillUp, dialogs, dialogIs, dialogOver, under, mount: () => void app.mount(root) };
+    return { app, told, bars, room, rooms, box, next, dialog, menu, panes, bar, holdUp, stills, stillUp, dialogs, dialogIs, dialogOver, under, wider, pictures, mount: () => void app.mount(root) };
 };
 const page = (id: number): StagePane => ({ id, drawn: false, program: false, row: false });
 const drawing = globalThis.createImageBitmap;
@@ -146,11 +155,31 @@ describe(`a dialog that takes the window`, () => {
     });
 });
 
+// It is where it was under what hangs, and is seen round that: a divider dragged by its keys moves it as ever.
+it(`says where a program's window is now though something hangs over it, and waits with a page's picture`, async () => {
+    const program: StagePane = { id: 2, drawn: false, program: true, row: false };
+    const moved = async (pane: StagePane, seesThrough: boolean, hanging: (stage: ReturnType<typeof laidOver>) => HTMLElement): Promise<number> => {
+        const stage = laidOver([pane], { seesThrough });
+        await stage.next(stage.mount);
+        document.body.append(hanging(stage));
+        await new Promise((resolve) => setTimeout(resolve, 150));
+        const before = stage.told.length;
+        stage.wider();
+        await new Promise((resolve) => setTimeout(resolve, 150));
+        const said = stage.told.length - before;
+        stage.app.unmount();
+        document.body.replaceChildren();
+        return said;
+    };
+    expect(await moved(program, true, ({ menu }) => menu)).toBe(1);
+    expect(await moved(page(1), false, ({ dialog }) => dialog)).toBe(0);
+});
+
 it(`has a picture of a program's window under whatever hangs over it, and the page beside it laid all the while`, async () => {
     const { app, told, next, menu, mount } = laidOver([page(1), { id: 2, drawn: false, program: true, row: false }], { seesThrough: true });
     await next(mount);
     await next(() => document.body.append(menu));
-    // The page has the menu over it at once; the window goes once its picture is there.
+    // The page has the menu over it at once; the window has its hole once its picture is there.
     await next(() => {});
     await next(() => menu.remove());
     expect(told).toEqual([
@@ -159,6 +188,29 @@ it(`has a picture of a program's window under whatever hangs over it, and the pa
         `laid 1 own 2 still 2 cuts 1`,
         `laid 1,2 own  still 2 cuts 0`,
     ]);
+    app.unmount();
+});
+
+it(`draws a picture that came too late for what hangs there to wait for, and not where nothing hangs by then`, async () => {
+    const { app, next, told, menu, mount, stillUp, pictures } = laidOver([{ id: 2, drawn: false, program: true, row: false }], {
+        seesThrough: true,
+    });
+    await next(mount);
+    jest.useFakeTimers();
+    const late = async (meanwhile: () => void): Promise<readonly number[]> => {
+        const { promise, resolve } = Promise.withResolvers<void>();
+        pictures.ready = promise;
+        document.body.append(menu);
+        await jest.advanceTimersByTimeAsync(400);
+        expect(told.at(-1)).toBe(`laid  own 2 still  cuts 0`);
+        meanwhile();
+        await jest.advanceTimersByTimeAsync(400);
+        resolve();
+        await jest.advanceTimersByTimeAsync(400);
+        return stillUp();
+    };
+    expect(await late(() => menu.remove())).toEqual([]);
+    expect(await late(() => {})).toEqual([2]);
     app.unmount();
 });
 

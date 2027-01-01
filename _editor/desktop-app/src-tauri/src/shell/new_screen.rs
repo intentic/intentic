@@ -1,11 +1,15 @@
 /* A SCREEN JUST PLUGGED IN (2027-01-01). Nothing on this side knows whether there is a picture on it: the cable, an adapter, a
- * dock or its own port may not carry what it is sent, and sway shows its desktop on a black screen all the same. So the person
- * is asked, once for each screen, which ic keeps (`ic os display seen`, _hosts/ic/src/os/display/seen.blood).
+ * dock or its own port may not carry what it is sent, and sway shows its desktop on a black screen all the same. Many a screen
+ * on HDMI can be asked itself, which ic does (`asked` and then no `unseen` in `ic os display list`, _hosts/ic/src/os/display).
+ * For the others the person is asked, once for each screen, which ic keeps.
  *
- * The question stands on that screen and on another one that is on, for somebody who sees nothing on the first. A no, and
- * nobody's answer either, shows a slower picture and asks again, as far down as the screen goes: somebody in front of a black
- * one only has to wait. None of it is kept until there is a yes. With none at all it is back at the mode it came with, and is
- * asked about again when it is plugged in the next time.
+ * There is one question. It stands on a screen somebody has seen a picture on, in a corner, and waits: a no shows a slower
+ * picture and asks again, as far down as the screen goes, and without an answer everything stays as it came. Until 2027-01-01 it
+ * stood on both screens at once and turned the new one down every half a minute, which whoever had a picture had to fend off.
+ *
+ * Where no other screen is known to have a picture it stands on the new one. Nobody can say no there, so there nobody's answer
+ * is one: somebody in front of a black screen only has to wait. None of it is kept until there is a yes. With none at all it is
+ * back at the mode it came with, and is asked about again when it is plugged in the next time.
  *
  * A yes at less than the screen's own mode keeps that one, and the card offers the own one again: whoever came late saw the
  * steps of somebody who was not there.
@@ -15,7 +19,7 @@
  *
  * A thread of its own hears of outputs (places.rs) and of the card's buttons, and has ic do what follows. */
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
@@ -23,31 +27,31 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 
+use super::cards::{self, Spot};
 use crate::os_settings::{self, Display, Mode};
-use crate::sway as ipc;
 use crate::windows::bounds::card_gutter;
 use crate::windows::close::as_card;
 
-/// How long each picture waits for an answer. A TV takes some seconds to show a new one, and somebody some more to read it.
+/// How long each picture waits for an answer on the screen it is about. A TV takes some seconds to show a new one, and somebody
+/// some more to read it.
 const WAITS: Duration = Duration::from_secs(30);
-/// How long the card says that nothing helped.
-const SAYS: Duration = Duration::from_secs(180);
+/// How long the question waits on another screen, and how long the card says that nothing helped.
+const STAYS: Duration = Duration::from_secs(180);
+/// How long a screen has to say itself that it gets its picture: what ic tries meanwhile (link.blood) takes half a minute.
+const TELLS: Duration = Duration::from_secs(45);
 /// An output is many pieces of news at once, and a dock's screens come one after the other.
 const SETTLES: Duration = Duration::from_millis(1500);
 /// How often it is looked whether the lock screen has gone, while there is something to ask.
 const LOOKS: Duration = Duration::from_secs(1);
 
-/// The card on the screen it is about, and the one on another.
-const THERE: &str = "new-screen-there";
-const HERE: &str = "new-screen";
-/// The windows' titles, which sway knows them by (places.rs `rules` has them not take the keyboard).
-const THERE_TITLE: &str = "New screen, there";
-const HERE_TITLE: &str = "New screen";
+const LABEL: &str = "new-screen";
+/// The window's title, which sway knows it by (places.rs `rules` has it not take the keyboard).
+const TITLE: &str = "New screen";
 
 /// The card, whatever it says.
 const CARD: (f64, f64) = (400.0, 168.0);
 
-/// What the card's pages hear on.
+/// What the card's page hears on.
 const EVENT: &str = "desktop://new-screen";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -102,11 +106,22 @@ struct Question {
     /// Somebody saw a picture on it.
     seen: bool,
     stage: Stage,
+    /// It stands on the screen it is about.
+    there: bool,
     ends: Instant,
 }
 
+/// How long a picture waits for an answer.
+fn waits(there: bool) -> Duration {
+    if there {
+        WAITS
+    } else {
+        STAYS
+    }
+}
+
 impl Question {
-    fn about(display: &Display, at: Instant) -> Option<Self> {
+    fn about(display: &Display, there: bool, at: Instant) -> Option<Self> {
         let now = display.current.clone()?;
         Some(Self {
             display: display.clone(),
@@ -115,11 +130,13 @@ impl Question {
             now,
             seen: false,
             stage: Stage::Asks,
-            ends: at + WAITS,
+            there,
+            ends: at + waits(there),
         })
     }
 
-    /// Takes in how the screen is shown now, which the watch over HDMI changes as well. False when it is not there any more.
+    /// Takes in how the screen is shown now, which the watch over HDMI changes as well. False when there is nothing to ask any
+    /// more: it is gone, or said itself that it gets its picture before anybody answered.
     fn goes_on(&mut self, displays: &[Display]) -> bool {
         let Some(display) = displays
             .iter()
@@ -130,14 +147,27 @@ impl Question {
         let Some(now) = &display.current else {
             return false;
         };
+        if self.stage == Stage::Asks && same(&self.now, &self.own) && display.unseen != Some(true) {
+            return false;
+        }
         self.now = now.clone();
         self.display = display.clone();
         true
     }
 
+    /// Takes in which screen it is to stand on, once the others have changed. Whether that is another than before.
+    fn stands(&mut self, there: bool, at: Instant) -> bool {
+        if self.there == there {
+            return false;
+        }
+        self.there = there;
+        self.ends = at + waits(there);
+        true
+    }
+
     fn shows(&mut self, mode: &Mode, at: Instant) -> Act {
         self.now = mode.clone();
-        self.ends = at + WAITS;
+        self.ends = at + waits(self.there);
         Act::Try(mode.clone())
     }
 
@@ -170,8 +200,13 @@ impl Question {
                     return self.closes(acts);
                 }
                 self.stage = Stage::Kept;
-                self.ends = at + WAITS;
+                self.ends = at + waits(self.there);
                 acts
+            }
+            // Somebody who has a picture on both may never look at the card.
+            (Stage::Asks, Answer::Time) if !self.there => {
+                let acts = self.back_to_kept(at);
+                self.closes(acts)
             }
             (Stage::Asks, Answer::No | Answer::Time) => {
                 if let Some(safer) = self.display.safer.clone() {
@@ -182,7 +217,7 @@ impl Question {
                     return self.closes(acts);
                 }
                 self.stage = Stage::Nothing;
-                self.ends = at + SAYS;
+                self.ends = at + STAYS;
                 acts
             }
             (Stage::Nothing | Stage::Kept, Answer::Again) => {
@@ -196,25 +231,28 @@ impl Question {
     }
 }
 
-/// What the card's pages draw: the words are theirs.
+/// What the card's page draws: the words are its own.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Told {
     screen: Display,
     stage: Stage,
     own: Mode,
-    /// Until a slower picture, where there is one.
+    /// It stands on the screen it is about.
+    there: bool,
+    /// Until a slower picture, where one comes by itself.
     left_ms: Option<u64>,
 }
 
 impl Question {
     fn told(&self, at: Instant) -> Told {
-        let steps = self.stage == Stage::Asks && self.display.safer.is_some();
+        let steps = self.there && self.stage == Stage::Asks && self.display.safer.is_some();
         let left = self.ends.saturating_duration_since(at).as_millis();
         Told {
             screen: self.display.clone(),
             stage: self.stage,
             own: self.own.clone(),
+            there: self.there,
             left_ms: steps.then(|| u64::try_from(left).unwrap_or(u64::MAX)),
         }
     }
@@ -225,7 +263,8 @@ fn is_unseen(one: &Display) -> bool {
     one.enabled && one.current.is_some() && one.unseen == Some(true)
 }
 
-/// The screen to ask about: one nobody saw a picture on, not asked about since it was plugged in (`passed`), and with
+/// The screen to ask about: one nobody saw a picture on, not one of `passed` (asked about since it was plugged in, or still to
+/// say it itself), and with
 /// somewhere to go from there: another screen that is on, or a slower picture. None while the PIN can be typed at another
 /// one (`locked`). Pure.
 fn next<'a>(
@@ -246,17 +285,28 @@ fn next<'a>(
     })
 }
 
-/// The screen the card stands on beside the new one: one somebody has seen a picture on before any other. Pure.
-fn beside<'a>(displays: &'a [Display], name: &str) -> Option<&'a str> {
-    let others = || {
-        displays
-            .iter()
-            .filter(|one| one.enabled && one.name != name)
-    };
-    let known = others().find(|one| one.unseen != Some(true));
-    known
-        .or_else(|| others().next())
-        .map(|one| one.name.as_str())
+/// The screen the question about `name` stands on: another one somebody has seen a picture on, else that one itself. Pure.
+fn stand<'a>(displays: &'a [Display], name: &str) -> Option<&'a Display> {
+    let on = || displays.iter().filter(|one| one.enabled);
+    on().find(|one| one.name != name && one.unseen != Some(true))
+        .or_else(|| on().find(|one| one.name == name))
+}
+
+/// The screens that may still say themselves that they get their picture. Each has its time for that, from when it was first
+/// heard of in `since`. Pure but for that.
+fn telling(
+    displays: &[Display],
+    since: &mut BTreeMap<String, Instant>,
+    at: Instant,
+) -> BTreeSet<String> {
+    let asked = |one: &&Display| is_unseen(one) && one.asked == Some(true);
+    since.retain(|name, _| displays.iter().any(|one| one.enabled && one.name == *name));
+    displays
+        .iter()
+        .filter(asked)
+        .map(|one| one.name.clone())
+        .filter(|name| at < *since.entry(name.clone()).or_insert(at) + TELLS)
+        .collect()
 }
 
 /* THE THREAD. */
@@ -299,27 +349,31 @@ fn is_locked() -> bool {
 
 fn run(app: &AppHandle, from: &Receiver<Heard>) {
     let mut passed = BTreeSet::new();
+    let mut since = BTreeMap::new();
+    // Whether a screen may still say itself that it gets its picture, which no news comes of.
+    let mut tells = false;
     let mut question: Option<Question> = None;
     let mut locked = is_locked();
     // A screen is still to be asked about behind the lock screen.
     let mut waits = false;
     // allow(product-polling): blocks on what is heard; the sleep lets one output's news all come. The lock screen tells nobody
-    // that it goes, which is looked at only while there is something to ask.
+    // that it goes, and ic nobody what a screen said, which is looked at only while there is something to ask.
     loop {
         let heard = match &question {
             Some(up) => {
                 from.recv_timeout(up.ends.saturating_duration_since(Instant::now()).min(LOOKS))
             }
-            None if waits => from.recv_timeout(LOOKS),
+            None if waits || tells => from.recv_timeout(LOOKS),
             None => from.recv().map_err(|_| RecvTimeoutError::Disconnected),
         };
         let was_locked = std::mem::replace(&mut locked, is_locked());
         if was_locked && !locked {
             passed.clear();
             if let Some(up) = &mut question {
-                up.ends = Instant::now() + WAITS;
+                up.ends = Instant::now() + self::waits(up.there);
             }
         } else if matches!(heard, Err(RecvTimeoutError::Timeout))
+            && !tells
             && question.as_ref().is_none_or(|up| up.ends > Instant::now())
         {
             continue;
@@ -352,14 +406,23 @@ fn run(app: &AppHandle, from: &Receiver<Heard>) {
                     close(app);
                 }
                 waits = false;
+                tells = false;
                 continue;
             }
         };
         passed.retain(|name| displays.iter().any(|one| one.enabled && one.name == *name));
         if let Some(up) = &mut question {
             let mut acts = Vec::new();
+            let there = stand(&displays, &up.display.name);
             if !up.goes_on(&displays) {
                 acts.push(Act::Close);
+            } else if up.stands(
+                there.is_none_or(|one| one.name == up.display.name),
+                Instant::now(),
+            ) {
+                if let Some(screen) = there {
+                    cards::goes(TITLE, CARD, screen, spot(up.there));
+                }
             } else if let Some(answer) = answer {
                 acts = up.hears(answer, Instant::now());
             }
@@ -376,11 +439,15 @@ fn run(app: &AppHandle, from: &Receiver<Heard>) {
             }
         }
         if question.is_none() {
-            if let Some(display) = next(&displays, &passed, locked) {
-                question = Question::about(display, Instant::now());
+            let telling = telling(&displays, &mut since, Instant::now());
+            tells = !telling.is_empty();
+            let not: BTreeSet<String> = passed.union(&telling).cloned().collect();
+            if let Some(display) = next(&displays, &not, locked) {
+                let screen = stand(&displays, &display.name).unwrap_or(display);
+                question = Question::about(display, screen.name == display.name, Instant::now());
                 if let Some(up) = &question {
                     tell(app, up);
-                    open(app, &up.display.name, beside(&displays, &up.display.name));
+                    open(app, screen, spot(up.there));
                 }
             }
         }
@@ -408,81 +475,54 @@ fn does(name: &str, acts: &[Act]) -> bool {
     over
 }
 
-/* THE CARDS. */
+/* THE CARD. */
+
+fn spot(there: bool) -> Spot {
+    if there {
+        Spot::Middle
+    } else {
+        Spot::TopRight
+    }
+}
 
 fn tell(app: &AppHandle, question: &Question) {
     let told = question.told(Instant::now());
     *UP.lock().unwrap_or_else(PoisonError::into_inner) = Some(question.clone());
-    for label in [HERE, THERE] {
-        let _ = app.emit_to(label, EVENT, &told);
-    }
+    let _ = app.emit_to(LABEL, EVENT, &told);
 }
 
-fn open(app: &AppHandle, there: &str, here: Option<&str>) {
-    let mut cards = vec![(THERE, THERE_TITLE, there.to_string())];
-    cards.extend(here.map(|here| (HERE, HERE_TITLE, here.to_string())));
-    for (label, title, output) in cards {
-        let handle = app.clone();
-        let _ = app.run_on_main_thread(move || {
-            if handle.get_webview_window(label).is_some() {
-                return;
-            }
-            {
-                let mut coming = COMING.lock().unwrap_or_else(PoisonError::into_inner);
-                coming.retain(|(card, _)| *card != title);
-                coming.push((title, output));
-            }
-            if let Err(error) = build(&handle, label, title) {
-                eprintln!("intentic: a new screen could not be asked about: {error}");
-            }
-        });
-    }
+fn open(app: &AppHandle, screen: &Display, spot: Spot) {
+    cards::stands(TITLE, CARD, screen, spot);
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if handle.get_webview_window(LABEL).is_some() {
+            return;
+        }
+        if let Err(error) = build(&handle) {
+            eprintln!("intentic: a new screen could not be asked about: {error}");
+        }
+    });
 }
 
 fn close(app: &AppHandle) {
     *UP.lock().unwrap_or_else(PoisonError::into_inner) = None;
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
-        for label in [HERE, THERE] {
-            if let Some(window) = handle.get_webview_window(label) {
-                let _ = window.destroy();
-            }
+        if let Some(window) = handle.get_webview_window(LABEL) {
+            let _ = window.destroy();
         }
     });
 }
 
-fn build(app: &AppHandle, label: &str, title: &str) -> tauri::Result<()> {
+fn build(app: &AppHandle) -> tauri::Result<()> {
     let room = 2.0 * card_gutter();
-    let there = label == THERE;
-    let builder = WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
-        .title(title)
+    let builder = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html".into()))
+        .title(TITLE)
         .inner_size(CARD.0 + room, CARD.1 + room)
         .focused(false)
-        .initialization_script(format!(
-            "window.__INTENTIC_NEW_SCREEN__ = {{ there: {there} }};"
-        ));
+        .initialization_script("window.__INTENTIC_NEW_SCREEN__ = true;");
     as_card(builder, app).build()?;
     Ok(())
-}
-
-/// The cards sway has no window of yet, by title, and the screen each goes to.
-static COMING: Mutex<Vec<(&str, String)>> = Mutex::new(Vec::new());
-
-/// Sway has a window called `title`, or calls one that from now on: a card of these goes to the middle of its screen.
-pub(super) fn window_named(title: &str) {
-    let mut coming = COMING.lock().unwrap_or_else(PoisonError::into_inner);
-    let Some(at) = coming.iter().position(|(card, _)| *card == title) else {
-        return;
-    };
-    let (title, output) = coming.remove(at);
-    drop(coming);
-    let pid = std::process::id();
-    let there = format!(
-        "[pid={pid} title=\"^{title}$\"] move container to output {output}, move position center"
-    );
-    if let Err(error) = ipc::command(&there) {
-        eprintln!("intentic: a new screen's card is where it opened: {error}");
-    }
 }
 
 /// What the card says now, for a page that has just begun.
@@ -528,7 +568,9 @@ mod tests {
             lowered_from: None,
             half_colours: None,
             unseen: Some(true),
+            asked: None,
             safer: steps.get(shown + 1).cloned(),
+            place: None,
         }
     }
 
@@ -546,7 +588,7 @@ mod tests {
     fn a_black_screen_is_stepped_down_and_then_as_it_came() {
         let at = Instant::now();
         for (answer, ends) in [(Answer::Time, true), (Answer::No, false)] {
-            let mut up = Question::about(&tv(0), at).unwrap();
+            let mut up = Question::about(&tv(0), true, at).unwrap();
             assert_eq!(up.hears(answer, at), [Act::Try(mode(3840, 2160, 30.0))]);
             assert!(up.goes_on(&[panel(), tv(1)]));
             assert_eq!(up.hears(answer, at), [Act::Try(mode(1920, 1080, 60.0))]);
@@ -567,10 +609,72 @@ mod tests {
         }
     }
 
+    /// On another screen nobody's answer changes nothing, and a no does what it does on the screen itself.
+    #[test]
+    fn a_question_nobody_looks_at_leaves_the_picture_alone() {
+        let at = Instant::now();
+        let mut up = Question::about(&tv(0), false, at).unwrap();
+        assert_eq!(up.ends, at + STAYS);
+        assert!(up.told(at).left_ms.is_none());
+        assert_eq!(up.clone().hears(Answer::Time, at), [Act::Close]);
+        assert_eq!(up.hears(Answer::No, at), [Act::Try(mode(3840, 2160, 30.0))]);
+        assert!(up.goes_on(&[panel(), tv(1)]));
+        // Left after a no, it is back at what it came with.
+        assert_eq!(
+            up.hears(Answer::Time, at),
+            [Act::Try(mode(3840, 2160, 60.0)), Act::Close]
+        );
+    }
+
+    #[test]
+    fn a_screen_that_says_it_has_its_picture_ends_the_question_until_somebody_answered() {
+        let at = Instant::now();
+        let told = |shown| Display {
+            unseen: None,
+            ..tv(shown)
+        };
+        let mut up = Question::about(&tv(0), false, at).unwrap();
+        assert!(!up.clone().goes_on(&[panel(), told(0)]));
+        // It gets its signal and shows something else: whoever said no knows better.
+        up.hears(Answer::No, at);
+        assert!(up.goes_on(&[panel(), told(1)]));
+    }
+
+    #[test]
+    fn a_question_moves_when_the_other_screen_goes_and_waits_anew() {
+        let at = Instant::now();
+        let mut up = Question::about(&tv(0), false, at).unwrap();
+        assert!(!up.stands(false, at));
+        assert!(up.stands(true, at));
+        assert_eq!(up.ends, at + WAITS);
+        assert!(up.told(at).there && up.told(at).left_ms.is_some());
+    }
+
+    #[test]
+    fn a_screen_has_its_time_to_say_it_itself() {
+        let at = Instant::now();
+        let asked = Display {
+            asked: Some(true),
+            ..tv(0)
+        };
+        let mut since = BTreeMap::new();
+        let mut waits = |displays: &[Display], after| telling(displays, &mut since, at + after);
+        assert_eq!(
+            waits(&[panel(), asked.clone()], Duration::ZERO),
+            ["HDMI-A-1".to_string()].into()
+        );
+        assert!(!waits(std::slice::from_ref(&asked), TELLS - LOOKS).is_empty());
+        assert!(waits(std::slice::from_ref(&asked), TELLS).is_empty());
+        assert!(waits(&[tv(0)], Duration::ZERO).is_empty());
+        // Plugged in again, it has the whole time again.
+        assert!(waits(&[panel()], TELLS).is_empty());
+        assert!(!waits(&[asked], TELLS + TELLS / 2).is_empty());
+    }
+
     #[test]
     fn a_yes_at_its_own_mode_ends_it() {
         let at = Instant::now();
-        let mut up = Question::about(&tv(0), at).unwrap();
+        let mut up = Question::about(&tv(0), true, at).unwrap();
         assert_eq!(up.hears(Answer::Yes, at), [Act::Seen, Act::Close]);
     }
 
@@ -581,7 +685,7 @@ mod tests {
         let at = Instant::now();
         let half = mode(3840, 2160, 30.0);
         let begun = || {
-            let mut up = Question::about(&tv(0), at).unwrap();
+            let mut up = Question::about(&tv(0), true, at).unwrap();
             up.hears(Answer::Time, at);
             up.goes_on(&[tv(1)]);
             assert_eq!(up.hears(Answer::Yes, at), [Act::Keep(half.clone())]);
@@ -612,7 +716,7 @@ mod tests {
     #[test]
     fn the_question_goes_with_its_screen() {
         let at = Instant::now();
-        let mut up = Question::about(&tv(0), at).unwrap();
+        let mut up = Question::about(&tv(0), true, at).unwrap();
         assert!(!up.goes_on(&[panel()]));
         let off = Display {
             enabled: false,
@@ -643,19 +747,26 @@ mod tests {
             name: "DP-1".into(),
             ..tv(0)
         };
+        let on = |displays: &[Display]| stand(displays, "HDMI-A-1").map(|one| one.name.clone());
         assert_eq!(
-            beside(&[other.clone(), tv(0), panel()], "HDMI-A-1"),
+            on(&[other.clone(), tv(0), panel()]).as_deref(),
             Some("eDP-1")
         );
-        assert_eq!(beside(&[other, tv(0)], "HDMI-A-1"), Some("DP-1"));
-        assert_eq!(beside(&[tv(0)], "HDMI-A-1"), None);
+        // Nobody has seen a picture on the other one either.
+        assert_eq!(on(&[other, tv(0)]).as_deref(), Some("HDMI-A-1"));
+        assert_eq!(on(&[tv(0)]).as_deref(), Some("HDMI-A-1"));
+        let closed = Display {
+            enabled: false,
+            ..panel()
+        };
+        assert_eq!(on(&[closed, tv(0)]).as_deref(), Some("HDMI-A-1"));
     }
 
     #[test]
     fn the_page_is_told_when_there_is_something_to_wait_for() {
         let at = Instant::now();
         let told = |shown| {
-            let up = Question::about(&tv(shown), at).unwrap();
+            let up = Question::about(&tv(shown), true, at).unwrap();
             serde_json::to_value(up.told(at)).unwrap()
         };
         assert_eq!(told(0)["leftMs"], 30_000);

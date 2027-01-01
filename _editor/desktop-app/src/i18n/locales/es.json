@@ -1092,6 +1092,10 @@
             "trial": "¿Mantener este ajuste? La pantalla vuelve atrás sola en {count} segundo. | ¿Mantener este ajuste? La pantalla vuelve atrás sola en {count} segundos.",
             "keep": "Mantener",
             "undo": "Volver atrás",
+            "numberedName": "{number}. {name}",
+            "arrange": "Arrastra las pantallas a donde están. El puntero pasa por donde se tocan.",
+            "identify": "Identificar",
+            "move": "{name}. Arrástrala o usa las flechas para ponerla en otro lado.",
             "didntChange": "La pantalla no ha cambiado"
         },
         "brightness": {

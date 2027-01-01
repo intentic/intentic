@@ -330,6 +330,8 @@ const COMMANDS: &[&str] = &[
     "os_sound_set_effects",
     "os_display_list",
     "os_display_set",
+    "os_display_arrange",
+    "os_display_identify",
     "os_display_seen",
     // Whether a sandbox may have this computer's microphone or camera (shell/recording.rs), for the card that asks.
     "recording_now",

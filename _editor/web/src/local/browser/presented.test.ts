@@ -1,6 +1,6 @@
 import "@intentic/testing/dom";
 import { stubGlobal, unstubAllGlobals } from "@intentic/testing/bun";
-import { presented } from "./presented";
+import { allPresented, presented } from "./presented";
 
 // Stands in for the engine's own, which has nothing to draw here. It is listened to once, for good.
 let draws: (surface: Element) => void = () => {};
@@ -52,4 +52,19 @@ it(`waits for the surface's own words, however often it is asked about, and not 
     expect(seen).toEqual([`first`, `second`]);
     await after(100);
     expect(seen).toEqual([`first`, `second`, `other`]);
+});
+
+// A picture says nothing itself: a hole was cut over one that was not on screen yet.
+it(`waits for a picture by a word drawn with it, and leaves none behind`, async () => {
+    const stage = document.createElement(`main`);
+    stage.append(document.createElement(`canvas`));
+    document.body.append(stage);
+    let isSeen = false;
+    void allPresented(stage).then(() => (isSeen = true));
+    await after(300);
+    expect([isSeen, stage.textContent]).toEqual([false, `·`]);
+    draws(stage);
+    await after(0);
+    await after(0);
+    expect([isSeen, stage.textContent]).toEqual([true, ``]);
 });

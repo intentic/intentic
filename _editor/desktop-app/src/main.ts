@@ -8,13 +8,15 @@ import CaptureWindow from "./capture/CaptureWindow.vue";
 import { registerDesktopCatalog } from "./i18n";
 import LinkCard from "./link/LinkCard.vue";
 import { readLink } from "./link/link";
-import { readNewScreen } from "./newScreen/newScreen";
+import { asksAboutNewScreen } from "./newScreen/newScreen";
 import NewScreen from "./newScreen/NewScreen.vue";
 import FilePicker from "./picker/FilePicker.vue";
 import { readPick } from "./picker/picker";
 import QuitCard from "./quit/QuitCard.vue";
 import { asksAboutRecording } from "./recording/recording";
 import RecordingAsks from "./recording/RecordingAsks.vue";
+import { readScreenNumber } from "./screenNumber/screenNumber";
+import ScreenNumber from "./screenNumber/ScreenNumber.vue";
 import "./styles.css";
 import PinQuestion from "./systemSettings/PinQuestion.vue";
 import SystemSettings from "./systemSettings/SystemSettings.vue";
@@ -26,7 +28,7 @@ import { asksForPin, isSystemSettings } from "./systemSettings/systemSettings";
 // which also asks the first person at the screen for its PIN; and on Intentic OS's screen the link card's strip, over a web
 // page a link opened there (windows/link_card.rs). It also draws what the Print Screen key does there (shell/capture.rs), and
 // asks whether a screen just plugged in has a picture (shell/new_screen.rs) and whether a sandbox may have the microphone or
-// the camera (shell/recording.rs).
+// the camera (shell/recording.rs), and says each screen's number on it (shell/identify.rs).
 // Everything else the app shows is the editor, on this computer's folders (local/main.ts, the local face) or on the
 // hosted workspace; This device, where the launcher's card used to be, is a page of the former.
 
@@ -42,7 +44,7 @@ document.documentElement.toggleAttribute(`data-card-edge`, window.__INTENTIC_CAR
 const asks = readAsk();
 const pick = readPick();
 const link = readLink();
-const newScreen = readNewScreen();
+const screenNumber = readScreenNumber();
 const app = isCapture()
     ? createApp(CaptureWindow)
     : isSystemSettings()
@@ -53,9 +55,9 @@ const app = isCapture()
           ? createApp({ render: () => h(FilePicker, { card: pick, framed: true }) })
           : link !== undefined
             ? createApp({ render: () => h(LinkCard, { initial: link }) })
-            : newScreen !== undefined
-              ? createApp({ render: () => h(NewScreen, { there: newScreen.there }) })
-              : createApp(asksAboutRecording() ? RecordingAsks : QuitCard);
+            : screenNumber !== undefined
+              ? createApp({ render: () => h(ScreenNumber, { number: screenNumber }) })
+              : createApp(asksAboutNewScreen() ? NewScreen : asksAboutRecording() ? RecordingAsks : QuitCard);
 app.config.errorHandler = (error, _instance, info) => {
     console.error(`[vue] ${info}:`, error);
 };

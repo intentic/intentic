@@ -1092,6 +1092,10 @@
             "trial": "Beibehalten? Der Bildschirm wechselt in {count} Sekunde von selbst zurück. | Beibehalten? Der Bildschirm wechselt in {count} Sekunden von selbst zurück.",
             "keep": "Beibehalten",
             "undo": "Zurück",
+            "numberedName": "{number}. {name}",
+            "arrange": "Ziehen Sie die Bildschirme dorthin, wo sie stehen. Der Zeiger wechselt dort, wo sie sich berühren.",
+            "identify": "Identifizieren",
+            "move": "{name}. Ziehen oder mit den Pfeiltasten auf eine andere Seite setzen.",
             "didntChange": "Der Bildschirm wurde nicht geändert"
         },
         "brightness": {

@@ -1,6 +1,6 @@
 /// `ic os display`: THE SCREENS, THEIR RESOLUTION AND HOW BIG EVERYTHING IS DRAWN. Read from sway's `get_outputs` (the
 /// shape sway 1.10 answers), changed with sway's `output` command, and kept in /etc/intentic/sway.d/50-display.conf so
-/// the next session starts the same way: one `output <name> mode … scale …` line per screen this has set, which this
+/// the next session starts the same way: one `output <name> mode … scale … position …` line per screen this has set, which this
 /// verb rewrites and nothing else does. A screen is named by its connector (`HDMI-A-1`): the one plugged into the same
 /// socket keeps what was set for it. Desktop edition only ([[ic.os.sway]]).
 namespace ic.os.display
@@ -115,8 +115,9 @@ enum Less {
 
 /// `ic os display list --json` from sway's `get_outputs`. A screen that shows less than it was set to says the mode it had
 /// as `loweredFrom`, or that its colours are halves as `halfColours`. One nobody said they see a picture on is `unseen`, with
-/// the mode to try when they do not as `safer`.
-fn list_value(outputs: std.json.Value, less: [(str, Less)] = [], unseen: [str] = []) -> std.json.Value {
+/// the mode to try when they do not as `safer`, and is being `asked` while the screen itself may still say so. `place` is
+/// where it stands beside the others ([[ic.os.display.places]]).
+fn list_value(outputs: std.json.Value, less: [(str, Less)] = [], unseen: [str] = [], asked: [str] = []) -> std.json.Value {
     let screens: Vec<std.json.Value> = []
     for output in ic.json.list(outputs, "") {
         if ic.json.flag(output, "/non_desktop") == .Some(true) { continue }
@@ -149,8 +150,12 @@ fn list_value(outputs: std.json.Value, less: [(str, Less)] = [], unseen: [str] =
         }
         if unseen.any({ one => one == name }) {
             fields.push(("unseen", ic.json.bool(true)))
+            if asked.any({ one => one == name }) { fields.push(("asked", ic.json.bool(true))) }
             if mode_in(ic.json.find(output, "/current_mode") ?? .Null) is .Some(now)
                 && ic.os.display.link.safer(modes_of(output), now) is .Some(safer) { fields.push(("safer", safer.value())) }
+        }
+        if enabled && ic.os.display.places.place_in(output, "/rect") is .Some(place) {
+            fields.push(("place", ic.json.object(place.fields())))
         }
         screens.push(ic.json.object(fields))
     }
@@ -178,11 +183,12 @@ fn is_scale(scale: f64) -> bool { scale >= 0.5 && scale <= 4.0 }
 /// The scale as sway and the file spell it: `1.5`, `2`.
 fn scale_word(scale: f64) -> str { jsonx.encode(ic.os.sway.number(scale)) }
 
-/// The settings file with this screen's line made to say `mode` and `scale` (each kept from the line it had when not
-/// given), every other screen's line as it was.
-fn config_with(existing: str, name: str, mode: Option<Mode>, scale: Option<f64>) -> str {
+/// The settings file with this screen's line made to say `mode`, `scale` and where it stands (each kept from the line it had
+/// when not given), every other screen's line as it was.
+fn config_with(existing: str, name: str, mode: Option<Mode>, scale: Option<f64>, place: Option<(i64, i64)> = .None) -> str {
     let kept_mode: Option<str> = .None
     let kept_scale: Option<str> = .None
+    let kept_place: Option<str> = .None
     let lines: Vec<str> = []
     for line in existing.lines() {
         let words = line.split_whitespace()
@@ -194,11 +200,13 @@ fn config_with(existing: str, name: str, mode: Option<Mode>, scale: Option<f64>)
         for i in 3..words.len() {
             if words[i - 1] == "mode" { kept_mode = .Some(words[i].clone()) }
             if words[i - 1] == "scale" { kept_scale = .Some(words[i].clone()) }
+            if words[i - 1] == "position" && i + 1 < words.len() { kept_place = .Some("${words[i]} ${words[i + 1]}") }
         }
     }
     if mode is .Some(given) { kept_mode = .Some(given.sway()) }
     if scale is .Some(given) { kept_scale = .Some(scale_word(given)) }
-    lines.push("output $name${setting("mode", kept_mode)}${setting("scale", kept_scale)}")
+    if place is .Some((x, y)) { kept_place = .Some("$x $y") }
+    lines.push("output $name${setting("mode", kept_mode)}${setting("scale", kept_scale)}${setting("position", kept_place)}")
     lines.sort()
     "$CONFIG_HEAD\n${std.text.join(lines, "\n")}\n"
 }
@@ -240,7 +248,9 @@ pub fn list(json: bool) needs { ic.Device } fails { ic.Fail } {
     let outputs = ic.os.sway.get(ic.os.sway.require_socket()?, "get_outputs")?
     let paths = ic.os.Paths.here()
     ic.os.display.seen.take_over(paths, outputs)
-    let screens = list_value(outputs, shown_less(paths, outputs), ic.os.display.seen.unseen(paths, outputs))
+    let asks = ic.os.display.link.asks_of(paths, outputs)
+    ic.os.display.seen.take_told(paths, outputs, asks.gets)
+    let screens = list_value(outputs, shown_less(paths, outputs), ic.os.display.seen.unseen(paths, outputs), asks.asked)
     if json {
         ic.os.emit_json(screens)
         return
@@ -265,13 +275,45 @@ priv fn plain(n: f64) -> str {
 
 /// The screen on the connector `name`, as sway has it.
 fn called(socket: str, name: str) -> std.json.Value needs { bounded.Programs } fails { ic.Fail } {
+    called_in(outputs_for(socket, name)?, name)?
+}
+
+/// Every screen as sway has it, once `name` is one's name at all.
+priv fn outputs_for(socket: str, name: str) -> std.json.Value needs { bounded.Programs } fails { ic.Fail } {
     if !is_output_name(name) {
         fail ic.Fail { said: "${std.text.fmt_quoted(name)} is not a screen's name (ic os display list)." }
     }
-    for output in ic.json.list(ic.os.sway.get(socket, "get_outputs")?, "") {
-        if (ic.json.text(output, "/name") ?? "") == name { return output.clone() }
+    ic.os.sway.get(socket, "get_outputs")?
+}
+
+priv fn called_in(outputs: std.json.Value, name: str) -> std.json.Value fails { ic.Fail } {
+    let .Some(found) = one_called(outputs, name) else {
+        fail ic.Fail { said: ic.ui.explain("There is no screen called $name on this machine.", .None, .Some("ic os display list")) }
     }
-    fail ic.Fail { said: ic.ui.explain("There is no screen called $name on this machine.", .None, .Some("ic os display list")) }
+    found
+}
+
+priv fn one_called(outputs: std.json.Value, name: str) -> Option<std.json.Value> {
+    for output in ic.json.list(outputs, "") { if ic.json.text(output, "/name") == .Some(name.clone()) { return .Some(output.clone()) } }
+    .None
+}
+
+/// Where the screens stand once `name` has this mode and this scale, for those that were arranged. Nothing where none were, or
+/// where nothing of it is another size.
+fn moved_by(made: [ic.os.display.places.Place], outputs: std.json.Value, name: str, mode: Option<Mode>, scale: Option<f64>) -> Vec<ic.os.display.places.Place> {
+    let now = ic.os.display.places.places_in(outputs)
+    let .Some(at) = now.find_index({ one => one.name == name }) else { return [] }
+    let .Some(screen) = one_called(outputs, name) else { return [] }
+    let shown = if mode is .Some(_) { mode } else { mode_in(ic.json.find(screen, "/current_mode") ?? .Null) }
+    let .Some(shows) = shown else { return [] }
+    let by = scale ?? ic.json.number(screen, "/scale") ?? 1.0
+    if by <= 0.0 { return [] }
+    let size = ((shows.width.to_f64() / by).trunc().to_i64(), (shows.height.to_f64() / by).trunc().to_i64())
+    // On its side it is as wide as it was high.
+    let turned = (ic.json.text(screen, "/transform") ?? "").ends_with("90") || (ic.json.text(screen, "/transform") ?? "").ends_with("270")
+    now[at].width = if turned { size.1 } else { size.0 }
+    now[at].height = if turned { size.0 } else { size.1 }
+    ic.os.display.places.settled(made, now)
 }
 
 /// `ic os display set <output> [--mode WxH@Hz] [--scale N] [--try]`: checked against what the screen offers, kept in the
@@ -285,7 +327,8 @@ pub fn set(name: str, mode: Option<str>, scale: Option<f64>, tried: bool = false
         fail ic.Fail { said: "A scale is between 0.5 and 4 (1 is actual size, 2 twice as big), not ${plain(n)}." }
     }
     let socket = ic.os.sway.require_socket()?
-    let screen = called(socket, name)?
+    let outputs = outputs_for(socket, name)?
+    let screen = called_in(outputs, name)?
     let picked: Option<Mode> = .None
     if mode is .Some(typed) {
         let .Some(asked) = asked_in(typed) else {
@@ -297,10 +340,19 @@ pub fn set(name: str, mode: Option<str>, scale: Option<f64>, tried: bool = false
             fail ic.Fail { said: ic.ui.explain("$name does not offer $typed.", .None, .Some(fix)) }
         }
     }
-    let path = config_path(ic.os.Paths.here())
-    if !tried { ic.os.changing(path, { => .Some(config_with(ic.files.text(path) ?? "", name, picked, scale)) })? }
+    let paths = ic.os.Paths.here()
+    let path = config_path(paths)
+    // Another size moves the screens it stands beside with it, in the same breath.
+    let moved = moved_by(ic.os.display.places.made(paths), outputs, name, picked, scale)
+    if !tried {
+        ic.os.changing(path, { => .Some(moved.fold(config_with(ic.files.text(path) ?? "", name, picked, scale), { text, one =>
+            config_with(text, one.name, .None, .None, .Some((one.x, one.y)))
+        })) })?
+    }
     let now_mode: Option<str> = if picked is .Some(chosen) { .Some(chosen.sway()) } else { .None }
     let now_scale: Option<str> = if scale is .Some(n) { .Some(scale_word(n)) } else { .None }
-    ic.os.sway.command(socket, ["output $name${setting("mode", now_mode)}${setting("scale", now_scale)}"])?
+    let told: Vec<str> = ["output $name${setting("mode", now_mode)}${setting("scale", now_scale)}"]
+    for one in moved { told.push(one.sway()) }
+    ic.os.sway.command(socket, told)?
     ic.ui.Screen.done(if tried { "$name is set until the next start." } else { "$name is set, now and at every start." })
 }

@@ -105,6 +105,8 @@
                     "__INTENTIC_OS_PANEL__",
                     // The window is System settings on Intentic OS's screen (desktop-app src-tauri/src/windows/system_settings.rs).
                     "__INTENTIC_SYSTEM_SETTINGS__",
+                    // The number a screen shows for a moment while Identify is on (desktop-app src-tauri/src/shell/identify.rs).
+                    "__INTENTIC_SCREEN_NUMBER__",
                     "__termFrames",
                     "__name",
                     "_core",

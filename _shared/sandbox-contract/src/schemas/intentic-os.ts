@@ -358,7 +358,17 @@ export type IntenticOsDisplayMode = z.infer<typeof IntenticOsDisplayModeSchema>;
 // Two say that its cable or its port does not carry the mode it was set to, and are there only while that is so:
 // `halfColours` that it shows that mode with the colours of four pixels sent as one (YCbCr 4:2:0), `loweredFrom` that it
 // shows a slower one, and which it was set to. `unseen` is there on a screen in use that nobody has said they see a picture
-// on, and `safer` beside it with the mode to try when they do not, while there is a slower one (2027-01).
+// on, and `safer` beside it with the mode to try when they do not, while there is a slower one (2027-01). `asked` is there
+// beside it while the screen itself may still say that it gets its picture, and nobody else need be asked. `place` is where a
+// screen in use stands beside the others, in points (its pixels divided by its scale): the pointer goes over where two of
+// them touch.
+export const IntenticOsDisplayPlaceSchema = z.object({
+    x: z.number().int(),
+    y: z.number().int(),
+    width: z.number().int().positive(),
+    height: z.number().int().positive(),
+});
+export type IntenticOsDisplayPlace = z.infer<typeof IntenticOsDisplayPlaceSchema>;
 export const IntenticOsDisplaySchema = z.object({
     name: z.string(),
     make: z.string().nullable(),
@@ -370,7 +380,9 @@ export const IntenticOsDisplaySchema = z.object({
     halfColours: z.boolean().optional(),
     loweredFrom: IntenticOsDisplayModeSchema.optional(),
     unseen: z.boolean().optional(),
+    asked: z.boolean().optional(),
     safer: IntenticOsDisplayModeSchema.optional(),
+    place: IntenticOsDisplayPlaceSchema.optional(),
 });
 export type IntenticOsDisplay = z.infer<typeof IntenticOsDisplaySchema>;
 export const IntenticOsDisplayListSchema = z.object({ outputs: z.array(IntenticOsDisplaySchema) });
@@ -432,6 +444,13 @@ export const IntenticOsSsidSchema = z
     .min(1)
     .refine((ssid) => new TextEncoder().encode(ssid).length <= 32, "a Wi-Fi network's name, at most 32 bytes");
 export const IntenticOsDisplayNameSchema = z.string().regex(OUTPUT_NAME, "a screen's connector name, like HDMI-A-1");
+/** Where a screen is to stand: its top left corner, in points, no farther than any row of screens reaches. */
+export const IntenticOsDisplaySpotSchema = z.object({
+    output: IntenticOsDisplayNameSchema,
+    x: z.number().int().min(-100_000).max(100_000),
+    y: z.number().int().min(-100_000).max(100_000),
+});
+export type IntenticOsDisplaySpot = z.infer<typeof IntenticOsDisplaySpotSchema>;
 export const IntenticOsXkbNameSchema = z.string().regex(XKB_NAME, "an xkb layout or variant name, like de or nodeadkeys");
 export const IntenticOsSandboxSlugSchema = z
     .string()
@@ -601,6 +620,14 @@ export const icOsDisplaySetArgs = (output: string, change: { readonly mode?: Int
         throw new Error("a display change names a mode, a scale, or both");
     }
     return args;
+};
+
+/** `ic os display arrange`: ic puts screens that lie over each other or apart edge to edge. */
+export const icOsDisplayArrangeArgs = (spots: readonly IntenticOsDisplaySpot[]): string[] => {
+    if (spots.length === 0) {
+        throw new Error("an arrangement names a screen and where it stands");
+    }
+    return ["os", "display", "arrange", ...spots.map((spot) => IntenticOsDisplaySpotSchema.parse(spot)).map(({ output, x, y }) => `${output}:${x},${y}`)];
 };
 
 export const icOsKeyboardStatusArgs = (): string[] => ["os", "keyboard", "status", "--json"];
