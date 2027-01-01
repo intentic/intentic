@@ -138,11 +138,22 @@ describe(`what a tray draws`, () => {
         expect(rows(stopped, at({ opened: new Set([`error`]), selected: `c1` }))).toEqual([`c1`, `k`, `e1`, `e2`, `q`]);
     });
 
-    it(`lists a filter's matches with none folded, and draws no tray without any`, () => {
+    it(`deals a filter's matches through the normal folds, keeps asks inside the tray, and pins exact id matches`, () => {
         const query = at({ filtering: true, matches: (agent) => agent.id.endsWith(`1`), matchesSubagent: (found) => found.id === `late` });
-        expect(ids(trayOf(brood, query, [session(`late`), session(`early`)])?.lead)).toEqual([`w1`, `s1`, `late`]);
+        const mixed = trayOf(brood, query, [session(`late`), session(`early`)]);
+        expect([ids(mixed?.asks), ids(mixed?.lead), ids(mixed?.tail), mixed?.folded]).toEqual([[], [`w1`, `late`], [`s1`], 0]);
         expect(trayOf(brood, at({ filtering: true, matches: () => false }))).toBeUndefined();
         expect(trayOf(undefined, at())).toBeUndefined();
+
+        const many = [child(`ready`, `p`, { status: `ready`, updatedAt: 9_000 }), s1, s2];
+        const shut = trayOf(many, at({ filtering: true, news: (agent) => agent.id === `s1` }));
+        expect([shut?.folded, shut?.open, ids(shut?.tail)]).toEqual([3, false, []]);
+        const pinned = trayOf(many, at({ filtering: true, exact: (agent) => agent.id === `s2` }));
+        expect([pinned?.folded, ids(pinned?.tail)]).toEqual([3, [`s2`]]);
+
+        const asks = child(`asks`, `p`, asking);
+        const withAsk = trayOf([w1, asks], at({ filtering: true }));
+        expect([ids(withAsk?.asks), ids(withAsk?.lead)]).toEqual([[], [`asks`, `w1`]]);
     });
 
     it(`deals in-process subagents into the same rows by the same clocks, and leaves them out of a range's walk`, () => {

@@ -567,8 +567,8 @@ class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages
             for (line in shown.beside) tray.addView(PagedLine(ui, pad = ui.dp(8)).also { bindLine(it, face, line, row) })
         }
         for (child in shown.rest) tray.addView(rider(child))
-        // With nothing standing over them, the finished ones are what the press asked for.
-        val folds = shown.finished.isNotEmpty() && (shown.rest.isNotEmpty() || shown.beside.isNotEmpty())
+        // With nothing standing over them, the finished ones are what the press asked for, unless a search found more than one.
+        val folds = shown.finished.isNotEmpty() && ((row.found && shown.finished.size > 1) || shown.rest.isNotEmpty() || shown.beside.isNotEmpty())
         if (folds) {
             tray.addView(fold(context.getString(R.string.agents_child_rows_finished, shown.finished.size), shown.finishedOpen) { acts.tray(card.id, finished = true) })
         }

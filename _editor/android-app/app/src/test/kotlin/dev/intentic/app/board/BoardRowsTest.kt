@@ -188,17 +188,46 @@ class BoardRowsTest {
     }
 
     @Test
-    fun aRiderThatMatchesBringsItsHostWithTheTrayOpenOnIt() {
+    fun aRiderThatMatchesBringsItsHostWithTheTrayShutUntilOpenedOrNamedById() {
         val host = card("p", BoardLane.Active).copy(title = "Orchestrate")
         val match = card("c1", BoardLane.Active).copy(host = "p", title = "Fix the checkout")
         val other = card("c2", BoardLane.Active).copy(host = "p", title = "Lint")
-        val rows = boardRows(listOf(host, match, other), BoardFilter(query = "checkout"))
+        val asking = card("c3", BoardLane.Attention).copy(host = "p", title = "Approve checkout", calls = true)
+        val filter = BoardFilter(query = "checkout")
+        val rows = boardRows(listOf(host, match, other, asking), filter)
         assertEquals(listOf("p"), cardsOf(rows))
         val tray = (rows[1] as BoardRow.Card).tray!!
-        assertEquals(listOf(match), tray.rest)
-        assertTrue(tray.open)
-        // The header's count is every card the filter kept, riders too.
-        assertEquals(1, matchCount(listOf(host, match, other), BoardFilter(query = "checkout")))
+        assertEquals(emptyList<BoardCard>(), tray.asks)
+        assertEquals(listOf(asking, match), tray.rest)
+        assertFalse(tray.open)
+        assertFalse(tray.finishedOpen)
+        assertTrue(tray.opens)
+        // The header's count counts the host once instead of inflating by hidden riders.
+        assertEquals(1, matchCount(listOf(host, match, other, asking), filter))
+
+        val opened = boardRows(listOf(host, match, other, asking), filter, trays = TrayState(open = setOf("p")))
+        assertTrue((opened[1] as BoardRow.Card).tray!!.open)
+
+        val exact = boardRows(listOf(host, match, other), BoardFilter(query = "c1"))
+        assertTrue((exact[1] as BoardRow.Card).tray!!.open)
+    }
+
+    @Test
+    fun finishedRidersStayFoldedDuringSearchUntilUnrolled() {
+        val host = card("p", BoardLane.Finished).copy(title = "Orchestrate")
+        val done = List(5) { card("d$it", BoardLane.Finished).copy(host = "p", title = "Checkout slice $it") }
+        val filter = BoardFilter(query = "checkout")
+        val closed = (boardRows(listOf(host) + done, filter, trays = TrayState(open = setOf("p")))[1] as BoardRow.Card).tray!!
+        assertEquals(5, closed.finished.size)
+        assertTrue(closed.open)
+        assertFalse(closed.finishedOpen)
+        assertEquals(1, matchCount(listOf(host) + done, filter))
+
+        val unrolled = (boardRows(listOf(host) + done, filter, trays = TrayState(open = setOf("p"), finished = setOf("p")))[1] as BoardRow.Card).tray!!
+        assertTrue(unrolled.finishedOpen)
+        val exact = (boardRows(listOf(host) + done, BoardFilter(query = "d3"))[1] as BoardRow.Card).tray!!
+        assertTrue(exact.open)
+        assertTrue(exact.finishedOpen)
     }
 
     @Test

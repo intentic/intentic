@@ -24,8 +24,23 @@ export const useChildCount = (agent: () => FleetAgent): ComputedRef<ChildTally |
         if (board === undefined) {
             return undefined;
         }
-        const children = board.childrenOf(agent());
-        const count = trayCount(children, board.subagentsOf(agent()));
+        const card = agent();
+        const state = board.stateOf(card);
+        const children = board.childrenOf(card);
+        const subagents = board.subagentsOf(card);
+        if (state.filtering) {
+            const matched = children.filter(state.matches);
+            const total = matched.length + subagents.filter(state.matchesSubagent).length;
+            if (total === 0) {
+                return undefined;
+            }
+            const runs = stackedRuns(matched).length === total;
+            const hint = runs
+                ? t(`agents.childRows.runsMatching`, { count: total })
+                : t(`agents.childRows.matchingCount`, { count: total });
+            return { total, running: 0, runs, hint };
+        }
+        const count = trayCount(children, subagents);
         if (count === undefined) {
             return undefined;
         }

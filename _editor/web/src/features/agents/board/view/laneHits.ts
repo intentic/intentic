@@ -9,28 +9,41 @@ import type { FleetAgent } from "../../../../models/fleet/useAgents-fleet";
 export interface HitRanks {
     readonly exact: (agent: FleetAgent) => boolean;
     readonly titled: (agent: FleetAgent) => boolean;
+    // Direct hit on the card itself (not only a child riding under it), so parent sessions lead kin-only matches.
+    readonly own?: (agent: FleetAgent) => boolean;
     // It says the query's words together, or says them all but apart from each other.
     readonly mentions: (agent: FleetAgent) => boolean;
     readonly apart: (agent: FleetAgent) => boolean;
 }
 
-// The best hits lead whatever list holds them, each with the card it rides under: a pasted id is looking for that card, a
-// title with the words is a conversation about them, and the ones that merely mention them follow (on the owner's own
-// sandbox, 2026-12-24, half of what a one-word query found said the word once), the ones with the words only apart from
-// each other last. Stable otherwise, so the lanes keep their order.
+// The best hits lead whatever list holds them: an exact id match on the card or a child first, then direct hits on the
+// card itself (titled, other direct matches) ahead of kin cards kept only for a matching child, with apart-only matches
+// last. Stable otherwise, so the lanes keep their order.
 export const leadWith = (cards: FleetAgent[], ranks: HitRanks, childrenOf: (card: FleetAgent) => readonly FleetAgent[]): FleetAgent[] => {
-    const rankOf = (card: FleetAgent): `exact` | `titled` | `rest` | `apart` => {
-        const family = [card, ...childrenOf(card)];
-        if (family.some(ranks.exact)) {
-            return `exact`;
+    const direct = (card: FleetAgent): boolean => (ranks.own !== undefined ? ranks.own(card) : ranks.titled(card) || ranks.mentions(card) || ranks.apart(card));
+    const rankOf = (card: FleetAgent): number => {
+        const children = childrenOf(card);
+        if (ranks.exact(card) || children.some(ranks.exact)) {
+            return 0;
         }
-        if (family.some(ranks.titled)) {
-            return `titled`;
+        if (ranks.titled(card)) {
+            return 1;
         }
-        return family.some(ranks.apart) && !family.some(ranks.mentions) ? `apart` : `rest`;
+        if (direct(card) && !ranks.apart(card)) {
+            return 2;
+        }
+        if (children.some(ranks.titled)) {
+            return 3;
+        }
+        if (children.some((child) => !ranks.apart(child))) {
+            return 4;
+        }
+        return ranks.apart(card) ? 5 : 6;
     };
-    const { exact = [], titled = [], rest = [], apart = [] } = Object.groupBy(cards, rankOf);
-    return [...exact, ...titled, ...rest, ...apart];
+    return cards
+        .map((card, at) => ({ card, at, rank: rankOf(card) }))
+        .sort((a, b) => a.rank - b.rank || a.at - b.at)
+        .map((entry) => entry.card);
 };
 
 export interface LaneHitsHost {
@@ -56,13 +69,9 @@ export interface LaneHits {
 
 export const useLaneHits = (host: LaneHitsHost): LaneHits => {
     const ownHit = (card: FleetAgent): boolean => host.matches(card) || host.wears(card);
-    // What matched on a card: itself, and the children riding under it, each a row of its own; the card alone where only an
-    // in-process subagent's title did, whose transcript is read in the card's chat.
-    const hitsOn = (card: FleetAgent): readonly FleetAgent[] => {
-        const hits = [...(ownHit(card) ? [card] : []), ...host.childrenOf(card).filter(host.matches)];
-        return hits.length === 0 ? [card] : hits;
-    };
-    const hitsIn = (lane: FleetLane): readonly FleetAgent[] => host.cards(lane).flatMap(hitsOn);
+    // One entry per card on the lane: hidden subagents never inflate match counts or Enter stepping. Selecting a `kin` card
+    // opens its tray to show its matching children, and an exact child id still resolves via paneOrder (foundCard.ts).
+    const hitsIn = (lane: FleetLane): readonly FleetAgent[] => host.cards(lane);
     return {
         foundAs: (card) => (host.filtering.value ? (ownHit(card) ? `hit` : `kin`) : undefined),
         keptIn: (lane) => hitsIn(lane).length + host.others(lane),

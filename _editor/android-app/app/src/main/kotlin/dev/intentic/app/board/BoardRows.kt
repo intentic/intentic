@@ -181,17 +181,25 @@ data class BoardFilter(
         else -> 2
     }
 
-    // A one-token query is read as a handle too (`idMatch.ts`): an id, branch or session id named whole, or a piece of
-    // an id joined by `-` or `_`. Case never counts here: an id is the same id however it was pasted.
-    private fun idMatches(card: BoardCard): Boolean {
+    /** True when the query names this card whole (its id, branch or session id), ignoring case. */
+    fun exact(card: BoardCard): Boolean {
+        if (!searching) return false
         val whole = query.trim().lowercase()
         if (whole.isEmpty() || whole.any(Char::isWhitespace)) return false
         val tail = whole.split('?', '#').first().trimEnd('/').substringAfterLast('/')
-        val id = card.id.lowercase()
-        return tail == id ||
+        return tail == card.id.lowercase() ||
             whole == card.branch?.lowercase() ||
-            whole == card.sessionId?.lowercase() ||
-            (tail.length >= MIN_PIECE && (tail.contains('-') || tail.contains('_')) && id.contains(tail))
+            whole == card.sessionId?.lowercase()
+    }
+
+    // A one-token query is read as a handle too (`idMatch.ts`): an id, branch or session id named whole, or a piece of
+    // an id joined by `-` or `_`. Case never counts here: an id is the same id however it was pasted.
+    private fun idMatches(card: BoardCard): Boolean {
+        if (exact(card)) return true
+        val whole = query.trim().lowercase()
+        if (whole.isEmpty() || whole.any(Char::isWhitespace)) return false
+        val tail = whole.split('?', '#').first().trimEnd('/').substringAfterLast('/')
+        return tail.length >= MIN_PIECE && (tail.contains('-') || tail.contains('_')) && card.id.lowercase().contains(tail)
     }
 
     /** Whether a draft's words hold the query: it has no title, model or chat to be found by. */
@@ -241,8 +249,8 @@ private const val LEAST_FOLDED = 3
 private val LANES = listOf(BoardLane.Attention, BoardLane.Active, BoardLane.Finished)
 
 /**
- * How many of [cards] and [drafts] [filter] keeps, hosts and riders alike, and of the page's cards [beside] them, by the
- * line where a line is what was found: the header's match count.
+ * How many cards and [drafts] [filter] keeps on the board (each host once, its matching riders collapsed inside its tray),
+ * and of the page's cards [beside] them, by the line where a line is what was found: the header's match count.
  */
 fun matchCount(
     cards: List<BoardCard>,
@@ -251,7 +259,7 @@ fun matchCount(
     beside: Beside = Beside(),
     unsent: Map<String, String> = emptyMap(),
 ): Int =
-    cards.count { filter.owned(it) && filter.matches(it, beside.faces[it.id], unsent[it.id]) } + drafts.count(filter::matches) +
+    cardRows(cards, filter, TrayState(), beside, unsent).size + drafts.count(filter::matches) +
         beside.cards.sumOf { card -> filter.found(card)?.let { found -> if (found === card) 1 else found.rows.size } ?: 0 }
 
 /**
@@ -337,7 +345,16 @@ private fun laneRows(
     beside: Beside,
     folds: Set<CardGroup>,
 ): List<BoardRow> {
-    val inLane = shown.filter { it.card.lane == lane }.let { rows -> if (filter.searching) rows.sortedBy { filter.rank(it.card, beside.faces[it.card.id]) } else rows }
+    val inLane = shown.filter { it.card.lane == lane }.let { rows ->
+        if (filter.searching) {
+            rows.sortedBy { row ->
+                val exactChild = row.tray?.let { it.asks + it.rest + it.finished }?.any(filter::exact) == true
+                if (exactChild) 0 else filter.rank(row.card, beside.faces[row.card.id])
+            }
+        } else {
+            rows
+        }
+    }
     val paged = beside.cards.filter { it.on == lane }.mapNotNull(filter::found)
     val door = if (lane == BoardLane.Finished && !filter.searching) archive?.takeIf { it > 0 } else null
     if (inLane.isEmpty() && paged.isEmpty() && door == null) return emptyList()
@@ -443,7 +460,7 @@ private fun cardRows(
         val face = beside.faces[card.id]
         BoardRow.Card(
             card,
-            trayOf(card, shown, trays, filter.searching, beside.faces),
+            trayOf(card, shown, trays, filter.searching, beside.faces, filter),
             filter.evidence(card, face),
             faces = (shown + card).mapNotNull { beside.faces[it.id] }.associateBy(PageFace::agent),
             waiting = if (face == null) emptySet() else (listOf(null) + (face.rows + face.tray).map(PageRow::id)).filterTo(HashSet()) { beside.waits(face.card, it) },
@@ -470,19 +487,30 @@ fun earlierRows(found: PageCard?, filter: BoardFilter, beside: Beside): List<Boa
     if (found == null || !filter.searching) emptyList() else listOf(paged(found, beside, searching = false))
 
 // Asks first, then work at hand (running before resting), then the finished, folded (`trayOf` in childFold.ts).
-private fun trayOf(host: BoardCard, riders: List<BoardCard>, trays: TrayState, searching: Boolean, faces: Map<String, PageFace>): Tray? {
+// While searching, trays stay shut until the host is opened (or a rider is named whole by its id), and asking riders ride
+// inside `rest` so no child rows leak outside a shut tray.
+private fun trayOf(
+    host: BoardCard,
+    riders: List<BoardCard>,
+    trays: TrayState,
+    searching: Boolean,
+    faces: Map<String, PageFace>,
+    filter: BoardFilter = BoardFilter(),
+): Tray? {
     // A filter's results are agents: what stands beside them in a tray is none.
     val beside = if (searching) emptyList() else faces[host.id]?.tray.orEmpty()
     if (riders.isEmpty() && beside.isEmpty()) return null
     val (asks, others) = riders.partition { it.calls }
     // One whose ending the reader has not opened is not over yet, whatever the fold says.
-    val (finished, rest) = others.partition { it.lane == BoardLane.Finished && faces[it.id]?.rides?.news != true }
+    val (finished, rest) = others.partition { it.lane == BoardLane.Finished && (searching || faces[it.id]?.rides?.news != true) }
+    val exactChild = searching && riders.any(filter::exact)
+    val exactFinished = searching && finished.any(filter::exact)
     return Tray(
-        asks = asks,
-        rest = rest.sortedByDescending { it.working },
+        asks = if (searching) emptyList() else asks,
+        rest = (if (searching) asks else emptyList()) + rest.sortedByDescending { it.working },
         finished = finished,
-        open = searching || host.id in trays.open,
-        finishedOpen = searching || host.id in trays.finished,
+        open = exactChild || host.id in trays.open,
+        finishedOpen = exactFinished || host.id in trays.finished,
         working = riders.count { it.working } + beside.size,
         beside = beside,
     )

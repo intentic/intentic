@@ -4,6 +4,7 @@
 // ride in the same tray, from the roster. The tray opens only under the card the reader is on, or one whose child is on
 // screen; every other card counts its family on itself and keeps only an asking child's row in sight. The fold's rules
 // are view/childFold.test.ts; this pins the board's wiring.
+import { waitFor } from "@intentic/testing/bun";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import type { SubagentSession } from "@intentic/sandbox-contract/schemas/terminal";
 import { t } from "@intentic/ui/i18n";
@@ -218,4 +219,35 @@ it(`stands in for a spawned child whose first turn has not begun, and gives way 
     expect(standIns()).toEqual([`WS3 cook models offline: ${t(`agents.childRows.queued`)}`]);
     expect(rows(board)).toEqual([expect.stringMatching(/^WS2 near-field veil/)]);
     expect(count(board, t(`agents.childRows.workingCount`, { running: 1, total: 2 }))).toBe(`2`);
+});
+
+it(`keeps matching subagents tucked behind their parent during search until the parent is selected, and folds finished ones`, async () => {
+    const kids = Array.from({ length: 20 }, (_, i) => helper(`k${i}`, { title: `checkout slice ${i}`, updatedAt: 900 - i }));
+    setAgents([lead, ...kids, agent(`other`, { title: `checkout banner`, updatedAt: 800 })], 100);
+    const board = await mountBoard();
+    const field = board.querySelector<HTMLInputElement>(`input[aria-label="${t(`agents.agentsView.filterAgentsByMessages`)}"]`)!;
+    const search = async (value: string): Promise<void> => {
+        field.value = value;
+        field.dispatchEvent(new Event(`input`, { bubbles: true }));
+        await new Promise((resolve) => setTimeout(resolve, 60));
+        await settle();
+    };
+
+    await search(`checkout`);
+    await waitFor(() => expect(cardsIn(board)).toEqual([`ship the release`, `checkout banner`]));
+    expect(tray(board)).toBeNull();
+    expect(count(board, t(`agents.childRows.matchingCount`, { count: 20 }))).toBe(`20`);
+
+    await focus(board, `ship the release`);
+    expect(rows(board)).toEqual([]);
+    expect(fold(board)?.textContent?.trim()).toBe(t(`agents.childRows.finished`, { count: 20 }));
+
+    fold(board)!.click();
+    await settle();
+    expect(rows(board)).toHaveLength(20);
+
+    await focus(board, `checkout banner`);
+    expect(tray(board)).toBeNull();
+    await search(`k7`);
+    await waitFor(() => expect(rows(board)).toEqual([expect.stringMatching(/^checkout slice 7/)]));
 });

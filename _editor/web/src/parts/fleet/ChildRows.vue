@@ -111,10 +111,12 @@ const childOnScreen = computed(
         (children.value.some((child) => board.selected(child.id)) || subagents.value.some((session) => board.selected(session.id))),
 );
 // Drawn as `data-tray` over a `data-tray-fold` box, by which Finished's fit leaves an open tray out of which cards it draws
-// (cornerCut.ts).
-const shown = computed(() => props.focused || childOnScreen.value || filtering.value);
-// A tray that opens for a query's matches brings nothing into sight: the reader is at the top of the results.
-const openTray = (box: Element, done: () => void): void => (filtering.value ? trayFold.arrive : trayFold.enter)(box, done);
+// (cornerCut.ts). While filtering, trays stay shut until the parent is selected, a child is already on screen, or the query
+// names a child whole by its id.
+const exactChild = computed(() => board !== undefined && filtering.value && children.value.some((child) => board.exact?.(child) === true));
+const shown = computed(() => props.focused || childOnScreen.value || exactChild.value);
+// A tray that opens for a pasted child id arrives without motion; a user selecting a parent gets the normal fold.
+const openTray = (box: Element, done: () => void): void => (exactChild.value ? trayFold.arrive : trayFold.enter)(box, done);
 
 // A conversation's row answers the card's own presses for itself; an in-process subagent's shows its transcript in this
 // card's chat, and joins no motion, being no card that could fly to a lane of its own.

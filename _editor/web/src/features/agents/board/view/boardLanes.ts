@@ -208,15 +208,26 @@ const useLaneRuns = ({ view, scope, filter, agents }: LanesHost, windowed: Reado
 };
 
 // What a query found off the board, lest a filter answer "nothing" for a hit one click away.
-const useBeyond = ({ view, scope, filter }: LanesHost, ranks: HitRanks, childrenOf: (card: FleetAgent) => readonly FleetAgent[]) => {
-    // A filed run lists its steps.
-    const archivedHits = computed(() =>
-        leadWith(
-            filter.archivedMatches.value.filter((agent) => !insideRun(agent, scope.ledgerRunIds.value)),
-            ranks,
-            childrenOf,
-        ),
-    );
+const useBeyond = (
+    { view, scope, filter }: LanesHost,
+    ranks: HitRanks,
+    trays: { readonly cardOf: (agent: FleetAgent) => FleetAgent; readonly childrenOf: (card: FleetAgent) => readonly FleetAgent[] },
+) => {
+    // A filed run lists its steps; filed children collapse to their filed parent unless named whole by their id.
+    const archivedHits = computed(() => {
+        const raw = filter.archivedMatches.value.filter((agent) => !insideRun(agent, scope.ledgerRunIds.value));
+        const seen = new Set<string>();
+        const collapsed: FleetAgent[] = [];
+        for (const agent of raw) {
+            const entry = filter.exact(agent) ? agent : trays.cardOf(agent);
+            const key = cardKey(entry);
+            if (!seen.has(key)) {
+                seen.add(key);
+                collapsed.push(entry);
+            }
+        }
+        return leadWith(collapsed, ranks, trays.childrenOf);
+    });
     const beyondCount = computed(() => archivedHits.value.length + filter.sessionMatches.value.length);
     // Not while the archive is the Finished column, since those cards are on screen there already.
     const beyondVisible = computed(() => filter.active.value && !view.value.archive && beyondCount.value > 0);
@@ -242,6 +253,7 @@ export const useBoardLanes = (host: LanesHost) => {
     const ranks: HitRanks = {
         exact: filter.exact,
         titled: (agent) => filter.titled(agent) || wears(agent),
+        own: (agent) => filter.matches(agent) || wears(agent),
         mentions: filter.mentions,
         apart: filter.apart,
     };
@@ -301,7 +313,7 @@ export const useBoardLanes = (host: LanesHost) => {
     });
     // What Finished's tail row folds away: the window's own count, plus the runs the same window capped.
     const hiddenFinished = computed(() => finishedWindow.value.hidden + hiddenRuns());
-    const { archivedHits, beyondCount, beyondVisible, beyondLabel } = useBeyond(host, ranks, trays.childrenOf);
+    const { archivedHits, beyondCount, beyondVisible, beyondLabel } = useBeyond(host, ranks, trays);
     const kept = computed(() => LANE_ORDER.reduce((sum, lane) => sum + keptIn(lane), 0));
     // Not "n of 84" any more (2026-12-24): how many cards do not match is nothing a search is asked. The field's own spinner
     // says the count may still grow (`partial`), and none is said by the board itself (`noMatches`, `beyondOnly`), never by a

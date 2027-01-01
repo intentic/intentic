@@ -261,6 +261,7 @@ provide(CHILD_ROWS, {
     matchCase,
     idMatchOf,
     snippetOf,
+    exact: filter.exact,
     open: (child, event) => focusAgent(child, event),
     openSubagent: focusSubagent,
     review: drillIn,
@@ -783,6 +784,8 @@ onMounted(() => markHinted(`board`, `visited`));
             :match-case="matchCase"
             :snippet-of="snippetOf"
             :id-match-of="idMatchOf"
+            :found-as="foundAs"
+            :matching-children="(agent) => childrenOf(agent).filter(filter.matches)"
             :ringed="ringed"
             :busy="(agent) => pendingFor(agent) !== undefined"
             @toggle="move({ kind: 'beyond' })"

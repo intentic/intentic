@@ -46,6 +46,10 @@ const props = defineProps<{
     matchCase: boolean;
     snippetOf: (agent: FleetAgent) => BoardSnippet | undefined;
     idMatchOf: (agent: FleetAgent) => IdMatch | undefined;
+    // Whether the agent matched directly (`hit`) or is shown for matching archived children (`kin`).
+    foundAs?: (agent: FleetAgent) => "hit" | "kin" | undefined;
+    // Matching archived children collapsed under this parent row.
+    matchingChildren?: (agent: FleetAgent) => readonly FleetAgent[];
     // The row whose chat is on screen is marked as the open one.
     ringed: (id: string) => boolean;
     busy: (agent: FleetAgent) => boolean;
@@ -82,6 +86,15 @@ const { seam, min: seamMin, max: seamMax, style: heightStyle } = height;
 // over at one page.
 const PAGE = 40;
 const shown = ref(PAGE);
+// Archived parents whose matching archived children the reader unrolled in place.
+const expanded = ref<ReadonlySet<string>>(new Set());
+const toggleChildren = (id: string): void => {
+    const next = new Set(expanded.value);
+    if (!next.delete(id)) {
+        next.add(id);
+    }
+    expanded.value = next;
+};
 // OF A PAGE, FIRST WHAT IS IN SIGHT. Every letter of a query is another page, and ten of its rows are over the foot of the
 // panel: the rest are drawn a few at a time once the typing has paused, as the lanes' cards are (view/laneFill.ts), behind a
 // spacer as tall as they will be. The next letter finds only a screenful to change.
@@ -110,6 +123,7 @@ watch(
     () => [props.needle, props.matchCase],
     () => {
         shown.value = PAGE;
+        expanded.value = new Set();
         drawn.value = rowsInSight();
         clock.moving();
     },
@@ -118,12 +132,33 @@ clock.moving();
 // More of them than are drawn, from other words or another answer to these: drawn when the page has a moment.
 watch(waiting, (rows, was) => rows > 0 && (was === undefined || rows > was) && void nextTick(fillRest), { immediate: true });
 
+const agentView = (agent: FleetAgent) => {
+    const meta = agentStandingMeta(agent);
+    return {
+        agent,
+        key: agent.id,
+        title: agentDisplayTitle(agent),
+        standing: { ...meta, class: cornerInk(meta.class) },
+        owner: sessionMark(agent, user.value?.email, presenceOthers.value),
+        snippet: props.snippetOf(agent),
+        idMatch: props.idMatchOf(agent),
+        ringed: props.ringed(agent.id),
+        busy: props.busy(agent),
+    };
+};
 // Both kinds on one clock, newest first: what is sorted is only an id, a time and the item, so a query with a thousand
 // hits sorts cheaply and only the page on screen is read for its facts.
 const found = computed(() =>
     togetherFirst(
         newestFirst([
-            ...props.agents.map((agent) => ({ kind: `agent` as const, at: filedAt(agent), apart: props.snippetOf(agent)?.apart === true, agent })),
+            ...props.agents.map((agent) => {
+                const foundKind = props.foundAs?.(agent);
+                const children = props.matchingChildren?.(agent) ?? [];
+                const apart =
+                    props.snippetOf(agent)?.apart === true ||
+                    (foundKind === `kin` && children.length > 0 && children.every((child) => props.snippetOf(child)?.apart === true));
+                return { kind: `agent` as const, at: filedAt(agent), apart, agent, foundKind, children };
+            }),
             ...props.sessions.map((session) => ({
                 kind: `session` as const,
                 at: session.updatedAt,
@@ -142,19 +177,12 @@ const rows = computed(() =>
             const { session } = hit;
             return { ...hit, key: `session:${session.id}`, title: session.title, snippet: session.snippet };
         }
-        const { agent } = hit;
-        const meta = agentStandingMeta(agent);
-        const title = agentDisplayTitle(agent);
+        const isOpen = hit.children.length > 0 && expanded.value.has(hit.agent.id);
         return {
             ...hit,
-            key: agent.id,
-            title,
-            standing: { ...meta, class: cornerInk(meta.class) },
-            owner: sessionMark(agent, user.value?.email, presenceOthers.value),
-            snippet: props.snippetOf(agent),
-            idMatch: props.idMatchOf(agent),
-            ringed: props.ringed(agent.id),
-            busy: props.busy(agent),
+            ...agentView(hit.agent),
+            expanded: isOpen,
+            childRows: isOpen ? hit.children.map(agentView) : [],
         };
     }),
 );
@@ -294,18 +322,33 @@ const BAR = `flex h-8 w-full shrink-0 items-center gap-2 px-4 text-left text-2xs
                                         <button
                                             type="button"
                                             v-tooltip.top.overflow="row.title"
-                                            :class="PRESS"
+                                            :class="[PRESS, row.foundKind === `kin` ? `text-muted` : ``]"
                                             @click="(event) => emit(`open`, row.agent, event)"
                                             @dblclick="emit(`changes`, row.agent)"
                                         >
                                             <!-- The status glyph keeps its own colour and shape: the title alone takes the pick's ink. -->
                                             <span data-select-title><MarkedText :text="row.title" :needle="needle" :match-case="matchCase" /></span>
                                         </button>
-                                        <OwnerMark
-                                            v-if="row.owner !== undefined"
-                                            :mark="row.owner"
-                                            class="relative ml-auto shrink-0 text-2xs text-subtle"
-                                        />
+                                        <span class="relative ml-auto flex shrink-0 items-center gap-2 empty:hidden">
+                                            <button
+                                                v-if="row.children.length > 0"
+                                                type="button"
+                                                :aria-expanded="row.expanded"
+                                                :aria-label="t(`agents.childRows.matchingCount`, { count: row.children.length })"
+                                                v-tooltip.top="t(`agents.childRows.matchingCount`, { count: row.children.length })"
+                                                class="inline-flex shrink-0 items-center gap-0.5 rounded px-1 py-0.5 text-2xs font-medium tabular-nums transition-colors hover:bg-overlay"
+                                                :class="row.foundKind === `kin` ? `text-muted` : `text-subtle`"
+                                                data-beyond-children
+                                                @click.stop="toggleChildren(row.agent.id)"
+                                            >
+                                                <Icon name="subagents" class="shrink-0 text-2xs" />{{ row.children.length }}<Icon :name="row.expanded ? `chevron-down` : `chevron-right`" class="shrink-0 text-2xs" />
+                                            </button>
+                                            <OwnerMark
+                                                v-if="row.owner !== undefined"
+                                                :mark="row.owner"
+                                                class="shrink-0 text-2xs text-subtle"
+                                            />
+                                        </span>
                                     </div>
                                     <MatchEvidence
                                         :id-match="row.idMatch"
@@ -331,6 +374,49 @@ const BAR = `flex h-8 w-full shrink-0 items-center gap-2 px-4 text-left text-2xs
                                         <template #icon><Icon name="undo" /></template>
                                     </Button>
                                 </span>
+                            </li>
+                            <li v-if="row.kind === `agent` && row.expanded && row.childRows.length > 0" class="min-w-0">
+                                <ul class="flex min-w-0 flex-col gap-0.5 pl-6" data-beyond-child-list>
+                                    <li
+                                        v-for="child in row.childRows"
+                                        :key="child.key"
+                                        :class="[ROW, child.ringed ? 'ui-row-select-on' : '']"
+                                        @contextmenu.prevent="(event) => emit(`menu`, child.agent, event)"
+                                    >
+                                        <span class="flex h-6 shrink-0 items-center">
+                                            <Icon
+                                                :name="child.standing.icon"
+                                                v-tooltip.top="child.standing.label"
+                                                :aria-label="child.standing.label"
+                                                role="img"
+                                                class="relative text-sm"
+                                                :class="child.standing.class"
+                                            />
+                                        </span>
+                                        <div class="flex min-w-0 flex-1 flex-col">
+                                            <div class="flex h-6 min-w-0 items-center gap-2">
+                                                <button
+                                                    type="button"
+                                                    v-tooltip.top.overflow="child.title"
+                                                    :class="PRESS"
+                                                    @click="(event) => emit(`open`, child.agent, event)"
+                                                    @dblclick="emit(`changes`, child.agent)"
+                                                >
+                                                    <span data-select-title><MarkedText :text="child.title" :needle="needle" :match-case="matchCase" /></span>
+                                                </button>
+                                            </div>
+                                            <MatchEvidence
+                                                :id-match="child.idMatch"
+                                                :snippet="child.snippet"
+                                                :needle="needle"
+                                                :match-case="matchCase"
+                                                :lines="1"
+                                                class="pb-0.5"
+                                            />
+                                        </div>
+                                        <span class="size-6 shrink-0" aria-hidden="true"></span>
+                                    </li>
+                                </ul>
                             </li>
                             <!-- Conversations no agent entry owns: no card to draw, so they open as tabs, the act the History menu performs. -->
                             <li v-else :class="ROW">

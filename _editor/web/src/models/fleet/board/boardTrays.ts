@@ -43,6 +43,7 @@ export interface TraysHost {
         readonly needle: Readonly<Ref<string>>;
         readonly matchCase: Readonly<Ref<boolean>>;
         readonly matches: (agent: FleetAgent) => boolean;
+        readonly exact?: (agent: FleetAgent) => boolean;
         // The query is in the name a stack's card goes by, which none of its runs carries (useAgentFilter); never when absent.
         readonly wears?: (card: FleetAgent) => boolean;
     };
@@ -149,6 +150,7 @@ export const useBoardTrays = (host: TraysHost) => {
         asking: card.archivedAt === undefined,
         filtering: filter.active.value,
         matches: filter.matches,
+        exact: filter.exact,
         matchesSubagent: subagentMatches,
         selected: host.selected.value,
         news: (agent) => card.archivedAt === undefined && isNews(agent),

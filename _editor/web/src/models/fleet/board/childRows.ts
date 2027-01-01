@@ -33,6 +33,8 @@ export interface ChildRowsBoard {
     // or the line that was found. A surface that quotes no lines leaves `snippetOf` out.
     readonly idMatchOf: (child: FleetAgent) => IdMatch | undefined;
     readonly snippetOf?: (child: FleetAgent) => BoardSnippet | undefined;
+    // The query named this child by its id, branch or session id whole: opens its parent's tray directly on it.
+    readonly exact?: (child: FleetAgent) => boolean;
     // The card's own presses, answered for a row exactly as for a card (useCardFocus, useCardMenu); a surface with no
     // menu of its own for a card leaves the browser's.
     readonly open: (child: FleetAgent, event?: MouseEvent) => void;

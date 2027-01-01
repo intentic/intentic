@@ -396,6 +396,8 @@ export interface TrayState {
     readonly asking: boolean;
     readonly filtering: boolean;
     readonly matches: (agent: FleetAgent) => boolean;
+    // The query named this child by its id, branch or session id whole: kept out of folds so it is reachable directly.
+    readonly exact?: (agent: FleetAgent) => boolean;
     // The same question of an in-process subagent, which only its title can answer.
     readonly matchesSubagent: (session: SubagentSession) => boolean;
     readonly selected: string | undefined;
@@ -431,23 +433,26 @@ export const trayOf = (
     state: TrayState,
     subagents: readonly SubagentSession[] = NO_SUBAGENTS,
 ): Tray | undefined => {
-    const riders = children ?? [];
-    if (riders.length === 0 && subagents.length === 0) {
+    const allRiders = children ?? [];
+    if (allRiders.length === 0 && subagents.length === 0) {
+        return undefined;
+    }
+    const riders = state.filtering ? allRiders.filter(state.matches) : allRiders;
+    const shownSubagents = state.filtering ? subagents.filter(state.matchesSubagent) : subagents;
+    if (riders.length === 0 && shownSubagents.length === 0) {
         return undefined;
     }
     // Each section nests on its own, so a row never leaves the section its standing put it in for its starter's.
-    const starters = startersIn(riders);
+    const starters = startersIn(allRiders);
     const lines = new Map<string, TrayLine>();
     const tree = <T extends TrayChild>(rows: readonly T[]): readonly T[] => nest(rows, starters, lines);
     const drawnLines = (): ReadonlyMap<string, TrayLine> => (lines.size === 0 ? NO_LINES : lines);
-    if (state.filtering) {
-        const lead = tree([...riders.filter(state.matches), ...subagents.filter(state.matchesSubagent)]);
-        return lead.length === 0 ? undefined : { asks: [], lead, groups: [], folded: 0, open: false, tail: [], lines: drawnLines() };
-    }
     const asks: FleetAgent[] = [];
     const lead: FleetAgent[] = [];
     const settled: FleetAgent[] = [];
     const stops = new Map<string, FleetAgent[]>();
+    // Named whole by its id, or currently on screen: never hidden inside a stop group or the finished fold.
+    const pinned = (child: TrayChild): boolean => child.id === state.selected || (!inProcess(child) && state.exact?.(child) === true);
     for (const child of riders) {
         const lane = laneOf(child);
         if (state.asking && onlyOwnerCanAnswer(child)) {
@@ -464,18 +469,21 @@ export const trayOf = (
         .sort(([a], [b]) => stopRank(a) - stopRank(b) || (a < b ? -1 : a > b ? 1 : 0))
         .map(([key, members]): TrayGroup => {
             const open = state.opened.has(key);
-            const shown = open || members.length === 1 ? members : members.filter((child) => child.id === state.selected);
+            const shown = open || members.length === 1 ? members : members.filter(pinned);
             return { key, members, open, shown: tree(shown) };
         });
-    const dealt = withSubagents(lead, settled, subagents);
-    const sections = { asks: tree(asks), lead: tree(dealt.lead), groups };
+    const dealt = withSubagents(lead, settled, shownSubagents);
+    // While filtering, asking children ride inside `lead` (still first in the tray) so a shut tray leaks no child rows.
+    const sections = state.filtering
+        ? { asks: [], lead: tree([...asks, ...dealt.lead]), groups }
+        : { asks: tree(asks), lead: tree(dealt.lead), groups };
     // One settled child alone is its own row, as a stop group of one is: the toggle would take the same line to say less,
     // and a press to read a single line.
     if (dealt.settled.length === 1) {
         return { ...sections, folded: 0, open: false, tail: tree(dealt.settled), lines: drawnLines() };
     }
     const open = state.opened.has(FINISHED_FOLD);
-    const inSight = (child: TrayChild): boolean => child.id === state.selected || waiting(child) || (!inProcess(child) && state.news(child));
+    const inSight = (child: TrayChild): boolean => pinned(child) || (!state.filtering && (waiting(child) || (!inProcess(child) && state.news(child))));
     const tail = tree(open ? dealt.settled : dealt.settled.filter(inSight));
     return { ...sections, folded: dealt.settled.length, open, tail, lines: drawnLines() };
 };

@@ -342,16 +342,39 @@ describe(`children riding under their parent`, () => {
         expect(under(6_000, told).word).toBe(`New`);
     });
 
-    it(`keeps a parent under a query one of its children answered, with that child alone in its tray`, () => {
+    it(`keeps a parent under a query one of its children answered, counting and ranking direct parent hits ahead of kin`, () => {
         const { lanes, filterBy } = boardOf([parent, helper(`h1`, { title: `port the parser` }), helper(`h2`), card(`else`)]);
         filterBy(`parser`);
         expect(ids(lanes.cardsFor(`active`))).toEqual([`p`]);
         expect(ids(lanes.cardsFor(`finished`))).toEqual([]);
-        expect(ids(lanes.trayFor(parent)?.lead ?? [])).toEqual([`h1`]);
-        // The parent is where the match is, not the match: the child is what is counted and walked to.
-        expect([lanes.foundAs(parent), ids(lanes.hits.value)]).toEqual([`kin`, [`h1`]]);
+        expect(ids(lanes.trayFor(parent)?.tail ?? [])).toEqual([`h1`]);
+        // The card itself is counted and walked to once; selecting it opens its tray onto the matching child.
+        expect([lanes.foundAs(parent), ids(lanes.hits.value), lanes.keptIn(`active`)]).toEqual([`kin`, [`p`], 1]);
         filterBy(`release`);
         expect([lanes.foundAs(parent), ids(lanes.hits.value)]).toEqual([`hit`, [`p`]]);
+
+        const ranked = boardOf([
+            card(`kin-parent`, { status: `running`, startedAt: 10, title: `weekly cleanup` }),
+            card(`kin-child`, { startedBy: `agent:kin-parent`, title: `parser cleanup` }),
+            card(`direct-parent`, { status: `running`, startedAt: 1, title: `parser refactor` }),
+            card(`direct-mention`, { status: `running`, startedAt: 5, title: `backend parser` }),
+        ]);
+        ranked.filterBy(`parser`);
+        expect(ids(ranked.lanes.cardsFor(`active`))).toEqual([`direct-parent`, `direct-mention`, `kin-parent`]);
+    });
+
+    it(`collapses archived subagents under their archived parent in beyond hits unless named whole by id`, () => {
+        const filedParent = card(`ap`, { archivedAt: 10, title: `ship the release` });
+        const filedKids = [1, 2].map((n) => card(`ac${n}`, { archivedAt: 9 - n, startedBy: `agent:ap`, title: `parser slice ${n}` }));
+        const { lanes, filter, filterBy } = boardOf([], { archived: [filedParent, ...filedKids] });
+        filterBy(`parser`);
+        filter.archivedMatches.value = [filedParent, ...filedKids];
+        expect(ids(lanes.archivedHits.value)).toEqual([`ap`]);
+        expect(lanes.beyondCount.value).toBe(1);
+
+        filterBy(`ac2`);
+        filter.archivedMatches.value = [filedKids[1]!];
+        expect(ids(lanes.archivedHits.value)).toEqual([`ac2`]);
     });
 
     it(`leads its lane with the card a child named by its id rides under, and the archive's matches with a filed one named`, () => {
