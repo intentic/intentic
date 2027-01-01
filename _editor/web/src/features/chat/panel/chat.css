@@ -173,8 +173,9 @@
     right: calc(0.5rem + var(--chat-dock) * var(--chat-dock-right, 0px));
     bottom: calc(0.5625rem + var(--chat-dock) * ((var(--chat-title-line) - 1.25rem) / 2 - 0.5625rem));
 }
-/* What stands beside the bubble (when it was sent, its pencil, its author) stays beside its first line, and is gone before a
-   side of it comes past. */
+/* What stands beside the bubble (when it was sent, its pencil, its author) stays beside its first line. The sides draw in
+   away from it, so it has the line until that line is the title, and only then goes. Fading over the first quarter of the
+   roll took the paperclip while it was still parked there: the tooltip came up and the glyph did not (2027-01-01). */
 .chat-prompt-beside {
     top: var(--chat-fold-top);
 }
@@ -187,7 +188,7 @@
 }
 .chat-prompt-dock > :is(.chat-prompt-margin, .chat-prompt-edit),
 .chat-prompt-frame ~ * {
-    opacity: calc(1 - var(--chat-dock) * 4);
+    opacity: clamp(0, (1 - var(--chat-dock)) * 4, 1);
 }
 /* So are its files, at the very end of the way: a title brings them as tiles. */
 .chat-prompt-files {
