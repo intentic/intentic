@@ -101,8 +101,9 @@ const tipOf = (group: TrayGroup) => {
         note: t(`agents.childRows.yoursIfStops`),
     };
 };
-// The press of a fold in the tray, its chevron in the rows' own glyph column, where a row has its standing: one more row.
-const FOLD = `child-fold ui-row-select min-h-7 gap-2 rounded-md px-2 text-2xs text-subtle max-md:min-h-10`;
+// The press of a fold in the tray, its chevron in the rows' own glyph column, where a row has its standing. A step lower than
+// a row: it is a count of them, and under most cards the whole tray. Under a finger it keeps a row's height.
+const FOLD = `child-fold ui-row-select min-h-6 gap-2 rounded-md px-2 text-2xs text-subtle max-md:min-h-10`;
 // Whether one of the rows is on screen: its chat in a pane, or its transcript in this card's column.
 const childOnScreen = computed(
     () =>

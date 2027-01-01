@@ -545,8 +545,15 @@
     padding-block: 0.1875rem;
     border-radius: 0.75rem;
 }
+/* With no ground of its own there is nothing to pad: a tray hugs its card, and the room under it is the one between any two
+   rows. As deep as on a ground, a lone "3 finished" hung midway between its card and the next (2027-01-01, the owner). */
 .agents-board .ground-rows .child-tray {
+    margin-top: 0.125rem;
+    padding-top: 0;
     text-shadow: none;
+}
+.agents-board .sheet-row .child-tray {
+    padding-bottom: 0;
 }
 .agents-board [data-tray] .child-row {
     position: relative;
