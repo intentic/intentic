@@ -1,6 +1,6 @@
-import { findOnPath, parseEnvironment } from "../place.js";
+import { findOnPath, parseEnvironment, windowsStart } from "../place.js";
 
-// The two readings a place is built on: the environment a login shell printed, and where a program is on a PATH.
+// What a place is built on: the environment a login shell printed, where a program is on a PATH, and how Windows starts it.
 
 describe(`parseEnvironment`, () => {
     it(`reads the variables printed after the mark, whatever the shell's profile said before it`, () => {
@@ -29,5 +29,28 @@ describe(`findOnPath`, () => {
         const found = findOnPath(`npm`, `C:/Tools;C:/Node`, `win32`, there(`C:/Node/npm.cmd`));
         expect(found?.replaceAll(`\\`, `/`)).toBe(`C:/Node/npm.cmd`);
         expect(findOnPath(`node.exe`, `C:/Node`, `win32`, there(`C:/Node/node.exe`))?.replaceAll(`\\`, `/`)).toBe(`C:/Node/node.exe`);
+    });
+});
+
+// Each line below was run on Windows 11 by Bun, and the script printed the very arguments it was given (2027-01-01).
+describe(`windowsStart`, () => {
+    const line = (...argv: string[]): string | undefined => windowsStart(argv, `cmd.exe`).args.at(-1);
+
+    it(`keeps the path of a script whole when a folder on it has a space`, () => {
+        expect(windowsStart([`C:\\Users\\Ada Lovelace\\npm\\gemini.cmd`, `--acp`], `cmd.exe`)).toEqual({
+            command: `cmd.exe`,
+            args: [`/e:ON`, `/v:OFF`, `/d`, `/s`, `/c`, `""C:\\Users\\Ada Lovelace\\npm\\gemini.cmd" --acp"`],
+            verbatim: true,
+        });
+    });
+
+    it(`gives a script its arguments as they are, and cmd.exe none of them to act on`, () => {
+        expect(line(`a.cmd`, `a b`, ``, `a&b`, `^c`)).toBe(`""a.cmd" "a b" "" "a&b" "^c""`);
+        expect(line(`a.cmd`, `say "hi"`, `a\\"b`, `tail\\`, `50%PATH%`)).toBe(`""a.cmd" "say ""hi""" "a\\\\""b" "tail\\\\" "50%%cd:~,%PATH%%cd:~,%""`);
+        expect(() => windowsStart([`a.cmd`, `a\nb`])).toThrow(`line break`);
+    });
+
+    it(`starts any other program itself`, () => {
+        expect(windowsStart([`C:\\Program Files\\nodejs\\node.exe`, `a b`])).toEqual({ command: `C:\\Program Files\\nodejs\\node.exe`, args: [`a b`], verbatim: false });
     });
 });

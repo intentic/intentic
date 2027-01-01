@@ -166,9 +166,44 @@ export const findOnPath = (bin: string, path: string, platform: NodeJS.Platform,
     return undefined;
 };
 
-// Windows starts a `.cmd` or `.bat` only through its command interpreter.
-const windowsArgv = (argv: readonly string[]): readonly string[] =>
-    /\.(cmd|bat)$/i.test(argv[0] ?? ``) ? [process.env[`ComSpec`] ?? `cmd.exe`, `/d`, `/s`, `/c`, ...argv] : argv;
+// A program as spawn takes it. `verbatim`: the arguments are a command line already, which nothing may quote again.
+interface Started {
+    readonly command: string;
+    readonly args: readonly string[];
+    readonly verbatim: boolean;
+}
+
+// One argument as cmd.exe and then the script read it: quoted when it holds anything cmd.exe might act on, a quote
+// doubled, and each `%` followed by an empty piece of the current directory, which leaves cmd.exe no `%NAME%` to replace.
+// An ending backslash is doubled, or it would take the closing quote with it.
+const batchArgument = (argument: string): string => {
+    if (/^[\w#$*+\-./:?@\\\u0080-\uffff]+$/.test(argument) && !argument.endsWith(`\\`)) {
+        return argument;
+    }
+    const inside = argument
+        .replaceAll(/(\\*)"/g, `$1$1""`)
+        .replace(/\\+$/, `$&$&`)
+        .replaceAll(`%`, `%%cd:~,%`);
+    return `"${inside}"`;
+};
+
+/**
+ * How Windows is asked for a program. A `.cmd` or `.bat`, which is what npm puts on the PATH, runs only through the
+ * command interpreter. That one takes the first and the last quote off its command, so the whole command stands in a pair
+ * of its own: without it, a path with a space in it (`C:\Users\Ada Lovelace\AppData\Roaming\npm`) loses its quotes and is
+ * cut at the space. The launcher of a command in the background writes the same line (win-launcher command_line.blood).
+ */
+export const windowsStart = (argv: readonly string[], interpreter: string = process.env[`ComSpec`] ?? `cmd.exe`): Started => {
+    const [command = ``, ...args] = argv;
+    if (!/\.(cmd|bat)$/i.test(command)) {
+        return { command, args, verbatim: false };
+    }
+    // The interpreter ends a command at a line break, quoted or not.
+    if (args.some((argument) => /[\r\n]/.test(argument))) {
+        throw new Error(`${command} can't be given words with a line break in them.`);
+    }
+    return { command: interpreter, args: [`/e:ON`, `/v:OFF`, `/d`, `/s`, `/c`, `"${[`"${command}"`, ...args.map(batchArgument)].join(` `)}"`], verbatim: true };
+};
 
 const PIPED = { stdio: [`pipe`, `pipe`, `pipe`], windowsHide: true } satisfies SpawnOptions;
 
@@ -191,8 +226,9 @@ export const nativePlace = (platform: NodeJS.Platform = process.platform): Place
         return asked;
     };
     const start: PlaceHost[`spawn`] = async (argv, cwd, env) => {
-        const [command = ``, ...args] = platform === `win32` ? windowsArgv(argv) : argv;
-        return spawn(command, args, { ...PIPED, cwd, env: { ...(await environment()), ...env } });
+        const [program = ``, ...rest] = argv;
+        const { command, args, verbatim } = platform === `win32` ? windowsStart(argv) : { command: program, args: rest, verbatim: false };
+        return spawn(command, args, { ...PIPED, cwd, env: { ...(await environment()), ...env }, windowsVerbatimArguments: verbatim });
     };
     return {
         key: `native`,
