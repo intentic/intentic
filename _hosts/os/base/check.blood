@@ -168,7 +168,8 @@ fn hex_or(b: u8, start: bool) -> bool {
 fn kept_local(name: str) -> str {
     let text = name.trim()
     if text == "" || text.contains("/") || text.contains("\\") || text.contains("@") || text.contains("\n") { return "" }
-    if text.len() > 48 { text[0..48].clone() } else { text.clone() }
+    // The device says its own name: a cut inside a letter would end the base.
+    text[0..std.text.floor_char_boundary(text, 48)].clone()
 }
 
 fn pair(vendor: str, device: str) -> str {
@@ -179,7 +180,7 @@ fn pair(vendor: str, device: str) -> str {
 
 fn hda_id(text: str) -> str {
     let t = hex_clean(text)
-    if t.len() == 8 && hex_n(t[0..4].clone(), 4) && hex_n(t[4..8].clone(), 4) { return "${t[0..4]}:${t[4..8]}" }
+    if hex_n(t, 8) { return "${t[0..4]}:${t[4..8]}" }
     let parts = t.split(":")
     if parts.len() == 2 && hex_n(parts[0].clone(), 4) && hex_n(parts[1].clone(), 4) { t.clone() } else { "" }
 }

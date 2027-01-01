@@ -75,6 +75,18 @@ test "a free-text driver, a bad id and a path are not kept, and questions follow
     assert reply.graphics.len() == 0
 }
 
+/// Whoever makes a USB device picks its name, and the base answers as root: a cut inside a letter would end it.
+test "a name or an id with long letters in it is cut between them" {
+    let long = "a"
+    for _ in 0..40 { long.push("é") }
+    let named = check_reply(CheckFacts { usb: [UsbSeen { vendor: "1234", product: "abcd", driver: "usbhid", name: long.clone() }] })
+    assert named.devices.len() == 1 && named.devices[0].name.len() == 47
+    assert long.starts_with(named.devices[0].name)
+    let whole = check_reply(CheckFacts { usb: [UsbSeen { vendor: "1234", product: "abcd", driver: "usbhid", name: long[1..65].clone() }] })
+    assert whole.devices[0].name.len() == 48
+    assert check_reply(CheckFacts { hda: [IdSeen { id: "aaaé123", driver: "snd_hda_intel" }] }).devices.len() == 0
+}
+
 test "devices stop at 64, PCI before the rest" {
     let pci: Vec<PciSeen> = []
     for i in 0..70 {
