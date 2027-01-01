@@ -10,7 +10,7 @@ import base64, concurrent.futures, functools, gzip, http.server, json, os, pathl
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import older_card, person, printers
 from door import CODE, KEY, ORGANISATION_KEY, Door
-from vm import VM, WRAP, blank, inside
+from vm import VM, WRAP, blank, copied, inside
 
 CRYPTSETUP = os.environ.get("CRYPTSETUP", "cryptsetup")
 
@@ -3687,6 +3687,11 @@ def cryptsetup(disk, words, *command):
     return r
 
 
+def taught(vm):
+    """Until the chip knows this start. The machine waits for its disk on the way there, as long as the host is busy with its own."""
+    vm.until("dmesg | grep -q 'the chip opens the disk again'", 90)
+
+
 def test_keys():
     """The disk opens for this machine and for the paper key, and for nothing else."""
     folder = work / "stick"
@@ -3714,7 +3719,7 @@ def test_keys():
     shutil.rmtree(other, ignore_errors=True)
     other.mkdir()
     shutil.copy(folder / "vars.fd", other / "vars.fd")
-    subprocess.run(["cp", "--sparse=always", folder / "disk.img", other / "disk.img"], check=True)
+    copied(folder / "disk.img", other / "disk.img")
     with VM(other, [("main", other / "disk.img", "nvme")]) as vm:
         vm.ready()
         vm.until("test -e /run/os/locked", 20)
@@ -3722,7 +3727,7 @@ def test_keys():
         assert s["locked"] and not vm.run("ls /var/lib 2> /dev/null || true"), s
         assert "Refused" in vm.run("echo cccccccc | os unlock", check=False)
         assert vm.run(f"echo {recovery} | os unlock") == '"Done"'
-        vm.until("dmesg | grep -q 'the chip opens the disk again'", 20)
+        taught(vm)
         assert vm.run("cat /var/home/intentic/note") == "kept"
         vm.os("restart")
         vm.restarted()
@@ -3912,7 +3917,7 @@ def test_repair():
         assert vm.run(MARKED + " cat /w/note", 60) == "work"
         s = status(vm)
         assert [(x["release"] or {}).get("version") for x in s["slots"] if x["running"]] == ["2026.12.2.0"] and s["guard"] == "chip", s
-        vm.until("dmesg | grep -q 'the chip opens the disk again'", 20)
+        taught(vm)
         vm.os("restart")
         vm.restarted()
         vm.until("test -d /var/lib/os", 30)

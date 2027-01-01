@@ -287,3 +287,12 @@ def blank(path, gigabytes):
     with open(path, "wb") as f:
         f.truncate(int(gigabytes * (1 << 30)))
     return path
+
+
+def copied(disk, path):
+    """A copy of a disk, written out whole. What the host still keeps of it in memory goes to its disk when the machine first asks
+    for something of its own to be kept, and the machine waits for all of that: for 43 s once, with 3 GB of it on a busy host."""
+    subprocess.run(["cp", "--sparse=always", disk, path], check=True)
+    with open(path, "r+b") as f:
+        os.fsync(f.fileno())
+    return path
