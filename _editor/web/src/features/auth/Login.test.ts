@@ -30,7 +30,15 @@ const signInWithGoogleCredential = jest.fn().mockResolvedValue(undefined);
 const sendEmailCode = jest.fn<(email: string, options?: { returnTo?: string | undefined }) => Promise<void>>().mockResolvedValue(undefined);
 const signInWithEmailCode = jest.fn<(email: string, otp: string) => Promise<void>>().mockResolvedValue(undefined);
 jest.doMock(`../../client/auth/useAuth`, () => ({
-    useAuth: () => ({ user: ref(null), refresh: async () => null, listDeviceSessions: async () => [], signInWithGoogle, signInWithGoogleCredential, sendEmailCode, signInWithEmailCode }),
+    useAuth: () => ({
+        user: ref(null),
+        refresh: async () => null,
+        listDeviceSessions: async () => [],
+        signInWithGoogle,
+        signInWithGoogleCredential,
+        sendEmailCode,
+        signInWithEmailCode,
+    }),
 }));
 // Which ways in the platform offers: Google alone, as every platform before email sign-in, unless a test says more.
 const GOOGLE_ONLY = { google: true, email: false };
@@ -122,6 +130,16 @@ it.each([
 
     expect(signInWithGoogleCredential).toHaveBeenCalledWith(`google-id-token`);
     expect(replace).toHaveBeenCalledWith(lands);
+});
+
+it(`keeps one Google button where pop-ups are the only embedded route, with the page fallback as a quiet link`, async () => {
+    Reflect.deleteProperty(window, `IdentityCredential`);
+    getIdToken.mockReturnValue(new Promise<never>(() => {}));
+
+    const el = await mount();
+
+    expect([...el.querySelectorAll(`button`)].some((button) => button.textContent?.includes(`Continue on Google's page`))).toBe(false);
+    expect([...el.querySelectorAll(`button`)].some((button) => button.textContent?.includes(`Trouble signing in`))).toBe(true);
 });
 
 it(`brings Google's redirect back to that same page`, async () => {

@@ -15,7 +15,7 @@ import EntryTerms from "./entry/EntryTerms.vue";
 import PhoneSignIn from "./phone/PhoneSignIn.vue";
 import LoginAccounts from "./LoginAccounts.vue";
 import { useLoginAccounts } from "./loginAccounts";
-import { hasFedCm, useGooglePress } from "./googlePress";
+import { useGooglePress } from "./googlePress";
 import { GOOGLE_ONLY, readSignInOptions } from "./signInOptions";
 import { onOsScreen } from "../../app/environments/osScreen";
 import { waysInHere } from "../../client/auth/waysIn";
@@ -90,9 +90,6 @@ const error = ref<string | undefined>(useGoogleReturn());
 
 // A press on Google's button that comes back with no answer (googlePress.ts).
 const press = useGooglePress(googleButton, `login`);
-// No FedCM: Google's button opens a pop-up that can fail without a word, so the road around it is a real button from
-// the first frame here, not the small print under it.
-const popupOnly = !hasFedCm();
 // Google answered and the answer was refused (most often a clock set wrong, which puts a fresh token past its expiry).
 // The button still waits for a press, but the reader is told why that one did not sign in, and given the road that does
 // not depend on this machine's clock.
@@ -177,10 +174,23 @@ watch(
         <!-- The way back: this screen is outside the shell and its sandbox switcher, and the desktop app's window has no frame of
              its own, so without this the only way off it is a sign-in. -->
         <template #corner>
-            <Button v-if="adding" :label="t(`auth.accounts.addBack`, { email: adding.email })" tier="quiet" size="small" data-test="add-back" @click="accounts.back">
+            <Button
+                v-if="adding"
+                :label="t(`auth.accounts.addBack`, { email: adding.email })"
+                tier="quiet"
+                size="small"
+                data-test="add-back"
+                @click="accounts.back"
+            >
                 <template #icon><Icon name="arrow-left" /></template>
             </Button>
-            <Button v-else-if="desktop && !inIntenticBrowser()" :label="t(`shared.backToThisComputer`)" tier="quiet" size="small" @click="openThisComputer()">
+            <Button
+                v-else-if="desktop && !inIntenticBrowser()"
+                :label="t(`shared.backToThisComputer`)"
+                tier="quiet"
+                size="small"
+                @click="openThisComputer()"
+            >
                 <template #icon><Icon name="arrow-left" /></template>
             </Button>
         </template>
@@ -213,7 +223,12 @@ watch(
                 <div v-if="desktop && handoffWaiting" class="flex flex-col gap-2" role="status">
                     <p class="text-base font-semibold text-content">{{ t(`auth.words.finishInBrowser`) }}</p>
                     <p class="text-sm text-muted">{{ t(`auth.words.finishInBrowserDetail`) }}</p>
-                    <Button :label="t(`auth.words.openBrowserAgain`)" tier="boring" class="mt-2 w-full justify-center" @click="handoff.start(destination)">
+                    <Button
+                        :label="t(`auth.words.openBrowserAgain`)"
+                        tier="boring"
+                        class="mt-2 w-full justify-center"
+                        @click="handoff.start(destination)"
+                    >
                         <template #icon><Icon name="google" /></template>
                     </Button>
                     <Button :label="t(`ui.action.cancel`)" tier="quiet" class="w-full justify-center" @click="handoff.cancel" />
@@ -230,12 +245,12 @@ watch(
                     <template #icon><Icon name="google" /></template>
                 </Button>
 
-                <!-- The road around Google's button as a real button: the page's primary action once that button has failed
-                     in front of the reader, and a secondary one from the start where it can only open a pop-up. -->
+                <!-- Only a sign-in that has failed earns a second button. Otherwise there is one Google action,
+                     with the road around a blocked pop-up kept as the quiet link below. -->
                 <Button
-                    v-else-if="!desktop && (stallNote || popupOnly)"
+                    v-else-if="!desktop && stallNote"
                     :label="t(`auth.words.continueOnGooglesPage`)"
-                    :tier="stallNote ? `accent` : `boring`"
+                    tier="accent"
                     class="mt-3 w-full justify-center"
                     @click="redirectSignIn"
                 >
@@ -243,7 +258,12 @@ watch(
                 </Button>
 
                 <!-- Embedded-button failures are handled by the direct login path. -->
-                <button v-else-if="googleReady && !desktop" type="button" :class="ui.textButton({ tone: `quiet`, size: `xs` }, `mx-auto mt-3`)" v-action="redirectSignIn">
+                <button
+                    v-else-if="googleReady && !desktop"
+                    type="button"
+                    :class="ui.textButton({ tone: `quiet`, size: `xs` }, `mx-auto mt-3`)"
+                    v-action="redirectSignIn"
+                >
                     {{ t(`auth.words.troubleSigningInUse`) }}
                 </button>
             </template>
@@ -271,6 +291,11 @@ watch(
         </Card>
 
         <!-- Not while adding an account: the reader is past the first steps, with an account already here. -->
-        <EntrySteps v-if="!adding" :steps="steps" :at="0" :aria-label="desktop ? t(`auth.login.twoStepsToFirst`) : t(`auth.login.threeStepsToFirst`)" />
+        <EntrySteps
+            v-if="!adding"
+            :steps="steps"
+            :at="0"
+            :aria-label="desktop ? t(`auth.login.twoStepsToFirst`) : t(`auth.login.threeStepsToFirst`)"
+        />
     </EntryScreen>
 </template>

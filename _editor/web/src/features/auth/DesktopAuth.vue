@@ -5,7 +5,7 @@ import { noticeFrom, noticeOf } from "@intentic/ui/async";
 import { computed, onMounted, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import { idTokenClaims } from "../../client/auth/googleToken";
-import { hasFedCm, useGooglePress } from "./googlePress";
+import { useGooglePress } from "./googlePress";
 import { countHandoffSent, handoffSpent, markHandoffSpent } from "./handoffSpent";
 import { apiClient } from "../../lib/useApi";
 import { useGoogleReturn } from "../../client/auth/googleReturn";
@@ -77,8 +77,6 @@ const press = useGooglePress(googleButton, `desktop-auth`);
 // A credential Google gave this page that has not reached the app yet: the sign-in counts (press.completed) once its
 // hand-off goes through, which for someone else's account is only after the reader takes it.
 let mintedUnhanded = false;
-// No FedCM: Google's button can only open a pop-up, so Google's own page is a real button from the start.
-const popupOnly = !hasFedCm();
 // Google's answer was refused (a clock set wrong puts a fresh token past its expiry). The mint keeps waiting on the
 // button, so this is said beside it rather than as the failure box, which would take the button away from a mint
 // still waiting on it.
@@ -167,7 +165,9 @@ const hand = async (): Promise<void> => {
     // Google token for an account that has none: the session alone crosses.
     const deliver = async (idToken: string | undefined): Promise<void> => {
         stage.value = `handing`;
-        const { handoff } = await apiClient.desktop.handoff(idToken === undefined ? { challenge: link.challenge } : { idToken, challenge: link.challenge });
+        const { handoff } = await apiClient.desktop.handoff(
+            idToken === undefined ? { challenge: link.challenge } : { idToken, challenge: link.challenge },
+        );
         stage.value = `done`;
         markHandoffSpent(link.state);
         countHandoffSent();
@@ -209,7 +209,10 @@ const hand = async (): Promise<void> => {
         // A refusal inside (client-id mismatch, no endpoint) falls to the catch below, which offers Google's own page.
         if (await agreed(idToken, session)) {
             await deliver(idToken);
-            if (mintedUnhanded) { mintedUnhanded = false; press.completed(); }
+            if (mintedUnhanded) {
+                mintedUnhanded = false;
+                press.completed();
+            }
         }
     } catch (err) {
         error.value = noticeFrom(err, t(`auth.desktopAuth.couldntFinishInApp`));
@@ -324,7 +327,9 @@ const beats = computed(() => [t(`auth.desktopAuth.beatCheckBrowser`), t(`auth.de
                     <Button :label="t(`ui.action.tryAgain`)" tier="accent" :loading="working" @click="hand" />
                 </div>
                 <!-- Offered with the retry, since retrying alone repeats what just failed (often the platform refusing the token). -->
-                <button type="button" :class="ui.textButton({ tone: `quiet`, size: `xs` }, `mx-auto mt-3`)" v-action="useGooglesOwnPage">{{ t(`auth.desktopAuth.useGooglesOwnPage`) }}</button>
+                <button type="button" :class="ui.textButton({ tone: `quiet`, size: `xs` }, `mx-auto mt-3`)" v-action="useGooglesOwnPage">
+                    {{ t(`auth.desktopAuth.useGooglesOwnPage`) }}
+                </button>
             </template>
 
             <!-- THE PAIR THAT WOULD NOT NAME ONE PERSON. Handing it over is what put the app in front of a sandbox
@@ -347,7 +352,8 @@ const beats = computed(() => [t(`auth.desktopAuth.beatCheckBrowser`), t(`auth.de
                     <Button
                         :label="t(`auth.desktopAuth.continueAs`, { email: disagreement.google })"
                         class="w-full justify-center"
-                        :loading="working" tier="accent"
+                        :loading="working"
+                        tier="accent"
                         @click="continueAsGoogle"
                     />
                     <Button
@@ -363,14 +369,19 @@ const beats = computed(() => [t(`auth.desktopAuth.beatCheckBrowser`), t(`auth.de
             <!-- The ring is this page's one moving part: it turns while the handoff runs and closes when it lands. -->
             <template v-else-if="stage === `done`">
                 <EntryWait done>{{ spent ? t(`auth.desktopAuth.alreadyHandedOver`) : t(`auth.desktopAuth.closeTab`) }}</EntryWait>
-                <p class="mt-1.5 text-pretty text-xs text-subtle">{{ onPhone ? t(`auth.desktopAuth.computerDidntSignIn`) : t(`auth.desktopAuth.appDidntComeForward`) }}</p><!-- spent too: Chrome may have refused its link without a click -->
+                <p class="mt-1.5 text-pretty text-xs text-subtle">
+                    {{ onPhone ? t(`auth.desktopAuth.computerDidntSignIn`) : t(`auth.desktopAuth.appDidntComeForward`) }}
+                </p>
+                <!-- spent too: Chrome may have refused its link without a click -->
                 <div class="mt-4 flex flex-wrap items-center justify-center gap-3">
                     <Button :label="t(`auth.words.sendItAgain`)" tier="boring" :loading="working" @click="hand" />
                 </div>
             </template>
 
             <template v-else-if="stage === `checking` || stage === `handing`">
-                <EntryWait>{{ stage === `handing` ? t(`auth.desktopAuth.handingSignInTo`) : t(`auth.desktopAuth.checkingWhatBrowserAlready`) }}</EntryWait>
+                <EntryWait>{{
+                    stage === `handing` ? t(`auth.desktopAuth.handingSignInTo`) : t(`auth.desktopAuth.checkingWhatBrowserAlready`)
+                }}</EntryWait>
             </template>
 
             <!-- Google may resolve this silently, or need this button; it's on screen from the start either way. -->
@@ -392,13 +403,8 @@ const beats = computed(() => [t(`auth.desktopAuth.beatCheckBrowser`), t(`auth.de
                 <template v-else>
                     <!-- Google's button failed in front of the reader: said, and its road around promoted to the primary action. -->
                     <Notice v-if="stallNotice" :of="stallNotice" class="mt-4 text-left" />
-                    <div v-if="stallNotice || popupOnly" class="mt-4 flex flex-wrap items-center justify-center gap-3">
-                        <Button
-                            :label="t(`auth.words.continueOnGooglesPage`)"
-                            :tier="stallNotice ? `accent` : `boring`"
-                            class="w-full justify-center"
-                            @click="useGooglesOwnPage"
-                        >
+                    <div v-if="stallNotice" class="mt-4 flex flex-wrap items-center justify-center gap-3">
+                        <Button :label="t(`auth.words.continueOnGooglesPage`)" tier="accent" class="w-full justify-center" @click="useGooglesOwnPage">
                             <template #icon><Icon name="google" /></template>
                         </Button>
                     </div>
@@ -408,7 +414,9 @@ const beats = computed(() => [t(`auth.desktopAuth.beatCheckBrowser`), t(`auth.de
                     </button>
                 </template>
                 <!-- No Google account for this sign-in: an emailed code on /login, which brings the reader back here. -->
-                <a v-if="emailOffered" :class="ui.textButton({ tone: `quiet`, size: `xs` }, `mx-auto mt-3`)" :href="emailSignInLink">{{ t(`auth.desktopAuth.useEmailCode`) }}</a>
+                <a v-if="emailOffered" :class="ui.textButton({ tone: `quiet`, size: `xs` }, `mx-auto mt-3`)" :href="emailSignInLink">{{
+                    t(`auth.desktopAuth.useEmailCode`)
+                }}</a>
             </template>
         </Card>
 

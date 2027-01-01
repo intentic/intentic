@@ -129,11 +129,12 @@ it(`treats a nearly-dead held credential as nothing held`, async () => {
 });
 
 // Covers a Google button that renders but silently does nothing (blocked frame, extension, rejected origin); the
-// escape hatch needs none of that machinery to work.
-it(`always offers Google's own page while the embedded button is up`, async () => {
+// quiet escape link needs none of that machinery to work, without becoming a second Google button.
+it(`always offers Google's own page as a link while the embedded button is up`, async () => {
     const el = await mount();
     await nextTick();
 
+    expect([...el.querySelectorAll(`button`)].some((node) => node.textContent?.includes(`Continue on Google's page`))).toBe(false);
     const escape = [...el.querySelectorAll(`button`)].find((node) => node.textContent?.includes(`Google's own page`));
 
     escape?.dispatchEvent(new MouseEvent(`click`, { bubbles: true }));

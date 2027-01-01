@@ -8,7 +8,7 @@ import { track } from "../../app/analytics";
 // Google's window and coming back; a press that comes back with no answer is a sign-in that will not finish there.
 
 // Whether this browser has FedCM. Without it Google's button opens a pop-up, which can fail silently.
-export const hasFedCm = (): boolean => `IdentityCredential` in window;
+const hasFedCm = (): boolean => `IdentityCredential` in window;
 
 // How often a press still waiting on Google is looked at.
 const TICK_MS = 500;
