@@ -133,7 +133,7 @@ priv fn settle(disk: str, root: Slice, keys: Keys) needs { Kernel } fails { std.
     while (read_text(DATA_KNOWN) ?? "") != "yes" && now_ms() < until { sleep_ms(2) }
     // The app asks for this as it starts, which it does before the copy is done. Without it the machine is as good, and a
     // sandbox is made on it like any other.
-    if has_desktop() { promise_own_sandbox(from.node) catch { std.os.Errno { code } => warn("install", "its own sandbox could not be promised: ${errno_text(code)}") } }
+    take_up_choices(from.node) catch { std.os.Errno { code } => warn("install", "what the stick chooses could not be kept: ${errno_text(code)}") }
     // On a desktop the screen comes first, unless its owner is still reading the key there: its programs are read from the
     // same stick, which has one line to wait in.
     if has_desktop() {

@@ -1,7 +1,9 @@
-/* A virtual gamepad for system.py. A line presses A. 'q' or EOF unplugs it. */
+/* Something plugged into the machine, for system.py: a gamepad, where a line presses A, or with the word `lid` a laptop's lid,
+   which a line closes or opens. 'q' or EOF unplugs it. */
 #include <fcntl.h>
 #include <linux/uinput.h>
 #include <stdio.h>
+#include <string.h>
 #include <sys/ioctl.h>
 #include <unistd.h>
 
@@ -10,9 +12,22 @@ static void send(int fd, int kind, int code, int value) {
   if (write(fd, &e, sizeof e) != sizeof e) perror("write");
 }
 
-int main(void) {
+int main(int argc, char **argv) {
+  int lid = argc > 1 && !strcmp(argv[1], "lid");
   int fd = open("/dev/uinput", O_WRONLY);
   if (fd < 0) return perror("/dev/uinput"), 1;
+  if (lid) {
+    struct uinput_setup s = {.id = {.bustype = BUS_HOST}, .name = "Lid Switch"};
+    ioctl(fd, UI_SET_EVBIT, EV_SW);
+    ioctl(fd, UI_SET_SWBIT, SW_LID);
+    if (ioctl(fd, UI_DEV_SETUP, &s) || ioctl(fd, UI_DEV_CREATE)) return perror("uinput"), 1;
+    char line[64];
+    while (fgets(line, sizeof line, stdin) && line[0] != 'q') {
+      send(fd, EV_SW, SW_LID, !strcmp(line, "closed\n"));
+      send(fd, EV_SYN, SYN_REPORT, 0);
+    }
+    return 0;
+  }
   ioctl(fd, UI_SET_EVBIT, EV_KEY);
   for (int k = BTN_SOUTH; k <= BTN_THUMBR; k++) ioctl(fd, UI_SET_KEYBIT, k);
   ioctl(fd, UI_SET_EVBIT, EV_ABS);

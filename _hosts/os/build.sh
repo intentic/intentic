@@ -41,7 +41,7 @@ if [ "${OS_EDITION:-}" = desktop ] && { [ -z "${OS_APP:-}" ] || [ -z "${OS_KEYRI
     name=${name#./}
     if [[ $name =~ ^Intentic-([0-9.]+)-amd64\.deb$ ]]; then version=${BASH_REMATCH[1]} app=$name; sums+="$sha256  $name"$'\n'; fi
     if [ "$name" = intentic-keyring-linux-amd64 ]; then sums+="$sha256  $name"$'\n'; fi
-  done <<< "$(curl -fsSL --retry 3 "$releases/latest/download/SHA2568e739a0709bb257d9b6fc5311d314417c80ffb54b493ea9986f27865cfe15a23S")"
+  done <<< "$(curl -fsSL --retry 3 "$releases/latest/download/SHA256SUMS")"
   [ -n "$version" ] || { echo "the newest release at $releases has no app for this system" >&2; exit 1; }
   released() { # file
     mkdir -p "$work/app"

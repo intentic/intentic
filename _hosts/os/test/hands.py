@@ -1,23 +1,6 @@
-"""What a virtual machine has none of, run in a container in it with the machine's own devices and its owner's screen:
-
-hands.py lid     a laptop's lid, closed or opened by a line on stdin
-hands.py type X  a program of the owner's that types X and Enter into the screen by itself, the way an agent's would
-"""
-import array, fcntl, os, socket, struct, sys, time
-
-
-def lid():
-    fd = os.open("/dev/uinput", os.O_WRONLY)
-    set_ev, set_sw, setup, create = 0x40045564, 0x4004556D, 0x405C5503, 0x5501
-    ev_syn, ev_sw, sw_lid = 0, 5, 0
-    fcntl.ioctl(fd, set_ev, ev_sw)
-    fcntl.ioctl(fd, set_sw, sw_lid)
-    fcntl.ioctl(fd, setup, struct.pack("HHHH80sI", 0x19, 1, 1, 1, b"Lid Switch", 0))
-    fcntl.ioctl(fd, create)
-    print("there", flush=True)
-    for line in sys.stdin:
-        for kind, code, value in ((ev_sw, sw_lid, line.strip() == "closed"), (ev_syn, 0, 0)):
-            os.write(fd, struct.pack("llHHi", 0, 0, kind, code, value))
+"""hands.py X  a program of the owner's that types X and Enter into the screen by itself, the way an agent's would. It runs in
+a container in the virtual machine, with its owner's screen."""
+import array, os, socket, struct, sys, time
 
 
 KEYMAP = b"""xkb_keymap {
@@ -75,7 +58,4 @@ def types(text):
     print("typed", flush=True)
 
 
-if sys.argv[1] == "lid":
-    lid()
-else:
-    types(sys.argv[2])
+types(sys.argv[1])

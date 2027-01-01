@@ -1728,8 +1728,17 @@ def test_organisation():
         sandbox = vm.run("docker ps --format '{{.Names}}' | grep '^intentic-sandbox-'")
         vm.os("off")
         vm.ended(60)
-    # The stick was left in, and the firmware prefers it: nothing is erased again, and the sandbox comes back.
-    with VM(folder, disks, memory=5120) as vm:
+    # The stick was left in, and the firmware prefers it. It starts its own system, which could repair the one on the disk, and
+    # that one is there, so it asks somebody: nothing is erased again.
+    with VM(folder, disks) as vm:
+        vm.ready()
+        english(vm)
+        reads(vm, "Intentic OS and what you keep on it")
+        assert "will be erased" not in screen(vm), screen(vm)
+        vm.os("off")
+        vm.ended()
+    # Without it the sandbox comes back.
+    with VM(folder, disks[1:], memory=5120) as vm:
         started(vm)
         vm.until(HEALTHY.replace("intentic-sandbox-box", sandbox), 240, 0.5)
         shows(vm, "already has a sandbox", 60)
@@ -2529,7 +2538,24 @@ def test_apart():
             vm.until(owner('grep -qx "from a page" ~/Downloads/kept.txt'), 15)
             assert vm.run("stat -c '%U %G' /var/home/intentic/Downloads/kept.txt").split()[0] == "intentic"
             person.press(vm, "ctrl", "p")
-            vm.until(owner("head -c 5 ~/Downloads/probe.pdf | grep -q %PDF"), 20)
+            # A sheet asks where to, which without a printer is a PDF, and Enter takes that. It hears no key before it is up, and
+            # has nothing to save before the page is laid out.
+            saved = owner("head -c 5 ~/Downloads/probe.pdf 2> /dev/null") + " | grep -q %PDF"
+            for _ in range(10):
+                time.sleep(2)
+                person.press(vm, "ret")
+                try:
+                    vm.until(saved, 2)
+                    break
+                except RuntimeError:
+                    continue
+            vm.run(saved)
+            # It is there a moment before the sheet goes and the page has the keys again.
+            for _ in range(20):
+                person.press(vm, "shift")
+                if any((said["kind"], said["value"]) == ("key", "Shift") for said in list(page.seen)):
+                    break
+                time.sleep(0.5)
             vm.type("u")
             assert carded(vm, "Choose a file"), "the app's picker never came"
             vm.type("~/mine\n")
@@ -3268,8 +3294,8 @@ DISPLAY=:77 exec "$(ls -d $HOME/.cache/ms-playwright/chromium-*/chrome-linux*/ch
                 print(f"    the picture of {name!r}, dark and locked: {size} bytes", flush=True)
                 assert size > 3000, name
             # A program of the owner's cannot type the PIN, and the owner can.
-            hands = "docker run --rm -i --privileged --network none -e XDG_RUNTIME_DIR=/r -e WAYLAND_DISPLAY=$(basename $(ls -d /run/user/1000/wayland-? | head -1)) -v /run/user/1000:/r -v /var/tmp/hands.py:/hands.py:ro --user {0} --entrypoint python3 " + SANDBOX + " /hands.py "
-            assert "typed" in vm.run(hands.format(1000) + "type 4711")
+            hands = "docker run --rm -i --privileged --network none -e XDG_RUNTIME_DIR=/r -e WAYLAND_DISPLAY=$(basename $(ls -d /run/user/1000/wayland-? | head -1)) -v /run/user/1000:/r -v /var/tmp/hands.py:/hands.py:ro --user 1000 --entrypoint python3 " + SANDBOX + " /hands.py "
+            assert "typed" in vm.run(hands + "4711")
             time.sleep(3)
             assert inner(vm)["locked"], "a program typed the PIN"
             person.press(vm, "shift")
@@ -3282,7 +3308,7 @@ DISPLAY=:77 exec "$(ls -d $HOME/.cache/ms-playwright/chromium-*/chrome-linux*/ch
             vm.type("4711\n")
             rests(vm, dark=False, locked=False)
             # Unlocked, the same program types where the keys go, so the lock is what refused it.
-            assert "typed" in vm.run(hands.format(1000) + "type 1")
+            assert "typed" in vm.run(hands + "1")
             # With nobody there, and a page of the owner's own in front.
             reads("news")
             goes_on("lit again")
@@ -3302,10 +3328,9 @@ DISPLAY=:77 exec "$(ls -d $HOME/.cache/ms-playwright/chromium-*/chrome-linux*/ch
                 time.sleep(75)
                 assert (inner(vm)["screen"], inner(vm)["locked"]) == ("on", False)
                 let_go()
-            # The lid, of a laptop.
+            # The lid, of a laptop. It is the machine's own: no container may make one.
             reads("mail")
-            vm.run("modprobe uinput; mkfifo /var/tmp/lid; (sleep 100000 > /var/tmp/lid &)")
-            vm.run(f"({hands.format(0)} lid < /var/tmp/lid > /var/tmp/lid.log 2>&1 &)")
+            vm.run(f"cd /var/tmp; rm -f pad lid; wget -q {served()}/tools/pad; chmod +x pad; mkfifo lid; (sleep 100000 > lid &); (./pad lid < lid > lid.log 2>&1 &)")
             vm.until("grep -q open /run/os/lid", 30)
             vm.run("echo closed > /var/tmp/lid")
             rests(vm, dark=True, locked=True)

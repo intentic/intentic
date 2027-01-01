@@ -98,16 +98,18 @@ pub fn stick_choices(files: Vec<(str, str)>) -> Option<str> {
     .Some("{ ${std.text.join(said, ", ")} }\n")
 }
 
-/// Leaves word that a sandbox is still to come, for whoever signs in first, unless the stick on `node` says otherwise. Only an
-/// install does: a computer whose sandbox was removed, or that had this system before it brought one, is not given one by an
+/// Puts what the stick on `node` chooses among the owner's own settings. A desktop is left word that a sandbox is still to
+/// come, for whoever signs in first, unless the stick says otherwise: its app makes it, and a server has none. Only an install
+/// does this: a computer whose sandbox was removed, or that had this system before it brought one, is not given one by an
 /// update.
-pub fn promise_own_sandbox(node: str) needs { Kernel } fails { std.os.Errno } {
+pub fn take_up_choices(node: str) needs { Kernel } fails { std.os.Errno } {
     let files = [(f.0.clone(), f.1.to_str() ?? "") for f in stick_files(node)?]
     if stick_choices(files) is .Some(said) {
-        // Among the owner's own settings, where it can be changed like any other (`ic os`).
+        // Where they can be changed like any other (`ic os`).
         save_file(OWNERS_CHOICES, said, 0o644)?
         chown(OWNERS_CHOICES, OWNER, OWNER)?
     }
+    if !has_desktop() { return () }
     save_file(OWN_SANDBOX, "{ \"due\": true }\n", 0o644)?
     chown(OWN_SANDBOX, OWNER, OWNER)?
 }
