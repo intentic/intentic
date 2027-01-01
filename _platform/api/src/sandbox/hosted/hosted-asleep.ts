@@ -1,6 +1,7 @@
 import { hostedTier } from "@intentic/constants";
 import type { Prisma, PrismaClient } from "@intentic/prisma";
 import type { Logger } from "pino";
+import { problemsStanding } from "../../admin/operator-problems.js";
 import type { Config } from "../../config.js";
 import { decryptSecret } from "../../crypto.js";
 import { DAY_MS, HOUR_MS, MINUTE_MS } from "../../durations.js";
@@ -66,6 +67,18 @@ const asleepLongEnough = async (config: Config, machine: Sleeper, now: Date): Pr
     return state === `stopped` && (updatedAt === undefined || now.getTime() - updatedAt.getTime() >= ASLEEP_FOR_MS);
 };
 
+/* A SLEEPER THAT CANNOT TAKE THE NEW VERSION, for the operators: its next look closes it, or says it again. The log named it
+ * alone at first, and a deploy takes the log with it, so nobody could tell why three of the first 54 had stayed behind. */
+const tellFault = (prisma: PrismaClient, appName: string, fault: string | undefined, now: Date): Promise<void> =>
+    problemsStanding(
+        prisma,
+        `hosted-asleep:${appName}`,
+        fault === undefined
+            ? []
+            : [{ key: `kept`, severity: `warning`, title: `A sleeping cloud sandbox cannot take the new version`, detail: `${appName} stays on the version it had: ${fault}. It is asked again in a day.` }],
+        now.getTime(),
+    );
+
 // `silent`: today's image cannot say whether its owner lets it in, which is so on every machine.
 export type AsleepOutcome = "updated" | "current" | "kept" | "silent" | "awake" | "failed";
 
@@ -74,6 +87,7 @@ export type AsleepOutcome = "updated" | "current" | "kept" | "silent" | "awake" 
 const lookAt = async (prisma: PrismaClient, config: Config, logger: Logger, machine: Sleeper, now: Date): Promise<AsleepOutcome> => {
     const resume = machine.asleepUpdateOpen;
     let outcome: AsleepOutcome;
+    let fault: string | undefined;
     try {
         if (!resume && !(await asleepLongEnough(config, machine, now))) {
             return `awake`;
@@ -93,6 +107,7 @@ const lookAt = async (prisma: PrismaClient, config: Config, logger: Logger, mach
         } else if (error instanceof HostedImageKept) {
             logger.info({ app: machine.appName, reason: error.message }, `hosted asleep: the machine keeps its version`);
             outcome = `kept`;
+            fault = error.fault;
         } else if (isFlyGone(error)) {
             // Nothing to come back to; the health watch says which row has no machine.
             outcome = `failed`;
@@ -105,6 +120,9 @@ const lookAt = async (prisma: PrismaClient, config: Config, logger: Logger, mach
     // Somebody at it, or an image that cannot answer, is no look at all: the next pass, or the next image, asks again.
     const looked = outcome !== `awake` && outcome !== `silent`;
     await prisma.hostedMachine.update({ where: { id: machine.id }, data: { asleepUpdateOpen: false, ...(looked ? { asleepUpdateAt: now } : {}) } });
+    if (looked) {
+        await tellFault(prisma, machine.appName, fault, now);
+    }
     return outcome;
 };
 

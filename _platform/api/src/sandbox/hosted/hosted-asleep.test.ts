@@ -1,7 +1,10 @@
 import { stubGlobal, unstubAllGlobals } from "@intentic/testing/bun";
 import { CLEAR_STATE_PLAN, type FakeFly, installFakeFly } from "@intentic/testing/fly-fake";
+import { readProblems } from "../../admin/operator-problems.js";
+import { operatorTables } from "../../admin/operator-problems.testing.js";
 import type { Config } from "../../config.js";
 import { HOUR_MS, MINUTE_MS } from "../../durations.js";
+import { memoryDb } from "../../memory-db.testing.js";
 import { fakeGateRecord, fakeHostedAppLock, testConfig, testIngressConfig } from "../../testing.js";
 import { STATE_PROBE_ENV } from "./gate/state-gate.js";
 import { sweepHostedAsleep } from "./hosted-asleep.js";
@@ -33,6 +36,7 @@ const fleet = (state: string, asleepForMs: number, image = OLD): FakeFly => {
 
 // The one row of the fleet; `due` is what the query for it answers.
 const rows = ({ open = false, due = true }: { readonly open?: boolean; readonly due?: boolean } = {}) => {
+    const operators = memoryDb(operatorTables()).prisma;
     const gate = fakeGateRecord();
     const machine = {
         id: `h1`,
@@ -52,8 +56,8 @@ const rows = ({ open = false, due = true }: { readonly open?: boolean; readonly 
     };
     const findMany = jest.fn(async (_query: unknown) => [{ id: `h1`, appName: machine.appName }]);
     const findFirst = jest.fn(async (_query: unknown) => (due ? machine : null));
-    const prisma = { ...gate.prisma, hostedMachine: { ...gate.prisma.hostedMachine, findMany, findFirst } };
-    return { sweep: () => sweepHostedAsleep(prisma as never, config, logger, () => NOW), row: gate.row, updates: gate.updates, findMany };
+    const prisma = { ...gate.prisma, operatorProblem: operators.operatorProblem, hostedMachine: { ...gate.prisma.hostedMachine, findMany, findFirst } };
+    return { sweep: () => sweepHostedAsleep(prisma as never, config, logger, () => NOW), row: gate.row, updates: gate.updates, findMany, problems: async () => (await readProblems(operators, NOW.getTime())).map((problem) => problem.detail) };
 };
 const imageOf = (fly: FakeFly): unknown => fly.machines.get(`m1`)?.config[`image`];
 
@@ -136,11 +140,30 @@ it(`asks the rows only for stock machines at rest whose owner is in good standin
 it(`keeps the version when the new one says its owner wants no updates, and counts it as looked at`, async () => {
     const fly = fleet(`stopped`, 5 * HOUR_MS);
     fly.commands.answer = () => ({ exit_code: 0, stdout: JSON.stringify({ ...CLEAR_STATE_PLAN, unasked: `off` }), stderr: `` });
-    const { sweep, row } = rows();
+    const { sweep, row, problems } = rows();
     expect((await sweep()).kept).toBe(1);
     expect(imageOf(fly)).toBe(OLD);
     expect(row).toMatchObject({ unprovenImage: null, asleepUpdateOpen: false, asleepUpdateAt: NOW });
     expect(errored).not.toHaveBeenCalled();
+    expect(await problems()).toEqual([]);
+});
+
+it(`tells the operators of one whose files the new version cannot convert, quoting none of them, until it can`, async () => {
+    const fly = fleet(`stopped`, 5 * HOUR_MS);
+    const answers = (plan: object) => () => ({ exit_code: 0, stdout: JSON.stringify({ ...CLEAR_STATE_PLAN, ...plan }), stderr: `` });
+    fly.commands.answer = answers({ ok: false, failures: [{ document: `.intentic/agents.json`, detail: `Unexpected token in "ann@private.test"` }] });
+    const { sweep, problems } = rows();
+    expect((await sweep()).kept).toBe(1);
+    expect(imageOf(fly)).toBe(OLD);
+    expect(await problems()).toEqual([`intentic-sbx-a stays on the version it had: its stored files cannot be converted (.intentic/agents.json). It is asked again in a day.`]);
+
+    fly.commands.answer = answers({ unasked: `unread` });
+    await sweep();
+    expect(await problems()).toEqual([`intentic-sbx-a stays on the version it had: its update settings cannot be read. It is asked again in a day.`]);
+
+    fly.commands.answer = answers({ unasked: `yes` });
+    expect((await sweep()).updated).toBe(1);
+    expect(await problems()).toEqual([]);
 });
 
 // The release before the question was asked is today's for a while after the platform learns to ask it: each machine would be

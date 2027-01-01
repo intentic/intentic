@@ -48,15 +48,18 @@ const SETTLE_ATTEMPTS = 60;
 const SETTLE_MS = 500;
 
 /* WHY AN IMAGE CHANGE LEFT THE MACHINE ON THE VERSION IT HAD, in words the owner is shown. `running` says whether the
- * machine was started again there, which is what the caller meters. */
+ * machine was started again there, which is what the caller meters. `fault` is what was wrong, for the platform's operators:
+ * it names the stored files and quotes none of them. Undefined where the change was only kept out by the owner's say. */
 export class HostedImageKept extends Error {
+    readonly fault: string | undefined;
     constructor(
         message: string,
         readonly reason: "refused" | "rolled-back",
         readonly running: boolean,
-        options?: { cause?: unknown },
+        options?: { cause?: unknown; fault?: string | undefined },
     ) {
         super(message, options);
+        this.fault = options?.fault;
     }
 }
 
@@ -509,7 +512,7 @@ const keepHeld = async (config: Config, change: HostedChange, back: FlyMachineCo
 };
 
 // Why a change nobody asked for does not go in, or undefined when it does, when somebody asked, or when the plan itself refuses.
-const unaskedRefusal = (verdict: HostedPlanVerdict, options: HostedSwitchOptions): { readonly why: string; readonly silent: boolean } | undefined => {
+const unaskedRefusal = (verdict: HostedPlanVerdict, options: HostedSwitchOptions): { readonly why: string; readonly silent: boolean; readonly fault: string | undefined } | undefined => {
     if (options.unasked !== true || verdict.kind === `refused` || verdict.kind === `broken` || (verdict.kind === `clear` && verdict.unasked === `yes`)) {
         return undefined;
     }
@@ -517,7 +520,15 @@ const unaskedRefusal = (verdict: HostedPlanVerdict, options: HostedSwitchOptions
     return {
         why: `not put in while the sandbox sleeps: ${answer ?? `the version does not say whether it may be`}`,
         silent: answer === undefined || (verdict.kind === `unknown` && verdict.ofImage === true),
+        // Every other word is the owner's say, or a version older than the one they ran.
+        fault: verdict.kind === `unknown` ? verdict.reason : answer === `unread` ? `its update settings cannot be read` : undefined,
     };
+};
+
+// A refused plan's fault: the files by name, since a failure's detail may quote what is in them.
+const refusedFault = (failures: readonly PlanFailure[]): string => {
+    const named = [...new Set(failures.map((failure) => failure.document || `an unnamed file`))];
+    return `its stored files cannot be converted${named.length === 0 ? `` : ` (${oneLine(named.join(`, `), 300)})`}`;
 };
 
 // Throws HostedImageKept for a plan that refuses or a planner that broke, after putting the machine back; logs "no plan".
@@ -535,7 +546,7 @@ const refuseUnlessClear = async (
     const unasked = unaskedRefusal(verdict, options);
     if (unasked !== undefined) {
         const running = await keepHeld(config, change, versions.held.config, versions, options);
-        throw new (unasked.silent ? HostedImageSilent : HostedImageKept)(unasked.why, `refused`, running);
+        throw new (unasked.silent ? HostedImageSilent : HostedImageKept)(unasked.why, `refused`, running, { fault: unasked.fault });
     }
     if (verdict.kind === `clear`) {
         return;
@@ -555,6 +566,7 @@ const refuseUnlessClear = async (
         verdict.kind === `refused` ? refusalMessage(verdict.version, verdict.failures, words) : brokenMessage(verdict.reason, words),
         `refused`,
         running,
+        { fault: verdict.kind === `refused` ? refusedFault(verdict.failures) : verdict.reason },
     );
 };
 
