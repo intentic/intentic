@@ -7,8 +7,8 @@ import { opt } from "../../opt.js";
 /* WHETHER THIS SANDBOX'S BACKUPS CAN BE RELIED ON (2026-12-31). The computer running it keeps several, reads a part of
    them back and restores a sample every week, and says all of it on the sandbox's row in its listing. This watch reads
    that row and tells the owner what nobody would otherwise find out before they need a backup: one that would not restore,
-   one that lost the workspace, and no copy outside that computer for over a week. Each sandbox answers for itself alone,
-   so a computer that keeps ten says it once of each and never ten times of one.
+   one that lost the workspace, and no copy outside that computer for over a week, where git is not one already. Each sandbox
+   answers for itself alone, so a computer that keeps ten says it once of each and never ten times of one.
 
    - What is wrong is judged in the contract (schemas/backup-trouble.ts), as a page judges the same row.
    - Told once, when it becomes something worse, and once a week while it stands, since what it stands on is looked at once

@@ -179,6 +179,12 @@ fn counts_on_more(row: &NeedsRow) -> bool {
     row.owed && !matches!(row.kind, NeedsKind::Unread | NeedsKind::Contacts)
 }
 
+/// What git does not have, by where it is put there: the workspace itself before any other repository.
+fn lacks_git(repos: Vec<String>) -> Option<String> {
+    let root = repos.iter().position(|repo| repo == "root").unwrap_or(0);
+    repos.into_iter().nth(root)
+}
+
 /// The daemon's row for the app to word; none for a row the phone has no words for: files that exist only on the cloud
 /// machine, which only an app on a computer can mend, and a kind from a newer sandbox.
 fn needs_row(row: NeedsYouRow) -> Option<NeedsRow> {
@@ -237,8 +243,13 @@ fn needs_row(row: NeedsYouRow) -> Option<NeedsRow> {
                 device,
             )
         },
-        NeedsYouWhat::HostBackup { device, trouble } => NeedsRow {
+        NeedsYouWhat::HostBackup {
+            device,
+            trouble,
+            not_on_git,
+        } => NeedsRow {
             since: Some(trouble.since.0 as f64),
+            detail: lacks_git(not_on_git),
             ..named(
                 match trouble.kind {
                     BackupTroubleKind::Damaged if trouble.outside == Some(true) => {
@@ -911,6 +922,27 @@ mod tests {
         );
         assert_eq!(domains(&["approvals"]), reads::HELD);
         assert_eq!(domains(&["alerts"]), reads::ALERTS);
+    }
+
+    #[test]
+    fn what_git_does_not_have_says_where_it_is_put_there() {
+        let detail = |lacks: serde_json::Value| {
+            let row = serde_json::from_value(serde_json::json!({
+                "kind": "hostBackup", "owed": false, "device": "rig",
+                "trouble": { "kind": "outsideNone", "since": 7 }, "notOnGit": lacks,
+            }));
+            needs_row(row.unwrap()).unwrap().detail
+        };
+        assert_eq!(
+            detail(serde_json::json!(["my-app", "root"])).as_deref(),
+            Some("root")
+        );
+        assert_eq!(
+            detail(serde_json::json!(["my-app"])).as_deref(),
+            Some("my-app")
+        );
+        // A daemon from before it names none.
+        assert_eq!(detail(serde_json::json!([])), None);
     }
 
     #[test]

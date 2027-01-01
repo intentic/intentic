@@ -359,6 +359,13 @@
                     "trouble": { "kind": "damaged", "since": 1765400000000, "outside": true, "said": "pack aa contains 2 errors" }
                 },
                 {
+                    "kind": "hostBackup",
+                    "owed": false,
+                    "device": "rig",
+                    "trouble": { "kind": "outsideNone", "since": 1765400000000 },
+                    "notOnGit": ["my-app"]
+                },
+                {
                     "kind": "backup",
                     "owed": true,
                     "repo": {

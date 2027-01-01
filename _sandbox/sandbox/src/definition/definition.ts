@@ -24,6 +24,8 @@ import { contributionRegistry, type ResolvedContribution } from "../capabilities
 import { mixedConfigOf, openConfigOf } from "../capabilities/credentials/secret-fields.js";
 import type { Services } from "../composition.js";
 import { hardwareWords, readHardwareNeeds } from "../environment/hardware/hardware-needs.js";
+import { isNixDeclarationFile, NIX_PACKAGES, readNixDeclaration } from "../environment/nix/nix-declaration.js";
+import { nixDeclaresSomething } from "../environment/nix/nix-profile.js";
 import { baseImageOf, customPath, pinnedBase } from "../environment/overlay.js";
 import { remoteState } from "../git/remote/remote.js";
 import { discoverRepos } from "../workspace/layout/repo-discovery.js";
@@ -32,7 +34,8 @@ import { stateRelPath } from "../state-paths.js";
 import { withoutTokens } from "./definition-tokens.js";
 
 // Derives a sandbox's declarable shape from its live manifests, emits it as sandbox.toml, and parses it back for
-// apply/diff (apply-definition.ts writes it). Never stored: every export reads the same stores the sandbox runs on.
+// apply/diff (apply-definition.ts writes it). Every export reads the same stores the sandbox runs on; the copy git keeps
+// (definition-on-git.ts) is written from here and never read back.
 // Emission is hand-rolled TOML for byte-identical, commented output; parsing is smol-toml plus the contract schema.
 
 // Filename used wherever this lands: a download, a repo, the boot-seed description.
@@ -134,6 +137,10 @@ export const DEFINITION_WORKSPACE: readonly { readonly path: string; readonly no
         note: "A pending proposal arrives as a proposal: a question at the target owner's approval gate, never a build.",
     },
     { path: ".intentic/config/environment.d/", note: "Agent overlay drafts, composed into that same proposal." },
+    {
+        path: ".intentic/config/sandbox.toml",
+        note: "The definition itself, as the source last kept it: what a new sandbox is made from. The target writes its own over it.",
+    },
     {
         path: ".intentic/config/heavy-commands.json",
         note: "Learned from this workspace's runs; harmless where it is wrong, and relearned against the target's repos.",
@@ -241,6 +248,14 @@ const settingDifferences = (current: SandboxDefinition, other: SandboxDefinition
 export const withoutCredentials = (capability: Capability, connectors: ReadonlyMap<string, ResolvedContribution>): Capability | undefined =>
     CapabilitySchema.safeParse({ ...capability, config: openConfigOf(capability, connectors) }).data;
 
+// The Nix declaration's files by their path; undefined where it declares nothing. A folder too large to be one is none.
+const nixOf = async (root: string): Promise<Record<string, string> | undefined> => {
+    const files = (await readNixDeclaration(root).catch(() => undefined))?.filter((file) => isNixDeclarationFile(file.path)) ?? [];
+    const declared = Object.fromEntries(files.map((file) => [file.path, Buffer.from(file.bytesBase64, "base64").toString("utf8")]));
+    const packages = declared[NIX_PACKAGES];
+    return packages !== undefined && nixDeclaresSomething(packages) ? declared : undefined;
+};
+
 // Derives the definition from live stores, plus omitted: what could not be expressed, as lines the owner can act on.
 export const deriveDefinition = async (services: Services): Promise<{ definition: SandboxDefinition; omitted: NeedsAction[] }> => {
     // Hygiene only here: the capabilities below come from the vault-aware store, never the manifest's bytes.
@@ -297,6 +312,7 @@ export const deriveDefinition = async (services: Services): Promise<{ definition
                 baseImage: pinnedBase(baseImageOf(services.config.sandbox.baseImage, services.config.sandbox.image), services.config.sandbox.baseDigest),
                 ...(custom === "" ? {} : { dockerfile: `${custom}\n` }),
                 ...opt("hardware", hardware),
+                ...opt("nix", await nixOf(services.workspace.root)),
             },
             ...(workspace === undefined ? {} : { workspace }),
             repositories,
@@ -374,8 +390,8 @@ const tomlBlock = (value: string): string => {
     return `'''\n${value}'''`;
 };
 
-// The emitted file is the reader's to commit and hand-edit elsewhere; nothing here writes back, so no copy needs a
-// managed-file header.
+// A downloaded file is the reader's to commit and hand-edit; the copy git keeps says for itself that it is written again
+// (definition-on-git.ts).
 export const emitDefinitionToml = (definition: SandboxDefinition, omitted: readonly NeedsAction[] = []): string => {
     const lines: string[] = [
         "# Intentic sandbox definition: the declarable shape of a sandbox, safe to publish.",
@@ -409,6 +425,11 @@ export const emitDefinitionToml = (definition: SandboxDefinition, omitted: reado
             "[environment.hardware]",
             ...hardware.map(([key, value]) => `${tomlKey(key)} = ${tomlValue(value)}`),
         );
+    }
+    const nix = Object.entries(environment.nix ?? {}).toSorted(byName);
+    if (nix.length > 0) {
+        lines.push("", "# Its Nix packages, as files. Nothing here is installed by itself: the report says what to run.", "[environment.nix]");
+        lines.push(...nix.map(([path, text]) => `${tomlKey(path)} = ${tomlBlock(text)}`));
     }
     const settings = Object.entries(definition.settings)
         .filter(([, value]) => value !== undefined)
@@ -566,6 +587,17 @@ export const definitionDiff = (current: SandboxDefinition, target: SandboxDefini
                     : trimmed(current.environment.dockerfile) === ""
                       ? "The definition carries an overlay section; this sandbox has none."
                       : "The overlay section differs from the definition's.",
+        });
+    }
+    if (canon(target.environment.nix) !== canon(current.environment.nix)) {
+        differences.push({
+            subject: "Nix packages",
+            detail:
+                target.environment.nix === undefined
+                    ? "The definition declares none; this sandbox does."
+                    : current.environment.nix === undefined
+                      ? "The definition declares some; this sandbox has none."
+                      : "The declaration differs from the definition's.",
         });
     }
     const [askedHere, askedThere] = [current, target].map((side) => hardwareWords(askedHardware(side.environment.hardware)) || "nothing in particular");

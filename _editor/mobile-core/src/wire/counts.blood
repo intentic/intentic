@@ -178,8 +178,9 @@ pub enum NeedsYouWhat {
     /// A computer of the owner's is gone, since when, and what it said as it went.
     Away { device: str, since: Millis, @jsonx.Json(omit: true) left: Option<HostLeft> = .None }
     CiDisk { device: str, trouble: CiDiskTrouble }
-    /// This sandbox's own backups on the computer that runs it.
-    HostBackup { device: str, trouble: BackupTrouble }
+    /// This sandbox's own backups on the computer that runs it; with no copy outside it, the repositories git does not have either, `root`
+    /// being the workspace.
+    HostBackup { device: str, trouble: BackupTrouble, @jsonx.Json(rename: "notOnGit", omit: true) not_on_git: Vec<str> = [] }
     Backup { repo: RepoBackup }
     NoAccount
     Rebuild

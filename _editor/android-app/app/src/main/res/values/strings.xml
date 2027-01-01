@@ -974,5 +974,5 @@
     <string name="sandbox_device_backups_trouble_smaller">The newest backup on %1$s is far smaller than the one before it. The older ones are kept</string>
     <string name="sandbox_device_backups_trouble_old">The newest backup on %1$s is from %2$s</string>
     <string name="sandbox_device_backups_trouble_outside_old">No new copy outside %1$s since %2$s</string>
-    <string name="sandbox_device_backups_trouble_outside_none">No copy of this sandbox outside %1$s. Choose a place for one</string>
+    <string name="sandbox_device_backups_trouble_outside_none">Not everything here is on git, and %1$s has the only copy</string>
 </resources>

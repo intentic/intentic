@@ -115,6 +115,15 @@ export const BackupStatusSchema = z.object({
 });
 export type BackupStatus = z.infer<typeof BackupStatusSchema>;
 
+/** What of a sandbox no remote has: each repository without one, or whose branch was never sent, `root` being the
+ *  workspace itself with the sandbox's own settings. Empty where git is the copy outside the computer. Work that waits or
+ *  was refused is not named: the remote has what came before it, and its own problem says the rest. A checkout on no
+ *  branch is somebody else's commit, not work made here. Pure. */
+export const notOnGit = ({ repos }: Pick<BackupStatus, "repos">): string[] => {
+    const only = repos.filter(({ state, branch }) => state === "no-remote" || (state === "not-published" && branch !== undefined)).map(({ repo }) => repo);
+    return repos.some(({ repo }) => repo === "root") ? only : ["root", ...only];
+};
+
 export const BackupNowSchema = z.object({
     repo: z.string().min(1).optional().describe("One repository; leave it out for every repository of the main tree."),
 });

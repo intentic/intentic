@@ -27,8 +27,12 @@ export const NeedsYouRowSchema = z.discriminatedUnion("kind", [
     // A computer whose CI disk nothing keeps, or that cannot be kept.
     row("ciDisk", { device: z.string(), trouble: CiDiskTroubleSchema }),
     // This sandbox's own backups on the computer that runs it: one that would not restore, one nobody should trust yet, or
-    // no recent copy outside that computer.
-    row("hostBackup", { device: z.string(), trouble: BackupTroubleSchema }),
+    // no recent copy outside that computer. `notOnGit`: with no copy outside, the repositories git does not have either.
+    row("hostBackup", {
+        device: z.string(),
+        trouble: BackupTroubleSchema,
+        notOnGit: z.array(z.string()).min(1).optional().describe("With no copy outside that computer: the repositories git does not have either, `root` being the workspace itself."),
+    }),
     // A repository whose saved work did not reach its remote, with the problem that stopped it.
     row("backup", { repo: RepoBackupSchema }),
     // Nothing here can run a turn: no AI account, API key, local model or installed agent.
@@ -46,8 +50,8 @@ export const NeedsYouRowSchema = z.discriminatedUnion("kind", [
     row("extensions", { count }),
     // Desktop sync stopped on these computers.
     row("sync", { devices: z.array(z.string()).min(1) }),
-    // A hosted sandbox whose files no computer of the owner's holds. Its remedy is on a computer, so only an app running on
-    // one says it.
+    // A hosted sandbox whose files neither git nor a computer of the owner's holds. Its remedy is on a computer, so only an
+    // app running on one says it.
     row("noCopy", {}),
     // Work somebody made here, and no repository of it has a remote.
     row("noRemote", {}),

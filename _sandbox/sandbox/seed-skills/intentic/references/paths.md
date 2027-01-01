@@ -17,7 +17,9 @@
                                      PROMPT.md and skills/), automations.json, workflows.json, environment.custom.Dockerfile
                                      (the approved part of the overlay; environment.d/ and environment.Dockerfile hold
                                      proposed steps), skills/,
-                                     approvals/ (items waiting for a yes), extension-enablement.json. TRACKED: in an
+                                     approvals/ (items waiting for a yes), extension-enablement.json, sandbox.toml (what
+                                     a new sandbox is made from: the repositories, the Nix packages; the daemon writes
+                                     it, once the workspace has a remote). TRACKED: in an
                                      isolated turn this is your branch's copy, and a file you write here reaches the
                                      daemon when the turn lands. The live copy is /mnt/intentic-main/.intentic/config/
 <repo>/.intentic/run.json            the repository's apps (the `panels` skill)

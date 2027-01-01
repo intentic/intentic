@@ -74,12 +74,16 @@ test "a row is said only where the phone has words for it" {
         {"kind": "hostBackup", "owed": true, "device": "rig", "trouble": {"kind": "doubted", "since": 7, "doubt": "no-workspace"}},
         {"kind": "hostBackup", "owed": false, "device": "rig", "trouble": {"kind": "doubted", "since": 7, "doubt": "a-later-word"}},
         {"kind": "hostBackup", "owed": true, "device": "rig", "trouble": {"kind": "a-later-trouble", "since": 7}},
+        {"kind": "hostBackup", "owed": false, "device": "rig", "trouble": {"kind": "outsideNone", "since": 7}, "notOnGit": ["my-app", "root"]},
+        {"kind": "hostBackup", "owed": false, "device": "rig", "trouble": {"kind": "outsideNone", "since": 7}, "notOnGit": ["my-app"]},
         {"kind": "noCopy", "owed": true}, {"kind": "printerOnFire", "owed": true, "printer": "lp0"},
         {"kind": "sync", "owed": true, "devices": ["a", "b"]}, {"kind": "update", "owed": false, "staged": false}]}"#)?
     assert needs_rows(list.rows) == [
         mobile.bridge.NeedsRow { kind: .Unlinked, owed: true, count: 0, subject: .Some("rig"), since: .Some(7.0), detail: .Some("bye") },
         mobile.bridge.NeedsRow { kind: .BackupNoWorkspace, owed: true, count: 0, subject: .Some("rig"), since: .Some(7.0) },
         mobile.bridge.NeedsRow { kind: .BackupSmaller, owed: false, count: 0, subject: .Some("rig"), since: .Some(7.0) },
+        mobile.bridge.NeedsRow { kind: .BackupOutsideNone, owed: false, count: 0, subject: .Some("rig"), since: .Some(7.0), detail: .Some("root") },
+        mobile.bridge.NeedsRow { kind: .BackupOutsideNone, owed: false, count: 0, subject: .Some("rig"), since: .Some(7.0), detail: .Some("my-app") },
         mobile.bridge.NeedsRow { kind: .Sync, owed: true, count: 0, subject: .Some("a, b") },
         row(.Update, false),
     ]

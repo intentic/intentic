@@ -1042,5 +1042,5 @@
     <string name="sandbox_device_backups_trouble_smaller">Najnowsza kopia na %1$s jest dużo mniejsza niż poprzednia. Starsze zostają</string>
     <string name="sandbox_device_backups_trouble_old">Najnowsza kopia na %1$s jest z %2$s</string>
     <string name="sandbox_device_backups_trouble_outside_old">Brak nowej kopii poza %1$s od %2$s</string>
-    <string name="sandbox_device_backups_trouble_outside_none">Nie ma kopii tego sandboxa poza %1$s. Wybierz na nią miejsce</string>
+    <string name="sandbox_device_backups_trouble_outside_none">Nie wszystko stąd jest w gicie, a jedyna kopia jest na %1$s</string>
 </resources>

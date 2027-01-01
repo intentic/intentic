@@ -367,6 +367,7 @@ async fn counts_the_bar_and_the_other_sandboxes_only_in_sight() {
             NeedsKind::Unlinked,
             NeedsKind::CiDiskStopped,
             NeedsKind::BackupDamagedOutside,
+            NeedsKind::BackupOutsideNone,
             NeedsKind::Backup,
             NeedsKind::NoAccount,
             NeedsKind::Rebuild,
@@ -393,6 +394,7 @@ async fn counts_the_bar_and_the_other_sandboxes_only_in_sight() {
     assert_eq!(
         noted,
         [
+            NeedsKind::BackupOutsideNone,
             NeedsKind::Building,
             NeedsKind::Ports,
             NeedsKind::UpdateReady

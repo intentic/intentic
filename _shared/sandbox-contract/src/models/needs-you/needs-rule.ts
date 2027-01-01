@@ -3,7 +3,7 @@ import { backupTroubleOwed } from "../../schemas/backup-trouble.js";
 import type { Device, SyncStatus } from "../../schemas/devices.js";
 import { hostRunningSandbox } from "../../schemas/devices.js";
 import type { Environment } from "../../schemas/environment.js";
-import type { BackupStatus } from "../../schemas/git/backup.js";
+import { type BackupStatus, notOnGit } from "../../schemas/git/backup.js";
 import type { GitChanges } from "../../schemas/git/git.js";
 import type { GitLog, GitRemoteRepos } from "../../schemas/git/git-history.js";
 import { DEVICE_FEATURE_LIVE_APPLY, deviceSupports, type HostSummary } from "../../schemas/hosts.js";
@@ -73,23 +73,37 @@ export const diskPressing = (pressure: DiskPressure | undefined): pressure is Di
 const canRunTurn = (providers: RunnableProviders): boolean =>
     providers.native.length > 0 || providers.agents.length > 0 || providers.endpoints.some((endpoint) => makes(endpoint, "text"));
 
+type Rule = (facts: NeedsYouFacts) => NeedsYouRow[];
+
 const backupRows = (status: NeedsYouFacts["backup"]): NeedsYouRow[] =>
     (status?.repos ?? []).filter((repo) => repo.state === "problem" && repo.problem !== undefined).map((repo) => ({ kind: "backup", owed: true, repo }));
 
-// The owner's computers that need them: gone for a day, then hosting CI on a disk nothing keeps, then what is wrong with
-// the backups one of them keeps of this sandbox.
-const computerRows = (hosts: readonly HostSummary[] | undefined): NeedsYouRow[] => {
+// What is wrong with the backups a computer keeps of this sandbox. A copy outside it is offered only for what git does not
+// have, judged as git stands now rather than when the computer was last asked, and not where no repository has a remote
+// at all: `noRemote` says that, or there is nothing to keep yet.
+const hostBackupRows = (host: HostSummary, { backup, remotes }: Pick<NeedsYouFacts, "backup" | "remotes">): NeedsYouRow[] => {
+    const trouble = host.backups;
+    if (trouble === undefined) {
+        return [];
+    }
+    const row: NeedsYouRow = { kind: "hostBackup", owed: backupTroubleOwed(trouble), device: host.id, trouble };
+    if (trouble.kind !== "outsideNone" || backup === undefined) {
+        return [row];
+    }
+    const missing = notOnGit(backup);
+    return missing.length === 0 || remotes?.repos.length === 0 ? [] : [{ ...row, notOnGit: missing }];
+};
+
+// The owner's computers that need them: gone for a day, then hosting CI on a disk nothing keeps, then the backups one of
+// them keeps of this sandbox.
+const computerRows: Rule = (facts) => {
+    const { hosts } = facts;
     const away = (hosts ?? []).flatMap((host): NeedsYouRow[] => (host.away === undefined ? [] : [{ kind: "away", owed: true, device: host.id, ...host.away }]));
     const disks = (hosts ?? []).flatMap((host): NeedsYouRow[] =>
         host.ciDisk === undefined ? [] : [{ kind: "ciDisk", owed: true, device: host.id, trouble: host.ciDisk }],
     );
-    const backups = (hosts ?? []).flatMap((host): NeedsYouRow[] =>
-        host.backups === undefined ? [] : [{ kind: "hostBackup", owed: backupTroubleOwed(host.backups), device: host.id, trouble: host.backups }],
-    );
-    return [...away, ...disks, ...backups];
+    return [...away, ...disks, ...(hosts ?? []).flatMap((host) => hostBackupRows(host, facts))];
 };
-
-type Rule = (facts: NeedsYouFacts) => NeedsYouRow[];
 
 const buildPhaseOf = (build: HostedBuildStanding | undefined, hash: string, now: number): HostedBuildPhase =>
     hostedBuildPhase(build?.build ?? undefined, build?.applied ?? undefined, hash, now);
@@ -153,9 +167,10 @@ const syncRows: Rule = ({ sync }) => {
 };
 
 // Work that exists in one place only: nothing is broken, but each is a debt that bites exactly once and takes everything
-// with it. The copy comes before the remote: turning sync on is a toggle, connecting a repository is a decision.
-const onlyCopyRows: Rule = ({ hosted, sync, remotes, names, starter }) => [
-    ...when(hosted && sync?.available === true && sync.syncing === false, { kind: "noCopy", owed: true }),
+// with it. The copy comes before the remote: turning sync on is a toggle, connecting a repository is a decision. What is
+// on git whole is in two places already.
+const onlyCopyRows: Rule = ({ hosted, sync, backup, remotes, names, starter }) => [
+    ...when(hosted && sync?.available === true && sync.syncing === false && !(backup !== undefined && notOnGit(backup).length === 0), { kind: "noCopy", owed: true }),
     ...when(remotes?.repos.length === 0 && holdsWork(names, starter ?? "unread"), { kind: "noRemote", owed: true }),
 ];
 
@@ -174,7 +189,7 @@ const peopleRows: Rule = ({ maintains, access, threads }) => [
 const RULES: readonly Rule[] = [
     diskRows,
     gpuRows,
-    ({ hosts }) => computerRows(hosts),
+    computerRows,
     ({ backup }) => backupRows(backup),
     accountRows,
     environmentRows,

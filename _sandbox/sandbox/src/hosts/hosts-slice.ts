@@ -3,10 +3,12 @@ import { join } from "node:path";
 import { SingleFlight } from "@intentic/base/async";
 import type { Capability, DeviceScopes } from "@intentic/sandbox-contract/schemas/capabilities";
 import { opusPcmDecoder } from "@intentic/speech/opus";
+import { notOnGit } from "@intentic/sandbox-contract/schemas/git/backup";
 import { type DeviceFacts, HOST_NATIVE_ENVIRONMENT, parseHostConnection } from "@intentic/sandbox-contract/schemas/hosts";
 import { DEFAULT_REMOTE_ICE_SERVERS } from "@intentic/sandbox-contract/schemas/remote-access";
 import { publishRuntimeChange } from "../seams/runtime-feed.js";
-import type { CompositionCore } from "../composition.js";
+import type { CompositionCore, Services } from "../composition.js";
+import { opt } from "../opt.js";
 import { burnsAt, syncPairConsumedDocument } from "../peers/enrollment.js";
 import { createPeerHub } from "../peers/peer-hub.js";
 import { whileHostsConnected } from "./connected/while-hosts.js";
@@ -116,11 +118,24 @@ const ciDiskWatch = ({ config: { historyRoot }, logger, whole }: WatchCore): CiD
         now: Date.now,
     });
 
+// A repository git cannot read right now is no answer: a copy is then asked for as if git had none.
+const missingFromGit = async ({ backup, logger }: Pick<Services, "backup" | "logger">): Promise<readonly string[] | undefined> => {
+    try {
+        return notOnGit(await backup.status());
+    } catch (err) {
+        logger.warn({ err }, "backup care: could not read what git has of this sandbox");
+        return undefined;
+    }
+};
+
 const backupCare = ({ config: { historyRoot }, logger, whole }: WatchCore): BackupCare =>
     createBackupCare({
         store: fileBackupCareStore(historyRoot),
         tell: (notice) => tellBackupCare(whole().pushSender, notice, Date.now()),
-        own: async () => ownBackupsIn(await ownHostDevices(whole()), ownSlug(whole())),
+        own: async () => {
+            const own = ownBackupsIn(await ownHostDevices(whole()), ownSlug(whole()));
+            return own === undefined ? undefined : { ...own, ...opt("notOnGit", await missingFromGit(whole())) };
+        },
         changed: () => publishRuntimeChange(HOST_PEER.hub.domain),
         logger,
         now: Date.now,

@@ -14,7 +14,10 @@ export interface NixDeclarationFile {
     readonly bytesBase64: string;
 }
 
-const PACKAGES = "packages.nix";
+/** The file that lists its packages. */
+export const NIX_PACKAGES = "packages.nix";
+// A nixpkgs attribute, which is all a name taken from somebody else's declaration may be.
+export const NIX_ATTR = /^[A-Za-z_][A-Za-z0-9_'-]*(?:\.[A-Za-z_][A-Za-z0-9_'-]*)*$/;
 const LOCK = "flake.lock";
 // Overlay retirement decisions sit beside the declaration (nix-profile.ts nixKeptPath), never read by Nix.
 const KEPT = "keep-in-image.json";
@@ -62,7 +65,7 @@ const filesUnder = async (dir: string): Promise<string[]> => {
 export const readNixDeclaration = async (root: string): Promise<NixDeclarationFile[] | undefined> => {
     const dir = nixDir(root);
     const paths = await filesUnder(dir);
-    if (!paths.includes(PACKAGES)) {
+    if (!paths.includes(NIX_PACKAGES)) {
         return undefined;
     }
     const files: NixDeclarationFile[] = [];
@@ -93,7 +96,7 @@ export const nixDeclarationRefusal = (root: string, files: readonly NixDeclarati
     if (outside !== undefined) {
         return `a file of the Nix declaration is outside its folder: ${outside.path}`;
     }
-    return files.some((file) => file.path === PACKAGES) ? undefined : `the Nix declaration names no ${PACKAGES}`;
+    return files.some((file) => file.path === NIX_PACKAGES) ? undefined : `the Nix declaration names no ${NIX_PACKAGES}`;
 };
 
 /**

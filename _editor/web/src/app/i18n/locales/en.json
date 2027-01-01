@@ -15987,7 +15987,7 @@
             "keptOutside": "Outside {name}",
             "outside": {
                 "row": "Copy outside this computer",
-                "none": "None: if its disk fails, the backups on it go too",
+                "none": "None: if its disk fails, only what's on git is left",
                 "declined": "Not kept",
                 "byHand": "Newest {ago}, taken by hand",
                 "nothingYet": "Nothing copied yet",
@@ -16035,7 +16035,7 @@
                 "checkFailed": "Couldn't check {name}'s backups"
             },
             "trouble": {
-                "outsideNone": "No copy of this sandbox outside {device}. Choose a place for one",
+                "outsideNone": "Not everything here is on git, and {device} has the only copy",
                 "outsideOld": "No new copy outside {device} since {date}",
                 "old": "The newest backup on {device} is from {date}",
                 "noWorkspace": "The newest backup on {device} has no workspace in it. The ones before it are kept",

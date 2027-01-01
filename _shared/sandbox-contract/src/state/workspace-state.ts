@@ -87,8 +87,18 @@ const STATE_FILES = [
     // its share of the work are measured against it when the list is read (sandbox src/runners/runner-gap.ts).
     { path: ".intentic/config/environment.hardware.json", invalidates: ["environment", "runners"], portability: "carry", versioned: true },
     // `environment nix`'s declaration, an untracked `path:` flake that carries; a Rust toolchain in it adds the rust-cache pack.
-    // Untracked, so no pull brings it to a runner: the parent sends it over their link (sandbox runners/runner-nix.ts).
+    // Untracked, so no pull brings it to a runner: the parent sends it over their link (sandbox runners/runner-nix.ts). Git
+    // has it inside sandbox.toml, below.
     { path: ".intentic/config/nix/", invalidates: ["environment"], portability: "carry", authored: true, outsideWriter: "bin/environment-nix.mjs" },
+    // The sandbox's own definition, kept on git once the workspace has a remote (sandbox definition/definition-on-git.ts):
+    // what the root repo cannot say by its other files, the repositories beside it above all, since it ignores them.
+    {
+        path: ".intentic/config/sandbox.toml",
+        invalidates: [],
+        why: "Written for git and for the sandbox made from it; a page derives its own.",
+        portability: "carry",
+        versioned: true,
+    },
     {
         path: ".intentic/local/environment.approved.Dockerfile",
         invalidates: ["environment"],

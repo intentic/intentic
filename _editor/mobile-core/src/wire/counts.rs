@@ -255,10 +255,14 @@ pub enum NeedsYouWhat {
         device: String,
         trouble: CiDiskTrouble,
     },
-    /// This sandbox's own backups on the computer that runs it.
+    /// This sandbox's own backups on the computer that runs it; with no copy outside it, the repositories git does not have
+    /// either, `root` being the workspace.
+    #[serde(rename_all = "camelCase")]
     HostBackup {
         device: String,
         trouble: BackupTrouble,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        not_on_git: Vec<String>,
     },
     Backup {
         repo: RepoBackup,

@@ -1008,5 +1008,5 @@
     <string name="sandbox_device_backups_trouble_smaller">La dernière sauvegarde sur %1$s est bien plus petite que la précédente. Les anciennes sont gardées</string>
     <string name="sandbox_device_backups_trouble_old">La dernière sauvegarde sur %1$s date du %2$s</string>
     <string name="sandbox_device_backups_trouble_outside_old">Pas de nouvelle copie hors de %1$s depuis le %2$s</string>
-    <string name="sandbox_device_backups_trouble_outside_none">Aucune copie de cette sandbox hors de %1$s. Choisissez un endroit pour une</string>
+    <string name="sandbox_device_backups_trouble_outside_none">Tout n\'est pas sur git ici, et %1$s a la seule copie</string>
 </resources>

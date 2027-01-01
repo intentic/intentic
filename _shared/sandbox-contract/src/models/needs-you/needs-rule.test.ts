@@ -1,5 +1,6 @@
 import { STATE_DIR } from "@intentic/constants";
 import type { Environment } from "../../schemas/environment.js";
+import type { BackupStatus, RepoBackup } from "../../schemas/git/backup.js";
 import type { HostSummary } from "../../schemas/hosts.js";
 import type { DiskPressure } from "../../schemas/metrics.js";
 import { type NeedsYouRow, NeedsYouSchema } from "../../schemas/needs-you.js";
@@ -90,6 +91,37 @@ test("says what is wrong with this sandbox's backups on the computer that keeps 
         { kind: "hostBackup", owed: true, device: "rog", trouble: damaged },
         { kind: "hostBackup", owed: false, device: "nas", trouble: none },
     ]);
+});
+
+test("a second place for a copy is offered only for what git does not have", () => {
+    const none = { kind: "outsideNone" as const, since: 3 };
+    const at = (...repos: Partial<RepoBackup>[]): Partial<NeedsYouFacts> => ({
+        hosts: [host({ id: "nas", backups: none })],
+        remotes: { repos: [{ repo: "my-app" }] } as NeedsYouFacts["remotes"],
+        backup: { repos } as BackupStatus,
+    });
+    const offered = (notOnGit: string[]): NeedsYouRow[] => [{ kind: "hostBackup", owed: false, device: "nas", trouble: none, notOnGit }];
+    const root = { repo: "root", state: "backed-up", branch: "main" } as const;
+    expect(rowsOf(at(root, { repo: "my-app", state: "waiting", branch: "main" }))).toEqual([]);
+    // The remote has what came before the refused push, whose own row says the rest.
+    const refused = { repo: "my-app", state: "problem", branch: "main", problem: { kind: "remote-ahead", reason: "no", since: 1, at: 1 } } as const;
+    expect(kinds(rowsOf(at(root, refused)))).toEqual(["backup"]);
+    expect(rowsOf(at(root, { repo: "my-app", state: "no-remote", branch: "main" }))).toEqual(offered(["my-app"]));
+    expect(rowsOf(at(root, { repo: "my-app", state: "not-published", branch: "idea" }))).toEqual(offered(["my-app"]));
+    // A checkout on no branch is somebody else's commit.
+    expect(rowsOf(at(root, { repo: "my-app", state: "not-published" }))).toEqual([]);
+    // The workspace holds the sandbox's settings, and is missing where it is no repository at all.
+    expect(rowsOf(at({ repo: "my-app", state: "backed-up", branch: "main" }))).toEqual(offered(["root"]));
+    // With no remote anywhere the row that says so says it alone.
+    const nowhere = { ...at({ ...root, state: "no-remote" }), remotes: { repos: [] }, names: ["my-app"] };
+    expect(kinds(rowsOf(nowhere))).toEqual(["noRemote"]);
+});
+
+test("a cloud machine whose work is all on git has its copy", () => {
+    const cloud = { hosted: true, sync: { enrolled: false, syncing: false, available: true } } as Partial<NeedsYouFacts>;
+    const backup = (state: "backed-up" | "no-remote") => ({ repos: [{ repo: "root", state, branch: "main" }] }) as BackupStatus;
+    expect(rowsOf({ ...cloud, backup: backup("backed-up") })).toEqual([]);
+    expect(kinds(rowsOf({ ...cloud, backup: backup("no-remote") }))).toEqual(["noCopy"]);
 });
 
 test("extensions, contacts and a moved extension are a maintainer's to answer", () => {

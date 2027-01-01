@@ -15988,7 +15988,7 @@
             "keptOutside": "Außerhalb von {name}",
             "outside": {
                 "row": "Kopie außerhalb dieses Computers",
-                "none": "Keine: Fällt die Platte aus, sind die Backups weg",
+                "none": "Keine: Fällt die Festplatte aus, bleibt nur, was in Git ist",
                 "declined": "Wird nicht aufbewahrt",
                 "byHand": "Neueste {ago}, von Hand gemacht",
                 "nothingYet": "Noch nichts kopiert",
@@ -16036,7 +16036,7 @@
                 "checkFailed": "Die Backups von {name} ließen sich nicht prüfen"
             },
             "trouble": {
-                "outsideNone": "Keine Kopie dieser Sandbox außerhalb von {device}. Wähle einen Ort dafür",
+                "outsideNone": "Nicht alles hier ist in Git, und die einzige Kopie liegt auf {device}",
                 "outsideOld": "Seit {date} keine neue Kopie außerhalb von {device}",
                 "old": "Das neueste Backup auf {device} ist vom {date}",
                 "noWorkspace": "Im neuesten Backup auf {device} fehlt der Arbeitsbereich. Die davor bleiben erhalten",

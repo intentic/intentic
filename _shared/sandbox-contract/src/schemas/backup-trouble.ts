@@ -11,7 +11,8 @@ import { type DeviceBackups, type DeviceLastBackup, DOUBT_NO_WORKSPACE } from ".
 export const OUTSIDE_COPY_STALE_MS = 7 * 24 * 60 * 60_000;
 
 /* Worst last, to be put right first:
-   - `outsideNone`: nobody has said where a copy outside the computer goes, nor that they want none. Shown, never sent;
+   - `outsideNone`: nobody has said where a copy outside the computer goes, nor that they want none, and git does not have
+     all of the sandbox either. Shown, never sent;
    - `outsideOld`: the newest copy outside the computer is over seven days old, or none ever arrived in the place set;
    - `old`: daily backups are on, and the newest one is over seven days old;
    - `doubted`: the newest is far smaller than the one before it, or without the workspace or some files. The good ones
@@ -38,6 +39,8 @@ export interface BackupStanding {
     readonly lastBackup?: DeviceLastBackup | null | undefined;
     // The computer's daily round is on (`DeviceFacts.sandboxBackups`).
     readonly daily?: boolean | undefined;
+    // What of the sandbox git does not have (git/backup.ts `notOnGit`); undefined where the reader cannot know.
+    readonly notOnGit?: readonly string[] | undefined;
 }
 
 const told = <T>(name: "said" | "doubt", value: T | undefined): Partial<Record<"said" | "doubt", T>> => (value === undefined ? {} : { [name]: value });
@@ -58,13 +61,18 @@ const doubted = ({ generations }: DeviceBackups): BackupTrouble | undefined => {
     return newest?.doubt === undefined ? undefined : { kind: "doubted", since: newest.at, doubt: newest.doubt };
 };
 
-const outsideOf = ({ outside }: DeviceBackups, seen: number, now: number): BackupTrouble | undefined => {
+const outsideOf = ({ outside }: DeviceBackups, seen: number, now: number, onGit: boolean): BackupTrouble | undefined => {
+    // Its owner wants no copy there, whatever they once put onto a drive by hand.
+    if (outside?.place === null) {
+        return undefined;
+    }
+    // Git is the copy outside (2026-12-31 to 2027-01-01 one was asked for all the same, at the price of a second disk's
+    // room). A place its owner did set is still told of when nothing arrives in it.
+    if (onGit && outside?.place === undefined) {
+        return undefined;
+    }
     if (outside === undefined) {
         return { kind: "outsideNone", since: seen };
-    }
-    // Its owner wants no copy there, whatever they once put onto a drive by hand.
-    if (outside.place === null) {
-        return undefined;
     }
     // A place set and nothing in it yet is as old as this has been known.
     const at = outside.at ?? seen;
@@ -74,13 +82,13 @@ const outsideOf = ({ outside }: DeviceBackups, seen: number, now: number): Backu
 /** What is wrong with a sandbox's backups by what its computer says of them, the worst alone; undefined with nothing wrong
  *  and for an ic that says nothing of them. `seen` is since when a place without a copy, or no place at all, has been
  *  known; now, for a reader that keeps nothing. Pure. */
-export const backupTroubleIn = ({ backups, lastBackup, daily }: BackupStanding, now: number, seen: number = now): BackupTrouble | undefined => {
+export const backupTroubleIn = ({ backups, lastBackup, daily, notOnGit }: BackupStanding, now: number, seen: number = now): BackupTrouble | undefined => {
     if (backups === undefined) {
         return undefined;
     }
     const newest = Math.max(lastBackup?.at ?? 0, backups.generations?.[0]?.at ?? 0);
     const late: BackupTrouble | undefined = daily === true && newest > 0 && now - newest >= OUTSIDE_COPY_STALE_MS ? { kind: "old", since: newest } : undefined;
-    return damaged(backups) ?? failedTest(backups) ?? doubted(backups) ?? late ?? outsideOf(backups, seen, now);
+    return damaged(backups) ?? failedTest(backups) ?? doubted(backups) ?? late ?? outsideOf(backups, seen, now, notOnGit?.length === 0);
 };
 
 /** Whether somebody has to do something about it: a copy outside is an offer until there is one that went stale, and a

@@ -1008,5 +1008,5 @@
     <string name="sandbox_device_backups_trouble_smaller">La copia más reciente en %1$s es mucho menor que la anterior. Las antiguas se conservan</string>
     <string name="sandbox_device_backups_trouble_old">La copia más reciente en %1$s es del %2$s</string>
     <string name="sandbox_device_backups_trouble_outside_old">Sin copia nueva fuera de %1$s desde el %2$s</string>
-    <string name="sandbox_device_backups_trouble_outside_none">No hay copia de este sandbox fuera de %1$s. Elige un sitio para una</string>
+    <string name="sandbox_device_backups_trouble_outside_none">No todo lo de aquí está en git, y %1$s tiene la única copia</string>
 </resources>

@@ -38,6 +38,9 @@ export const DefinitionEnvironmentSchema = z.strictObject({
     dockerfile: z.string().optional(),
     // What a computer must have to run it (hardware-needs.ts); absent asks for nothing in particular.
     hardware: HardwareNeedsSchema.optional(),
+    // Its Nix declaration, each file's text by its path in `.intentic/config/nix/`. Never installed by itself: it is code
+    // that runs as the container's root, so the report says what to install.
+    nix: z.record(z.string().min(1), z.string()).optional(),
 });
 export type DefinitionEnvironment = z.infer<typeof DefinitionEnvironmentSchema>;
 

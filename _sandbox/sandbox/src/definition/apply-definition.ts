@@ -11,6 +11,8 @@ import type { Services } from "../composition.js";
 import { syncEndpointCompat } from "../endpoints/endpoint-translator.js";
 import { draftsDir } from "../environment/environment.js";
 import { hardwareWords, lackingHardware, readHardwareNeeds, writeHardwareNeeds } from "../environment/hardware/hardware-needs.js";
+import { NIX_ATTR, NIX_PACKAGES } from "../environment/nix/nix-declaration.js";
+import { declaredNixPackages } from "../environment/nix/nix-profile.js";
 import { composeEnvironment } from "../environment/overlay.js";
 import { repoGitDir } from "../workspace/layout/git-layout.js";
 import { isValidRepoId } from "../workspace/layout/repo-discovery.js";
@@ -134,6 +136,14 @@ export const definitionActions = (definition: SandboxDefinition, here: MachineHa
             detail: "The overlay lands as a proposal. Review it on the Environment card, approve it, then run the rebuild command the card shows; until then this sandbox stays on its current image.",
         });
     }
+    const nix = definition.environment.nix;
+    if (nix !== undefined) {
+        const packages = declaredNixPackages(nix[NIX_PACKAGES] ?? "").filter((attr) => NIX_ATTR.test(attr));
+        actions.push({
+            subject: "Install its Nix packages",
+            detail: `${packages.length === 0 ? "Its Nix list is written by hand." : `Ask an agent to run \`environment nix add ${packages.join(" ")}\`.`} What was written by hand, such as an accepted licence, is in the file under [environment.nix]: read it, then ask for it to be added first.`,
+        });
+    }
     if (definition.capabilities.length > 0) {
         actions.push({
             subject: "Reconnect capabilities",
@@ -236,7 +246,7 @@ export const adoptDefinitionSettings = async (services: Pick<Services, "sandboxS
 // Both `derive` and `diff` only read: one emits what this sandbox is, the other compares it to a file; applying a
 // definition is the arrival pipeline's job, not this interface's.
 export interface Definitions {
-    // Live sandbox as sandbox.toml, derived on every call, never stored.
+    // Live sandbox as sandbox.toml, derived on every call.
     readonly derive: () => Promise<DefinitionExport>;
     // Where this sandbox stands relative to a definition file, one line per difference.
     readonly diff: (toml: string) => Promise<DefinitionDiff>;

@@ -385,7 +385,7 @@ data class NeedsRow (
 	/// The free bytes of the disk the row is about.
 	val bytes: Double? = null,
 	/// The words the row carries from its source: what a computer said as it went, the drive its CI disk is on, why an
-	/// extension is offered from its own repository.
+	/// extension is offered from its own repository, what git does not have (`root` for the workspace itself).
 	val detail: String? = null
 )
 

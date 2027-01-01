@@ -7,7 +7,7 @@ import { z } from "zod";
 import type { Services } from "../../composition.js";
 import { joinSteps, stepRef, stepsLacking, stepsProblem, takeOutSteps } from "../../environment/added-steps.js";
 import { createNixCatchUp, type NixDeclarationSent } from "../../environment/nix/nix-catch-up.js";
-import { type NixDeclarationFile, nixDeclarationRefusal, readNixDeclaration } from "../../environment/nix/nix-declaration.js";
+import { NIX_ATTR, NIX_PACKAGES, type NixDeclarationFile, nixDeclarationRefusal, readNixDeclaration } from "../../environment/nix/nix-declaration.js";
 import { declaredNixPackages, NO_NIX_PACKAGES, withNixPackages } from "../../environment/nix/nix-profile.js";
 import { composeEnvironment, customPath, overlayWaiting } from "../../environment/overlay.js";
 import { type OverlayBlock, splitBlocks, uniqueBlocks } from "../../environment/overlay-blocks.js";
@@ -25,9 +25,7 @@ import { keptAs } from "./kept.js";
    release; steps still waiting for a yes, and tools an agent installed for the day. */
 
 const ID = "environment:tools";
-const PACKAGES = "packages.nix";
 const LOCK = "flake.lock";
-const NIX_ATTR = /^[A-Za-z_][A-Za-z0-9_'-]*(?:\.[A-Za-z_][A-Za-z0-9_'-]*)*$/;
 
 const StepSchema = z.object({ name: z.string().max(200), body: z.string().min(1) });
 const NixSchema = z.array(z.object({ path: z.string().min(1).max(500), bytesBase64: z.string() }));
@@ -47,10 +45,10 @@ export interface EnvironmentSeams {
 }
 
 const textOf = (files: readonly NixDeclarationFile[] | undefined): string =>
-    Buffer.from(files?.find((file) => file.path === PACKAGES)?.bytesBase64 ?? "", "base64").toString("utf8");
+    Buffer.from(files?.find((file) => file.path === NIX_PACKAGES)?.bytesBase64 ?? "", "base64").toString("utf8");
 
 const withText = (files: readonly NixDeclarationFile[], text: string): NixDeclarationFile[] =>
-    files.map((file) => (file.path === PACKAGES ? { ...file, bytesBase64: Buffer.from(text).toString("base64") } : file));
+    files.map((file) => (file.path === NIX_PACKAGES ? { ...file, bytesBase64: Buffer.from(text).toString("base64") } : file));
 
 // What a declaration asks for beyond its list of packages: an expression of someone's own, comments aside.
 const ownNix = (text: string): string => {
@@ -217,8 +215,8 @@ export const environmentKind = (services: Services, seams: Partial<EnvironmentSe
                     return;
                 }
                 // Names nothing rather than being gone: the profile still carries these, and would put a missing one back.
-                await writeFileAtomic(join(nixDir, PACKAGES), NO_NIX_PACKAGES);
-                await removeNix([...files.filter((file) => file.path !== PACKAGES), { path: LOCK }]);
+                await writeFileAtomic(join(nixDir, NIX_PACKAGES), NO_NIX_PACKAGES);
+                await removeNix([...files.filter((file) => file.path !== NIX_PACKAGES), { path: LOCK }]);
                 return;
             }
             const text = textOf(now);

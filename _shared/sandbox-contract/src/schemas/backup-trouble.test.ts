@@ -42,6 +42,18 @@ test("no place outside is an offer, not a debt", () => {
     expect(kindOf(kept({ outside: { place: null, at: 1, repo: "/media/usb/repo" } }))).toBeUndefined();
 });
 
+test("git that has the whole sandbox is the copy outside, and a place its owner set is still told of", () => {
+    const onGit = (over: Partial<DeviceBackups>, notOnGit: string[] = []) => backupTroubleIn({ backups: kept(over), notOnGit }, NOW)?.kind;
+    const old = NOW - OUTSIDE_COPY_STALE_MS;
+    expect(onGit({ outside: undefined })).toBeUndefined();
+    expect(onGit({ outside: { at: old, repo: "/media/usb/repo" } })).toBeUndefined();
+    expect(onGit({ outside: { ...outside, at: old } })).toBe("outsideOld");
+    // One repository short of it, and it is not.
+    expect(onGit({ outside: undefined }, ["my-app"])).toBe("outsideNone");
+    // What is wrong with the backups themselves is said whatever git has.
+    expect(onGit({ check: { at: 5, result: "damaged" } })).toBe("damaged");
+});
+
 test("daily backups that stopped coming are said while the computer is asked for them", () => {
     const old = kept({ generations: [{ ...good, at: NOW - 8 * DAY }] });
     expect(backupTroubleIn({ backups: old, daily: true }, NOW)).toEqual({ kind: "old", since: NOW - 8 * DAY });

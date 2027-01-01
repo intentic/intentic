@@ -15988,7 +15988,7 @@
             "keptOutside": "Fuera de {name}",
             "outside": {
                 "row": "Copia fuera de este equipo",
-                "none": "Ninguna: si falla el disco, sus copias se pierden también",
+                "none": "Ninguna: si falla su disco, solo queda lo que está en git",
                 "declined": "No se guarda",
                 "byHand": "La más reciente, {ago}, hecha a mano",
                 "nothingYet": "Aún no se ha copiado nada",
@@ -16036,7 +16036,7 @@
                 "checkFailed": "No se pudieron comprobar las copias de {name}"
             },
             "trouble": {
-                "outsideNone": "No hay copia de este sandbox fuera de {device}. Elige un sitio para una",
+                "outsideNone": "No todo lo de aquí está en git, y {device} tiene la única copia",
                 "outsideOld": "Sin copia nueva fuera de {device} desde el {date}",
                 "old": "La copia más reciente en {device} es del {date}",
                 "noWorkspace": "La copia más reciente en {device} no tiene espacio de trabajo. Las anteriores se conservan",

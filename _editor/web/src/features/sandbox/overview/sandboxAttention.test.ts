@@ -8,6 +8,7 @@ import { insidePath, page } from "@intentic/sandbox-contract/app-routes";
 import type { NeedsYouRow } from "@intentic/sandbox-contract/schemas/needs-you";
 import { effectScope, shallowRef } from "vue";
 import { activeSandboxId } from "../../../app/storage/activeSandbox";
+import { PUBLISH_ANCHOR } from "../../../models/sandbox/publishAnchor";
 import { UPDATE_ACTION_ANCHOR } from "../../../models/sandbox/updateAnchor";
 import { namedSandboxRpc } from "../../../testing/sandboxRpcFake";
 
@@ -69,6 +70,16 @@ it(`opens the computer's backups for what is wrong with them`, async () => {
     expect(list.needs.value.map((item) => [item.to, item.tone])).toEqual([[to, `warning`]]);
     expect(list.notes.value.map((item) => [item.to, item.tone])).toEqual([[to, `info`]]);
     expect(list.needs.value[0]?.message).toContain(`studio`);
+});
+
+// Git is the way to a second copy that costs no disk, so what it lacks is sent there from the row.
+it(`leads from what git does not have to where it is put there`, async () => {
+    const lacking = (...notOnGit: string[]): NeedsYouRow => ({ kind: `hostBackup`, owed: false, device: `studio`, trouble: { kind: `outsideNone`, since: 1 }, notOnGit });
+    const list = await drawn(lacking(`my-app`), lacking(`root`, `my-app`));
+    expect(list.notes.value.map((item) => item.to)).toEqual([
+        insidePath(BOX, page.workspace(undefined, { query: { panel: `changes` } })),
+        settingsAt(`environment`, PUBLISH_ANCHOR),
+    ]);
 });
 
 // Badged with the update's arrow only once taking it is a restart. The switcher's update row clicked five times while

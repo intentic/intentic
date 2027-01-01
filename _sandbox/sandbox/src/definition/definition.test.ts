@@ -16,6 +16,8 @@ const definition: SandboxDefinition = {
         // Backslashes and double quotes must survive the multi-line literal block verbatim.
         dockerfile: 'RUN apt-get update \\\n  && apt-get install -y ffmpeg\nENV GREETING="hello world"\n',
         hardware: { gpu: true, memoryMb: 32_768, processor: "x64" },
+        // Nix's own strings open with two single quotes, which the literal block takes as they are.
+        nix: { "packages.nix": "{ pkgs }: [\n  pkgs.ripgrep\n]\n", "own/shell.nix": "''echo \\ hi''" },
     },
     workspace: { remote: "https://github.com/example/workspace.git", ref: "main" },
     repositories: [
@@ -190,6 +192,16 @@ test("the owner's yeses are not part of any definition, and the file they sit in
     // The policy file is carried as the owner wrote it, and says what it does not hold.
     const safety = DEFINITION_WORKSPACE.find((entry) => entry.path === ".intentic/config/safety.md");
     expect(safety?.note).toContain("lines allowed with Always");
+});
+
+test("the Nix packages drift in three directions", () => {
+    const { nix: _dropped, ...rest } = definition.environment;
+    const none: SandboxDefinition = { ...definition, environment: rest };
+    const other: SandboxDefinition = { ...definition, environment: { ...rest, nix: { "packages.nix": "{ pkgs }: [ pkgs.jq ]\n" } } };
+    const said = (here: SandboxDefinition, there: SandboxDefinition) => definitionDiff(here, there).map(({ subject, detail }) => `${subject}: ${detail}`);
+    expect(said(definition, none)).toEqual(["Nix packages: The definition declares none; this sandbox does."]);
+    expect(said(none, definition)).toEqual(["Nix packages: The definition declares some; this sandbox has none."]);
+    expect(said(definition, other)).toEqual(["Nix packages: The declaration differs from the definition's."]);
 });
 
 test("the hardware asked for drifts by what it comes to, not by how it is written", () => {

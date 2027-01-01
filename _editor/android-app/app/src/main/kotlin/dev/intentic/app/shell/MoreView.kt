@@ -645,6 +645,9 @@ class MoreView(
         /** Where a row is answered, under the name its page goes by, and the row's glyph. */
         private class Answered(val icon: Int, val path: String, val label: (Vocabulary) -> Int)
 
+        // The computer's own page; one of its systems (`rig::wsl:arch`) is on that computer's.
+        private fun backupsOf(row: NeedsRow): String = "$DEVICES?device=${Uri.encode(row.subject.orEmpty().substringBefore("::"))}#backups"
+
         // As `sandboxAttention.ts` points them.
         private fun whereNeeds(row: NeedsRow): Answered =
             when (row.kind) {
@@ -655,9 +658,14 @@ class MoreView(
                 NeedsKind.CiDiskUnkept, NeedsKind.CiDiskStopped, NeedsKind.CiDiskFailing, NeedsKind.CiDiskShort, NeedsKind.CiDiskHeld ->
                     Answered(R.drawable.glyph_database, DEVICES) { R.string.sandbox_words_devices_section }
                 NeedsKind.BackupDamaged, NeedsKind.BackupDamagedOutside, NeedsKind.BackupUntrusted, NeedsKind.BackupNoWorkspace, NeedsKind.BackupPartial,
-                NeedsKind.BackupSmaller, NeedsKind.BackupOld, NeedsKind.BackupOutsideOld, NeedsKind.BackupOutsideNone ->
-                    // The computer's own page; one of its systems (`rig::wsl:arch`) is on that computer's.
-                    Answered(R.drawable.glyph_history, "$DEVICES?device=${Uri.encode(row.subject.orEmpty().substringBefore("::"))}#backups") { R.string.sandbox_words_devices_section }
+                NeedsKind.BackupSmaller, NeedsKind.BackupOld, NeedsKind.BackupOutsideOld ->
+                    Answered(R.drawable.glyph_history, backupsOf(row)) { R.string.sandbox_words_devices_section }
+                // What neither git nor another place has is put on git: a second copy that costs no disk.
+                NeedsKind.BackupOutsideNone -> when (row.detail) {
+                    null -> Answered(R.drawable.glyph_history, backupsOf(row)) { R.string.sandbox_words_devices_section }
+                    "root" -> Answered(R.drawable.glyph_history, PUBLISH) { R.string.sandbox_words_environment }
+                    else -> Answered(R.drawable.glyph_history, "/workspace?panel=changes", Vocabulary::changes)
+                }
                 NeedsKind.Backup -> Answered(R.drawable.glyph_cloud_upload, "/workspace?panel=changes", Vocabulary::changes)
                 NeedsKind.NoAccount -> Answered(R.drawable.glyph_sparkles, "/sandbox/models") { R.string.shared_models }
                 NeedsKind.Rebuild, NeedsKind.Apply ->
@@ -666,7 +674,7 @@ class MoreView(
                 NeedsKind.Proposal -> Answered(R.drawable.glyph_exclamation_triangle, "/sandbox/environment") { R.string.sandbox_words_environment }
                 NeedsKind.MovedExtension -> Answered(R.drawable.glyph_extensions, "$CAPABILITIES/extension") { R.string.shared_capabilities }
                 NeedsKind.Extensions -> Answered(R.drawable.glyph_extensions, "/sandbox/extensions") { R.string.sandbox_sandbox_nav_extensions }
-                NeedsKind.NoRemote -> Answered(R.drawable.glyph_code, "/sandbox/environment#sandbox-publish") { R.string.sandbox_words_environment }
+                NeedsKind.NoRemote -> Answered(R.drawable.glyph_code, PUBLISH) { R.string.sandbox_words_environment }
                 NeedsKind.Update, NeedsKind.UpdateReady ->
                     Answered(R.drawable.glyph_arrow_circle_up, "/sandbox#sandbox-update-action") { R.string.sandbox_access_profiles_sandbox }
                 NeedsKind.Access -> Answered(R.drawable.glyph_users, "/sandbox/access") { R.string.sandbox_words_access }
@@ -714,6 +722,7 @@ private class Hairline(color: Int, private val height: Float) : android.graphics
 
 private const val SETTINGS = "/sandbox"
 private const val DEVICES = "/devices"
+private const val PUBLISH = "/sandbox/environment#sandbox-publish"
 private const val CAPABILITIES = "/capabilities"
 
 /** One of the open sandbox's places the bar has no tile for: its words, glyph, route, and the tier it asks for. */

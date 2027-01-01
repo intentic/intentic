@@ -106,6 +106,11 @@ const ciDiskMessage = ({ device, trouble }: RowOf<"ciDisk">): string => {
     }
 };
 
+// Where what git does not have is sent there: the workspace itself is published from its own row, any other repository
+// from the Changes panel.
+const toGit = (repos: readonly string[]): string =>
+    here(repos.includes(`root`) ? page.sandboxSettings(`environment`, { hash: PUBLISH_ANCHOR }) : page.workspace(undefined, { query: { panel: `changes` } }));
+
 // A repository whose saved work did not reach its remote: the problem in a sentence, named by repository only when there
 // are several.
 const backupMessage = ({ repo }: RowOf<"backup">, several: boolean, audience: Audience): string => {
@@ -142,12 +147,13 @@ const DRAWINGS: { readonly [Kind in NeedsYouRow["kind"]]?: (row: RowOf<Kind>, re
     gpu: () => ({ icon: `exclamation-triangle`, tone: `warning`, message: t(`sandbox.sandboxAttention.gpuPaused`), to: here(page.sandboxSettings()) }),
     away: (row) => ({ icon: `desktop`, tone: `warning`, message: awayMessage(row), to: here(page.devices()) }),
     ciDisk: (row) => ({ icon: `database`, tone: `warning`, message: ciDiskMessage(row), to: here(page.devices()) }),
-    // Its Backups section, where each of them is put right; a computer with no place for a copy outside it is only asked.
-    hostBackup: ({ device, trouble }) => ({
+    // Its Backups section, where each of them is put right. What neither git nor another place has is only offered, and git
+    // is the way there: it costs no second disk.
+    hostBackup: ({ device, trouble, notOnGit }) => ({
         icon: `history`,
         tone: trouble.kind === `outsideNone` ? `info` : `warning`,
         message: troubleWords(trouble, device, Date.now()),
-        to: here(page.devices({ query: { device: parseHostConnection(device).card }, hash: BACKUPS_ANCHOR })),
+        to: notOnGit === undefined ? here(page.devices({ query: { device: parseHostConnection(device).card }, hash: BACKUPS_ANCHOR })) : toGit(notOnGit),
     }),
     // The Changes panel, where its one press is.
     backup: (row, { several, audience }) => ({

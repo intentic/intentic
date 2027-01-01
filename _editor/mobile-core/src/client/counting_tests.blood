@@ -65,11 +65,11 @@ test "counts the bar and the other sandboxes only in sight" {
             assert bar.when_away == .Some(mobile.bridge.WhenAway { carry_on: false, after_minutes: 30, defer: false, left_at: .None })
             // More's "Needs you" is the daemon's list in its order, less the row only an app on a computer can mend.
             assert bar.needs.map({ row => row.kind }) == [
-                .Disk, .Gpu, .Away, .Uninstalled, .Unlinked, .CiDiskStopped, .BackupDamagedOutside, .Backup, .NoAccount, .Rebuild, .Apply, .Building, .Proposal, .MovedExtension, .Extensions, .Sync,
+                .Disk, .Gpu, .Away, .Uninstalled, .Unlinked, .CiDiskStopped, .BackupDamagedOutside, .BackupOutsideNone, .Backup, .NoAccount, .Rebuild, .Apply, .Building, .Proposal, .MovedExtension, .Extensions, .Sync,
                 .NoRemote, .Ports, .UpdateReady, .Access, .Unread, .Contacts,
             ]
             let noted: Vec<mobile.bridge.NeedsKind> = [row.kind for row in bar.needs if !row.owed]
-            assert noted == [.Building, .Ports, .UpdateReady]
+            assert noted == [.BackupOutsideNone, .Building, .Ports, .UpdateReady]
             assert bar.needs.len() > 5 && bar.needs[5].subject == .Some("rig") && bar.needs[5].detail == .Some("C:")
             assert bar.needs[5].bytes == .Some(48_000_000_000.0)
             assert waits == .Some([mobile.bridge.SandboxWaiting { sandbox: "sbx_other", needs_you: .Some(3), working: .Some(2), asleep: false }])

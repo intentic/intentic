@@ -1,5 +1,6 @@
 import { join, relative } from "node:path";
 import { liveTurnConversations } from "../conversations/actor/conversation-holdings.js";
+import { startDefinitionOnGit } from "../definition/definition-on-git.js";
 import { startVanishedRepoSweep } from "../conversations/registry/vanished/vanished-repos.js";
 import { capabilitiesDocument } from "../capabilities/capabilities-store.js";
 import { invalidateContributions } from "../capabilities/contributions.js";
@@ -135,6 +136,8 @@ export const startChangeReactions = ({ logger, role, services, shutdown, traits 
     if (role.container && traits.ownsMainLines) {
         // A land refused over uncommitted edits runs again once a standing says they are gone (conversations/land/rest/cleared-land.ts).
         shutdown.push(inBackground("cleared-lands", () => landOnceCleared(services)));
+        // What a new sandbox is made from, kept in the workspace's repository as it changes (definition/definition-on-git.ts).
+        shutdown.push(inBackground("definition-on-git", () => startDefinitionOnGit(services, subscribeRefChanges)));
     }
     shutdown.push(inBackground("vanished-repos", () => startVanishedRepoSweep(services, subscribeRepoChanges)));
     // Which files each conversation has in flight, and held work that stopped merging into its line (conversations/overlap/).

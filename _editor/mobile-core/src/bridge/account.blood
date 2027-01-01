@@ -198,7 +198,7 @@ pub struct NeedsRow {
     /// The free bytes of the disk the row is about.
     pub bytes: Option<f64> = .None
     /// The words the row carries from its source: what a computer said as it went, the drive its CI disk is on, why an
-    /// extension is offered from its own repository.
+    /// extension is offered from its own repository, what git does not have (`root` for the workspace itself).
     pub detail: Option<str> = .None
 }
 

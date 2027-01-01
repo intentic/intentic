@@ -14779,7 +14779,7 @@
             "keptOutside": "Poza {name}",
             "outside": {
                 "row": "Kopia poza tym komputerem",
-                "none": "Brak: gdy dysk padnie, przepadną też kopie na nim",
+                "none": "Brak: jeśli dysk padnie, zostanie tylko to, co jest w gicie",
                 "declined": "Nie jest trzymana",
                 "byHand": "Najnowsza {ago}, zrobiona ręcznie",
                 "nothingYet": "Jeszcze nic nie skopiowano",
@@ -14827,7 +14827,7 @@
                 "checkFailed": "Nie udało się sprawdzić kopii sandboxa {name}"
             },
             "trouble": {
-                "outsideNone": "Nie ma kopii tego sandboxa poza {device}. Wybierz na nią miejsce",
+                "outsideNone": "Nie wszystko stąd jest w gicie, a jedyna kopia jest na {device}",
                 "outsideOld": "Brak nowej kopii poza {device} od {date}",
                 "old": "Najnowsza kopia na {device} jest z {date}",
                 "noWorkspace": "Najnowsza kopia na {device} nie ma obszaru roboczego. Wcześniejsze zostają",

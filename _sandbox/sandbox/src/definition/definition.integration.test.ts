@@ -14,7 +14,8 @@ import { memoryCapabilitiesStore } from "../capabilities/capabilities-slice.test
 import { testConfig } from "../env.config.testing.js";
 import { workspacePaths } from "../workspace/workspace.js";
 import { createArrivals } from "../portability/arrival.js";
-import { createDefinitions } from "./apply-definition.js";
+import { NO_NIX_PACKAGES, withNixPackages } from "../environment/nix/nix-profile.js";
+import { createDefinitions, definitionActions } from "./apply-definition.js";
 import { deriveDefinition, emitDefinitionToml } from "./definition.js";
 import { rootExcludes } from "../workspace/layout/git-layout.js";
 import { ROOT_BASELINE_CONFIG, ROOT_FRESH_CONFIG } from "../git/remote/root-repo.js";
@@ -149,6 +150,8 @@ test("derive reads the live stores: remotes become references, a credential neve
     await mkdir(join(source.work, ".intentic/config"), { recursive: true });
     await writeFile(join(source.work, ".intentic/config/environment.custom.Dockerfile"), "RUN apt-get install -y ffmpeg\n");
     await writeFile(join(source.work, ".intentic/config/environment.hardware.json"), JSON.stringify({ gpu: true }));
+    await mkdir(join(source.work, ".intentic/config/nix"), { recursive: true });
+    await writeFile(join(source.work, ".intentic/config/nix/packages.nix"), withNixPackages(NO_NIX_PACKAGES, ["jq", "ripgrep"]) ?? "");
 
     const { definition, omitted } = await deriveDefinition(
         servicesFor(source, {
@@ -170,8 +173,11 @@ test("derive reads the live stores: remotes become references, a credential neve
         secrets: ["OPENAI_API_KEY"],
         // Only the settings that differ from their defaults.
         settings: { workspaceMap: false },
-        environment: { dockerfile: "RUN apt-get install -y ffmpeg\n", hardware: { gpu: true } },
+        environment: { dockerfile: "RUN apt-get install -y ffmpeg\n", hardware: { gpu: true }, nix: { "packages.nix": expect.stringContaining("ripgrep") } },
     });
+    // Another sandbox is told what to install, and by name alone.
+    const install = definitionActions(definition, {}).find(({ subject }) => subject === "Install its Nix packages");
+    expect(install?.detail).toContain("`environment nix add jq ripgrep`");
     expect(emitDefinitionToml(definition, omitted)).not.toMatch(/ghp_live_0011223344556677|held-value/);
     // The unpublished workspace leads: it decides whether the sandbox's own content travels at all.
     expect(omitted.map((entry) => entry.subject)).toEqual(["The workspace itself", "Repository scratch"]);

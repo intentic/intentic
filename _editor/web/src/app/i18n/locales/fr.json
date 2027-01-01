@@ -15988,7 +15988,7 @@
             "keptOutside": "Hors de {name}",
             "outside": {
                 "row": "Copie hors de cet ordinateur",
-                "none": "Aucune : si le disque lâche, ses sauvegardes partent avec",
+                "none": "Aucune : si son disque lâche, il ne reste que ce qui est sur git",
                 "declined": "Non gardée",
                 "byHand": "La plus récente {ago}, faite à la main",
                 "nothingYet": "Rien n'est encore copié",
@@ -16036,7 +16036,7 @@
                 "checkFailed": "Impossible de vérifier les sauvegardes de {name}"
             },
             "trouble": {
-                "outsideNone": "Aucune copie de cette sandbox hors de {device}. Choisissez un endroit pour une",
+                "outsideNone": "Tout n'est pas sur git ici, et {device} a la seule copie",
                 "outsideOld": "Pas de nouvelle copie hors de {device} depuis le {date}",
                 "old": "La dernière sauvegarde sur {device} date du {date}",
                 "noWorkspace": "La dernière sauvegarde sur {device} n'a pas d'espace de travail. Les précédentes sont gardées",

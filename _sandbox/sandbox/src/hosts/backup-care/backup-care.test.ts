@@ -28,9 +28,9 @@ const watching = (kept?: BackupCareRecord) => {
         clock,
         written,
         changes: () => changes,
-        round: async (backups: DeviceBackups | undefined, after = HOUR): Promise<void> => {
+        round: async (backups: DeviceBackups | undefined, after = HOUR, notOnGit?: string[]): Promise<void> => {
             clock.now += after;
-            own = backups === undefined ? undefined : { id: "rog", backups };
+            own = backups === undefined ? undefined : { id: "rog", backups, notOnGit };
             await care.round();
         },
         told: () => notices.map((notice) => (notice.kind === "trouble" ? notice.trouble.kind : "over")),
@@ -76,6 +76,18 @@ test("no place outside is shown and never sent", async () => {
     await run.round({ generations: [good] }, 30 * DAY);
     expect(run.told()).toEqual([]);
     expect(run.care.trouble("rog")).toEqual({ kind: "outsideNone", since: NOW + HOUR });
+});
+
+test("a sandbox git has whole is neither offered a place nor told of a drive it once copied to", async () => {
+    const run = watching();
+    await run.round({ generations: [good] });
+    expect(run.care.trouble("rog")?.kind).toBe("outsideNone");
+    await run.round({ generations: [good] }, HOUR, []);
+    expect(run.care.trouble("rog")).toBeUndefined();
+    await run.round({ generations: [good], outside: { at: NOW, repo: "/media/usb/r" } }, 30 * DAY, []);
+    expect([run.care.trouble("rog"), run.told()]).toEqual([undefined, []]);
+    await run.round({ generations: [good] }, HOUR, ["my-app"]);
+    expect(run.care.trouble("rog")?.kind).toBe("outsideNone");
 });
 
 test("something worse is told at once, something better is only shown, and a restart repeats neither", async () => {
