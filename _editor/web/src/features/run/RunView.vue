@@ -46,8 +46,8 @@ import { sectionReachable } from "../../workbench/views/registry";
 import AppPage from "./apps/AppPage.vue";
 import AppDock from "./apps/AppDock.vue";
 import { APPS_ROUTE, useAppsRoute } from "./apps/appsRoute";
-import { blockWords, placeName } from "./apps/appWords";
-import { archiveProblemKey, withHit } from "./apps/debianArchive";
+import { archiveProblemWords, blockWords, placeName } from "./apps/appWords";
+import { withHit } from "./apps/debianArchive";
 import GetApps from "./apps/GetApps.vue";
 import { DEBIAN_ARCHIVE, useDebianArchive } from "./apps/useDebianArchive";
 import { ICON_GRID } from "./apps/iconGrid";
@@ -169,7 +169,7 @@ const pageState = computed(() => {
 const pageReading = computed(() => listing.value === undefined && debian.reading.value);
 const pageMissing = computed(() => {
     const problem = debian.loadProblem.value;
-    return listing.value === undefined && problem !== undefined ? t(archiveProblemKey(problem)) : undefined;
+    return listing.value === undefined && problem !== undefined ? archiveProblemWords(problem) : undefined;
 });
 watch(
     () => {

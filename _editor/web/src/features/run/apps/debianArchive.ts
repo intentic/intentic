@@ -46,15 +46,3 @@ export const withHit = (state: AppsState, hit: ArchiveHit): AppsState => {
     }
     return { ...state, listings: [...state.listings, hit.listing], fits: [...state.fits, hit.fit] };
 };
-
-/** The locale key for why Debian's list was not read. */
-export const archiveProblemKey = (problem: ArchiveProblem): `run.apps.debianList${"Offline" | "Signature" | "Unread"}` => {
-    switch (problem) {
-        case "offline":
-            return "run.apps.debianListOffline";
-        case "signature":
-            return "run.apps.debianListSignature";
-        case "unread":
-            return "run.apps.debianListUnread";
-    }
-};

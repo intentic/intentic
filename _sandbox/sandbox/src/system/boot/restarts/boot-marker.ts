@@ -8,7 +8,7 @@ import { type RestartIntent, RestartIntentSchema } from "@intentic/sandbox-contr
 import { z } from "zod";
 import type { Logger } from "pino";
 import { opt } from "../../../opt.js";
-import { processIdentity, type ProcessIdentity, sameProcess } from "@intentic/base/proc-stat";
+import { type LastingIdentity, lastingIdentity, processIdentity, sameProcess } from "@intentic/base/proc-stat";
 import { readJsonMarkerSync } from "../../../store/plain-files/json-marker.js";
 import { buildInfo, buildText } from "../build-info.js";
 import { bootHistoryDocument } from "./boot-history.js";
@@ -39,7 +39,7 @@ import {
 
 export const MARKER_FILE = "daemon-exit.json";
 
-export interface ExitMarker extends ProcessIdentity, EndedRun {
+export interface ExitMarker extends LastingIdentity, EndedRun {
     // PID 1's start, by which the next boot tells a daemon restart from a container restart.
     readonly containerStartTicks?: number;
 }
@@ -172,7 +172,7 @@ interface ClaimOptions {
 
 // Whether the container restarted since the previous run: its PID 1 is no longer the process it was.
 const containerRestarted = (previous: ExitMarker | undefined): boolean | undefined =>
-    previous?.containerStartTicks === undefined ? undefined : !sameProcess({ pid: 1, startTimeTicks: previous.containerStartTicks });
+    previous?.containerStartTicks === undefined ? undefined : !sameProcess({ pid: 1, startTimeTicks: previous.containerStartTicks, ...opt("bootId", previous.bootId) });
 
 // Whether /tmp was emptied since the previous run; unknown on a first boot, and for a run from before the marker.
 const tmpCleared = (previous: ExitMarker | undefined, tmpMarker: string): boolean | undefined => {
@@ -310,7 +310,7 @@ export const claimBootMarker = (
             // Best-effort: a failed write is not surfaced.
         }
     };
-    const identity = processIdentity();
+    const identity = lastingIdentity();
     if (identity === undefined) {
         return { claimed: true, markExited: () => undefined };
     }

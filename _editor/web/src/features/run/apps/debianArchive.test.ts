@@ -1,5 +1,5 @@
 import type { AppsState, ArchiveHit } from "@intentic/sandbox-contract/schemas/native-apps";
-import { archiveAnswered, archiveAsked, archiveIdle, archiveProblemKey, archiveQueryOf, withHit } from "./debianArchive";
+import { archiveAnswered, archiveAsked, archiveIdle, archiveQueryOf, withHit } from "./debianArchive";
 
 const state: AppsState = {
     places: [],
@@ -76,7 +76,6 @@ test("an answer in flight hides the empty offer, and a failed read shows no hits
     const failed = archiveAnswered({ hits: [hit("geany")], problem: "signature" });
     expect(failed.hits).toEqual([]);
     expect(failed.problem).toBe("signature");
-    expect(archiveProblemKey("offline")).toBe("run.apps.debianListOffline");
     expect(archiveAnswered({ hits: [hit("geany")] }).hits).toHaveLength(1);
 });
 

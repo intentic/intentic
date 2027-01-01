@@ -173,13 +173,13 @@ test("a marker whose owner is still running is a co-tenant, not a corpse, and it
     expect(await readFile(join(dir, "daemon-exit.json"), "utf8")).toBe(owner);
 });
 
-test("a running marker whose pid was recycled is a death certificate, not a live co-tenant", async () => {
+test.each([
+    ["was recycled", (identity: ProcessIdentity) => ({ ...identity, startTimeTicks: identity.startTimeTicks - 1 })],
+    ["and start another process has since the machine restarted", (identity: ProcessIdentity) => ({ ...identity, bootId: "an earlier run" })],
+])("a running marker whose pid %s is a death certificate, not a live co-tenant", async (_what, left) => {
     const { dir, lines, logger } = await setup();
     const identity = self();
-    await writeFile(
-        join(dir, "daemon-exit.json"),
-        JSON.stringify({ state: "running", ...identity, startTimeTicks: identity.startTimeTicks - 1, startedAt: 1_000 }),
-    );
+    await writeFile(join(dir, "daemon-exit.json"), JSON.stringify({ state: "running", ...left(identity), startedAt: 1_000 }));
 
     claimBootMarker(dir, logger);
 

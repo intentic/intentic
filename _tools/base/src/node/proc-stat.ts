@@ -105,7 +105,32 @@ export const processIdentity = (pid: number = process.pid): ProcessIdentity | un
     }
 };
 
-export const sameProcess = (identity: ProcessIdentity): boolean => {
+/** A process as a file names it that outlives the machine's run: one pid and start come round again in the next. */
+export interface LastingIdentity extends ProcessIdentity {
+    // The run of the machine it belongs to. None where the kernel names none.
+    readonly bootId?: string;
+}
+
+const bootId = (): string | undefined => {
+    try {
+        return readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim() || undefined;
+    } catch {
+        return undefined;
+    }
+};
+
+export const lastingIdentity = (pid: number = process.pid): LastingIdentity | undefined => {
+    const identity = processIdentity(pid);
+    const boot = bootId();
+    return identity === undefined || boot === undefined ? identity : { ...identity, bootId: boot };
+};
+
+/** Whether that process still runs. Start times count from the machine's start, and a container starts the same programs in the
+ * same order each time, so after a reboot another process can have both the pid and the start. */
+export const sameProcess = (identity: LastingIdentity): boolean => {
+    if (identity.bootId !== undefined && identity.bootId !== bootId()) {
+        return false;
+    }
     const current = processIdentity(identity.pid);
     return current !== undefined && current.startTimeTicks === identity.startTimeTicks;
 };

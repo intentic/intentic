@@ -20,8 +20,8 @@ import AppsElsewhere from "./AppsElsewhere.vue";
 import { useAppsElsewhere } from "./appsElsewhere";
 import AppTile from "./AppTile.vue";
 import { APPS_ROUTE } from "./appsRoute";
-import { blockWords, OS_GLYPHS } from "./appWords";
-import { archiveProblemKey, withHit } from "./debianArchive";
+import { archiveProblemWords, blockWords, OS_GLYPHS } from "./appWords";
+import { withHit } from "./debianArchive";
 import { acceptedFiles, lacksWindows, matcher, shelvesOf, tileAnswer } from "./nativeApps";
 import { APP_PRESSES, pressKey } from "./useNativeApps";
 import { DEBIAN_ARCHIVE } from "./useDebianArchive";
@@ -55,7 +55,7 @@ const debianLine = computed(() => {
         return t(`run.apps.debianListReading`);
     }
     const problem = debian.view.value.problem;
-    return problem === undefined ? undefined : t(archiveProblemKey(problem));
+    return problem === undefined ? undefined : archiveProblemWords(problem);
 });
 const there = useAppsElsewhere(computed(() => state));
 // A copy goes into the sandbox, so not while the tiles answer for a computer.

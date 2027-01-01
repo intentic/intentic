@@ -1,4 +1,4 @@
-import type { AppFact, AppFit, AppJob, AppLift, AppOpens, AppOs, AppPlaceBlock, AppPlaceInfo, AppsState, InstalledApp } from "@intentic/sandbox-contract/schemas/native-apps";
+import type { AppFact, AppFit, AppJob, AppLift, AppOpens, AppOs, AppPlaceBlock, AppPlaceInfo, AppsState, ArchiveProblem, InstalledApp } from "@intentic/sandbox-contract/schemas/native-apps";
 import type { IconName } from "@intentic/ui";
 import { formatBytes } from "@intentic/ui/format";
 import { t } from "@intentic/ui/i18n";
@@ -106,5 +106,17 @@ export const liftLabel = (lift: AppLift, fit: AppFit): string => {
             return t(`run.apps.liftKvm`);
         case `docker`:
             return t(`run.apps.liftDocker`);
+    }
+};
+
+// Why Debian's list was not read.
+export const archiveProblemWords = (problem: ArchiveProblem): string => {
+    switch (problem) {
+        case `offline`:
+            return t(`run.apps.debianListOffline`);
+        case `signature`:
+            return t(`run.apps.debianListSignature`);
+        case `unread`:
+            return t(`run.apps.debianListUnread`);
     }
 };

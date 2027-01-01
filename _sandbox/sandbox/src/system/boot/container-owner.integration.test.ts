@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { HISTORY_ROOT, WORKSPACE_ROOT } from "@intentic/constants";
 import { pino } from "pino";
 import { AGENT_SESSION_ENV, claimContainer } from "./container-owner.js";
-import { processIdentity, type ProcessIdentity } from "@intentic/base/proc-stat";
+import { type LastingIdentity, lastingIdentity } from "@intentic/base/proc-stat";
 
 const CONTAINER = { workspaceRoot: WORKSPACE_ROOT, historyRoot: HISTORY_ROOT };
 const DEV_RUN = { workspaceRoot: "/tmp/sbx/work", historyRoot: "/tmp/sbx/history" };
@@ -15,8 +15,8 @@ const setup = (): Promise<string> => mkdtemp(join(tmpdir(), "container-owner-"))
 
 const claimFile = (home: string): string => join(home, ".intentic-daemon.json");
 const claimOf = async (home: string): Promise<object> => JSON.parse(await readFile(claimFile(home), "utf8")) as object;
-const self = (): ProcessIdentity => {
-    const identity = processIdentity();
+const self = (): LastingIdentity => {
+    const identity = lastingIdentity();
     if (identity === undefined) {
         throw new Error("procfs did not identify the test process");
     }
@@ -77,6 +77,8 @@ test("a daemon started from inside an agent session is a guest even with nobody 
 test.each([
     ["left by a daemon that is gone", () => ({ pid: deadPid(), startTimeTicks: 1, ...DEV_RUN })],
     ["whose pid was recycled, as this process's", () => ({ ...self(), startTimeTicks: self().startTimeTicks - 1, ...CONTAINER })],
+    // 2027-01-01: after a reboot a thread of netd's had the old daemon's pid and start, and the sandbox stayed down.
+    ["from before the machine's restart, whose pid and start another process has now", () => ({ ...self(), bootId: "an earlier run", ...CONTAINER })],
     ["that cannot be read", () => "{ not json"],
 ])("a claim %s is taken over", async (_what, claim) => {
     const home = await setup();

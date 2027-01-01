@@ -5,7 +5,7 @@ import { writeFileAtomicSync } from "@intentic/base/fs";
 import { z } from "zod";
 import { readJsonMarker, readJsonMarkerSync } from "../../store/plain-files/json-marker.js";
 import type { Logger } from "pino";
-import { processIdentity, type ProcessIdentity, sameProcess } from "@intentic/base/proc-stat";
+import { type LastingIdentity, lastingIdentity, sameProcess } from "@intentic/base/proc-stat";
 
 // Ensures one daemon per container: converging HOME, sweeping leftover processes, and holding singleton ports all
 // assume a single owner. A claim on `roots` (may converge these volumes) is separate from a claim on `container` (may
@@ -22,7 +22,7 @@ interface DaemonRoots {
     readonly historyRoot: string;
 }
 
-interface ContainerClaim extends DaemonRoots, ProcessIdentity {}
+interface ContainerClaim extends DaemonRoots, LastingIdentity {}
 
 // What this run may claim; both false is a guest that serves without owning anything here before it.
 export interface ContainerRole {
@@ -32,7 +32,14 @@ export interface ContainerRole {
 
 const claimPath = (home: string): string => join(home, CLAIM_FILE);
 
-const ContainerClaimSchema = z.object({ pid: z.number(), startTimeTicks: z.number(), workspaceRoot: z.string(), historyRoot: z.string() });
+const ContainerClaimSchema = z.object({
+    pid: z.number(),
+    startTimeTicks: z.number(),
+    // The claim is in the container's own layer, which a reboot of the machine leaves as it was.
+    bootId: z.string().exactOptional(),
+    workspaceRoot: z.string(),
+    historyRoot: z.string(),
+});
 
 // Who holds the container right now. No parseable claim means none exists yet, and a run is free to take the container.
 // For the boot, before the daemon serves; a running daemon asks claimHolderNow.
@@ -93,7 +100,7 @@ export const claimContainer = async (
         );
         return { container: false, roots: true };
     }
-    const identity = processIdentity();
+    const identity = lastingIdentity();
     if (identity === undefined) {
         logger.warn("could not identify this process from procfs, not claiming container-wide state");
         return { container: false, roots: true };
