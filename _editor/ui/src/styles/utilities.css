@@ -186,11 +186,15 @@
     .ui-nav-index [data-row].min-h-8 {
         min-height: calc(var(--spacing) * 9);
     }
-    /* The strip between two rows is the upper one's: a press that landed in it did nothing, twice in a row (2027-01-01). */
-    .ui-nav-index .ui-row-select[data-row] {
+    /* The strip between two rows is the upper one's: a press that landed in it did nothing, twice in a row (2027-01-01).
+       Scoped to `.ui-nav-rows` and withheld from the last row, whose `::after` would otherwise hang past the scroller
+       and trigger a scrollbar when every item already fits. */
+    .ui-nav-rows > :not(:last-child) > .ui-row-select[data-row],
+    .ui-nav-rows > .ui-row-select[data-row]:not(:last-child) {
         position: relative;
     }
-    .ui-nav-index .ui-row-select[data-row]::after {
+    .ui-nav-rows > :not(:last-child) > .ui-row-select[data-row]::after,
+    .ui-nav-rows > .ui-row-select[data-row]:not(:last-child)::after {
         content: "";
         position: absolute;
         inset: 100% 0 calc(var(--spacing) * -0.5);

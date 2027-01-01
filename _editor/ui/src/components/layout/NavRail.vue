@@ -71,7 +71,7 @@ usePlateGlide(index);
                     </template>
                 </SectionHeader>
                 <!-- A HAIRLINE BETWEEN ROWS, because these rows are ROUNDED AND TINTED. -->
-                <div class="flex flex-col gap-0.5">
+                <div class="ui-nav-rows flex flex-col gap-0.5">
                     <ListFill><slot v-for="(item, index) in group.items" name="row" :item="item" :index="index" :group="group" /></ListFill>
                 </div>
             </section>
