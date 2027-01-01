@@ -56,6 +56,9 @@ test "what a refusal holds says what refused it" {
     for (code, why) in cases {
         assert read(shown_of("\"status\":\"error\",\"failureCode\":\"$code\",${queue(",\"paused\":\"refused\"", [queued("a", "")])}")?) == [(why, "a")]
     }
+    let short = "\"status\":\"error\",\"failureCode\":\"sandbox-disk-low\",\"runner\":\"attic\",${queue(",\"paused\":\"refused\"", [queued("a", "")])}"
+    let refused: Vec<(mobile.bridge.WaitingWhy, str)> = [(.Refused, "a")]
+    assert read(shown_of(short)?) == refused
 }
 
 test "what nothing holds says when the agent can take it" {

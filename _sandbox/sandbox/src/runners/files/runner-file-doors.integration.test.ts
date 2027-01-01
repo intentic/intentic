@@ -117,6 +117,19 @@ test("an ignored deliverable is listed from its conversation's checkout with its
     expect(answer.mode).toBe(0o755);
 });
 
+test("a checkout this runner gave back holds no outputs, and the ones beside it are still listed", async () => {
+    const checkout = deps.checkoutOf("c1");
+    await mkdir(checkout, { recursive: true });
+    await defaultGit(checkout, ["init", "-q"]);
+    await writeFile(join(checkout, ".gitignore"), "*.pdf\n");
+    await writeFile(join(checkout, "report.pdf"), "new");
+    const gone = { repo: "intentic", checkout: join(checkout, "intentic"), main: join(outside, "main", "intentic") };
+    deps = { ...deps, reposOf: () => [gone, { repo: "root", checkout, main: join(outside, "main") }] };
+    expect((await listOutputsDoor(deps, { conversationId: "c1", withinMs: 60_000 })).files.map(({ repo, path }) => [repo, path])).toEqual([["root", "report.pdf"]]);
+    deps = { ...deps, reposOf: () => [gone] };
+    expect(await listOutputsDoor(deps, { conversationId: "c1", withinMs: 60_000 })).toEqual({ files: [] });
+});
+
 test("a page's media is served only under a manifest this runner signed for that page, and only while the file is unchanged", async () => {
     const take = join(root, "take.mp4");
     await writeFile(take, Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from("ftypisom"), Buffer.alloc(100, 2)]));

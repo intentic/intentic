@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { inheritedSeal } from "../seal/seal-birth.js";
+import { clearsOffRunner } from "@intentic/sandbox-contract/policy/failure-codes";
 import type { Seal } from "@intentic/sandbox-contract/schemas/seal";
 import { type AgentStatus, type AgentSummary, HOME_COMMITS_KEPT, type HomeCommit, type LandConflictReason, type LandedMessageDraft, type NotifyLevel, type Participation, type SessionOwner, type TurnReach } from "@intentic/sandbox-contract/schemas/agents";
 import { joinedEntry, notifiedEntry, type Person, personAsking, tellWhenDoneEntry } from "../people/participation.js";
@@ -131,7 +132,7 @@ const socialOf = (held: PersistedAgent, turn: BeginTurn, entryOf: (id: string) =
 // A refusal that stood on the runner stands on nothing once the conversation is off it: its card offers Continue again,
 // where it offered the move (the editor's wayOut.ts).
 const offRunnerEnding = (ending: Ending): Ending => {
-    if (ending.kind !== "failed" || ending.code !== "runner-unfit") {
+    if (ending.kind !== "failed" || !clearsOffRunner(ending.code)) {
         return ending;
     }
     const { code: _refused, repeats: _count, ...failed } = ending;

@@ -6390,7 +6390,7 @@
             "tryAgain": "Erneut versuchen",
             "tryTitle": "Dieselbe Unterhaltung",
             "tryNote": "Schlägt wohl erneut fehl",
-            "tryRunnerNote": "Geht, sobald der Runner aktualisiert ist",
+            "tryRunnerNote": "Geht, sobald der Runner ihn wieder annimmt",
             "runner": "Dieser Chat läuft auf {runner}, und dort lassen sich seine Durchgänge nicht ausführen."
         },
         "leakSelectionReport": {

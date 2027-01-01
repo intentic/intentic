@@ -134,6 +134,15 @@ it.each<[string, Partial<ConversationQueue>, ChatMessage[], string | undefined, 
     expect(element.querySelector(`[data-held-connect-model]`)?.getAttribute(`href`)).toBe(failureCode === `trial-exhausted` ? modelsHref() : undefined);
 });
 
+// 2027-01-01: almond-cwbk's press read "Send anyway" three times into a runner's disk no press goes past.
+it(`words the press on a runner's short disk as another try, not as one that goes past it`, async () => {
+    const chat = chatHolding({ paused: `refused` });
+    chat.runner.value = `omen`;
+    const { presses } = await draw(chat, { failureCode: `sandbox-disk-low` });
+    expect(presses(`Send anyway`)).toHaveLength(0);
+    expect(presses(`Send again`)).toHaveLength(1);
+});
+
 it(`draws nothing while what waits will go by itself, or nothing waits`, async () => {
     expect((await draw(chatHolding({}))).element.textContent?.trim()).toBe(``);
     expect((await draw(chatHolding({ items: [], paused: `refused` }))).element.textContent?.trim()).toBe(``);

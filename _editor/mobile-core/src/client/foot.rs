@@ -218,7 +218,8 @@ fn held(agent: &AgentSummary) -> Option<WaitingWhy> {
         QueuePause::Stopped => Some(WaitingWhy::Stopped),
         QueuePause::Refused => Some(match agent.failure_code.as_deref() {
             Some("sandbox-memory-low") => WaitingWhy::Memory,
-            Some("sandbox-disk-low") => WaitingWhy::Disk,
+            // A runner's short disk is its machine's to keep: no press goes past it, as one goes past the sandbox's own.
+            Some("sandbox-disk-low") if agent.runner.is_none() => WaitingWhy::Disk,
             Some("trial-unavailable" | "trial-model-unavailable" | "trial-exhausted") => {
                 WaitingWhy::Trial
             }
@@ -689,6 +690,14 @@ mod tests {
                 [(why, "a".to_owned())]
             );
         }
+        let short = summary(serde_json::json!({
+            "status": "error", "failureCode": "sandbox-disk-low", "runner": "attic",
+            "queue": {"revision": 1, "paused": "refused", "items": [queued("a", serde_json::json!({}))]},
+        }));
+        assert_eq!(
+            read(&waiting(Some(&short), &[], &[])),
+            [(WaitingWhy::Refused, "a".to_owned())]
+        );
     }
 
     #[test]

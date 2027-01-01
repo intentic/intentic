@@ -75,9 +75,10 @@ const press = computed(() => {
         case `stopped`:
             return { label: t(`chat.chatQueue.sendNow`), hint: sendNowHint.value };
         default:
-            // A short disk is said once per conversation, so the next try goes past it (checkout-admission.ts).
+            // A short disk is said once per conversation, so the next try goes past it (checkout-admission.ts). A runner's is
+            // its machine's to keep, and no press goes past that: the way on is moving off it (wayOut.ts).
             return {
-                label: code.value === `sandbox-disk-low` ? t(`chat.chatHeld.sendAnyway`) : t(`agents.words.sendAgain`),
+                label: code.value === `sandbox-disk-low` && conversation.value.runner.value === undefined ? t(`chat.chatHeld.sendAnyway`) : t(`agents.words.sendAgain`),
                 hint: sendNowHint.value,
             };
     }

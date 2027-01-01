@@ -95,7 +95,8 @@ const warned = new Set<string>();
 interface CheckoutAdmission {
     // This disk's own reading; readHistorySpace at the root by default.
     readonly read?: () => Promise<HistorySpace>;
-    // Whose second press goes past the floor (above); absent, none does.
+    // Whose second press goes past the floor (above), and who is let in once a rejected runner's drive is back
+    // (fitsRecovered); absent, nobody is.
     readonly owner?: string | undefined;
     // The conversation the checkout is for: on a runner its turn holds the promise until what it grew is measured.
     readonly job?: string | undefined;
@@ -103,6 +104,15 @@ interface CheckoutAdmission {
     // The rule the disk is judged by (disk-room.ts readDiskRoom); swapped in tests.
     readonly room?: (readOwn: () => Promise<HistorySpace>) => Promise<DiskRoom>;
 }
+
+/* A REJECTED RUNNER WHOSE DRIVE IS BACK (2027-01-01). Its host lifts a rejection only once the drive has kept a margin over
+   the reserve for half an hour, one runner at a time, so that no runner goes in and out of work at the line. That wait is
+   for work its parent would place there. A conversation that lives here had its checkout taken back while it was idle, and
+   was refused every turn through the wait: almond-cwbk for over an hour after omen's drive was back over its reserve, in
+   words that said it was short. So it has its checkout again once the drive is over the reserve and has this runner's
+   room for it. An agent's own start (no owner) waits for the lift. */
+const fitsRecovered = (room: DiskRoom & { readonly kind: "reserve" }, bytes: number, ledger: DiskLedger): boolean =>
+    room.recoveredBytes !== undefined && bytes <= room.recoveredBytes - ledger.promised(room.at);
 
 const reserveRefusal = (verdict: Exclude<DiskVerdict, { allowed: true }>, bytes: number): string =>
     verdict.code === "host-rejected"
@@ -118,7 +128,7 @@ export const reserveCheckoutSpace = async (root: string, bytes: number, admissio
     const verdict = judgeWithLedger(room, bytes, ledger);
     const what = admission.job === undefined ? "a checkout" : `the checkout of ${admission.job}`;
     if (room.kind === "reserve") {
-        if (!verdict.allowed) {
+        if (!verdict.allowed && !(admission.owner !== undefined && fitsRecovered(room, bytes, ledger))) {
             throw new CheckoutSpaceRefused(verdict.code === "no-room" ? verdict.leftBytes : 0, bytes, undefined, reserveRefusal(verdict, bytes));
         }
         return ledger.promise(bytes, what, admission.job);

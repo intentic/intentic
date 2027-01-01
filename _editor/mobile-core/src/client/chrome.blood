@@ -7,8 +7,9 @@ namespace mobile.chrome
 /// another model would fail the same way.
 priv const WORKSPACE_WALLS: [str; 1] = ["workspace-broken"]
 
-/// The failure code of a runner whose build cannot take the conversation's turns.
-priv const RUNNER_WALL: str = "runner-unfit"
+/// The failure codes that are its runner's own, which the conversation leaves by moving off it (the contract's `clearsOffRunner`):
+/// a build too old for its turns, or a machine short of disk.
+priv const RUNNER_WALLS: [str; 2] = ["runner-unfit", "sandbox-disk-low"]
 
 priv fn same(a: str, b: str) -> bool { std.text.eq_ignore_ascii_case(a, b) }
 
@@ -284,8 +285,12 @@ pub fn continues(summary: mobile.wire.AgentSummary) -> bool {
 priv fn way_out(summary: mobile.wire.AgentSummary) -> Option<mobile.bridge.WayOut> {
     if !(summary.status is .Error) { return .None }
     let workspace = false
-    if summary.failure_code is .Some(code) { for wall in WORKSPACE_WALLS { workspace = workspace || wall == code } }
-    let runner: Option<str> = if summary.failure_code == Option<str>.Some(RUNNER_WALL) { summary.runner.clone() } else { .None }
+    let runners = false
+    if summary.failure_code is .Some(code) {
+        for wall in WORKSPACE_WALLS { workspace = workspace || wall == code }
+        for wall in RUNNER_WALLS { runners = runners || wall == code }
+    }
+    let runner: Option<str> = if runners { summary.runner.clone() } else { .None }
     let repeats = summary.failure_repeats ?? 1
     if workspace || runner is .Some(_) || repeats >= 2 { .Some(mobile.bridge.WayOut { workspace, repeats, runner }) } else { .None }
 }

@@ -6390,7 +6390,7 @@
             "tryAgain": "Réessayer",
             "tryTitle": "Même conversation",
             "tryNote": "Échouera sans doute encore",
-            "tryRunnerNote": "Fonctionne une fois le runner mis à jour",
+            "tryRunnerNote": "Fonctionne dès que le runner peut de nouveau le prendre",
             "runner": "Ce chat tourne sur {runner}, qui ne peut pas exécuter ses tours."
         },
         "leakSelectionReport": {

@@ -6390,7 +6390,7 @@
             "tryAgain": "Spróbuj ponownie",
             "tryTitle": "Ta sama rozmowa",
             "tryNote": "Najpewniej znów się nie uda",
-            "tryRunnerNote": "Zadziała po aktualizacji runnera",
+            "tryRunnerNote": "Zadziała, gdy runner znów będzie mógł go przyjąć",
             "runner": "Ten czat działa na {runner}, który nie może wykonywać jego tur."
         },
         "leakSelectionReport": {

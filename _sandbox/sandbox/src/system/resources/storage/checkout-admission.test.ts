@@ -48,7 +48,7 @@ test("a warning already given never lets through a checkout the disk cannot hold
 });
 
 describe("a runner whose host keeps a reserve", () => {
-    const reserve = (roomBytes: number, at: number, rejection?: { slug: string; since: number; reason: string }): DiskRoom => ({
+    const reserve = (roomBytes: number, at: number, rejection?: { slug: string; since: number; reason: string }): DiskRoom & { readonly kind: "reserve" } => ({
         kind: "reserve",
         roomBytes,
         reserveBytes: 95 * GIB,
@@ -82,6 +82,18 @@ describe("a runner whose host keeps a reserve", () => {
         await expect(reserveCheckoutSpace("runner-history", GIB, { read: ownSpace, owner: "c1", ledger: createDiskLedger(), room })).rejects.toThrow(
             "This runner takes no new checkout while its machine wants its disk back: omen's C: drive is under the 95 GB it keeps for its owner.",
         );
+    });
+
+    test("gives a conversation its checkout again once the drive is back, within the runner's room, while the host still waits to lift its rejection", async () => {
+        const ledger = createDiskLedger(() => 1_000);
+        const rejected = reserve(0, 1_000, { slug: "runner-omen", since: 900, reason: "C: had 86.2 GB free." });
+        const back = { read: ownSpace, owner: "c1", ledger, room: async () => ({ ...rejected, recoveredBytes: 20 * GIB }) };
+        const release = await reserveCheckoutSpace("runner-history", 12 * GIB, back);
+        // What it was let in with is promised, so the next one has only the rest of the room.
+        await expect(reserveCheckoutSpace("runner-history", 12 * GIB, { ...back, owner: "c2" })).rejects.toThrow("wants its disk back");
+        release();
+        // An agent's own start names nobody, and waits for the host to lift it.
+        await expect(reserveCheckoutSpace("runner-history", GIB, { ...back, owner: undefined })).rejects.toThrow("wants its disk back");
     });
 
     test("a turn holds its checkout's promise until what it grew is measured", async () => {

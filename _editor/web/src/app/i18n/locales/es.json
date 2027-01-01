@@ -6390,7 +6390,7 @@
             "tryAgain": "Volver a intentarlo",
             "tryTitle": "Misma conversación",
             "tryNote": "Lo más probable es que vuelva a fallar",
-            "tryRunnerNote": "Funciona cuando se actualice el runner",
+            "tryRunnerNote": "Funciona cuando el runner pueda volver a aceptarlo",
             "runner": "Este chat se ejecuta en {runner}, que no puede ejecutar sus turnos."
         },
         "leakSelectionReport": {

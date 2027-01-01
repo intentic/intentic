@@ -73,6 +73,8 @@ export interface FailureTraits {
     // Sending the same turn again fails the same way until something outside it is repaired: no press offers a retry as
     // the way on, and the chat offers the ways out instead (2026-11-05: a person pressed Continue twenty times into one).
     readonly repeats?: true;
+    // On a conversation that runs on a runner, that machine's own refusal: moved off it, the next turn gets past it.
+    readonly runners?: true;
 }
 
 // Every code the wire names, with its kind and its course. The privacy shield's own refusals (privacy-egress.ts
@@ -139,8 +141,8 @@ export const FAILURE_CODES = {
     // The conversation's runner is on a build that cannot take the turn. The sandbox updates the runner or moves the
     // conversation here by itself (loops/leave-outdated-runner.ts), and carries on from the record, where the words are:
     // so nothing is held at the door for it.
-    "runner-unfit": { kind: "held", course: "bare", repeats: true },
-    "sandbox-disk-low": { kind: "held", course: "door" },
+    "runner-unfit": { kind: "held", course: "bare", repeats: true, runners: true },
+    "sandbox-disk-low": { kind: "held", course: "door", runners: true },
     // The turn reached its own iteration or time ceiling, its work perhaps half done: carried on by a press, never by a
     // clock, since a re-run on a timer is the runaway the ceiling exists to stop.
     "turn-cap": { kind: "cutShort", course: "carry" },
@@ -206,6 +208,11 @@ const REPEATS = codesWhere((traits) => traits.repeats === true);
 
 /** Whether sending the turn again fails the same way until something outside it is repaired. */
 export const repeatsUntilRepaired = (code: string | undefined): boolean => code !== undefined && REPEATS.has(code);
+
+const RUNNERS = codesWhere((traits) => traits.runners === true);
+
+/** Whether a failure, met on a runner, is that machine's: moving the conversation off it gets past it. */
+export const clearsOffRunner = (code: string | undefined): boolean => code !== undefined && RUNNERS.has(code);
 
 /* THE SAME FAILURE AGAIN. Two failures are one when they would read as one: the same code, and for words nobody coded
    the same sentence once what changes from attempt to attempt is taken out (a descriptor bwrap opened, a pid, a port, a

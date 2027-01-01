@@ -13,10 +13,14 @@ const PERSON: MovePress = { pressed: undefined, person: { name: "Ada" }, starter
 const harness = (over: Partial<MovePressDeps> = {}) => {
     const moves: unknown[] = [];
     const started: TurnInput[] = [];
+    const released: unknown[] = [];
     const deps: MovePressDeps = {
         titleOf: () => "Win at Settlers",
         move: async (id, by) => moves.push([id, by]),
         wordsWait: () => false,
+        heldWords: () => [],
+        release: async (id, ids) => released.push([id, ids]),
+        runHeld: async () => undefined,
         start: async (turn) => {
             started.push(turn);
             return { id: "r2", async *frames () {} };
@@ -24,8 +28,9 @@ const harness = (over: Partial<MovePressDeps> = {}) => {
         logger: { info: () => undefined },
         ...over,
     };
-    return { deps, moves, started };
+    return { deps, moves, started, released };
 };
+const SHORT: Partial<PersistedAgent> = { ending: { kind: "failed", failure: "omen wants its disk back", code: "sandbox-disk-low" } };
 
 test("a chat its runner refused is moved and carried on by the one press, as whoever pressed", async () => {
     const { deps, moves, started } = harness();
@@ -44,6 +49,28 @@ test.each<[string, Partial<PersistedAgent>, Partial<MovePressDeps>]>([
     const { deps, moves, started } = harness(over);
     await pressMoveHere(deps, onRunner(extra), PERSON);
     expect(moves).toHaveLength(1);
+    expect(started).toEqual([]);
+});
+
+test("the words a runner's short disk held go out with the move, and nothing else is started", async () => {
+    const { deps, moves, started, released } = harness({ heldWords: () => ["m1"], wordsWait: () => true });
+    await pressMoveHere(deps, onRunner(SHORT), PERSON);
+    expect(moves).toHaveLength(1);
+    expect(released).toEqual([["breeze-4vhr", ["m1"]]]);
+    expect(started).toEqual([]);
+});
+
+test("a turn the refusal kept at the door runs again here, as the person's press or an agent's", async () => {
+    const ran: unknown[] = [];
+    const { deps, started } = harness({
+        runHeld: async (...asked) => {
+            ran.push(asked);
+            return { id: "r2", async *frames () {} };
+        },
+    });
+    await pressMoveHere(deps, onRunner(SHORT), PERSON);
+    await pressMoveHere(deps, onRunner(SHORT), { ...PERSON, pressed: { conversationId: "rocket-8gam", why: "omen is short of disk" } });
+    expect(ran).toEqual([["breeze-4vhr", undefined, true], ["breeze-4vhr", undefined, undefined]]);
     expect(started).toEqual([]);
 });
 

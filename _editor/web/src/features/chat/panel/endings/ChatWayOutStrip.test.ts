@@ -54,7 +54,7 @@ it(`moves a chat off the runner that can't take it, and says there why it could 
     chat.transcript.adopt(ASKED);
     const move = jest.spyOn(agentActions, `moveAgentHere`).mockRejectedValue(new Error(`the runner "omen" is offline`));
     const view = conversationView(computed(() => chat));
-    const element = mount(ChatWayOutStrip, { wayOut: wayOutOf({ status: `error`, failureCode: `runner-unfit` })! }, { provides: [{ key: PANE_VIEW, value: view }] });
+    const element = mount(ChatWayOutStrip, { wayOut: wayOutOf({ status: `error`, failureCode: `runner-unfit`, runner: `omen` })! }, { provides: [{ key: PANE_VIEW, value: view }] });
     expect(element.textContent).toContain(`omen`);
     expect([...element.querySelectorAll(`button`)].map((button) => button.textContent?.trim())).toEqual([`Try again`, `Move here`]);
     [...element.querySelectorAll(`button`)].at(-1)!.click();

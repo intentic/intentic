@@ -39,8 +39,9 @@ const CONTINUATION: &str = "Continue";
 /// `repeatsUntilRepaired`): another model would fail the same way.
 const WORKSPACE_WALLS: &[&str] = &["workspace-broken"];
 
-/// The failure code of a runner whose build cannot take the conversation's turns.
-const RUNNER_WALL: &str = "runner-unfit";
+/// The failure codes that are its runner's own, which the conversation leaves by moving off it (the contract's
+/// `clearsOffRunner`): a build too old for its turns, or a machine short of disk.
+const RUNNER_WALLS: &[&str] = &["runner-unfit", "sandbox-disk-low"];
 
 impl Client {
     pub(super) async fn chrome(&'static self, request: Request) -> Outcome {
@@ -935,7 +936,10 @@ fn way_out(summary: &AgentSummary) -> Option<WayOut> {
         .then(|| {
             let code = summary.failure_code.as_deref();
             let workspace = code.is_some_and(|code| WORKSPACE_WALLS.contains(&code));
-            let runner = summary.runner.clone().filter(|_| code == Some(RUNNER_WALL));
+            let runner = summary
+                .runner
+                .clone()
+                .filter(|_| code.is_some_and(|code| RUNNER_WALLS.contains(&code)));
             let repeats = summary.failure_repeats.unwrap_or(1);
             (workspace || runner.is_some() || repeats >= 2).then_some(WayOut {
                 workspace,
@@ -1241,18 +1245,24 @@ mod tests {
         let broken =
             summary(serde_json::json!({"status": "error", "failureCode": "workspace-broken"}));
         assert!(facts(&broken, &[], None, false).way_out.unwrap().workspace);
-        // A runner whose build cannot take its turns is left by moving off it, from the first failure on.
-        let unfit = summary(
-            serde_json::json!({"status": "error", "failureCode": "runner-unfit", "runner": "attic"}),
-        );
-        assert_eq!(
-            facts(&unfit, &[], None, false).way_out,
-            Some(WayOut {
-                workspace: false,
-                repeats: 1,
-                runner: Some("attic".to_owned())
-            })
-        );
+        // A runner that cannot take its turns is left by moving off it, from the first failure on.
+        for code in ["runner-unfit", "sandbox-disk-low"] {
+            let unfit = summary(
+                serde_json::json!({"status": "error", "failureCode": code, "runner": "attic"}),
+            );
+            assert_eq!(
+                facts(&unfit, &[], None, false).way_out,
+                Some(WayOut {
+                    workspace: false,
+                    repeats: 1,
+                    runner: Some("attic".to_owned())
+                })
+            );
+        }
+        // The sandbox's own short disk has nowhere to move to.
+        let short =
+            summary(serde_json::json!({"status": "error", "failureCode": "sandbox-disk-low"}));
+        assert_eq!(facts(&short, &[], None, false).way_out, None);
     }
 
     #[test]

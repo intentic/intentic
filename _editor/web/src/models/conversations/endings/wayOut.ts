@@ -1,5 +1,4 @@
-import type { AgentErrorCode } from "@intentic/sandbox-contract/events/agent-events";
-import { repeatsUntilRepaired } from "@intentic/sandbox-contract/policy/failure-codes";
+import { clearsOffRunner, repeatsUntilRepaired } from "@intentic/sandbox-contract/policy/failure-codes";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
 
@@ -9,9 +8,10 @@ import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript
    those the daemon withdraws the Continue press, and the chat offers the ways out instead, every one a press: a new
    conversation carrying this one, another model, and trying again here once more (2026-11-05: a person pressed Continue
    twenty times into one such wall).
-   A runner on a build that cannot take the conversation's turns (`runner-unfit`) is the one wall it can leave whole: moved
-   here with its work, it goes on by that press (2026-12-28: breeze-4vhr's owner found Continue on it, and Move here two
-   menus away). */
+   A runner that cannot take the conversation's turns is the one wall it can leave whole, whether its build is too old
+   (`runner-unfit`) or its machine is short of disk (`sandbox-disk-low`): moved here with its work, it goes on by that press
+   (2026-12-28: breeze-4vhr's owner found Continue on it, and Move here two menus away; 2027-01-01: almond-cwbk's pressed
+   Send into omen's short disk three times). */
 
 /** One way out, in the order it is offered. */
 export type WayOutKind = `newConversation` | `otherModel` | `retry` | `moveHere`;
@@ -28,23 +28,23 @@ export interface WayOut {
 }
 
 /** The card's facts a way out is read off. */
-export type WayOutFacts = Partial<Pick<AgentSummary, `failureCode` | `failureRepeats`>> & { readonly status?: string | undefined };
+export type WayOutFacts = Partial<Pick<AgentSummary, `failureCode` | `failureRepeats` | `runner`>> & { readonly status?: string | undefined };
 
 // The workspace is the conversation's own: a new conversation gets a copy of its own, while another model would run in
 // the same broken one, and the daemon already made the one repair it can.
 const WORKSPACE_WAYS: readonly WayOutKind[] = [`newConversation`, `retry`];
-// Trying again is for once somebody has updated the runner.
+// Trying again is for once the runner is updated, or its machine has room.
 const RUNNER_WAYS: readonly WayOutKind[] = [`moveHere`, `retry`];
 // Nothing says what the wall is: every way is worth offering, a new conversation first since it leaves the most behind.
 const UNKNOWN_WAYS: readonly WayOutKind[] = [`newConversation`, `otherModel`, `retry`];
 
 /** The ways out of the conversation's last failure; undefined where pressing on is still the way (or nothing failed). */
-export const wayOutOf = ({ status, failureCode, failureRepeats }: WayOutFacts): WayOut | undefined => {
+export const wayOutOf = ({ status, failureCode, failureRepeats, runner }: WayOutFacts): WayOut | undefined => {
     if (status !== `error`) {
         return undefined;
     }
     const repeats = failureRepeats ?? 1;
-    if (failureCode === (`runner-unfit` satisfies AgentErrorCode)) {
+    if (runner !== undefined && clearsOffRunner(failureCode)) {
         return { layer: `runner`, repeats, recommended: RUNNER_WAYS[0]!, ways: RUNNER_WAYS };
     }
     if (repeatsUntilRepaired(failureCode)) {

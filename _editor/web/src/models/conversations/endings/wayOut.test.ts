@@ -22,8 +22,12 @@ describe(`wayOutOf`, () => {
     });
 
     it(`offers the move off a runner that can't take its turns, then trying again, however often it was refused`, () => {
-        expect(wayOutOf({ status: `error`, failureCode: `runner-unfit` })).toEqual({ layer: `runner`, repeats: 1, recommended: `moveHere`, ways: [`moveHere`, `retry`] });
-        expect(wayOutOf({ status: `error`, failureCode: `runner-unfit`, failureRepeats: 3 })).toMatchObject({ layer: `runner`, recommended: `moveHere` });
+        for (const failureCode of [`runner-unfit`, `sandbox-disk-low`] as const) {
+            expect(wayOutOf({ status: `error`, failureCode, runner: `omen` })).toEqual({ layer: `runner`, repeats: 1, recommended: `moveHere`, ways: [`moveHere`, `retry`] });
+            expect(wayOutOf({ status: `error`, failureCode, runner: `omen`, failureRepeats: 3 })).toMatchObject({ layer: `runner`, recommended: `moveHere` });
+        }
+        // This sandbox's own short disk is no runner's: its held words keep their own press.
+        expect(wayOutOf({ status: `error`, failureCode: `sandbox-disk-low` })).toBeUndefined();
     });
 
     it(`offers every way out once any failure has come back the same, counting from the second`, () => {
@@ -51,8 +55,8 @@ describe(`wayOutOf`, () => {
     // The codes the contract marks as repeating are the ones these read a wall off; any other the wire names, met once,
     // leaves the chat's own press.
     it(`reads only the codes that repeat until repaired as a wall`, () => {
-        const once = AgentErrorCodeSchema.options.flatMap((code) => wayOutOf({ status: `error`, failureCode: code })?.layer ?? []);
-        expect(once).toEqual([`workspace`, `runner`]);
+        const once = AgentErrorCodeSchema.options.flatMap((code) => wayOutOf({ status: `error`, failureCode: code, runner: `omen` })?.layer ?? []);
+        expect(once).toEqual([`workspace`, `runner`, `runner`]);
         expect(AgentErrorCodeSchema.options.filter((code) => repeatsUntilRepaired(code))).toHaveLength(2);
     });
 });

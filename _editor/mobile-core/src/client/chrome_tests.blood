@@ -88,8 +88,11 @@ test "offers a way out only of a wall the turn keeps hitting" {
     assert facts(summary(r#""status": "error", "failure": "boom""#)?, [], .None, false).way_out is .None
     assert facts(summary(r#""status": "error", "failureRepeats": 3"#)?, [], .None, false).way_out == .Some(mobile.bridge.WayOut { workspace: false, repeats: 3 })
     assert facts(summary(r#""status": "error", "failureCode": "workspace-broken""#)?, [], .None, false).way_out == .Some(mobile.bridge.WayOut { workspace: true, repeats: 1 })
-    // A runner whose build cannot take its turns is left by moving off it, from the first failure on.
+    // A runner that cannot take its turns is left by moving off it, from the first failure on.
     assert facts(summary(r#""status": "error", "failureCode": "runner-unfit", "runner": "attic""#)?, [], .None, false).way_out == .Some(mobile.bridge.WayOut { workspace: false, repeats: 1, runner: .Some("attic") })
+    assert facts(summary(r#""status": "error", "failureCode": "sandbox-disk-low", "runner": "attic""#)?, [], .None, false).way_out == .Some(mobile.bridge.WayOut { workspace: false, repeats: 1, runner: .Some("attic") })
+    // The sandbox's own short disk has nowhere to move to.
+    assert facts(summary(r#""status": "error", "failureCode": "sandbox-disk-low""#)?, [], .None, false).way_out is .None
 }
 
 test "says what a turn left going, and where what it serves is seen" {

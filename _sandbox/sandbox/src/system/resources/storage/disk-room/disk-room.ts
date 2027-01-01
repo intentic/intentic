@@ -95,6 +95,16 @@ export const runnerSlugOf = (runnerId: string, env: NodeJS.ProcessEnv = process.
     return named === "" ? runnerSlug(runnerId) : named;
 };
 
+// What a rejected runner may add once its host's drive is back over the reserve, which the host lets it do only later
+// (machine host-reserve-plan.ts liftStep): its share of the pool counted among the runners it was left out of. Undefined
+// while the drive is under.
+const recoveredBytesOf = (reserve: HostReserve): number | undefined => {
+    if (reserve.driveFreeBytes < reserve.reserveBytes) {
+        return undefined;
+    }
+    return reserve.allocation === undefined ? reserve.roomBytes : Math.floor(reserve.allocation.poolBytes / (reserve.allocation.slugs.length + 1));
+};
+
 export type DiskRoom =
     | {
           readonly kind: "reserve";
@@ -105,6 +115,9 @@ export type DiskRoom =
           readonly at: number;
           // Set while the host wants this runner's disk back.
           readonly rejection?: HostReserveRejection;
+          // Set beside it once the drive is back over the reserve: this runner's room, for who already lives here
+          // (checkout-admission.ts fitsRecovered).
+          readonly recoveredBytes?: number;
       }
     | { readonly kind: "own"; readonly space: HistorySpace; readonly at: number };
 
@@ -112,6 +125,7 @@ export type DiskRoom =
 export const readDiskRoom = async (readOwn: () => Promise<HistorySpace>, now: number = Date.now(), slug: string | undefined = lentAs): Promise<DiskRoom> => {
     const reserve = await keptReserve(now, slug);
     if (slug !== undefined && reserve !== undefined) {
+        const rejection = rejectionOf(reserve, slug);
         return {
             kind: "reserve",
             // A runner started since the last roster waits for its own allocation.
@@ -119,7 +133,8 @@ export const readDiskRoom = async (readOwn: () => Promise<HistorySpace>, now: nu
             reserveBytes: reserve.reserveBytes,
             drive: reserve.drive,
             at: reserve.at,
-            ...opt("rejection", rejectionOf(reserve, slug)),
+            ...opt("rejection", rejection),
+            ...opt("recoveredBytes", rejection === undefined ? undefined : recoveredBytesOf(reserve)),
         };
     }
     return { kind: "own", space: await readOwn(), at: now };

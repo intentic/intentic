@@ -1,5 +1,6 @@
 import { lstat } from "node:fs/promises";
 import { join } from "node:path";
+import { pathExists } from "@intentic/base/fs";
 import { ORPCError } from "@orpc/server";
 import { ignoredOutputsOf, ignoredSkipOf } from "../../git/changes/ignored-outputs.js";
 import { opt } from "../../opt.js";
@@ -118,12 +119,16 @@ export interface RunnerOutputEntry extends ArtifactEntry {
 }
 
 /** The ignored deliverables a conversation's checkout holds that its main tree does not, per repository, and how many more
- *  there are past what a listing holds. */
+ *  there are past what a listing holds. A checkout this runner gave back (reclaim/runner-reclaim.ts) holds none: git run in
+ *  the missing folder threw, which kept the conversation from ever moving off the runner (2027-01-01, almond-cwbk). */
 export const listOutputsDoor = async (deps: FileDoorDeps, input: { readonly conversationId: string; readonly withinMs: number }): Promise<{ files: RunnerOutputEntry[]; more?: number }> => {
     const since = Date.now() - input.withinMs;
     const files: RunnerOutputEntry[] = [];
     let more = 0;
     for (const repo of deps.reposOf(input.conversationId)) {
+        if (!(await pathExists(repo.checkout))) {
+            continue;
+        }
         const outputs = await ignoredOutputsOf(repo.checkout, repo.main, await ignoredSkipOf(repo.repo, deps.workspaceRoot));
         more += outputs.more;
         for (const output of outputs.paths) {

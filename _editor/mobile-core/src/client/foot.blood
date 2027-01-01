@@ -150,7 +150,8 @@ priv fn held(agent: mobile.wire.AgentSummary) -> Option<mobile.bridge.WaitingWhy
         .Some(.Stopped) => .Some(.Stopped)
         .Some(.Refused) => .Some(match agent.failure_code ?? "" {
             "sandbox-memory-low" => .Memory
-            "sandbox-disk-low" => .Disk
+            // A runner's short disk is its machine's to keep: no press goes past it, as one goes past the sandbox's own.
+            "sandbox-disk-low" => if agent.runner is .None { .Disk } else { .Refused }
             "trial-unavailable" | "trial-model-unavailable" | "trial-exhausted" => .Trial
             _ => .Refused
         })

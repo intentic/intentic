@@ -11,7 +11,7 @@ import { diskFactsOf, type DiskRoom, driveKeptByHost, judgeDisk, lendDiskAs, MIN
 // keeps the floor and the Windows drive's critical line.
 
 const NOW = Date.parse("2026-12-08T12:00:00Z");
-const hostDir = (at: number, rejected: readonly string[] = [], slugs?: string[]): string => {
+const hostDir = (at: number, rejected: readonly string[] = [], slugs?: string[], driveFreeBytes = 120 * GIB): string => {
     const dir = mkdtempSync(join(tmpdir(), "host-reserve-"));
     writeFileSync(
         join(dir, HOST_RESERVE_FILE),
@@ -20,7 +20,7 @@ const hostDir = (at: number, rejected: readonly string[] = [], slugs?: string[])
             at,
             drive: "C:\\",
             driveTotalBytes: 1000 * GIB,
-            driveFreeBytes: 120 * GIB,
+            driveFreeBytes,
             reserveBytes: 100 * GIB,
             roomBytes: slugs === undefined ? 30 * GIB : 5 * GIB,
             ...opt("allocation", slugs && { slugs, poolBytes: 10 * GIB }),
@@ -67,6 +67,14 @@ describe("the rule a disk is judged by", () => {
         const room = await readDiskRoom(ownSpace, NOW + 1, "runner-omen");
         expect(room).toMatchObject({ kind: "reserve", roomBytes: 30 * GIB, at: NOW, rejection: { slug: "runner-omen" } });
         expect(await readDiskRoom(ownSpace, NOW + 2, "runner-omen-runner")).not.toHaveProperty("rejection");
+    });
+
+    test("a rejected runner reads the share it would have again once the drive is over the reserve, and none while it is under", async () => {
+        process.env["INTENTIC_HOST_DISK_DIR"] = hostDir(NOW, ["runner-omen"], ["runner-omen-runner"]);
+        expect(await readDiskRoom(ownSpace, NOW + 5, "runner-omen")).toMatchObject({ roomBytes: 0, recoveredBytes: 5 * GIB, rejection: { slug: "runner-omen" } });
+        expect(await readDiskRoom(ownSpace, NOW + 5, "runner-omen-runner")).not.toHaveProperty("recoveredBytes");
+        process.env["INTENTIC_HOST_DISK_DIR"] = hostDir(NOW, ["runner-omen"], ["runner-omen-runner"], 99 * GIB);
+        expect(await readDiskRoom(ownSpace, NOW + 5, "runner-omen")).not.toHaveProperty("recoveredBytes");
     });
 
     test("the owner's own sandbox is judged by its own disk whatever its host writes, as is a runner whose host went quiet", async () => {
