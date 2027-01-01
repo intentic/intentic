@@ -34,13 +34,14 @@ const saidIn = (message: Pick<S2sThreadMessage, `text` | `attachments`>): string
 };
 
 type Told = Given & Pick<S2sThreadMessage, `thread` | `text` | `attachments`>;
+// One newline, so the caret sits on the next line. A second one left a blank line in the draft, which read as a break added to the message.
 const wordsAbout = (message: Told, contactName: string): string =>
-    `${t(`sandbox.contacts.act.prompt`, { name: contactName, said: saidIn(message), thread: message.thread, message: message.id })}\n\n`;
+    `${t(`sandbox.contacts.act.prompt`, { name: contactName, said: saidIn(message), thread: message.thread, message: message.id })}\n`;
 
 /**
  * Opens the draft of an agent's first message about this one, unsent. It opens with who wrote and how it begins, which is
  * what its card and tab are called by, then names the message by what `messages show` takes: the agent reads the contact's
- * words there, as another sandbox's, never as the reader's own. The caret stands under it, for what the reader wants done.
+ * words there, as another sandbox's, never as the reader's own. One line under that is where the reader says what to do.
  */
 export const giveToAgent = (message: Told, contactName: string): void => composeAbout(messageAgentId(message), wordsAbout(message, contactName));
 

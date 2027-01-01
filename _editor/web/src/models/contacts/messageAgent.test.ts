@@ -26,6 +26,13 @@ it(`gives each message a draft of its own, beside the words being written for ot
     // Who wrote and how it begins leads, so the two drafts read apart on their cards; the message's own quotes cannot close the prompt's.
     expect(held[messageAgentId(TOTAL)]!.split(`\n`)[0]).toBe(`From ada-laptop: “Tell me if the total should stay past 'payment'.”`);
     expect(held[messageAgentId(HEADER)]!.split(`\n`)[0]).toBe(`From ada-laptop: “The header is in. A still, the flow recorded end to end…”`);
+    // The quote and the instruction are the whole draft. The only empty line is the caret's, under the instruction.
+    // A blank line there showed up as a break the press had added to the message.
+    for (const draft of [held[messageAgentId(TOTAL)]!, held[messageAgentId(HEADER)]!]) {
+        const lines = draft.split(`\n`);
+        expect(lines.filter((line) => line === ``)).toEqual([``]);
+        expect(lines[1]).toContain(`messages show t-logos`);
+    }
     expect(chat.activeId.value).toBe(messageAgentId(HEADER));
 });
 
