@@ -25,8 +25,8 @@ const { loaded } = useChunkLoaded(() => cardChunk(entry));
                 <span class="skeleton block h-3 w-2/3" />
             </div>
         </template>
-        <template #failed="{ error }">
-            <Notice tone="danger" size="sm">{{ t(`views.extensionErrorBoundary.extensionCrashedRenderingView`, { extensionId: entry.owner }) }} {{ error }}</Notice>
+        <template #failed="{ error, retry }">
+            <Notice tone="danger" size="sm" :retry>{{ t(`views.extensionErrorBoundary.extensionCrashedRenderingView`, { extensionId: entry.owner }) }} {{ error }}</Notice>
         </template>
     </Await>
 </template>
