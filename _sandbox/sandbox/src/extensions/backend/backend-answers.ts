@@ -73,7 +73,9 @@ const answerPublic = async (extension: Answering, target: { readonly id: string;
         const answer = await handler(new Request(new URL(`${target.suffix}${url.search}`, "http://extension.internal"), init), verified);
         return answer ?? json({ error: "not found" }, 404);
     } catch (error) {
-        return json({ error: errorMessage(error) }, 500);
+        // Anyone may be asking, and a message can name files, addresses or what a service answered: it goes to the log.
+        console.error(`[${extension.status.id}] a public route failed: ${errorMessage(error)}`);
+        return json({ error: "this route failed" }, 500);
     }
 };
 

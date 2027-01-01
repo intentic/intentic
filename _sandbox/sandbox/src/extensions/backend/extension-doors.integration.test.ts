@@ -57,6 +57,9 @@ export const activateServer = (api) => {
     });
     api.publicRoutes.serve(async (request, verified) => {
         const url = new URL(request.url);
+        if (url.searchParams.has("throws")) {
+            throw new Error("ENOENT: /work/private/customers.json");
+        }
         heard.push({ path: url.pathname, query: url.search, verified, body: request.method === "GET" ? null : await request.text(), authorization: request.headers.get("authorization") });
         return Response.json({ ok: true });
     });
@@ -207,6 +210,12 @@ describe("a public route", () => {
         // The provider retrying the same delivery, freshly signed: answered, and the backend does not hear it twice.
         expect(await (await door("stripe", stripeSigned(body, STRIPE_SECRET), body)).json()).toEqual({ ok: true, receipt: "duplicate" });
         expect(await heard()).toMatchObject([{ body, verified: { route: "stripe", signature: { scheme: "stripe", deliveryId: "evt_1" } } }]);
+    });
+
+    test("a handler that throws says nothing of why to the stranger who called", async () => {
+        const answer = await at("door/acme.doors/static.js?throws=1");
+        expect(answer.status).toBe(500);
+        expect(await answer.json()).toEqual({ error: "this route failed" });
     });
 
     test("an automation's route admits a listed origin, or the automation's key from a caller with none, and nothing else", async () => {
