@@ -1,22 +1,29 @@
 import { createHash } from "node:crypto";
-import { CompatSummarySchema, PcSummarySchema } from "@intentic/api-contract/ingress";
+import { CompatSummarySchema, OperatorProblemsSchema, PcSummarySchema } from "@intentic/api-contract/ingress";
 import { FREE_TIER } from "@intentic/constants";
 import { PrismaClient } from "@intentic/prisma";
 import { e2eTier } from "@intentic/testing/e2e";
+import { sha256Hex } from "@intentic/sandbox-contract/tunnel-ids";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { pino } from "pino";
+import { operatorProblemRoutes } from "../admin/operator-problems.routes.js";
+import { operatorPass } from "../admin/operator-watch.js";
 import { compatHttpRoutes, compatSummaryOf } from "../compat/compat.routes.js";
 import { configSchema } from "../config.js";
 import { DAY_MS, MINUTE_MS } from "../durations.js";
+import { peopleAttention } from "../people/people-attention.js";
+import { troubleHttpRoutes } from "../people/troubles.routes.js";
 import { runRetention } from "../retention.js";
 import { mailUnwatchedSetupFailures } from "../sandbox/setup-failure-email.js";
 import { prismaCodeAllowances, takeCodeAllowance } from "../sign-in.js";
+import { machineClient, testConfig } from "../testing.js";
 import { POSTGRES_START_MS, startPostgres, type TestPostgres } from "./postgres.testing.js";
 
 /* WHAT ONLY POSTGRES DECIDES, on real Postgres: the queries written so the database picks the rows and this process is
  * never handed the whole table. The retention sweep's unclaimed invites and old rows, the compat summary's latest
- * reports, the setup failures owed a mail, and who of many at once takes the last of an allowance. Hermetic (Docker only). */
-const tier = e2eTier(`the platform's own SQL on real Postgres: retention, the compat summary, the setup-failure mail, allowances`, {
+ * reports, the setup failures owed a mail, what went wrong for people and where they stop, and who of many at once takes the
+ * last of an allowance. Hermetic (Docker only). */
+const tier = e2eTier(`the platform's own SQL on real Postgres: retention, the compat summary, the setup-failure mail, people's problems, allowances`, {
     enabledBy: `INTENTIC_E2E_HERMETIC`,
 });
 
@@ -178,5 +185,41 @@ describe.skipIf(!tier.runs)(tier.title, () => {
             later.push(await takeCodeAllowance(allowances, `ada@e2e.intentic.dev`, new Date(start.getTime() + minute * MINUTE_MS)));
         }
         expect(later).toEqual([true, true, true, true, false]);
+    });
+
+    it(`brings a sandbox's failed turn to the operators' list, with where new people stop, and forgets both with the account`, async () => {
+        const madeAt = new Date(Date.now() - 6 * 3_600_000);
+        const people = [`stopped-1`, `stopped-2`, `stopped-3`, `worked`];
+        for (const id of people) {
+            await prisma.user.create({ data: { id, email: `${id}@people.test`, name: id, emailVerified: true, createdAt: madeAt } });
+            const more = { createdAt: madeAt, firstAnnouncedAt: madeAt, lastSeenAt: new Date(), saysSteps: true };
+            await prisma.sandbox.create({
+                data: { id: `box-${id}`, name: id, ownerId: id, token: id, tokenDigest: sha256Hex(id), tunnelId: id, ...more, ...(id === `worked` ? { firstTurnAt: new Date() } : {}) },
+            });
+        }
+        const at = Date.now() - MINUTE_MS;
+        const trouble = { id: `trouble-1`, kind: `turn`, code: `workspace-broken`, version: `1.480.0`, provider: `claude`, count: 1, firstAt: at, lastAt: at };
+        const call = machineClient(``, troubleHttpRoutes(prisma));
+        const report = (token: string, change: object = {}) => call(`/sandbox/troubles`, token, { troubles: [{ ...trouble, ...change }] });
+        expect((await report(`worked`)).status).toBe(200);
+        expect((await report(`worked`, { count: 2, pastAt: at })).status).toBe(200);
+        expect((await report(`nobodys-token`)).status).toBe(404);
+        expect(await prisma.trouble.findMany({ select: { sandboxId: true, count: true, pastAt: true } })).toEqual([{ sandboxId: `box-worked`, count: 2, pastAt: new Date(at) }]);
+
+        const config = testConfig({ operator: { keyHash: sha256Hex(`key`) } });
+        const listed = async (): Promise<string[]> => {
+            await operatorPass({ prisma, config, logger: pino({ level: `silent` }) }, true, Date.now());
+            const answer = await operatorProblemRoutes({ config, prisma }).request(`/operator/problems`, { headers: { authorization: `Bearer key` } });
+            const words = await answer.text();
+            expect(words).not.toContain(`@people.test`);
+            return OperatorProblemsSchema.parse(JSON.parse(words)).problems.map(({ severity, title }) => `${severity}: ${title}`);
+        };
+        expect(await listed()).toEqual(expect.arrayContaining([`danger: One person had a turn fail: workspace-broken`, expect.stringMatching(/^warning: 3 of \d+ new people stopped before connecting a model$/)]));
+        const named = (await peopleAttention(prisma, config)).map((item) => item.detail).join(` `);
+        expect(people.map((id) => named.includes(`${id}@people.test`))).toEqual([true, true, true, true]);
+
+        await prisma.user.deleteMany({ where: { id: { in: people } } });
+        expect(await prisma.trouble.count()).toBe(0);
+        expect((await listed()).filter((line) => /workspace-broken|connecting a model/.test(line))).toEqual([]);
     });
 });

@@ -60,7 +60,7 @@ export const SETTINGS_SECTIONS: Readonly<Record<string, Section>> = {
     records: {
         label: "What is recorded and how long it is kept",
         detail: "History, recordings, the activity record and usage reports",
-        keys: ["retention", "audit", "agentRetentionDays", "heldCheckoutDays", "recordAgentBrowsing", "aiNotice", "productAnalytics"],
+        keys: ["retention", "audit", "agentRetentionDays", "heldCheckoutDays", "recordAgentBrowsing", "aiNotice", "productAnalytics", "problemReports"],
     },
     clock: { label: "Time zone", detail: "The clock schedules go by", keys: ["timezone"] },
 };

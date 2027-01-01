@@ -12,7 +12,7 @@ import { callIngress, type IngressAnswer } from "../platform-client.js";
 import { followSecond } from "../standby/second.js";
 import { clearStandby, readTakeover, removeTakeover } from "../standby/standby.js";
 import { opt } from "../../opt.js";
-import { readFirstTurn } from "../activation/first-turn.js";
+import { readFirstSteps } from "../activation/first-turn.js";
 
 // Registration with the platform: tells it this sandbox's public URL at boot, then again every hour while it runs, as its
 // heartbeat (the browser's own SSE probe is still what says it is reachable). Authenticated by the connect token, the
@@ -236,8 +236,8 @@ const settleTakeover = async (historyRoot: string, active: boolean | undefined):
     await removeTakeover(historyRoot);
 };
 
-// One announce: the fixed body, with the moment the first turn a person started here finished once one has
-// (first-turn.ts) and the takeover ic left for this copy when there is one (deleted once an announce carrying it is
+// One announce: the fixed body, with the moments of the first steps a person took here, up to the first turn that finished
+// (first-turn.ts), and the takeover ic left for this copy when there is one (deleted once an announce carrying it is
 // accepted), and the platform's answer handed on and read as a verdict.
 const announceOnce = async (
     {
@@ -251,8 +251,15 @@ const announceOnce = async (
 ): Promise<AnnounceState> => {
     const historyRoot = config.historyRoot;
     // A daemon with no history volume (a headless run's) has neither to send.
-    const [takeover, firstTurnAt] = historyRoot === "" ? [] : await Promise.all([readTakeover(historyRoot), readFirstTurn(historyRoot)]);
-    const input: AnnounceBody = { ...body, ...opt("firstTurnAt", firstTurnAt), ...opt("takeover", takeover) };
+    const [takeover, steps] = historyRoot === "" ? [] : await Promise.all([readTakeover(historyRoot), readFirstSteps(historyRoot)]);
+    const input: AnnounceBody = {
+        ...body,
+        ...opt("saysSteps", steps === undefined ? undefined : true),
+        ...opt("firstModelAt", steps?.modelAt),
+        ...opt("firstMessageAt", steps?.messageAt),
+        ...opt("firstTurnAt", steps?.at),
+        ...opt("takeover", takeover),
+    };
     const askedAt = Date.now();
     let answer: IngressAnswer<IngressOutput<"announce">>;
     try {

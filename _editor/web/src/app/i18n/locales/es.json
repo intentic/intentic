@@ -13400,6 +13400,7 @@
         },
         "analytics": {
             "title": "Analítica de producto de Intentic en este sandbox",
+            "problems": "Informes de problemas de este sandbox",
             "on": "Activado",
             "off": "Desactivado",
             "whoChanges": "Esto lo cambia el propietario o alguien con acceso total."
@@ -13491,6 +13492,7 @@
                 "updateCheck": "Comprobación de actualizaciones",
                 "modelDownload": "Descarga de modelos",
                 "productAnalytics": "Analítica del producto",
+                "problemReports": "Informes de problemas",
                 "pushNotifications": "Notificaciones push",
                 "dictation": "Transcripción del dictado"
             },
@@ -13512,6 +13514,7 @@
                 "updateCheck": "Solo la versión del software. Sin datos personales.",
                 "modelDownload": "El nombre del modelo descargado. Sin datos personales.",
                 "productAnalytics": "Clics, errores de la app y grabaciones de pantalla en el editor, de quienes lo aceptaron, y un recuento diario de qué partes del producto usó este sandbox.",
+                "problemReports": "Qué falló y cuándo, por código, con la versión, el proveedor del modelo y el agente. Nada del espacio de trabajo.",
                 "pushNotifications": "El texto breve de una notificación.",
                 "dictation": "Grabaciones de lo que se dicta en un mensaje."
             },
@@ -14415,7 +14418,7 @@
             "contactsVouches": "confianza, atestación, reputación, recomendación, identidad verificada",
             "contactsSecurity": "cifrado, rotar clave, huella, copia de seguridad, restaurar identidad, disco perdido",
             "privacyShieldPersonalData": "datos personales, PII, enmascarar, ocultar, anonimizar, seudonimizar, datos sensibles, RGPD, nombres, correos, teléfonos",
-            "privacyShieldAnalytics": "telemetría, seguimiento, datos de uso, grabación de sesiones, PostHog, desactivar",
+            "privacyShieldAnalytics": "telemetría, seguimiento, datos de uso, grabación de sesiones, PostHog, desactivar, informes de problemas, informes de fallos, errores",
             "guardrailsJudge": "aprobar, aprobación, permiso, comandos peligrosos, preguntar antes, bloquear comandos, seguridad",
             "guardrailsProjectInstalls": "npm install, pip install, paquetes, dependencias, preguntar antes de instalar",
             "guardrailsPolicy": "reglas de seguridad, safety.md, política, qué está permitido",

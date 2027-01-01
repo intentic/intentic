@@ -25,7 +25,7 @@ const strikeWords = (strike: { kind: string; measure: number; windowMinutes: num
         : `${strike.measure.toFixed(1)} GB/h out over ${strike.windowMinutes} min`;
 
 // Severity first, then newest.
-const worstThenNewest = (a: AdminAttentionItem, b: AdminAttentionItem): number => {
+export const worstThenNewest = (a: AdminAttentionItem, b: AdminAttentionItem): number => {
     if (a.severity !== b.severity) {
         return a.severity === `danger` ? -1 : 1;
     }

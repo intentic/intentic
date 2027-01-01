@@ -73,6 +73,7 @@ const PL: Words = {
         "update-check": "Sprawdzanie aktualizacji",
         "model-download": "Pobieranie modeli",
         "product-analytics": "Analityka produktu",
+        "problem-reports": "Zgłoszenia problemów",
         "push-notifications": "Powiadomienia push",
     },
     flowData: {
@@ -94,6 +95,7 @@ const PL: Words = {
         "update-check": "wersja oprogramowania; bez danych osobowych",
         "model-download": "nazwa pobieranego modelu; bez danych osobowych",
         "product-analytics": "zdarzenia w edytorze i nagrania sesji osób, które się na nie zgodziły; dzienne liczniki użycia części produktu przez tę piaskownicę (bez nazw i treści)",
+        "problem-reports": "kod i czas awarii, wersja systemu, dostawca modelu i program agenta; bez treści pracy",
         "push-notifications": "krótka treść powiadomienia",
     },
     questions: {
@@ -284,6 +286,7 @@ const EN: Words = {
         "update-check": "Update checks",
         "model-download": "Model downloads",
         "product-analytics": "Product analytics",
+        "problem-reports": "Problem reports",
         "push-notifications": "Push notifications",
     },
     flowData: {
@@ -305,6 +308,7 @@ const EN: Words = {
         "update-check": "the software version; no personal data",
         "model-download": "the name of the model downloaded; no personal data",
         "product-analytics": "editor events and session recordings of people who agreed to them; a daily count of which parts of the product this sandbox used (no names or content)",
+        "problem-reports": "the code and time of a failure, the software version, the model provider and the agent program; none of the work itself",
         "push-notifications": "a short notification text",
     },
     questions: {

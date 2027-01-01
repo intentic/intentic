@@ -13400,6 +13400,7 @@
         },
         "analytics": {
             "title": "Analyse produit d’Intentic dans ce sandbox",
+            "problems": "Rapports de problèmes de ce sandbox",
             "on": "Activé",
             "off": "Désactivé",
             "whoChanges": "Modifiable par le propriétaire ou une personne ayant l’accès complet."
@@ -13491,6 +13492,7 @@
                 "updateCheck": "Vérification des mises à jour",
                 "modelDownload": "Téléchargement de modèles",
                 "productAnalytics": "Statistiques d'utilisation",
+                "problemReports": "Rapports de problèmes",
                 "pushNotifications": "Notifications push",
                 "dictation": "Transcription de la dictée"
             },
@@ -13512,6 +13514,7 @@
                 "updateCheck": "Uniquement la version du logiciel. Aucune donnée personnelle.",
                 "modelDownload": "Le nom du modèle téléchargé. Aucune donnée personnelle.",
                 "productAnalytics": "Clics, erreurs de l'application et enregistrements d'écran dans l'éditeur, des personnes qui l'ont accepté, et un décompte quotidien des parties du produit que ce sandbox a utilisées.",
+                "problemReports": "Ce qui a échoué et quand, par code, avec la version, le fournisseur du modèle et l'agent. Rien de l'espace de travail.",
                 "pushNotifications": "Le court texte d'une notification.",
                 "dictation": "Les enregistrements de ce qui est dicté dans un message."
             },
@@ -14415,7 +14418,7 @@
             "contactsVouches": "confiance, attestation, réputation, recommandation, identité vérifiée",
             "contactsSecurity": "chiffrement, renouveler la clé, empreinte, sauvegarde, restaurer l'identité, disque perdu",
             "privacyShieldPersonalData": "données personnelles, PII, masquer, caviarder, anonymiser, pseudonymiser, données sensibles, RGPD, noms, e-mails, numéros de téléphone",
-            "privacyShieldAnalytics": "télémétrie, suivi, données d'usage, enregistrement de session, PostHog, désactiver",
+            "privacyShieldAnalytics": "télémétrie, suivi, données d'usage, enregistrement de session, PostHog, désactiver, rapports de problèmes, rapports de plantage, erreurs",
             "guardrailsJudge": "approuver, approbation, autorisation, commandes dangereuses, demander avant, bloquer des commandes, sécurité",
             "guardrailsProjectInstalls": "npm install, pip install, paquets, dépendances, demander avant d'installer",
             "guardrailsPolicy": "règles de sécurité, safety.md, politique, ce qui est permis",

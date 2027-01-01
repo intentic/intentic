@@ -13400,6 +13400,7 @@
         },
         "analytics": {
             "title": "Intentic product analytics in this sandbox",
+            "problems": "Problem reports from this sandbox",
             "on": "On",
             "off": "Off",
             "whoChanges": "The owner or someone with Full access changes this."
@@ -13491,6 +13492,7 @@
                 "updateCheck": "Update checks",
                 "modelDownload": "Model downloads",
                 "productAnalytics": "Product analytics",
+                "problemReports": "Problem reports",
                 "pushNotifications": "Push notifications",
                 "dictation": "Writing down dictation"
             },
@@ -13512,6 +13514,7 @@
                 "updateCheck": "The software version only. No personal data.",
                 "modelDownload": "The name of the model downloaded. No personal data.",
                 "productAnalytics": "Clicks, app errors and screen recordings in the editor, from people who agreed to them, and a daily count of which parts of the product this sandbox used.",
+                "problemReports": "What failed and when, by code, with the version, the model provider and the agent. Nothing from the workspace.",
                 "pushNotifications": "The short text of a notification.",
                 "dictation": "Recordings of what is dictated into a message."
             },
@@ -14415,7 +14418,7 @@
             "contactsVouches": "trust, attestation, reputation, endorsement, verified identity",
             "contactsSecurity": "encryption, rotate key, fingerprint, backup, restore identity, lost disk",
             "privacyShieldPersonalData": "pii, personal data, mask, masking, redact, anonymize, pseudonymize, sensitive data, gdpr, names, emails, phone numbers",
-            "privacyShieldAnalytics": "telemetry, tracking, usage data, session recording, posthog, opt out",
+            "privacyShieldAnalytics": "telemetry, tracking, usage data, session recording, posthog, opt out, problem reports, crash reports, errors",
             "guardrailsJudge": "approve, approval, permission, dangerous commands, ask before running, block commands, safety",
             "guardrailsProjectInstalls": "npm install, pip install, packages, dependencies, ask before installing",
             "guardrailsPolicy": "safety rules, safety.md, policy text, what is allowed",

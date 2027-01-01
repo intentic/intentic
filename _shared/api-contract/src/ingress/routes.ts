@@ -91,6 +91,7 @@ import { PcReportSchema, PcSummarySchema } from "./pc-compat.js";
 import { CompatReportBodySchema, CompatSummarySchema } from "./compat-schemas.js";
 import { OperatorProblemsSchema } from "./operator-schemas.js";
 import { SandboxUsageSchema } from "./usage-schemas.js";
+import { SandboxTroublesSchema } from "./trouble-schemas.js";
 import { SandboxConfigurationSchema } from "./configuration-schemas.js";
 import { HostedBuildStatusSchema, HostedSelfChangeBodySchema, HostedSelfChangedSchema } from "./hosted-self-schemas.js";
 import {
@@ -297,6 +298,18 @@ export const PLATFORM_INGRESS = {
         body: "json",
         answer: "json",
         input: SandboxConfigurationSchema,
+        output: IngressOkSchema,
+    },
+    // (2027-01-01) What went wrong in it, within a minute of it happening and by code only (trouble-schemas.ts), while the
+    // owner leaves `problemReports` on. The platform keeps it with the account and tells the people who run it. Queued on
+    // disk until a platform takes it; one from before it answers 404, which drops what was queued.
+    sandboxTroubles: {
+        method: "POST",
+        path: "/sandbox/troubles",
+        auth: "connect",
+        body: "json",
+        answer: "json",
+        input: SandboxTroublesSchema,
         output: IngressOkSchema,
     },
     // The organisation's policy it enforces, if it belongs to one, with the edition it already holds.

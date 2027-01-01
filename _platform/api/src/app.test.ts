@@ -423,6 +423,8 @@ describe(`POST /sandbox/announce`, () => {
         hosted: null,
         firstAnnouncedAt: new Date(0),
         firstTurnAt: null,
+        firstModelAt: null,
+        firstMessageAt: null,
         seenInstances: null,
         duplicateSince: null,
         secondHost: null,
@@ -441,6 +443,7 @@ describe(`POST /sandbox/announce`, () => {
             // Only the version-2 tokens this platform knows.
             daemonTokens: [`pa2`, `sp2`],
             answersOwnDomains: false,
+            saysSteps: false,
             lastSeenAt: expect.any(Date),
             announceRefusal: Prisma.DbNull,
             removedAt: null,
@@ -486,6 +489,17 @@ describe(`POST /sandbox/announce`, () => {
         expect(ahead.firstTurnAt).toEqual(ahead.lastSeenAt);
         expect(await turnWritten(new Date(finished), finished - 60_000)).not.toHaveProperty(`firstTurnAt`);
         expect(await turnWritten(null, `yesterday`)).not.toHaveProperty(`firstTurnAt`);
+    });
+
+    it(`writes the steps before it the same way, and whether the daemon is new enough to name them`, async () => {
+        const [firstModelAt, firstMessageAt] = [Date.parse(`2027-01-01T10:00:00Z`), Date.parse(`2027-01-01T10:05:00Z`)];
+        const table = registry(row());
+        await announce(table, { saysSteps: true, firstModelAt, firstMessageAt });
+        expect(table.written()).toMatchObject({ saysSteps: true, firstModelAt: new Date(firstModelAt), firstMessageAt: new Date(firstMessageAt) });
+        const older = registry(row({ firstModelAt: new Date(0) }));
+        await announce(older, { firstModelAt });
+        expect(older.written()).toMatchObject({ saysSteps: false });
+        expect(older.written()).not.toHaveProperty(`firstModelAt`);
     });
 
     it(`marks two copies running side by side on one token`, async () => {

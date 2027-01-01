@@ -377,6 +377,19 @@ export const flowsOf = (facts: ComplianceFacts): DataFlow[] => {
             shield: "none",
             switch: "productAnalytics",
         },
+        {
+            id: "problem-reports",
+            group: "platform",
+            kind: "problem-reports",
+            name: "Intentic",
+            hosts: [hostOf(facts.platform.url) ?? "app.intentic.dev"],
+            operator: "Intentic",
+            active: facts.settings.problemReports && facts.platform.url !== "" && facts.platform.state !== "off",
+            // Codes and versions, and for a failure without a code its known words (policy/failure-words.ts).
+            personalData: "no",
+            shield: "none",
+            switch: "problemReports",
+        },
     ];
 };
 

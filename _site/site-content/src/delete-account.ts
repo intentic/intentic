@@ -25,7 +25,7 @@ export const deleteAccountDoc: LegalDoc = {
             paragraphs: [],
             list: [
                 "Your account: name, email address, avatar and sign-ins.",
-                "Your sandbox records, and the access you gave other people.",
+                "Your sandbox records, the problems they reported, and the access you gave other people.",
                 "Sandboxes we host for you, with everything on their disks. Our infrastructure provider's automatic snapshots of a disk expire within five days.",
                 "Your hosted plan, which is cancelled, and your customer record at Stripe.",
             ],

@@ -91,6 +91,9 @@ export const AdminAttentionItemSchema = z.object({
         `hosted-suspended`,
         // A plan change whose machine failed every resize it gets (hosted-plan-changes.ts).
         `plan-change-stalled`,
+        // (2027-01-01) Something that went wrong in people's sandboxes, and a step new people stop at (people/).
+        `people-troubled`,
+        `people-stopped`,
     ]),
     severity: z.enum([`danger`, `warning`]),
     title: z.string(),

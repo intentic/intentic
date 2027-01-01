@@ -58,6 +58,7 @@ model User {
     poolKey          ProviderPoolKey?
     // (2026-12-14) Shared links of this account's sandboxes, counted together against its storage (Share below).
     shares           Share[]
+    troubles         Trouble[]
 
     @@map("user")
 }
@@ -234,6 +235,12 @@ model Sandbox {
     // came up. Written once from the first announce that names it, never overwritten, and never later than the
     // announce that brought it. Null = no such turn yet, or a daemon from before 2026-11-26, which records none.
     firstTurnAt        DateTime?
+    // (2027-01-01) The two steps before it, recorded and written the same way: when a model was first connected here, and
+    // when a person first sent a message. `saysSteps` is whether its daemon is new enough to record them, without which a
+    // null says nothing (api people/journey.ts).
+    saysSteps          Boolean         @default(false)
+    firstModelAt       DateTime?
+    firstMessageAt     DateTime?
     // The platform's version-2 tokens its daemon said on its last accepted announce that it verifies (`pa2`, `sp2`,
     // `ot2`; api-contract AnnounceBodySchema.tokens): the platform mints those to it, hsig/1-signed, in place of the
     // Ed25519 `pa1`, `sp1` and `ot1`. Empty until one says, and again after an announce from a daemon too old to: a
@@ -1809,6 +1816,34 @@ model OperatorProblem {
 
     @@index([source])
     @@map("operator_problem")
+}
+
+// What went wrong in somebody's sandbox (people/troubles.ts): one row per problem its daemon reported, by code and never
+// in the person's words (api-contract trouble-schemas.ts). Filed under the account rather than the sandbox, since deleting
+// the sandbox is often what follows; it goes with the account, and after a year on its own (retention.ts).
+model Trouble {
+    // The sandbox, and the daemon's own id for the problem, so a report sent twice writes one row.
+    sandboxId String
+    id        String
+    ownerId   String
+    owner     User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+    // `turn`, `land` or `crash`, and the failure's code; `words` tells failures nothing coded apart.
+    kind      String
+    code      String
+    words     String?
+    version   String
+    provider  String?
+    runtime   String?
+    count     Int
+    firstAt   DateTime
+    lastAt    DateTime
+    // When a turn of a person's next finished well there. Null while nobody has got past it.
+    pastAt    DateTime?
+
+    @@id([sandboxId, id])
+    @@index([lastAt])
+    @@index([ownerId])
+    @@map("trouble")
 }
 
 // When a sandbox last read the open problems, which decides whether they are mailed instead. One row, `feed`.

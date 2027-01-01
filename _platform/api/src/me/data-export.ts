@@ -22,6 +22,8 @@ const SANDBOX_FIELDS = {
     lastSeenAt: true,
     firstAnnouncedAt: true,
     firstTurnAt: true,
+    firstModelAt: true,
+    firstMessageAt: true,
     personSeenAt: true,
     setupCodeClaimedAt: true,
     setupClaimedBy: true,
@@ -252,6 +254,11 @@ export const dataExportOf = async (prisma: PrismaClient, user: SessionUser) => {
         pushDevices: prisma.pushDevice.findMany({
             where: { userId },
             select: { platform: true, app: true, sandbox: true, createdAt: true, updatedAt: true },
+        }),
+        // (2027-01-01) What went wrong in the account's sandboxes, as their daemons reported it (people/troubles.ts).
+        troubles: prisma.trouble.findMany({
+            where: { ownerId: userId },
+            select: { sandboxId: true, kind: true, code: true, words: true, version: true, provider: true, runtime: true, count: true, firstAt: true, lastAt: true, pastAt: true },
         }),
         projectClaims: prisma.projectClaim.findMany({ where: { ownerId: userId }, select: { project: true, sandboxId: true, createdAt: true } }),
     });

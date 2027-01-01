@@ -72,6 +72,8 @@ export const runRetention = async (
         prisma.pcCompatReport.deleteMany({ where: { createdAt: { lt: new Date(now.getTime() - COMPAT_REPORT_MAX_AGE_MS) } } }),
         // The operators' problems that closed months ago (admin/operator-problems.ts).
         sweepProblems(prisma, now),
+        // What went wrong in people's sandboxes (people/troubles.ts), kept the ledger window.
+        prisma.trouble.deleteMany({ where: { lastAt: { lt: ledgerCutoff } } }),
     ]);
     // Grants store lowercased emails (router.ts share), and so does an account's row (Better Auth). Decided inside
     // Postgres: every accepted membership is as old as an unclaimed one, so reading them here would load the whole table

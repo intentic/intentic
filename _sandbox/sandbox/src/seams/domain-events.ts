@@ -1,6 +1,7 @@
 import type { ListenerMessage } from "@intentic/sandbox-contract/protocol/doors/listener-protocol";
 import type { ParkKind } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { ResumeReason } from "@intentic/sandbox-contract/events/resume";
+import type { AgentHarness, AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import type { AccessEnded } from "@intentic/sandbox-contract/schemas/members";
 import type { MemberTier } from "@intentic/sandbox-contract/schemas/shared";
 import type { TurnErrand, TurnSpeaker } from "@intentic/sandbox-contract/schemas/speaker";
@@ -33,6 +34,10 @@ export interface DomainEventMap {
         readonly said?: string;
         // Undefined for a run that ended well or was stopped.
         readonly failure: string | undefined;
+        // That failure's code, for one the table names (policy/failure-codes.ts).
+        readonly code?: string;
+        // What it ran on, once routed: absent for one whose provider nothing had settled.
+        readonly ranOn?: { readonly provider: AgentProvider; readonly harness: AgentHarness };
         // Set when the run was stopped (a person's stop, a parent's cancel) rather than ending by itself, so a report of
         // it does not say it finished.
         readonly stopped?: true;
@@ -100,6 +105,8 @@ export interface DomainEventMap {
     // A land wrote into the main tree, its books not kept yet and nothing announced: what reads the tree for the owner can
     // start on it now (git/review/coalesced-scan.ts). The land itself is announced as `agent.landed` once it is recorded.
     readonly "tree.written": { readonly conversationId: string };
+    // A land threw rather than being refused, in the words and the code its card keeps (conversations/land/turn-landing.ts).
+    readonly "land.broke": { readonly conversationId: string; readonly reason: string; readonly code?: string };
     // A land reached the main tree and its commit message is about to be asked for: `landing.described` follows, whatever
     // becomes of it. Until the asking shows on the card, this is the only sign that a message is coming.
     readonly "landing.describing": { readonly conversationId: string };
@@ -156,6 +163,7 @@ export const createDomainEvents = (failed: (name: DomainEventName, error: unknow
         "turn.finished": new Set(),
         "tree.changed": new Set(),
         "tree.written": new Set(),
+        "land.broke": new Set(),
         "landing.describing": new Set(),
         "landing.reversed": new Set(),
         "landing.described": new Set(),

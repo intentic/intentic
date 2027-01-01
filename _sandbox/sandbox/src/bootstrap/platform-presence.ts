@@ -38,7 +38,10 @@ import { publishRuntimeChange } from "../seams/runtime-feed.js";
 import { settingsDocument } from "../settings/settings-store.js";
 import { subscribeWorkspaceChanges } from "../workspace/watch/workspace-watch.js";
 import { runningJobsOf } from "../agent/tools/jobs/background-jobs.js";
-import { firstTurnRecorder } from "../system/activation/first-turn.js";
+import { firstMessageRecorder, firstTurnRecorder, watchFirstModel } from "../system/activation/first-turn.js";
+import { providerReadiness } from "../agent/providers/provider-registry.js";
+import { traitsOf } from "@intentic/sandbox-contract/policy/capabilities/capability-kinds";
+import { startProblemReports } from "../problem-reports/problem-reports.js";
 import { startUsageReports } from "../product-usage/usage-report.js";
 import { startPushLoans } from "../push/push-loans.js";
 
@@ -197,6 +200,10 @@ const followStanding = async (
     stop(LINK_LOST_EXIT, { action: "restart", reason });
 };
 
+// Whether a turn has anything to run on: a provider that is signed in, or an endpoint the owner connected.
+const modelConnected = async (services: BootPhase["services"]): Promise<boolean> =>
+    Object.values(await providerReadiness(services)).some(Boolean) || (await services.capabilities.list()).some((entry) => traitsOf(entry.kind)?.provider === "endpoint");
+
 // Container role only: a guest daemon or a local folder speaks for nobody.
 export const startPlatformPresence = ({ config, logger, role, services, shutdown, stop, standby }: BootPhase, reach: ReachPosture): void => {
     // Started with the listeners so it can't queue behind the sweeps it reports through.
@@ -221,6 +228,10 @@ export const startPlatformPresence = ({ config, logger, role, services, shutdown
         if (standby === undefined) {
             services.reach.start(reach);
             shutdown.push(startUsageReports(services));
+            // What goes wrong here, told as it happens. A runner's turns are its parent's, which hears how each ended.
+            if (services.runnerParent.current === undefined) {
+                shutdown.push(startProblemReports(services));
+            }
             shutdown.push(startPushLoans(services));
         }
     }
@@ -228,8 +239,11 @@ export const startPlatformPresence = ({ config, logger, role, services, shutdown
     // the next heartbeat: the platform's activation moment (system/activation/first-turn.ts). Recorded with no platform
     // configured too, so a sandbox connected later still says it.
     if (role.container) {
-        const recorded = () => services.announcer.nudge();
-        shutdown.push(services.events.subscribe("run.settled", firstTurnRecorder({ historyRoot: config.historyRoot, logger, recorded })));
+        const steps = { historyRoot: config.historyRoot, logger, recorded: () => services.announcer.nudge() };
+        shutdown.push(services.events.subscribe("run.settled", firstTurnRecorder(steps)));
+        // (2027-01-01) And the two steps before it, which most people who leave never take.
+        shutdown.push(services.events.subscribe("run.started", firstMessageRecorder(steps)));
+        shutdown.push(watchFirstModel({ ...steps, connected: () => modelConnected(services) }));
     }
     // The organisation policy, from the same platform over the same token; a personal sandbox is answered null each time.
     // Its reactions start whether or not the platform is configured: a held policy is enforced either way.

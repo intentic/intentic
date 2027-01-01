@@ -220,10 +220,12 @@ test("a nudge announces the first finished turn at once in the heartbeat's place
     announcer.start();
     await announcedFrom(historyRoot, 1);
     expect(bodyOf(0)).not.toHaveProperty("firstTurnAt");
-    writeFileSync(join(historyRoot, "first-turn.json"), JSON.stringify({ at }));
+    // It records them, so a step it does not name is one nobody has taken.
+    expect(bodyOf(0)).toMatchObject({ saysSteps: true });
+    writeFileSync(join(historyRoot, "first-turn.json"), JSON.stringify({ at, modelAt: at - 2_000, messageAt: at - 1_000 }));
     announcer.nudge();
     await announcedFrom(historyRoot, 2);
-    expect(bodyOf(1)).toMatchObject({ firstTurnAt: at });
+    expect(bodyOf(1)).toMatchObject({ firstTurnAt: at, firstModelAt: at - 2_000, firstMessageAt: at - 1_000 });
     // One more announce an hour later, not two.
     await advanceTimersByTimeAsync(HEARTBEAT_MS * 1.15);
     await announcedFrom(historyRoot, 3);

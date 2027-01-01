@@ -12191,6 +12191,7 @@
         },
         "analytics": {
             "title": "Analityka produktu Intentic w tym sandboxie",
+            "problems": "Zgłoszenia problemów z tego sandboxa",
             "on": "Włączone",
             "off": "Wyłączone",
             "whoChanges": "Zmienia to właściciel albo ktoś z pełnym dostępem."
@@ -12282,6 +12283,7 @@
                 "updateCheck": "Sprawdzanie aktualizacji",
                 "modelDownload": "Pobieranie modeli",
                 "productAnalytics": "Analityka produktu",
+                "problemReports": "Zgłoszenia problemów",
                 "pushNotifications": "Powiadomienia push",
                 "dictation": "Zapisywanie dyktowania"
             },
@@ -12303,6 +12305,7 @@
                 "updateCheck": "Tylko wersja oprogramowania. Bez danych osobowych.",
                 "modelDownload": "Nazwa pobieranego modelu. Bez danych osobowych.",
                 "productAnalytics": "Kliknięcia, błędy aplikacji i nagrania ekranu w edytorze, od osób, które się na to zgodziły, oraz dzienne liczniki tego, z których części produktu korzystał ten sandbox.",
+                "problemReports": "Co i kiedy się nie udało, jako kod, z wersją, dostawcą modelu i agentem. Nic z workspace'u.",
                 "pushNotifications": "Krótka treść powiadomienia.",
                 "dictation": "Nagrania tego, co dyktuje się do wiadomości."
             },
@@ -13206,7 +13209,7 @@
             "contactsVouches": "zaufanie, poświadczenie, reputacja, rekomendacja, potwierdzona tożsamość",
             "contactsSecurity": "szyfrowanie, wymiana klucza, odcisk klucza, kopia zapasowa, odzyskiwanie tożsamości, utrata dysku",
             "privacyShieldPersonalData": "dane osobowe, PII, maskowanie, ukrywanie, anonimizacja, pseudonimizacja, dane wrażliwe, RODO, imiona, nazwiska, e-maile, numery telefonów",
-            "privacyShieldAnalytics": "telemetria, śledzenie, dane o użyciu, nagrywanie sesji, PostHog, rezygnacja",
+            "privacyShieldAnalytics": "telemetria, śledzenie, dane o użyciu, nagrywanie sesji, PostHog, rezygnacja, zgłoszenia problemów, raporty o awariach, błędy",
             "guardrailsJudge": "zatwierdzanie, zgoda, uprawnienia, niebezpieczne polecenia, pytaj przed, blokowanie poleceń, bezpieczeństwo",
             "guardrailsProjectInstalls": "npm install, pip install, pakiety, zależności, pytaj przed instalacją",
             "guardrailsPolicy": "zasady bezpieczeństwa, safety.md, polityka, co jest dozwolone",

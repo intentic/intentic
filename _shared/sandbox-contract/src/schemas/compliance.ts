@@ -36,6 +36,7 @@ export const DATA_FLOW_KINDS = [
     "update-check",
     "model-download",
     "product-analytics",
+    "problem-reports",
     "push-notifications",
 ] as const;
 export const DataFlowKindSchema = z.enum(DATA_FLOW_KINDS);

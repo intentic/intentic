@@ -107,6 +107,18 @@ const flows: DataFlow[] = [
         shield: `none`,
         switch: `productAnalytics`,
     },
+    {
+        id: `problem-reports`,
+        group: `platform`,
+        kind: `problem-reports`,
+        name: `Intentic`,
+        hosts: [`app.intentic.dev`],
+        operator: `Intentic`,
+        active: true,
+        personalData: `no`,
+        shield: `none`,
+        switch: `problemReports`,
+    },
 ];
 
 const measure = (id: Measure[`id`], category: Measure[`category`], status: Measure[`status`], preset = false): Measure => ({ id, category, status, facts: {}, preset });

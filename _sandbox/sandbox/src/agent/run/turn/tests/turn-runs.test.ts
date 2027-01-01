@@ -304,10 +304,18 @@ describe("how a run ends", () => {
         const unsubscribe = deps.events.subscribe("run.settled", (settled) => heard.push(settled));
         const from = { actor: "agent:parent-1", speaker: { kind: "agent", conversationId: "parent-1" } } as const;
         const { run, ends } = start("c-settle", {}, from);
-        await ends(delta("first thought"), { kind: "text_end" }, delta("Ported all 12 tests."), { kind: "error", message: "usage limit reached" });
+        await ends(delta("first thought"), { kind: "text_end" }, delta("Ported all 12 tests."), { kind: "error", code: "rate_limit", message: "usage limit reached" });
         unsubscribe();
         expect(heard).toEqual([
-            { conversationId: "c-settle", run: run.id, ...from, failure: "usage limit reached", closing: "Ported all 12 tests." },
+            {
+                conversationId: "c-settle",
+                run: run.id,
+                ...from,
+                failure: "usage limit reached",
+                code: "rate_limit",
+                ranOn: { provider: "claude", harness: "native" },
+                closing: "Ported all 12 tests.",
+            },
         ]);
     });
 

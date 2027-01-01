@@ -90,7 +90,7 @@ export const trustClaims: TrustClaim[] = [
         line: "All of intentic is MIT on GitHub, with no hidden binaries.",
         tip: {
             title: "Optional analytics",
-            body: "A sandbox you run sends us nothing. The app and desktop app have optional product analytics: a masked replay that leaves your workspace text out, and a switch under Settings, Data.",
+            body: "Your work never reaches us from a sandbox you run. It counts which features were used and reports what failed, by code. The app's analytics leave your workspace text out. Each has an off switch.",
             link: { label: "See what it records", href: "/privacy/" },
         },
         evidence: { label: "Read the source", href: githubUrl },

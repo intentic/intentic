@@ -136,6 +136,12 @@ export const AnnounceBodySchema = z.object({
     // (Sandbox.firstTurnAt). Absent until such a turn has finished, and from a daemon too old to record one; a value
     // that is not a moment is dropped like a label, never fatal.
     firstTurnAt: z.number().int().positive().max(8_640_000_000_000_000).optional().catch(undefined),
+    // (2027-01-01) The two steps before it, recorded the same way: when a model was first connected here, and when a person
+    // first sent a message. `saysSteps` comes from every daemon that records them, so a platform can tell a step not taken
+    // from a daemon too old to say (api people/journey.ts).
+    saysSteps: z.boolean().optional().catch(undefined),
+    firstModelAt: z.number().int().positive().max(8_640_000_000_000_000).optional().catch(undefined),
+    firstMessageAt: z.number().int().positive().max(8_640_000_000_000_000).optional().catch(undefined),
     // (2026-12-01) The platform's version-2 tokens this daemon verifies (sandbox-contract policy/platform-tokens/hybrid-token.ts): `pa2`
     // and `sp2` from every daemon new enough to send the field, `ot2` only from one that holds PLATFORM_PUBLIC_KEY_PQ. The
     // platform mints those to it in place of `pa1`, `sp1` and `ot1`, and to a daemon that names none, version 1 as

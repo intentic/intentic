@@ -567,6 +567,7 @@ export function startTurnRun(
     void (async () => {
         // Set by the error frame below (or a provider emitting one mid-stream), read once at settle.
         let failure: string | undefined;
+        let code: string | undefined;
         // What that frame says of a re-run of this same turn the sandbox booked for itself, read with it at settle.
         let rerun: { readonly at?: number } | undefined;
         let stopped = false;
@@ -595,6 +596,7 @@ export function startTurnRun(
                 }
                 if (event.kind === "error" && endsTurn(event.code)) {
                     failure = event.message;
+                    code = event.code;
                     rerun = bookedRerun(event) ?? (again ? {} : undefined);
                 }
                 if (heldRun?.replaying === true) {
@@ -618,6 +620,7 @@ export function startTurnRun(
             // One given up is run again by whoever took it over (agent/run/held/held-attach.ts), so it says nothing of how it ended.
             if (!stopped && !(error instanceof TakeoverFailed)) {
                 failure = error instanceof Error ? error.message : "agent turn failed";
+                code = undefined;
                 run.push({ kind: "error", message: failure });
             }
             run.push({ kind: "done" });
@@ -654,7 +657,7 @@ export function startTurnRun(
                 },
                 "turn ended",
             );
-            const settled = settledOf(input, run.rows, { run: run.id, failure, stopped, rerun });
+            const settled = settledOf(input, run.rows, { run: run.id, failure, code, stopped, rerun });
             tell((target) => target.settled(failure === undefined ? { ok: true } : { ok: false, error: failure }, settled.closing));
             deps.events.publish("run.settled", settled);
         }

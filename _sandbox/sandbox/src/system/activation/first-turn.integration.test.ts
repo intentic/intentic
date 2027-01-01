@@ -1,8 +1,10 @@
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import type { DomainEventMap } from "../../seams/domain-events.js";
-import { firstTurnCounts, firstTurnDocument, firstTurnRecorder, readFirstTurn } from "./first-turn.js";
+import { registerPresence } from "../presence.js";
+import { firstMessageRecorder, firstTurnCounts, firstTurnDocument, firstTurnRecorder, readFirstSteps, watchFirstModel } from "./first-turn.js";
 
 // The first turn a person started that finished without failing, recorded once on the history volume for the platform's
 // funnel (first-turn.ts). Real files in a temp history root.
@@ -57,14 +59,14 @@ describe("the first-turn recorder", () => {
 
         await note(settled({ speaker: { kind: "sandbox" }, actor: undefined }));
         await note(settled({ failure: "boom" }));
-        expect(await readFirstTurn(root)).toBeUndefined();
+        expect((await readFirstSteps(root)).at).toBeUndefined();
         expect(recorded).not.toHaveBeenCalled();
 
         await note(settled());
         now += 60_000;
         await note(settled({ conversationId: "c2" }));
         expect(JSON.parse(readFileSync(join(root, firstTurnDocument.path), "utf8"))).toEqual({ at: 1_764_150_000_000 });
-        expect(await readFirstTurn(root)).toBe(1_764_150_000_000);
+        expect((await readFirstSteps(root)).at).toBe(1_764_150_000_000);
         expect(recorded).toHaveBeenCalledTimes(1);
     });
 
@@ -74,8 +76,58 @@ describe("the first-turn recorder", () => {
         const recorded = jest.fn();
         const note = firstTurnRecorder({ historyRoot: root, logger: logger(), recorded, now: () => 1_764_150_000_000 });
         await note(settled());
-        expect(await readFirstTurn(root)).toBe(1_700_000_000_000);
+        expect((await readFirstSteps(root)).at).toBe(1_700_000_000_000);
         expect(recorded).not.toHaveBeenCalled();
     });
 
+});
+
+describe("the steps before it", () => {
+    type Started = DomainEventMap["run.started"];
+    const started = (change: Partial<Started> = {}): Started => ({ conversationId: "c1", speaker: PERSON, prompt: "hello", resume: undefined, errand: undefined, ...change });
+
+    it("records a person's first message whatever becomes of it, beside the turn that finished", async () => {
+        const root = historyRoot();
+        const recorded = jest.fn();
+        let now = 1_000;
+        const deps = { historyRoot: root, logger: logger(), recorded, now: () => now };
+        const message = firstMessageRecorder(deps);
+        await message(started({ speaker: { kind: "sandbox", source: "automation:a1" } }));
+        await message(started({ errand: "land-conflict" }));
+        await message(started({ resume: "restart" }));
+        expect(await readFirstSteps(root)).toEqual({});
+        await message(started());
+        now = 2_000;
+        await message(started());
+        await firstTurnRecorder(deps)(settled());
+        expect(await readFirstSteps(root)).toEqual({ messageAt: 1_000, at: 2_000 });
+        expect(recorded).toHaveBeenCalledTimes(2);
+    });
+
+    it("asks for a connected model only with the editor open, and never again once one is", async () => {
+        jest.useFakeTimers();
+        const root = historyRoot();
+        const state = { connected: false };
+        const connected = jest.fn(async () => state.connected);
+        const recorded = jest.fn();
+        const stop = watchFirstModel({ historyRoot: root, logger: logger(), recorded, connected });
+        await advanceTimersByTimeAsync(3 * 60_000);
+        expect(connected).not.toHaveBeenCalled();
+        const leave = registerPresence("first-steps", { email: PERSON.email, tier: "owner" });
+        await advanceTimersByTimeAsync(60_000);
+        expect(connected).toHaveBeenCalledTimes(2);
+        leave();
+        await advanceTimersByTimeAsync(3 * 60_000);
+        expect(connected).toHaveBeenCalledTimes(2);
+        expect(recorded).not.toHaveBeenCalled();
+        state.connected = true;
+        const leaveAgain = registerPresence("first-steps", { email: PERSON.email, tier: "owner" });
+        jest.useRealTimers();
+        while (recorded.mock.calls.length === 0) {
+            await new Promise((resolve) => setTimeout(resolve, 5));
+        }
+        expect((await readFirstSteps(root)).modelAt).toEqual(expect.any(Number));
+        leaveAgain();
+        stop();
+    });
 });

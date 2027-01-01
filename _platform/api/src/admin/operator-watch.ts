@@ -4,6 +4,9 @@ import type { Logger } from "pino";
 import type { Config } from "../config.js";
 import { MINUTE_MS } from "../durations.js";
 import { JOB_OPERATOR_PROBLEMS, runExclusive } from "../jobs-lock.js";
+import { internalAccountMatcher } from "../me/internal-accounts.js";
+import { journeyAccounts, journeyFaults, journeysOf, TOLD_MS } from "../people/journey.js";
+import { troubleFaults, troublesStanding } from "../people/troubles.js";
 import { adminAttention } from "./admin-attention.js";
 import { ATTENTION_SOURCE, mailUnreadProblems, type OperatorFault, type ProblemDeps, problemsStanding } from "./operator-problems.js";
 
@@ -13,7 +16,11 @@ const ATTENTION_EVERY = 15;
 
 const several = (count: number, one: string, more: string): string => (count === 1 ? `One ${one}` : `${count} ${more}`);
 
-// Each kind of row counted, since a row's own words name the person it is about.
+// The people watches' own sources: what went wrong for somebody, and where new people stop.
+const TROUBLES_SOURCE = `people`;
+const JOURNEY_SOURCE = `journey`;
+
+// Each kind of row counted, since a row's own words name the person it is about. The people watches count their own.
 const COUNTED = {
     "stuck-setup": (count) => several(count, `sandbox setup started and never connected`, `sandbox setups started and never connected`),
     "announce-refusal": (count) => several(count, `sandbox announces the wrong address`, `sandboxes announce the wrong address`),
@@ -24,11 +31,15 @@ const COUNTED = {
     "hosted-strike": (count) => several(count, `hosted machine ran at full load this week`, `hosted machines ran at full load this week`),
     "hosted-suspended": (count) => several(count, `account has hosted machines switched off`, `accounts have hosted machines switched off`),
     "plan-change-stalled": (count) => several(count, `plan change was paid for and not delivered`, `plan changes were paid for and not delivered`),
-} satisfies Record<AdminAttentionItem["kind"], (count: number) => string>;
+} satisfies Record<Exclude<AdminAttentionItem["kind"], "people-troubled" | "people-stopped">, (count: number) => string>;
+const counted = (kind: AdminAttentionItem["kind"]): kind is keyof typeof COUNTED => Object.hasOwn(COUNTED, kind);
 
 /** The attention feed as problems anybody may read: how many of each kind, and none of who. */
 export const attentionFaults = (items: readonly AdminAttentionItem[]): OperatorFault[] =>
-    [...Map.groupBy(items, (item) => item.kind)].map(([kind, rows]) => {
+    [...Map.groupBy(items, (item) => item.kind)].flatMap(([kind, rows]) => {
+        if (!counted(kind)) {
+            return [];
+        }
         const latest = Math.max(0, ...rows.map((row) => Date.parse(row.at ?? ``) || 0));
         return {
             key: kind,
@@ -40,11 +51,21 @@ export const attentionFaults = (items: readonly AdminAttentionItem[]): OperatorF
         };
     });
 
-const pass = async (deps: ProblemDeps, attention: boolean, now: number): Promise<void> => {
+/**
+ * One pass: what each watch finds standing, and a mail of what no sandbox has read. The people watches come last, so one
+ * that fails holds back no mail. `attention` is the passes that read every account.
+ */
+export const operatorPass = async (deps: ProblemDeps, attention: boolean, now: number): Promise<void> => {
     if (attention) {
         await problemsStanding(deps.prisma, ATTENTION_SOURCE, attentionFaults((await adminAttention(deps.prisma, () => new Date(now))).items), now);
     }
     await mailUnreadProblems(deps, now);
+    const internal = internalAccountMatcher(deps.config);
+    await problemsStanding(deps.prisma, TROUBLES_SOURCE, troubleFaults(await troublesStanding(deps.prisma, internal, now)), now);
+    if (attention) {
+        const journeys = journeysOf(await journeyAccounts(deps.prisma, internal, new Date(now - TOLD_MS)), now);
+        await problemsStanding(deps.prisma, JOURNEY_SOURCE, journeyFaults(journeys, now), now);
+    }
 };
 
 // Boot wiring (main.ts).
@@ -55,7 +76,7 @@ export const startOperatorProblems = (prisma: PrismaClient, config: Config, logg
     setInterval(() => {
         const attention = passes % ATTENTION_EVERY === 0;
         passes += 1;
-        void runExclusive(config, JOB_OPERATOR_PROBLEMS, () => pass({ prisma, config, logger }, attention, Date.now())).catch((error: Error) =>
+        void runExclusive(config, JOB_OPERATOR_PROBLEMS, () => operatorPass({ prisma, config, logger }, attention, Date.now())).catch((error: Error) =>
             logger.error({ err: error }, `operator problems: the pass failed`),
         );
     }, EVERY_MS);

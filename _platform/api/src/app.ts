@@ -37,6 +37,7 @@ import { ANNOUNCE_COLUMNS, announcedRow, heardOf } from "./sandbox/announce/anno
 import { announceActive } from "./sandbox/active/active-host-announce.js";
 import { claimerOf, heldClaimerOf, namesMachine, secondMachine, SETUP_CLAIM_COLUMNS } from "./sandbox/setup-code.js";
 import { recoveryHttpRoutes } from "./sandbox/recovery.routes.js";
+import { troubleHttpRoutes } from "./people/troubles.routes.js";
 import { sandboxUsageHttpRoutes } from "./usage/sandbox-usage.routes.js";
 import type { Config } from "./config.js";
 import { buildOrpcContext, type OrpcContext } from "./context.js";
@@ -329,8 +330,9 @@ export const createApp = (config: Config, prisma: PrismaClient, logger: Logger, 
         }),
     );
 
-    // The doors a platform that forgot a sandbox needs (recovery.routes.ts), and a sandbox's daily usage summary and setup (usage/).
-    app.route(`/`, recoveryHttpRoutes({ config, prisma })).route(`/`, sandboxUsageHttpRoutes({ config, prisma }));
+    // The doors a platform that forgot a sandbox needs (recovery.routes.ts), a sandbox's daily usage summary and setup
+    // (usage/), and what went wrong in it (people/).
+    app.route(`/`, recoveryHttpRoutes({ config, prisma })).route(`/`, sandboxUsageHttpRoutes({ config, prisma })).route(`/`, troubleHttpRoutes(prisma));
 
     /* A deletion report records that the container is gone when absence alone is ambiguous. */
     ingress(

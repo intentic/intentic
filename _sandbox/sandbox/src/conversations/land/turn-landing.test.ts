@@ -21,6 +21,7 @@ import {
 import { conversationEntry, isolatedAgent } from "../registry/agents-store.testing.js";
 import { noteLandHeldForWake, takeLandHeldForWake } from "./wake-held.js";
 import type { PersistedAgent } from "../registry/agents-store.js";
+import { createDomainEvents } from "../../seams/domain-events.js";
 import type { AgentWorktrees } from "../worktrees/worktrees.js";
 import type { BranchCheckouts } from "../worktrees/branches/branch-checkouts.js";
 
@@ -122,8 +123,13 @@ test("a land that breaks while an ended turn's books settle is kept on the card,
     await agents.recordWorktree("c", [{ repo: "root", base: "a".repeat(40) }]);
     // The checkout lost its link and could not be re-linked: every land stops at its first step.
     const agentWorktrees = unstubbed<AgentWorktrees>("worktrees", { relink: async () => ["root"] });
-    await settleLandBooks({ agents, conversations, perf, logger, activity, agentWorktrees, branchCheckouts: unstubbed<BranchCheckouts>("branchCheckouts", {}) }, "c");
+    const events = createDomainEvents(() => {});
+    const broke: unknown[] = [];
+    events.subscribe("land.broke", (land) => broke.push(land));
+    await settleLandBooks({ agents, conversations, perf, logger, activity, events, agentWorktrees, branchCheckouts: unstubbed<BranchCheckouts>("branchCheckouts", {}) }, "c");
     expect(agents.get("c")?.landFailure).toEqual({ reason: expect.stringContaining("the workspace lost its link"), code: "unlinked", at: expect.any(Number) });
+    // And said to whoever reports what goes wrong here (problem-reports/).
+    expect(broke).toEqual([{ conversationId: "c", reason: expect.stringContaining("the workspace lost its link"), code: "unlinked" }]);
 });
 
 // What a decision reads besides the turn: the settings' rules, the members' grants, and the other conversations.

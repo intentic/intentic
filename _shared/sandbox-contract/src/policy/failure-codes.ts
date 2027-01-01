@@ -64,9 +64,20 @@ export type FailureCourse =
     // A warning about a turn that went on, not an ending.
     | "note";
 
+// Whose problem a failure is, which the platform reads of the codes its sandboxes report (api people/troubles.ts): one of ours
+// is looked into for a single person, the others only when the person never got past it.
+export type FailureWhose =
+    // Intentic's own: its code, or a repair of its own that did not work.
+    | "ours"
+    // The model provider's service, or its judgement of the turn.
+    | "provider"
+    // The person's side: their plan, key or account, the room on their computer, or what they chose.
+    | "theirs";
+
 export interface FailureTraits {
     readonly kind: FailureKind;
     readonly course: FailureCourse;
+    readonly whose: FailureWhose;
     // A refusal about the model itself (its allowance, its account, its catalogue, its window), which another model gets
     // past: a turn one of these stops partway offers to carry on elsewhere rather than to wait.
     readonly anotherModelClears?: true;
@@ -81,78 +92,78 @@ export interface FailureTraits {
 // isPrivacyRefusal) are all the privacy kind and all turned away at the door.
 export const FAILURE_CODES = {
     // The runtime lost the session: resumed, it is only refused again, so the turn goes on in a fresh one.
-    "session-not-found": { kind: "cutShort", course: "overflow" },
-    rate_limit: { kind: "limit", course: "limit" },
-    "codex-advisory": { kind: "advisory", course: "note" },
-    "codex-reauth": { kind: "signedOut", course: "bare" },
+    "session-not-found": { kind: "cutShort", course: "overflow", whose: "ours" },
+    rate_limit: { kind: "limit", course: "limit", whose: "theirs" },
+    "codex-advisory": { kind: "advisory", course: "note", whose: "provider" },
+    "codex-reauth": { kind: "signedOut", course: "bare", whose: "theirs" },
     // Only the agent's own login command signs it in: nothing a press could re-run would get past it.
-    "acp-auth-required": { kind: "signedOut", course: "bare" },
-    "claude-reauth": { kind: "signedOut", course: "door" },
-    "claude-token-refused": { kind: "signedOut", course: "remint" },
+    "acp-auth-required": { kind: "signedOut", course: "bare", whose: "theirs" },
+    "claude-reauth": { kind: "signedOut", course: "door", whose: "theirs" },
+    "claude-token-refused": { kind: "signedOut", course: "remint", whose: "provider" },
     // An organisation turned the account's Claude Code access off, or no account of the provider can serve: the next
     // turn is routed off it (the daemon's blocked-account route), so the words wait for it rather than being spent.
-    "claude-not-entitled": { kind: "access", course: "door", anotherModelClears: true },
-    "account-not-entitled": { kind: "access", course: "bare" },
+    "claude-not-entitled": { kind: "access", course: "door", whose: "theirs", anotherModelClears: true },
+    "account-not-entitled": { kind: "access", course: "bare", whose: "theirs" },
     // The people this conversation works for may not spend the account the turn would run on.
-    "account-not-allowed": { kind: "access", course: "door", anotherModelClears: true },
+    "account-not-allowed": { kind: "access", course: "door", whose: "theirs", anotherModelClears: true },
     // The provider wants a routed account's owner to verify it, and no other account would take the request: the
     // provider answered, so nothing waits at the door, and a re-run meets the same wall until the owner acts, so none is
     // booked. Not `repeats`: another model gets past it.
-    "account-not-verified": { kind: "access", course: "bare", anotherModelClears: true },
-    "provider-outage": { kind: "outage", course: "outage" },
-    "trial-unavailable": { kind: "outage", course: "door", anotherModelClears: true },
-    "trial-model-unavailable": { kind: "model", course: "door", anotherModelClears: true },
-    "trial-exhausted": { kind: "limit", course: "door", anotherModelClears: true },
-    "unknown-command": { kind: "command", course: "door" },
-    "grok-model-invalid": { kind: "model", course: "bare" },
-    "codex-model-invalid": { kind: "model", course: "bare" },
-    "model-unavailable": { kind: "model", course: "door", anotherModelClears: true },
+    "account-not-verified": { kind: "access", course: "bare", whose: "theirs", anotherModelClears: true },
+    "provider-outage": { kind: "outage", course: "outage", whose: "provider" },
+    "trial-unavailable": { kind: "outage", course: "door", whose: "theirs", anotherModelClears: true },
+    "trial-model-unavailable": { kind: "model", course: "door", whose: "theirs", anotherModelClears: true },
+    "trial-exhausted": { kind: "limit", course: "door", whose: "theirs", anotherModelClears: true },
+    "unknown-command": { kind: "command", course: "door", whose: "theirs" },
+    "grok-model-invalid": { kind: "model", course: "bare", whose: "provider" },
+    "codex-model-invalid": { kind: "model", course: "bare", whose: "provider" },
+    "model-unavailable": { kind: "model", course: "door", whose: "provider", anotherModelClears: true },
     // The key, not the model: topping it up or adding it again fixes it, and so does the same model on the sign-in the
     // key is filed under, which the daemon moves the conversation onto by itself where it has room (key-move.ts).
-    "key-refused": { kind: "key", course: "door", anotherModelClears: true },
-    "context-window-too-small": { kind: "contextFull", course: "door", anotherModelClears: true },
-    "model-helper-only": { kind: "model", course: "door", anotherModelClears: true },
+    "key-refused": { kind: "key", course: "door", whose: "theirs", anotherModelClears: true },
+    "context-window-too-small": { kind: "contextFull", course: "door", whose: "theirs", anotherModelClears: true },
+    "model-helper-only": { kind: "model", course: "door", whose: "theirs", anotherModelClears: true },
     // The endpoint the turn would run on is no longer connected. Not `repeats`: that names a wall no other model gets
     // past (wayOut.ts), and this one any other model does.
-    "endpoint-gone": { kind: "model", course: "door", anotherModelClears: true },
+    "endpoint-gone": { kind: "model", course: "door", whose: "theirs", anotherModelClears: true },
     // The pin's effort is not one the endpoint lists for its model: another effort, or another model, clears it.
-    "effort-invalid": { kind: "settings", course: "door", anotherModelClears: true },
+    "effort-invalid": { kind: "settings", course: "door", whose: "theirs", anotherModelClears: true },
     // The endpoint refused the request's parameters: sent again unchanged it fails again, so nothing holds it for a
     // retry, and the way on is the settings, not another workspace (`repeats` would offer that).
-    "request-refused": { kind: "settings", course: "bare" },
+    "request-refused": { kind: "settings", course: "bare", whose: "ours" },
     // The privacy shield refused an untrusted provider on a runtime it cannot read by content at all.
-    "privacy-unshielded": { kind: "privacy", course: "door" },
+    "privacy-unshielded": { kind: "privacy", course: "door", whose: "theirs" },
     // The turn carries a tool list its runtime cannot keep.
-    "tools-unenforced": { kind: "held", course: "door" },
+    "tools-unenforced": { kind: "held", course: "door", whose: "ours" },
     // The protected execution boundary refused admission, not an executed provider/runtime failure.
-    "agent-domain-refused": { kind: "held", course: "door" },
-    standby: { kind: "held", course: "door" },
+    "agent-domain-refused": { kind: "held", course: "door", whose: "ours" },
+    standby: { kind: "held", course: "door", whose: "theirs" },
     // The privacy shield found personal data in instructions a runtime loads itself, where it could not mask them.
-    "privacy-instructions": { kind: "privacy", course: "door" },
-    "context-overflow": { kind: "contextFull", course: "overflow" },
-    "input-refused": { kind: "cutShort", course: "overflow" },
-    "subscription-required": { kind: "access", course: "bare" },
-    "agent-busy": { kind: "held", course: "bare" },
-    "sandbox-memory-low": { kind: "held", course: "door" },
+    "privacy-instructions": { kind: "privacy", course: "door", whose: "theirs" },
+    "context-overflow": { kind: "contextFull", course: "overflow", whose: "ours" },
+    "input-refused": { kind: "cutShort", course: "overflow", whose: "ours" },
+    "subscription-required": { kind: "access", course: "bare", whose: "theirs" },
+    "agent-busy": { kind: "held", course: "bare", whose: "theirs" },
+    "sandbox-memory-low": { kind: "held", course: "door", whose: "theirs" },
     // The conversation's own view of the workspace could not be set up in time: nothing was started in it.
-    "workspace-setup": { kind: "held", course: "door" },
+    "workspace-setup": { kind: "held", course: "door", whose: "ours" },
     // The conversation's own view of the workspace failed with an error of its own, past the sandbox's one repair.
-    "workspace-broken": { kind: "held", course: "door", repeats: true },
+    "workspace-broken": { kind: "held", course: "door", whose: "ours", repeats: true },
     // The conversation's runner is on a build that cannot take the turn. The sandbox updates the runner or moves the
     // conversation here by itself (loops/leave-outdated-runner.ts), and carries on from the record, where the words are:
     // so nothing is held at the door for it.
-    "runner-unfit": { kind: "held", course: "bare", repeats: true, runners: true },
-    "sandbox-disk-low": { kind: "held", course: "door", runners: true },
+    "runner-unfit": { kind: "held", course: "bare", whose: "ours", repeats: true, runners: true },
+    "sandbox-disk-low": { kind: "held", course: "door", whose: "theirs", runners: true },
     // The isolated environment the turn must run in. Not `repeats`, whose way out is a new conversation: that one would
     // have to run in the same environment.
-    "isolation-unavailable": { kind: "held", course: "door" },
-    "isolation-unsupported": { kind: "held", course: "door", anotherModelClears: true },
+    "isolation-unavailable": { kind: "held", course: "door", whose: "ours" },
+    "isolation-unsupported": { kind: "held", course: "door", whose: "ours", anotherModelClears: true },
     // The turn reached its own iteration or time ceiling, its work perhaps half done: carried on by a press, never by a
     // clock, since a re-run on a timer is the runaway the ceiling exists to stop.
-    "turn-cap": { kind: "cutShort", course: "carry" },
-    "harness-incomplete": { kind: "cutShort", course: "carry" },
-    "engine-version-floor": { kind: "update", course: "door" },
-    "safeguard-flagged": { kind: "flagged", course: "flagged" },
+    "turn-cap": { kind: "cutShort", course: "carry", whose: "theirs" },
+    "harness-incomplete": { kind: "cutShort", course: "carry", whose: "ours" },
+    "engine-version-floor": { kind: "update", course: "door", whose: "ours" },
+    "safeguard-flagged": { kind: "flagged", course: "flagged", whose: "provider" },
 } as const satisfies Record<AgentErrorCode, FailureTraits>;
 
 // Looked up by a bare string, since a roster row and a stored ending carry the code as one: a newer sandbox's code this
@@ -161,6 +172,9 @@ const TRAITS_OF_CODE: ReadonlyMap<string, FailureTraits> = new Map(Object.entrie
 
 /** What a failure code is; undefined for no code, and for a code this build does not know. */
 export const failureTraitsOf = (code: string | undefined): FailureTraits | undefined => (code === undefined ? undefined : TRAITS_OF_CODE.get(code));
+
+/** Whose problem a failure is. One nothing coded, or coded by a build newer than this one, counts as ours until it is named. */
+export const failureWhoseOf = (code: string | undefined): FailureWhose => failureTraitsOf(code)?.whose ?? "ours";
 
 /**
  * What becomes of the turn a failure ended. A failure nothing coded is a turn that stopped short with nothing named to

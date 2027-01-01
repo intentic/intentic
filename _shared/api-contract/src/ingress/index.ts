@@ -13,6 +13,7 @@ export * from "./compat-schemas.js";
 export * from "./pc-compat.js";
 export * from "./share-schemas.js";
 export * from "./usage-schemas.js";
+export * from "./trouble-schemas.js";
 export * from "./configuration-schemas.js";
 export * from "./hosted-self-schemas.js";
 export * from "./wallet-card-schemas.js";

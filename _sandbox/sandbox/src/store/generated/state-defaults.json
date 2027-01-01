@@ -267,6 +267,14 @@
       }
     ]
   },
+  "history:problem-reports.json": {
+    "troubles": [
+      {
+        "value": [],
+        "since": "unreleased"
+      }
+    ]
+  },
   "history:product-usage.json": {
     "days": [
       {
@@ -745,6 +753,12 @@
       {
         "value": 0,
         "since": "2026-12-03"
+      }
+    ],
+    "problemReports": [
+      {
+        "value": true,
+        "since": "unreleased"
       }
     ],
     "productAnalytics": [

@@ -317,9 +317,9 @@ describe(`settings left out`, () => {
     test(`a file a save wrote whole keeps what was chosen, and reads as it did`, () => {
         const chosen = { mode: `hands-off`, workspaceMap: true, retention: { transcriptDays: 90 }, gpu: { shells: `all` } };
         // The builds that saved every setting had the night's hours where being away is now, held three answers that are the
-        // guardrails' since, knew five periods, had no copy of the state to choose and no skill to test, and one name for
-        // the whole sandbox.
-        const { whenAway: _later, stateCopy: _newer, skillTrials: _newest, ...then } = SandboxSettingsSchema.parse(chosen);
+        // guardrails' since, knew five periods, had no copy of the state to choose, no skill to test and no problem
+        // reports, and one name for the whole sandbox.
+        const { whenAway: _later, stateCopy: _newer, skillTrials: _newest, problemReports: _reports, ...then } = SandboxSettingsSchema.parse(chosen);
         const since = {
             nightHours: { daily: true, from: `23:00`, to: `07:00`, questions: `decide` },
             admission: { schedule: `allow`, event: `allow`, listener: `allow`, workspace: `allow`, workflow: `allow` },

@@ -43,7 +43,7 @@ export const closingOf = (rows: readonly TranscriptRow[]): string => {
     return [report, ...answers].join("\n\n");
 };
 
-type Asked = Pick<TurnInput, "actor" | "speaker" | "errand" | "prompt">;
+type Asked = Pick<TurnInput, "actor" | "speaker" | "errand" | "prompt" | "agent" | "harness">;
 
 // What people wrote to the turn, oldest first. One the sandbox sent again carries its message without drawing it twice, so
 // there the words are the ones it was sent with.
@@ -65,7 +65,7 @@ const saidIn = (input: Asked, rows: readonly TranscriptRow[]): string | undefine
 export const settledOf = (
     input: Asked & { readonly conversationId: string },
     rows: readonly TranscriptRow[],
-    ended: { readonly run: string; readonly failure: string | undefined; readonly stopped: boolean; readonly rerun: { readonly at?: number } | undefined },
+    ended: { readonly run: string; readonly failure: string | undefined; readonly code?: string | undefined; readonly stopped: boolean; readonly rerun: { readonly at?: number } | undefined },
 ): DomainEventMap["run.settled"] => ({
     conversationId: input.conversationId,
     run: ended.run,
@@ -74,6 +74,8 @@ export const settledOf = (
     ...opt("errand", input.errand),
     ...opt("said", saidIn(input, rows)),
     failure: ended.failure,
+    ...opt("code", ended.code),
+    ...opt("ranOn", input.agent === undefined || input.harness === undefined ? undefined : { provider: input.agent, harness: input.harness }),
     closing: closingOf(rows),
     ...opt("worked", rows.some((row) => (row.tools?.length ?? 0) > 0) ? true : undefined),
     ...opt("stopped", ended.stopped ? true : undefined),

@@ -11,7 +11,8 @@ import type { CopiesState } from "./announce-copies.js";
  * same token heals its own record. Two moments are written once and never again: the first announce, and (2026-11-26)
  * the first turn a person started that finished without failing, from the first announce that names one. That one is
  * never dated later than the announce that brought it, so a daemon whose clock runs ahead of ours cannot place an
- * activation in the future, and never moved once written. (2026-12-01) The version-2 tokens the daemon verifies are
+ * activation in the future, and never moved once written. (2027-01-01) The two steps before it, a model connected and a
+ * message sent, are written by the same rule. (2026-12-01) The version-2 tokens the daemon verifies are
  * written from every announce, an empty list for a daemon that names none, so a daemon rolled back to a release without
  * them is handed version 1 again from its first announce. */
 
@@ -26,6 +27,8 @@ export const ANNOUNCE_COLUMNS = {
     duplicateSince: true,
     firstAnnouncedAt: true,
     firstTurnAt: true,
+    firstModelAt: true,
+    firstMessageAt: true,
     activeHost: true,
     activeEpoch: true,
     secondHost: true,
@@ -34,17 +37,20 @@ export const ANNOUNCE_COLUMNS = {
     ownDomain: ANNOUNCED_DOMAIN,
 } satisfies Prisma.SandboxSelect;
 
-// The row as the announce read it: the two moments, null until written.
-export interface AnnouncedRow {
-    readonly firstAnnouncedAt: Date | null;
-    readonly firstTurnAt: Date | null;
-}
+// The moments a daemon records once and names on every announce since, each a column of its own.
+const DAEMON_MOMENTS = [`firstTurnAt`, `firstModelAt`, `firstMessageAt`] as const;
+type DaemonMoment = (typeof DAEMON_MOMENTS)[number];
+
+// The row as the announce read it: the moments, null until written.
+export type AnnouncedRow = { readonly [K in `firstAnnouncedAt` | DaemonMoment]: Date | null };
 
 // What this announce said and established: the copies are absent for a daemon too old to name which copy it is.
 export interface AnnounceHeard {
     readonly daemonUrl: string;
     readonly version: string | null;
-    readonly firstTurnAt: number | undefined;
+    readonly moments: { readonly [K in DaemonMoment]: number | undefined };
+    // Whether it records the steps before the first turn (2027-01-01).
+    readonly saysSteps: boolean;
     readonly copies: CopiesState | undefined;
     readonly tokens: readonly DaemonHybridToken[] | undefined;
     // Whether it answers at a domain of its owner's when told one (2026-12-24).
@@ -53,13 +59,14 @@ export interface AnnounceHeard {
 
 // The version as the route read it, since one that is no version is said in its log.
 export const heardOf = (
-    body: Pick<IngressBody<`announce`>, `daemonUrl` | `firstTurnAt` | `tokens` | `ownDomains`>,
+    body: Pick<IngressBody<`announce`>, `daemonUrl` | DaemonMoment | `saysSteps` | `tokens` | `ownDomains`>,
     version: string | null,
     copies: CopiesState | undefined,
 ): AnnounceHeard => ({
     daemonUrl: body.daemonUrl,
     version,
-    firstTurnAt: body.firstTurnAt,
+    moments: { firstTurnAt: body.firstTurnAt, firstModelAt: body.firstModelAt, firstMessageAt: body.firstMessageAt },
+    saysSteps: body.saysSteps === true,
     copies,
     tokens: body.tokens,
     ownDomains: body.ownDomains === true,
@@ -71,6 +78,7 @@ export const announcedRow = (row: AnnouncedRow, heard: AnnounceHeard, now: Date)
         daemonVersion: heard.version,
         daemonTokens: [...(heard.tokens ?? [])],
         answersOwnDomains: heard.ownDomains,
+        saysSteps: heard.saysSteps,
         lastSeenAt: now,
         announceRefusal: Prisma.DbNull,
         removedAt: null,
@@ -79,8 +87,11 @@ export const announcedRow = (row: AnnouncedRow, heard: AnnounceHeard, now: Date)
     if (row.firstAnnouncedAt === null) {
         data.firstAnnouncedAt = now;
     }
-    if (row.firstTurnAt === null && heard.firstTurnAt !== undefined) {
-        data.firstTurnAt = new Date(Math.min(heard.firstTurnAt, now.getTime()));
+    for (const moment of DAEMON_MOMENTS) {
+        const at = heard.moments[moment];
+        if (row[moment] === null && at !== undefined) {
+            data[moment] = new Date(Math.min(at, now.getTime()));
+        }
     }
     if (heard.copies !== undefined) {
         data.seenInstances = [...heard.copies.seen];

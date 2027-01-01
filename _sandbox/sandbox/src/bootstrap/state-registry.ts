@@ -114,6 +114,7 @@ import { privacyLeaksDocument } from "../privacy/leaks/leak-store.js";
 import { privacyLedgerDocument } from "../privacy/privacy-ledger.js";
 import { privacyShieldDocument } from "../privacy/privacy-policy.js";
 import { privacyVaultDocument } from "../privacy/privacy-vault.js";
+import { problemReportsDocument } from "../problem-reports/problem-journal.js";
 import { panelRecordsDocument } from "../processes/panel-records.js";
 import { productUsageDocument } from "../product-usage/usage-tally.js";
 import { pushDocument } from "../push/push-store.js";
@@ -337,6 +338,7 @@ const documentsPart3 = (): readonly DocumentSpec[] => [
     privacyLedgerDocument,
     privacyShieldDocument,
     privacyVaultDocument,
+    problemReportsDocument,
     panelRecordsDocument,
     productUsageDocument,
     pushDocument,
@@ -368,10 +370,10 @@ const documentsPart3 = (): readonly DocumentSpec[] => [
     keyringCopiesDocument,
     keyringDevicesDocument,
     keyringSyncMailboxDocument,
-    secretHostGuardsDocument,
 ];
 
 const documentsPart4 = (): readonly DocumentSpec[] => [
+    secretHostGuardsDocument,
     secretProgramGuardsDocument,
     secretMarksDocument,
     secretNotesDocument,

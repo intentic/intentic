@@ -3,7 +3,8 @@ import { implement, ORPCError } from "@orpc/server";
 import type { OrpcContext } from "../context.js";
 import { requireAdmin } from "../guards.js";
 import { deleteUserAccount, liftUserHosted, stopHostedMachine, suspendUserHosted } from "./admin-actions.js";
-import { adminAttention } from "./admin-attention.js";
+import { peopleAttention } from "../people/people-attention.js";
+import { adminAttention, worstThenNewest } from "./admin-attention.js";
 import { adminCosts } from "./admin-costs.js";
 import { adminDirectory, setDirectoryHidden } from "./admin-directory.js";
 import { adminFunnel } from "./admin-funnel.js";
@@ -69,7 +70,8 @@ export const adminRoutes = {
     }),
     attention: os.admin.attention.handler(async ({ context }) => {
         await audited(context, `admin.attention`);
-        return adminAttention(context.prisma);
+        const [rows, people] = await Promise.all([adminAttention(context.prisma), peopleAttention(context.prisma, context.config)]);
+        return { ...rows, items: [...people, ...rows.items].toSorted(worstThenNewest) };
     }),
     costs: os.admin.costs.handler(async ({ context }) => {
         await audited(context, `admin.costs`);

@@ -112,7 +112,7 @@ export type LandingDeps = Pick<
 >;
 
 // What settling a conversation's land books reads: its record, its checkouts, and the branch checkouts it lands onto.
-export type BooksDeps = Pick<Services, "agents" | "conversations" | "perf" | "agentWorktrees" | "branchCheckouts" | "logger" | "activity">;
+export type BooksDeps = Pick<Services, "agents" | "conversations" | "perf" | "agentWorktrees" | "branchCheckouts" | "logger" | "activity" | "events">;
 
 // The hand-off a land makes that needs the whole daemon, bound by the caller that has it.
 export interface LandingHooks {
@@ -141,9 +141,11 @@ export interface LandingTurn {
 // Keeps a land that broke on the card (AgentSummary.landFailure). Never throws, so the error the land itself ended on
 // is still what its caller reports.
 // `check`: the end-of-turn check that measures held work broke, not a land (AgentsRegistry.recordLandFailure).
-export const keepLandFailure = async (deps: Pick<Services, "agents" | "logger">, conversationId: string, cause: unknown, check = false): Promise<void> => {
+export const keepLandFailure = async (deps: Pick<Services, "agents" | "logger" | "events">, conversationId: string, cause: unknown, check = false): Promise<void> => {
+    const failure = landFailureOf(cause);
+    deps.events.publish("land.broke", { conversationId, ...failure });
     try {
-        await deps.agents.recordLandFailure(conversationId, { ...landFailureOf(cause), ...(check ? { check: true } : {}) });
+        await deps.agents.recordLandFailure(conversationId, { ...failure, ...(check ? { check: true } : {}) });
     } catch (recording) {
         deps.logger.warn({ err: recording, id: conversationId }, "agents: keeping a broken land on its card failed");
     }

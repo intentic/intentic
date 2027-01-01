@@ -553,6 +553,15 @@ export const SandboxSettingsSchema = z.object({
         .describe(
             "Let Intentic's product analytics run for this sandbox: usage events and session recordings in the editor, for people who agreed to them, while this sandbox is open, and the sandbox's own daily summary of how much each part of Intentic was used (counts only, keyed by names Intentic defines, never anything the workspace or its people named). Off sends nothing about any visit to this sandbox, whatever each person agreed to, and no daily summary for any day it was off.",
         ),
+    // (2027-01-01) Read by the daemon (sandbox problem-reports/problem-reports.ts). A switch of its own, apart from product
+    // analytics: what it sends goes to Intentic's platform rather than an analytics service and says what broke, not what
+    // anybody did, and somebody who wants no analytics may still want what broke for them fixed.
+    problemReports: z
+        .boolean()
+        .default(true)
+        .describe(
+            "Tell Intentic when something goes wrong in this sandbox, so it is fixed without anybody having to write in: a turn that failed, finished work that could not be landed, the sandbox itself going down. A report names the failure by its code, with the sandbox's version, the model provider and the agent runtime, and for a failure without a code its message with everything but common technical words starred out. It never holds a prompt, an answer, a file name, a path or any of the workspace's content. Off sends nothing and forgets what was waiting to be sent.",
+        ),
     // searchEngine is the editor's (its address bar's searches, handed to the suggestion route on each call), and
     // recordAgentBrowsing the daemon's browser routers' (browser/media/recordings.ts); both in schemas/browsing.ts.
     searchEngine: SearchEngineSchema.default(DEFAULT_SEARCH_ENGINE).describe(
