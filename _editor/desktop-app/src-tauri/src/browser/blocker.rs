@@ -908,24 +908,56 @@ pub fn hidden_anywhere(
     Some(json!({ "hide": of(&judge), "notices": notices.unwrap_or_default() }))
 }
 
-/// What runs in the document at `url` before its own first script, in its own world; none where no list says anything.
+/// Music's list rules cover the initial player and JSON.parse. A track change may arrive as
+/// text or native XHR JSON, including a batch of player responses. Limit the extra work to
+/// those two requests. Keep the ordinary scriptlet and site-exception rules in charge.
+fn music_player(resources: Vec<Resource>) -> String {
+    use adblock::resources::{InMemoryResourceStorage, ResourceStorage};
+    let store = ResourceStorage::from_backend(InMemoryResourceStorage::from_resources(resources));
+    let fields = ["", "playerResponse.", "[].playerResponse."]
+        .into_iter()
+        .flat_map(|at| ["adPlacements", "adSlots", "playerAds"].map(|name| format!("{at}{name}")))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let url = r"/\/youtubei\/v1\/(?:player|get_watch)(?:\?|$)/";
+    let rules = ["fetch", "xhr"]
+        .map(|via| format!("json-prune-{via}-response, {fields}, , propsToMatch, {url}"));
+    store.get_scriptlet_resources(rules.iter().map(|rule| (rule.as_str(), Default::default())))
+}
+
+/// What runs in the document at `url` before its own first script, in its own world.
 pub fn before(app: &AppHandle, page: &str, private: bool, url: &str) -> Option<String> {
     let judge = app.state::<Browser>().blocker().engine_for(page, private)?;
-    let notices = judge.notices.as_ref();
-    // Of a notice, what writes down the answer its site would have kept. Each list's in a scope of its own: both bring the
-    // helpers their functions use.
-    let script: String = [
-        Some(&judge.engine),
-        notices.filter(|_| refuses(app, page, private)),
-    ]
-    .into_iter()
-    .flatten()
-    .map(|engine| engine.url_cosmetic_resources(url).injected_script)
-    .filter(|script| !script.is_empty())
-    .map(|script| format!("(() => {{\n{script}\n}})();\n"))
-    .collect();
-    // The engine keeps it for each document from here on, a frame of another site's among them.
-    let host = tauri::Url::parse(url).ok()?.host_str()?.to_string();
+    let notices = judge
+        .notices
+        .as_ref()
+        .filter(|_| refuses(app, page, private));
+    static MUSIC: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    script_for(url, &judge, notices, || {
+        MUSIC.get_or_init(|| music_player(resources(app))).clone()
+    })
+}
+
+fn script_for(
+    url: &str,
+    engine: &Engine,
+    notices: Option<&Engine>,
+    music: impl FnOnce() -> String,
+) -> Option<String> {
+    let address = tauri::Url::parse(url).ok()?;
+    let host = address.host_str()?;
+    // The filter engine also matches entity labels (music.youtube.com.*). Only this exact
+    // host needs the player rules. Install them before the lists can wrap the JSON parser.
+    let player = (host == "music.youtube.com").then(music);
+    let lists = std::iter::once(engine)
+        .chain(notices)
+        .map(|engine| engine.url_cosmetic_resources(url).injected_script);
+    let script: String = player
+        .into_iter()
+        .chain(lists)
+        .filter(|script| !script.is_empty())
+        .map(|script| format!("(() => {{\n{script}\n}})();\n"))
+        .collect();
     (!script.is_empty()).then(|| {
         format!(
             "(() => {{\nif (location.hostname !== {}) return;\n{script}\n}})();",
@@ -1002,6 +1034,30 @@ mod tests {
         assert!(blocker.stop(8, &asked(url, "subdocument")));
         let stopped = &blocker.stopped[&7];
         assert_eq!((stopped.count, &stopped.holes), (2, &vec![url.to_string()]));
+    }
+
+    #[test]
+    fn music_player_rules_reach_both_transports_on_music_only() {
+        use adblock::resources::{MimeType, ResourceType};
+        use base64::{prelude::BASE64_STANDARD, Engine as _};
+        let engine = engine("");
+        let resources = ["fetch", "xhr"].map(|via| Resource {
+            name: format!("json-prune-{via}-response.js"),
+            aliases: vec![],
+            kind: ResourceType::Mime(MimeType::ApplicationJavascript),
+            content: BASE64_STANDARD.encode(format!("function {via}Prune() {{}}")),
+            dependencies: vec![],
+            permission: Default::default(),
+        });
+        let player = music_player(resources.into());
+        let script = |url| script_for(url, &engine, None, || player.clone()).unwrap_or_default();
+        let music = script("https://music.youtube.com/watch?v=test");
+        for via in ["fetch", "xhr"] {
+            assert!(music.contains(&format!("{via}Prune(\"adPlacements")));
+        }
+        assert!(music.contains("[].playerResponse.adSlots"));
+        assert!(script("https://www.youtube.com/").is_empty());
+        assert!(script("https://music.youtube.com.test/").is_empty());
     }
 
     #[test]

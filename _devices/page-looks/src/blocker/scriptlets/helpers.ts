@@ -282,6 +282,24 @@ export function intenticPrune(value: Any, prune?: string, needed?: string): bool
         .some(Boolean);
 }
 
+/** Keep the page's original parser in this set of scriptlets. If a JSON.parse rule already took
+ * the fields out, a response rule would see no change and give the page the original text. */
+export function intenticParser(): typeof JSON.parse {
+    const shared: typeof intenticParser & { original?: typeof JSON.parse } = intenticParser;
+    shared.original ??= JSON.parse;
+    return shared.original;
+}
+
+/** Some player responses start with a line that keeps the JSON from running as a script. */
+export function intenticPruneText(prune?: string, needed?: string): (text: string) => string {
+    const parse = intenticParser();
+    return (text) => {
+        const prefix = /^\)\]\}'\r?\n/.exec(text)?.[0] ?? ``;
+        const value = parse(text.slice(prefix.length));
+        return intenticPrune(value, prune, needed) ? prefix + JSON.stringify(value) : text;
+    };
+}
+
 /** Whether a request is one `needles` means: `url`-less words are the address, `method:POST` and the like the rest. */
 export function intenticMeant(needles: string | undefined, request: Readonly<Record<string, string>>): boolean {
     const asked = (needles ?? ``).trim();

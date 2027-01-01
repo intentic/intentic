@@ -6,14 +6,15 @@ const all = new Map(resources().flatMap((one) => [one.name, ...one.aliases].map(
 const textOf = (name: string): string =>
     new TextDecoder().decode(Uint8Array.from(atob(all.get(name)?.content ?? ``), (char) => char.codePointAt(0) ?? 0));
 
-/** Runs `name(…given)` as the app has a page run it. */
-const run = (name: string, ...given: string[]): void => {
+/** The script of `name(…given)` as the app has a page run it. */
+const script = (name: string, ...given: string[]): string => {
     const one = all.get(`${name}.js`);
     const text = textOf(`${name}.js`);
     const called = /^function\s+(\w+)/.exec(text)?.[1] ?? `none`;
     const helpers = (one?.dependencies ?? []).map(textOf);
-    new Function(`${[...helpers, text].join(`\n`)}\n${called}(${given.map((word) => JSON.stringify(word)).join(`, `)});`)();
+    return `${[...helpers, text].join(`\n`)}\n${called}(${given.map((word) => JSON.stringify(word)).join(`, `)});`;
 };
+const run = (name: string, ...given: string[]): void => new Function(script(name, ...given))();
 // SAFETY: a page's own window, which holds whatever its scripts put there.
 const page = globalThis as unknown as Record<string, any>;
 
@@ -109,6 +110,49 @@ describe(`an answer full of adverts`, () => {
         run(`json-prune`, `spots`, `player.id`);
         expect(JSON.parse(`{"spots":[1]}`)).toEqual({ spots: [1] });
         expect(JSON.parse(`{"spots":[1],"player":{"id":3}}`)).toEqual({ player: { id: 3 } });
+    });
+
+    it(`prunes the player's actual response even when a JSON.parse rule removes the same fields`, async () => {
+        const fields = `adSlots playerResponse.adSlots [].playerResponse.adSlots`;
+        const args = [fields, ``, `propsToMatch`, `/player`];
+        const rules = [script(`json-prune`, fields), script(`json-prune-fetch-response`, ...args), script(`json-prune-xhr-response`, ...args)];
+        const raw = `{"adSlots":[1],"videoDetails":{"title":"kept"}}`;
+        const clean = `{"videoDetails":{"title":"kept"}}`;
+        let body = raw;
+        class Xhr {
+            readyState = 4;
+            responseType = `text`;
+            open(_method: string, _url: string): void {}
+            get responseText(): string {
+                return body;
+            }
+            get response(): string | object {
+                return this.responseType === `json` ? JSON.parse(body) : body;
+            }
+        }
+        class Answer extends Response {}
+        const site = { fetch: async (_url: string) => new Answer(body, { status: 201 }) };
+        const parser = { parse: JSON.parse, stringify: JSON.stringify };
+        new Function(`window`, `JSON`, `Response`, `XMLHttpRequest`, rules.join(`\n`))(site, parser, Answer, Xhr);
+        const url = `/youtubei/v1/player?prettyPrint=false`;
+        const xhr = new Xhr();
+        xhr.open(`POST`, url);
+        expect(parser.parse(raw)).toEqual(JSON.parse(clean));
+        expect(xhr.responseText).toBe(clean);
+        expect(xhr.response).toBe(clean);
+        xhr.responseType = `json`;
+        expect(xhr.response).toEqual(JSON.parse(clean));
+        const answer = await site.fetch(url);
+        expect(answer.status).toBe(201);
+        expect(await answer.text()).toBe(clean);
+        expect(await (await site.fetch(`/browse`)).text()).toBe(raw);
+        xhr.open(`GET`, `/browse`);
+        expect(xhr.responseText).toBe(raw);
+        body = `)]}'\n[{"playerResponse":${raw}}]`;
+        expect(await (await site.fetch(url)).text()).toBe(`)]}'\n[{"playerResponse":${clean}}]`);
+        for (body of [`not JSON`, `{ "keep" : 42 }`]) {
+            expect(await (await site.fetch(url)).text()).toBe(body);
+        }
     });
 
     it(`is not fetched at all where its address is meant`, async () => {

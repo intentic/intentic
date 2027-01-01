@@ -22,7 +22,9 @@ import {
     intenticKeep,
     intenticMeant,
     intenticMeet,
+    intenticParser,
     intenticPrune,
+    intenticPruneText,
     intenticStop,
     intenticStore,
     intenticUntimed,
@@ -53,6 +55,9 @@ interface Scriptlet {
 }
 
 const scriptlet = (run: Scriptlet[`run`], uses: Scriptlet[`uses`], name: string, ...aliases: string[]): Scriptlet => ({ name, aliases, uses, run });
+
+const pruning = [intenticFinder, intenticWrap, intenticParser, intenticPrune];
+const responses = [...pruning, intenticPruneText, intenticMeant];
 
 export const SCRIPTLETS: readonly Scriptlet[] = [
     scriptlet(abortOnPropertyRead, [intenticStop, intenticMeet], `abort-on-property-read`, `aopr`),
@@ -102,9 +107,9 @@ export const SCRIPTLETS: readonly Scriptlet[] = [
     scriptlet(noWebRtc, [], `nowebrtc`),
     scriptlet(preventFetch, [intenticFinder, intenticWrap, intenticMeant, intenticBody], `prevent-fetch`, `no-fetch-if`),
     scriptlet(preventXhr, [intenticFinder, intenticWrap, intenticMeant, intenticBody], `prevent-xhr`, `no-xhr-if`),
-    scriptlet(jsonPrune, [intenticFinder, intenticWrap, intenticPrune], `json-prune`),
-    scriptlet(jsonPruneFetch, [intenticFinder, intenticWrap, intenticPrune, intenticMeant], `json-prune-fetch-response`),
-    scriptlet(jsonPruneXhr, [intenticFinder, intenticWrap, intenticPrune, intenticMeant], `json-prune-xhr-response`),
+    scriptlet(jsonPrune, pruning, `json-prune`),
+    scriptlet(jsonPruneFetch, responses, `json-prune-fetch-response`),
+    scriptlet(jsonPruneXhr, responses, `json-prune-xhr-response`),
     scriptlet(noEval, [intenticWrap], `noeval`),
     scriptlet(noEvalIf, [intenticFinder, intenticWrap], `prevent-eval-if`, `noeval-if`),
     scriptlet(closeWindow, [intenticFinder], `close-window`, `window-close-if`),

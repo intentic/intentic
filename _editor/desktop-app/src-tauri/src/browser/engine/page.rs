@@ -226,7 +226,6 @@ fn begin(app: &AppHandle, id: u32, kind: Kind, url: &str) {
                 begin_with(app, id, PAGE, &script, false);
                 like(app, id, PAGE, looks::scheme(app, url, private));
             }
-            handed(app, id, private, url);
         }
         Kind::Editor => {
             tells::begin(app, id);
@@ -255,6 +254,19 @@ fn begin(app: &AppHandle, id: u32, kind: Kind, url: &str) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         moved::with(&app, id, kind).await;
+        // A restored tab can be made before the cached lists have been read. Waiting at its first
+        // subrequest is too late: the document can already have read its player data by then.
+        if let Kind::Web { private } = kind {
+            let pending = || with_page(&app, id, |page| page.waits.clone()).flatten();
+            let Some(mut url) = pending() else { return };
+            if let Some(within) = blocker::waits(&app, &url, private) {
+                blocker::read_within(&app, &url, private, within).await;
+                // A second address may have taken the first one's place while the tab waited.
+                let Some(next) = pending() else { return };
+                url = next;
+            }
+            handed(&app, id, private, &url);
+        }
         // Answered where the scripts are kept, and after them.
         let _ = tokio::time::timeout(BEGINS_WITHIN, document(&app, id, PAGE)).await;
         if let Some(url) = with_page(&app, id, |page| page.waits.take()).flatten() {

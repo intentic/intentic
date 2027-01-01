@@ -1,4 +1,4 @@
-import { type Any, intenticBody, intenticFinder, intenticMeant, intenticPrune, intenticWrap } from "./helpers.js";
+import { type Any, intenticBody, intenticFinder, intenticMeant, intenticParser, intenticPrune, intenticPruneText, intenticWrap } from "./helpers.js";
 
 // Answer a request that is not to be made, or take the adverts out of one that was.
 
@@ -96,6 +96,7 @@ export function preventXhr(needles?: string, body?: string): void {
 }
 
 export function jsonPrune(prune?: string, needed?: string, stack?: string): void {
+    intenticParser();
     const called = intenticFinder(stack);
     const meant = (): boolean => stack === undefined || stack === `` || called(new Error(`Here`).stack ?? ``);
     intenticWrap(JSON, `parse`, (run, self, args) => {
@@ -116,6 +117,7 @@ export function jsonPrune(prune?: string, needed?: string, stack?: string): void
 }
 
 export function jsonPruneFetch(prune?: string, needed?: string, ...more: string[]): void {
+    const pruneText = intenticPruneText(prune, needed);
     const needles = more[more.indexOf(`propsToMatch`) + 1];
     intenticWrap(window, `fetch`, async (run, self, args) => {
         const answer: Response = await Reflect.apply(run, self, args);
@@ -124,11 +126,12 @@ export function jsonPruneFetch(prune?: string, needed?: string, ...more: string[
             return answer;
         }
         try {
-            const value = await answer.clone().json();
-            if (!intenticPrune(value, prune, needed)) {
+            const text = await answer.clone().text();
+            const changed = pruneText(text);
+            if (changed === text) {
                 return answer;
             }
-            const pruned = new Response(JSON.stringify(value), { status: answer.status, statusText: answer.statusText, headers: answer.headers });
+            const pruned = new Response(changed, { status: answer.status, statusText: answer.statusText, headers: answer.headers });
             for (const name of [`url`, `type`, `ok`, `redirected`] as const) {
                 Object.defineProperty(pruned, name, { value: answer[name] });
             }
@@ -141,6 +144,7 @@ export function jsonPruneFetch(prune?: string, needed?: string, ...more: string[
 }
 
 export function jsonPruneXhr(prune?: string, needed?: string, ...more: string[]): void {
+    const pruneText = intenticPruneText(prune, needed);
     const needles = more[more.indexOf(`propsToMatch`) + 1];
     const meant = new WeakSet<XMLHttpRequest>();
     const own = XMLHttpRequest.prototype;
@@ -165,9 +169,13 @@ export function jsonPruneXhr(prune?: string, needed?: string, ...more: string[])
                     return value;
                 }
                 try {
-                    const made = typeof value === `string` ? JSON.parse(value) : value;
-                    const changed = intenticPrune(made, prune, needed);
-                    return changed && typeof value === `string` ? JSON.stringify(made) : value;
+                    if (this.responseType === `` || this.responseType === `text`) {
+                        return pruneText(value);
+                    }
+                    if (this.responseType === `json`) {
+                        intenticPrune(value, prune, needed);
+                    }
+                    return value;
                 } catch {
                     // not JSON: as its site sent it.
                     return value;
