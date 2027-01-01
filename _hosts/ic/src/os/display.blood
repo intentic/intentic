@@ -239,6 +239,7 @@ pub fn list(json: bool) needs { ic.Device } fails { ic.Fail } {
     ic.os.sway.require_screen()?
     let outputs = ic.os.sway.get(ic.os.sway.require_socket()?, "get_outputs")?
     let paths = ic.os.Paths.here()
+    ic.os.display.seen.take_over(paths, outputs)
     let screens = list_value(outputs, shown_less(paths, outputs), ic.os.display.seen.unseen(paths, outputs))
     if json {
         ic.os.emit_json(screens)

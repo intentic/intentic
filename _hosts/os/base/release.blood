@@ -1,6 +1,13 @@
 /// What this image is, written into the root when it is built.
 namespace base
 
+/// The oldest version that can be updated to this one. What a system from there on left on a disk, and what it can read of a
+/// release, is still understood here. Each line that is only for an older one says so: `compat(os<2027.1.2.900): why`, with
+/// the first version that does without. To clean up, raise this: _tools/checks/compat-tags.mjs then names every line that can go. A
+/// release says it too (image/assemble.sh), and a PC that is older refuses it (install.blood, `cannot_follow`).
+/// 2026.12.31.1319 is the first public beta.
+pub const OLDEST_UPDATED_FROM: str = "2026.12.31.1319"
+
 @derive(std.Json) pub struct Release {
     pub name: str
     pub edition: str

@@ -31,6 +31,8 @@
             "notClear": "La memoria USB indica que se instale sin preguntar. Para eso hace falta exactamente un disco que aún no tenga este sistema.",
             "alone": "Se instalará en {disk}.",
             "soon": "Todo lo que contiene se borrará en {seconds} segundos. Pulsa Intro para impedirlo.",
+            "starts": "Intentic OS ya está en {disk}. El PC lo inicia en {seconds} segundos.",
+            "startsStop": "Pulsa Intro para repararlo o volver a instalarlo. Si sacas la memoria USB, el PC arranca sin esta espera.",
             "keyLater": "El disco está cifrado y este equipo lo abre por sí solo. {command} muestra la clave por si algún día no puede.",
             "wait": "Deja la memoria USB conectada mientras se copia el sistema.",
             "usable": "El equipo ya se puede usar. Deja la memoria USB conectada mientras se copia el sistema.",

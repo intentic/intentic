@@ -41,3 +41,11 @@ test "without anybody there only the machine's one disk is erased, and never one
     assert only_disk([disk("/dev/nvme0n1", [PART_BOOT, PART_DATA])]) is .None
     assert only_disk([]) is .None
 }
+
+test "a stick left in leaves the PC to the one disk that has the system" {
+    let whole: Vec<str> = [PART_BOOT, PART_ROOT_A, PART_ROOT_B, PART_DATA]
+    assert only_installed([disk("/dev/sda", ["Movies"]), disk("/dev/nvme0n1", whole.clone())]) == .Some("/dev/nvme0n1")
+    assert only_installed([disk("/dev/sda", whole.clone()), disk("/dev/nvme0n1", whole)]) is .None
+    assert only_installed([disk("/dev/nvme0n1", [PART_BOOT, PART_DATA])]) is .None
+    assert only_installed([]) is .None
+}

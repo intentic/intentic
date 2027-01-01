@@ -31,6 +31,8 @@
             "notClear": "The stick says to install without asking. That takes exactly one disk, without this system on it yet.",
             "alone": "This installs on {disk}.",
             "soon": "Everything on it will be erased in {seconds} seconds. Press Enter to stop.",
+            "starts": "Intentic OS is on {disk} already. The PC starts it in {seconds} seconds.",
+            "startsStop": "Press Enter to repair it or to install again instead. Take the stick out and the PC starts without this wait.",
             "keyLater": "The disk is encrypted, and this machine opens it by itself. {command} shows the key for when it cannot.",
             "wait": "Leave the stick in while the system is copied.",
             "usable": "The machine can be used now. Leave the stick in while the system is copied.",

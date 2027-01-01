@@ -166,6 +166,17 @@ test "a screen is asked about until somebody sees a picture on it" {
     }
 }
 
+test "the screens of a PC that was updated from a system which never asked are not asked about" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        desk()
+        ic.fake.file("/os/var/lib/os/intentic-root-a.json", "{\"release\": {\"version\": \"2026.12.31.1319\"}, \"hash\": \"a\"}")
+        ic.fake.file("/os/var/lib/os/intentic-root-b.json", "{\"release\": {\"version\": \"2027.1.2.900\"}, \"hash\": \"b\"}")
+        list(true)?
+        assert !std.sys.Stdio.Capture.stdout_text()?.contains("unseen")
+        assert ic.files.text("/os/var/lib/intentic-os/screens-seen.json") == .Some("{\"screens\":[\"DP Dell Inc. DELL U2720Q 8XKQ123\"]}\n")
+    }
+}
+
 test "what a screen does not offer is refused before anything is kept" {
     provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
         desk()

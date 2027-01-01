@@ -98,10 +98,12 @@ jobs:
 
       - name: The images of the tests
         run: |
+          export OLDEST=$OS_WORK/oldest
+          _hosts/os/test/oldest.sh "$OLDEST"
           . "$OS_WORK/inputs"
           export OS_FIRMWARE=
           _hosts/os/test/make-images.sh "$OS_WORK/images" "desktop desktop-two"
-          OS_EDITION=server _hosts/os/test/make-images.sh "$OS_WORK/images"
+          OS_EDITION=server _hosts/os/test/make-images.sh "$OS_WORK/images" "one two bad dead oldest"
 
       - name: The published image, by its keyboard and screen
         run: |
@@ -120,7 +122,7 @@ jobs:
       - name: The desktop and the system, in virtual machines
         run: |
           . "$OS_WORK/inputs"
-          python3 _hosts/os/test/system.py "$OS_WORK/vm" "$OS_WORK/images" desktop ssh_screen vault backup apart call passwords stick ssh ssh_stick closed limits lost_screen bluetooth printers sign_in scanners plugged notified cut keys disk slow_disk nvidia older_card older_fetched older_update signed attest programs usage drives settings wifi stuck_wifi controllers microvm update fetched early bad dead open passphrase welcome language repair recovery new_engine full_disk enroll choices
+          python3 _hosts/os/test/system.py "$OS_WORK/vm" "$OS_WORK/images" desktop ssh_screen vault backup apart call passwords stick ssh ssh_stick closed limits lost_screen bluetooth printers sign_in scanners plugged notified cut keys disk slow_disk nvidia older_card older_fetched older_update signed attest programs usage drives settings wifi stuck_wifi controllers microvm update fetched oldest early bad dead open passphrase welcome language repair recovery new_engine full_disk enroll choices
 
       - name: What the machines said
         if: failure()

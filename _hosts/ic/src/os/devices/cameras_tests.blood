@@ -71,6 +71,19 @@ test "a sandbox that starts gets a camera of its own and nobody else can open it
     }
 }
 
+test "no sandbox gets the rule while the PC can go back to a system without the guard" {
+    provide { ic.fake.Device } {
+        let paths = ic.os.Paths { root: "/os" }
+        ic.fake.file("/os/sys/module/v4l2loopback/refcnt", "0\n")
+        ic.fake.file("/os/var/lib/os/intentic-root-b.json", "{\"release\": {\"version\": \"2027.1.2.900\"}}")
+        assert reason(paths) == .Some(NOT_SERVING.clone())
+        ic.fake.file("/os/var/lib/os/intentic-root-a.json", "{\"release\": {\"version\": \"2026.12.31.1319\"}}")
+        assert reason(paths) == .Some(OPEN_BEFORE.clone())
+        ic.fake.file("/os/var/lib/os/intentic-root-a.json", "{\"release\": {\"version\": \"2027.1.1.1402\"}}")
+        assert reason(paths) == .Some(NOT_SERVING.clone())
+    }
+}
+
 test "what else is in a sandboxs folder goes" {
     provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
         let paths = desk()

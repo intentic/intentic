@@ -30,8 +30,13 @@ const BEST: u32 = 9
 /// The kernel has no more.
 const NUMBERS: u32 = 64
 
+/// The first version whose base keeps the sandboxes from the PC's own camera.
+const KEPT_APART_SINCE: str = "2027.1.1.938"
+
 /// The kernel makes no cameras here (the contract's golden says it too).
 pub const NO_MODULE: str = "This computer cannot make a camera for a sandbox: its kernel's v4l2loopback module is not loaded."
+/// The PC can go back to a system that would let a sandbox with the rule open the PC's own camera.
+pub const OPEN_BEFORE: str = "The system this computer can go back to does not keep the sandboxes from its own camera yet, so none gets one of its own before the next update."
 /// The controller service holds no lock.
 pub const NOT_SERVING: str = "The device service that makes the sandboxes' cameras is not running."
 
@@ -56,6 +61,8 @@ fn class(paths: ic.os.Paths) -> str { paths.at("/sys/class/video4linux") }
 /// Why no sandbox has a camera on this machine now; `.None` when each can.
 pub fn reason(paths: ic.os.Paths) -> Option<str> needs { std.sys.Fs } {
     if !ic.files.exists(paths.at("/sys/module/v4l2loopback")) { return .Some(NO_MODULE.clone()) }
+    // compat(os<2027.1.1.938): a container keeps its rule when the PC goes back, and the systems before this had no guard.
+    if ic.os.base.came_from_before(paths, KEPT_APART_SINCE) { return .Some(OPEN_BEFORE.clone()) }
     if !ic.os.devices.serving(paths) { return .Some(NOT_SERVING.clone()) }
     let said = ic.os.read_json(guard_file(paths))
     unready(said, ic.os.devices.opens_devices(ic.files.text("/proc/self/mountinfo") ?? "", root(paths)))

@@ -1,6 +1,6 @@
 #!/bin/bash
-# The images system.py wants, out of parts already built: make-images.sh <out dir> ["one two bad dead desktop desktop-two now"]. Takes what
-# ../image/assemble.sh takes. One after the other: they link their kernels in the same folder.
+# The images system.py wants, out of parts already built: make-images.sh <out dir> ["one two bad dead oldest desktop desktop-two now"]. Takes
+# what ../image/assemble.sh takes, and for `oldest` what oldest.sh made, in $OLDEST. One after the other: they link their kernels in the same folder.
 # Their releases are signed with keys made here, which only these images accept.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -52,6 +52,7 @@ channel() { # name image
   mkdir -p "$out/feed"
   "$here/../image/feed.sh" "$out/$2" "$out/feed" "$1"
 }
+# Their versions are of a year far off: one from before OLDEST_UPDATED_FROM (../base/release.blood) is refused the next.
 want=" ${2:-one two bad dead} "
 # An older NVIDIA card's driver takes a minute to pack, so only these know of it: `one`, `two` and `now`. The one of `two` is
 # another, by a file.
@@ -59,17 +60,17 @@ older=${OLDER_NVIDIA_MODULES:-}
 unset OLDER_NVIDIA_MODULES
 with_older() { if [ -n "$older" ]; then OLDER_NVIDIA_MODULES=$older "$@"; else "$@"; fi; }
 case $want in *" one "*)
-  with_older make one 2026.12.1.0 "$PARTS"
+  with_older make one 2099.12.1.0 "$PARTS"
   # Where a machine finds its own system's, after it was installed from a stick.
-  if [ -n "$older" ]; then mkdir -p "$out/feed/2026.12.1.0"; ln -f "$out/one/nvidia-580.img" "$out/feed/2026.12.1.0/"; fi ;;
+  if [ -n "$older" ]; then mkdir -p "$out/feed/2099.12.1.0"; ln -f "$out/one/nvidia-580.img" "$out/feed/2099.12.1.0/"; fi ;;
 esac
 case $want in *" two "*)
   if [ -n "$older" ]; then
     rm -rf "$out/older-two"; cp -a "$OLDER_NVIDIA" "$out/older-two"; chmod -R u+w "$out/older-two"
     echo two > "$out/older-two/share/two"
-    OLDER_NVIDIA=$out/older-two with_older make two 2026.12.2.0 "$PARTS"; rm -rf "$out/older-two"
+    OLDER_NVIDIA=$out/older-two with_older make two 2099.12.2.0 "$PARTS"; rm -rf "$out/older-two"
   else
-    make two 2026.12.2.0 "$PARTS"
+    make two 2099.12.2.0 "$PARTS"
   fi
   channel "$OS_CHANNEL" two
   # The same release, had its kernel not been signed.
@@ -78,21 +79,22 @@ case $want in *" two "*)
   sbattach --remove "$out/unsigned/kernel.efi" 2> /dev/null
   sum_again unsigned ;;
 esac
+case $want in *" oldest "*) BASE=$OLDEST/base IC=$OLDEST/ic make oldest "$(cat "$OLDEST/version")" "$PARTS" ;; esac
 # The desktop edition, which wants the desktop's inputs (../build.sh with OS_EDITION=desktop).
-case $want in *" desktop "*) OS_EDITION=desktop make desktop 2026.12.1.0 "$PARTS" ;; esac
-case $want in *" desktop-two "*) OS_EDITION=desktop make desktop-two 2026.12.2.0 "$PARTS" ;; esac
+case $want in *" desktop "*) OS_EDITION=desktop make desktop 2099.12.1.0 "$PARTS" ;; esac
+case $want in *" desktop-two "*) OS_EDITION=desktop make desktop-two 2099.12.2.0 "$PARTS" ;; esac
 # What is built right now, newer than any before it: for a PC that is given one after the other (../metal).
 case $want in *" now "*) with_older make now "$(date -u +%Y.%-m.%-d.%-H%M)" "$PARTS" ;; esac
 case $want in *" bad "*)
   # An engine that cannot start: its program is not one.
   rm -rf "$out/parts-bad"; cp -a "$PARTS" "$out/parts-bad"; chmod -R u+w "$out/parts-bad"
   echo nothing > "$out/parts-bad/usr/bin/dockerd"; chmod 755 "$out/parts-bad/usr/bin/dockerd"
-  make bad 2026.12.3.0 "$out/parts-bad"; rm -rf "$out/parts-bad" ;;
+  make bad 2099.12.3.0 "$out/parts-bad"; rm -rf "$out/parts-bad" ;;
 esac
 case $want in *" dead "*)
   # The root is right and signed for, and the kernel looks for one that is on no disk.
-  make dead 2026.12.4.0 "$PARTS"
-  make nowhere 2026.12.0.0 "$PARTS"
+  make dead 2099.12.4.0 "$PARTS"
+  make nowhere 2099.12.0.0 "$PARTS"
   cp "$out/nowhere/kernel.efi" "$out/dead/kernel.efi"
   # Its stick's boot partition too (../image/assemble.sh).
   dd if="$out/nowhere/disk.img" of="$out/dead/disk.img" bs=1M skip=1 seek=1 count=64 conv=notrunc status=none

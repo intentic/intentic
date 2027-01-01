@@ -31,6 +31,8 @@
             "notClear": "Der Stick verlangt eine Installation ohne Rückfragen. Dafür braucht es genau ein Laufwerk, auf dem dieses System noch nicht ist.",
             "alone": "Installiert wird auf {disk}.",
             "soon": "Alles darauf wird in {seconds} Sekunden gelöscht. Drücken Sie die Eingabetaste, um das zu verhindern.",
+            "starts": "Intentic OS ist bereits auf {disk}. Der PC startet es in {seconds} Sekunden.",
+            "startsStop": "Drücken Sie die Eingabetaste, um es stattdessen zu reparieren oder neu zu installieren. Ohne den Stick startet der PC ohne diese Wartezeit.",
             "keyLater": "Das Laufwerk ist verschlüsselt, und dieser Computer öffnet es von selbst. {command} zeigt den Schlüssel für den Fall, dass er es nicht mehr kann.",
             "wait": "Lassen Sie den Stick stecken, während das System kopiert wird.",
             "usable": "Der Computer kann jetzt benutzt werden. Lassen Sie den Stick stecken, während das System kopiert wird.",

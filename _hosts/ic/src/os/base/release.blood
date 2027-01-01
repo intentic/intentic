@@ -124,6 +124,8 @@ priv fn staged(channel: str) needs { ic.Machine, ic.ui.Screen } fails { ic.Fail 
                 said: "the release names a version that is not one: ${ic.sandbox.backup_repo.quoted(version)}",
             }
         }
+        // Before gigabytes are fetched for nothing: the base would refuse it too.
+        if base.cannot_follow(offer, status.release.version) is .Some(why) { fail ic.Fail { said: "$why." } }
         let folder = own_folder()?
         let done = try handed_over(from, found, channel, status, folder.path)
         folder.gone()

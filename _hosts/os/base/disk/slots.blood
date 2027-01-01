@@ -249,6 +249,26 @@ pub fn started_for_recovery() -> bool needs { Kernel } {
     match read_entry(id, entry) { .Some(e) => same_file(e.file, FOR_RECOVERY), .None => false }
 }
 
+/// Has the firmware start the system that `disk` has, this once, though it prefers the stick this one runs from. The reason why
+/// not, where it will not.
+pub fn start_once_from(disk: str) -> Option<str> needs { Kernel } {
+    if !has_firmware_variables() { return .Some("this PC's firmware cannot be told what to start") }
+    let name = disk[5..disk.len()].clone()
+    let .Some(boot) = slice_on(name, PART_BOOT) else { return .Some("there is no Intentic OS on $disk") }
+    // None is there until an install is through (install.blood): it writes the kernel last.
+    let label = proven_slot(boot.node)
+    if label == "" { return .Some("the system on $disk is not whole") }
+    try { start_next(entry_for(name, label)?)? } catch { std.os.Errno { code } => return .Some("the firmware took no word of it: ${errno_text(code)}") }
+    .None
+}
+
+/// Makes an entry the one the firmware starts next, and only then.
+pub fn start_next(entry: u64) needs { Kernel } fails { std.os.Errno } {
+    let next: [u8; 2] = [0; 2]
+    put16(mut next, 0, entry)
+    efi_set("BootNext", next)?
+}
+
 /// Makes an entry the one the firmware starts from now on.
 pub fn start_first(entry: u64) needs { Kernel } fails { std.os.Errno } {
     let order: Vec<u64> = [entry]
@@ -259,11 +279,13 @@ pub fn start_first(entry: u64) needs { Kernel } fails { std.os.Errno } {
 // ---- trying a new system
 
 /// At start: a system that was put in its slot from a stick is not noted yet, since the data was closed then.
+/// compat(os<2027.1.1.1402): one that an older system put there is noted without its part for an older graphics card.
 pub fn note_running() needs { Kernel } {
     let .Some(root) = root_slice() else { return () }
     let hash = root_hash()
     let noted = std.json.decode<SlotNote>(read_text(note_path(root.label)) ?? "") catch { std.json.Bad { .. } => SlotNote { release: release(), hash: "" } }
-    if noted.hash != hash { note_slot(root.label, release(), hash, older_part()) }
+    let older = match older_part() { .Some(p) => p.rootHash.clone(), .None => "" }
+    if noted.hash != hash || noted.olderCard != older { note_slot(root.label, release(), hash, older_part()) }
 }
 
 /// At start: says whether this is a trial, and takes note of one that did not make it.

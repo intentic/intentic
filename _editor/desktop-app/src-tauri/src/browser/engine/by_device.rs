@@ -213,6 +213,7 @@ pub fn start(app: &AppHandle) {
             return;
         }
     };
+    agent_access::pause_what_was_not_said(app);
     app.manage(ByDevice::default());
     let app = app.clone();
     std::thread::spawn(move || {

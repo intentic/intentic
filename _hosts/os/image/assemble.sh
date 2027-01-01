@@ -182,8 +182,10 @@ stick=$(id 32)
 kernel "$out/stick.efi" "$stick"
 older=
 [ ! -e "$out/nvidia-580/part.json" ] || older=",\"olderCard\":$(cat "$out/nvidia-580/part.json")"
-printf '{"release":%s,"rootHash":"%s","rootBytes":%s,"kernelSha256":"%s"%s}\n' "$release" "$hash" \
-  "$(stat -c %s "$out/root.img")" "$(sha256sum "$out/kernel.efi" | cut -d' ' -f1)" "$older" > "$out/release.json"
+follows=$(sed -n 's/^pub const OLDEST_UPDATED_FROM: str = "\([0-9.]*\)"$/\1/p' "$here/../base/release.blood")
+[ -n "$follows" ] || { echo "base/release.blood does not say which version this one can follow" >&2; exit 1; }
+printf '{"release":%s,"rootHash":"%s","rootBytes":%s,"kernelSha256":"%s","updatesFrom":"%s"%s}\n' "$release" "$hash" \
+  "$(stat -c %s "$out/root.img")" "$(sha256sum "$out/kernel.efi" | cut -d' ' -f1)" "$follows" "$older" > "$out/release.json"
 rm -rf "$out/nvidia-580"
 
 # ---- a stick that starts it: a boot partition with its kernel and the one an install puts on the disk, and the root

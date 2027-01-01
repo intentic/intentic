@@ -121,10 +121,16 @@ pub fn take_up_choices(node: str) needs { Kernel } fails { std.os.Errno } {
 }
 
 /// The disk an install goes to when nobody is asked: the only one that belongs to the machine.
-pub fn disk_nobody_is_asked_for() -> Option<str> needs { Kernel } {
+pub fn disk_nobody_is_asked_for() -> Option<str> needs { Kernel } { only_disk(own_disks()) }
+
+/// The disk of the machine's own that has this system already, which a stick that asks nobody leaves it to.
+pub fn disk_with_the_system() -> Option<str> needs { Kernel } { only_installed(own_disks()) }
+
+/// The disks that belong to the machine: not the stick, and nothing that somebody plugged in.
+priv fn own_disks() -> Vec<Disk> needs { Kernel } {
     let own: Vec<Disk> = []
     for d in move disks() { if !d.system && !d.removable && kind_of(d.path[5..d.path.len()].clone()) == "" { own.push(d) } }
-    only_disk(own)
+    own
 }
 
 /// With two of them it is a person's to say which, and one that this system is on already is never erased this way: the
@@ -132,4 +138,15 @@ pub fn disk_nobody_is_asked_for() -> Option<str> needs { Kernel } {
 pub fn only_disk(own: Vec<Disk>) -> Option<str> {
     if own.len() != 1 || own[0].holds.contains(PART_DATA) { return .None }
     .Some(own[0].path.clone())
+}
+
+/// Another disk beside it changes nothing, since nothing is erased. Of two with the system it is a person's to say which.
+pub fn only_installed(own: Vec<Disk>) -> Option<str> {
+    let found: Option<str> = .None
+    for d in own {
+        if !can_be_repaired(d.holds) { continue }
+        if found.is_some() { return .None }
+        found = .Some(d.path.clone())
+    }
+    found
 }

@@ -69,7 +69,7 @@ priv fn speaks(mut c: Console, code: str) -> bool needs { Kernel } {
 priv fn install_talk(mut c: Console) needs { Kernel } {
     let given = stick_language()
     let is_given = given != "" && speaks(mut c, given)
-    if stick_is_unattended() && install_alone(mut c) { return () }
+    if stick_is_unattended() && alone(mut c) { return () }
     if !is_given { ask_language(mut c) }
     while !exists("/var/lib/os") {
         let list: Vec<Disk> = []
@@ -160,30 +160,55 @@ priv fn did_not_work(mut c: Console, said: str) needs { Kernel } {
 /// How long somebody who is there after all has to stop it.
 const STOP_WITHIN: u64 = 15
 
-/// Installs without anybody there, because the stick says to. False when it is not clear on what, or somebody stopped it.
-priv fn install_alone(mut c: Console) -> bool needs { Kernel } {
+/// Does what there is to do with nobody there, because the stick says to: installs, or starts what it installed before. False when
+/// it is not clear on which disk, or somebody stopped it.
+priv fn alone(mut c: Console) -> bool needs { Kernel } {
     // Disks show up one after the other at a start.
     let until = now_ms() + 10_000
-    while disk_nobody_is_asked_for() is .None && now_ms() < until { sleep_ms(200) }
+    while disk_with_the_system() is .None && disk_nobody_is_asked_for() is .None && now_ms() < until { sleep_ms(200) }
+    if disk_with_the_system() is .Some(disk) { return start_alone(mut c, disk) }
     let .Some(disk) = disk_nobody_is_asked_for() else {
         c.say("console.install.notClear")
         c.put("\n")
         return false
     }
-    let name = ""
-    for d in disks() { if d.path == disk { name = "${d.name}, ${size_text(c.words, d.bytes)}" } }
-    c.say_filled("console.install.alone", [("disk", "$name ($disk)")])
+    c.say_filled("console.install.alone", [("disk", "${name_of(c.words, disk)} ($disk)")])
     c.say_filled("console.install.soon", [("seconds", "$STOP_WITHIN")])
     c.put("\n")
-    if c.is_typed_at(STOP_WITHIN * 1000) {
-        let _ = c.hear()
-        c.say("console.nothingChanged")
-        c.put("\n")
-        return false
-    }
+    if is_stopped(mut c) { return false }
     // One that showed up meanwhile leaves it open which was meant.
     if disk_nobody_is_asked_for() != .Some(disk.clone()) { return false }
     install_on(mut c, disk, false)
+}
+
+/// Restarts into the system that `disk` has. The stick was left in, and the firmware starts it before the disk at every start: a
+/// PC nobody sits at would stand here for good. Should that system not start either, the firmware comes back here and it is tried
+/// again, which is all there is to do with nobody there.
+priv fn start_alone(mut c: Console, disk: str) -> bool needs { Kernel } {
+    c.say_filled("console.install.starts", [("disk", "${name_of(c.words, disk)} ($disk)"), ("seconds", "$STOP_WITHIN")])
+    c.say("console.install.startsStop")
+    c.put("\n")
+    if is_stopped(mut c) { return false }
+    if start_once_from(disk) is .Some(why) { c.say_filled("console.failed", [("why", why)]); c.put("\n"); return false }
+    say("welcome", "the stick was left in: $disk has the system already, and the next start is from there")
+    let _ = try ask(OWNER_SOCKET, Request.Restart)
+    // The restart ends this too.
+    sleep_ms(60_000)
+    true
+}
+
+/// Whether somebody is there after all, and pressed Enter in time.
+priv fn is_stopped(mut c: Console) -> bool needs { Kernel } {
+    if !c.is_typed_at(STOP_WITHIN * 1000) { return false }
+    let _ = c.hear()
+    c.say("console.nothingChanged")
+    c.put("\n")
+    true
+}
+
+priv fn name_of(words: Phrases, disk: str) -> str needs { Kernel } {
+    for d in disks() { if d.path == disk { return "${d.name}, ${size_text(words, d.bytes)}" } }
+    disk.clone()
 }
 
 /// Installs on `disk` and says how it goes. With somebody `there` the key's screen stays until they kept it or said not now

@@ -532,8 +532,8 @@ def test_ssh_screen():
 
 
 def test_ssh_stick():
-    """A PC without a screen: the stick's file has a key, and the PC answers to it once it is installed. Its own key and the choices
-    are there after an update and after going back, and gone after an install that says nothing of them."""
+    """A PC without a screen: the stick's file has a key, and the PC answers to it once it is installed, also with the stick left in.
+    Its own key and the choices are there after an update and after going back, and gone after an install that says nothing of them."""
     folder = work / "ssh"
     shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir()
@@ -554,6 +554,33 @@ def test_ssh_stick():
         said = json.loads(there.run("ic os ssh status --json")[1])
         assert said["home"] and [k["fingerprint"] for k in said["keys"]] == [fingerprint], said
         assert said["fingerprint"] in subprocess.run(["ssh-keygen", "-lf", str(there.known)], capture_output=True, text=True).stdout
+        vm.os("off")
+        vm.ended()
+    # The stick was left in, and the firmware starts it first at every start. It leaves the PC to what it installed.
+    with VM(folder, [("~stick", stick, "usb"), main], forward=door) as vm:
+        vm.ready()
+        reads(vm, "The PC starts it in 15 seconds.")
+        began = time.time()
+        vm.restarted(90)
+        started(vm)
+        assert there.until("id -un", 30) == "intentic"
+        note("a stick left in, from its warning to signed in", time.time() - began)
+        # Once more, since a PC is started more than once.
+        vm.os("restart")
+        vm.restarted()
+        reads(vm, "The PC starts it in 15 seconds.")
+        vm.restarted(90)
+        assert there.until("id -un", 30) == "intentic"
+        vm.os("off")
+        vm.ended()
+    # Whoever is there after all, to repair it or to start over, has the installer.
+    with VM(folder, [("~stick", stick, "usb"), main]) as vm:
+        vm.ready()
+        reads(vm, "The PC starts it in 15 seconds.")
+        vm.type("\n")
+        english(vm)
+        reads(vm, "Intentic OS and what you keep on it")
+        assert "will be erased" not in screen(vm), screen(vm)
         vm.os("off")
         vm.ended()
     with VM(folder, [main], forward=door) as vm:
@@ -2085,17 +2112,12 @@ def test_organisation():
         sandbox = vm.run("docker ps --format '{{.Names}}' | grep '^intentic-sandbox-'")
         vm.os("off")
         vm.ended(60)
-    # The stick was left in, and the firmware prefers it. It starts its own system, which could repair the one on the disk, and
-    # that one is there, so it asks somebody: nothing is erased again.
-    with VM(folder, disks) as vm:
+    # The stick was left in, and the firmware prefers it. It erases nothing again and starts what it installed, and the sandbox comes
+    # back.
+    with VM(folder, disks, memory=5120) as vm:
         vm.ready()
-        english(vm)
-        reads(vm, "Intentic OS and what you keep on it")
-        assert "will be erased" not in screen(vm), screen(vm)
-        vm.os("off")
-        vm.ended()
-    # Without it the sandbox comes back.
-    with VM(folder, disks[1:], memory=5120) as vm:
+        reads(vm, "The PC starts it in 15 seconds.")
+        vm.restarted(90)
         started(vm)
         vm.until(HEALTHY.replace("intentic-sandbox-box", sandbox), 240, 0.5)
         shows(vm, "already has a sandbox", 60)
@@ -2229,7 +2251,7 @@ def test_signed():
         vm.os("restart")
         vm.restarted()
         vm.until("test -d /var/lib/os", 20)
-        assert version(vm) == "2026.12.2.0" and checks_starts(vm)
+        assert version(vm) == "2099.12.2.0" and checks_starts(vm)
         vm.until("dmesg | grep -q 'the new system stays'", 90)
         assert boot_files(vm)[1][0] == "EFI/intentic/b/shimx64.efi"
         # Nor does it go back to one, however it got there.
@@ -2243,7 +2265,7 @@ def test_signed():
     with VM(folder, [("main", disk, "nvme")], vars_from=locked) as vm:
         confirm_key(vm)
         vm.until("test -d /var/lib/os", 20)
-        assert version(vm) == "2026.12.2.0" and checks_starts(vm) and not vm.run("ls /run/os/locked 2> /dev/null || true")
+        assert version(vm) == "2099.12.2.0" and checks_starts(vm) and not vm.run("ls /run/os/locked 2> /dev/null || true")
         off(vm)
     # Turned off it changes nothing, and turned on again nobody is asked anything.
     for on in False, True:
@@ -4397,12 +4419,12 @@ def test_repair():
         vm.until("test -e /run/os/locked", 30)
         vm.type(recovery + "\n")
         vm.until("test -d /var/lib/os", 30)
-        assert version(vm) == "2026.12.2.0"
+        assert version(vm) == "2099.12.2.0"
         assert vm.run("cat /var/home/intentic/note") == "kept" and vm.run("date +%Z") == "JST"
         engine(vm)
         assert vm.run(MARKED + " cat /w/note", 60) == "work"
         s = status(vm)
-        assert [(x["release"] or {}).get("version") for x in s["slots"] if x["running"]] == ["2026.12.2.0"] and s["guard"] == "chip", s
+        assert [(x["release"] or {}).get("version") for x in s["slots"] if x["running"]] == ["2099.12.2.0"] and s["guard"] == "chip", s
         taught(vm)
         vm.os("restart")
         vm.restarted()
@@ -4424,7 +4446,7 @@ def test_repair():
         vm.ended()
     with VM(folder, [("main", disk, "nvme")]) as vm:
         started(vm)
-        assert vm.run("cat /var/home/intentic/note") == "kept" and version(vm) == "2026.12.2.0"
+        assert vm.run("cat /var/home/intentic/note") == "kept" and version(vm) == "2099.12.2.0"
         vm.os("off")
         vm.ended()
 
@@ -4482,7 +4504,7 @@ def test_recovery():
         vm.os("restart")
         vm.restarted()
         vm.until("dmesg | grep -q 'the new system stays'", 90)
-        assert version(vm) == "2026.12.2.0"
+        assert version(vm) == "2099.12.2.0"
         vm.os("off")
         vm.ended()
     for turn in range(3):
@@ -4494,11 +4516,11 @@ def test_recovery():
     with VM(folder, main) as vm:
         vm.ready()
         shows(vm, "Number:")
-        assert "did not get as far" in screen(vm) and "version 2026.12.1.0 instead of 2026.12.2.0" in screen(vm), screen(vm)
+        assert "did not get as far" in screen(vm) and "version 2099.12.1.0 instead of 2099.12.2.0" in screen(vm), screen(vm)
         vm.type("2\n")
         vm.restarted()
         vm.until("test -d /var/lib/os", 30)
-        assert version(vm) == "2026.12.1.0"
+        assert version(vm) == "2099.12.1.0"
         # What works now is what is started when all else is lost, and a start that goes on working is forgotten.
         vm.until("dmesg | grep -q 'this system stays'", 90)
         vm.until("! test -e /var/lib/os/starts", 90, 1)
@@ -4799,31 +4821,77 @@ def test_fetched():
     with VM(folder, [("main", folder / "disk.img", "nvme")]) as vm:
         started(vm)
         served()
-        if version(vm) != "2026.12.1.0":
+        if version(vm) != "2099.12.1.0":
             assert vm.os("back") == "Done"
             vm.os("restart")
             vm.restarted()
         vm.until("grep -q '\"online\":true' /run/os/network.json", 15)
-        assert vm.os("status")["Status"]["release"]["version"] == "2026.12.1.0"
+        assert vm.os("status")["Status"]["release"]["version"] == "2099.12.1.0"
         s = json.loads(vm.run(owner("ic os status --json 2> /dev/null")))
-        assert s["booted"]["version"] == "2026.12.1.0" and s["staged"] is None and not s["rebootRequired"], s
+        assert s["booted"]["version"] == "2099.12.1.0" and s["staged"] is None and not s["rebootRequired"], s
         s = json.loads(vm.run(owner("ic os update --check --json 2> /dev/null")))
-        assert s["available"] and s["version"] == "2026.12.2.0", s
+        assert s["available"] and s["version"] == "2099.12.2.0", s
         Files.sent = 0
         began = time.time()
         print("    " + vm.run(owner("ic os update"), 120).replace("\n", "\n    "))
         note("an update fetched and put in place", time.time() - began)
         note("downloaded", f"{Files.sent / 1e6:.1f} MB")
         s = json.loads(vm.run(owner("ic os status --json 2> /dev/null")))
-        assert s["staged"]["version"] == "2026.12.2.0" and s["rebootRequired"], s
+        assert s["staged"]["version"] == "2099.12.2.0" and s["rebootRequired"], s
         vm.run(owner("ic os reboot") + " || true", check=False)
         vm.restarted()
-        assert version(vm) == "2026.12.2.0"
+        assert version(vm) == "2099.12.2.0"
         vm.until("dmesg | grep -q 'the new system stays'", 90)
         s = json.loads(vm.run(owner("ic os status --json 2> /dev/null")))
-        assert s["health"]["verdict"] == "green" and s["rollback"]["version"] == "2026.12.1.0", s
+        assert s["health"]["verdict"] == "green" and s["rollback"]["version"] == "2099.12.1.0", s
         vm.run(owner("ic os rollback"))
         assert json.loads(vm.run(owner("ic os status --json 2> /dev/null")))["rollbackQueued"]
+        off(vm)
+
+
+def test_oldest():
+    """A PC with the oldest version that is still updated takes this one by its own means, with what is on it, and can go back."""
+    folder = work / "oldest"
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir()
+    disk = blank(folder / "disk.img", 24)
+    oldest = json.loads((images / "oldest" / "release.json").read_text())["release"]["version"]
+    with VM(folder, [("~stick", images / "oldest" / "disk.img", "usb"), ("main", disk, "nvme")]) as vm:
+        vm.ready()
+        install(vm, "/dev/nvme0n1")
+        vm.until("! test -e /run/os/installing && test -d /var/lib/os", 90)
+        vm.os("off")
+        vm.ended()
+    kept = "cat /var/home/intentic/note; docker exec busy /bin/busybox cat /kept/note; cat /var/lib/os/timezone"
+
+    def as_it_was(vm, runs):
+        assert version(vm) == runs, version(vm)
+        vm.until("docker exec busy /bin/busybox true", 60)
+        assert vm.run(kept).split() == ["kept", "inside", "Europe/Warsaw"], vm.run(kept)
+        assert status(vm)["guard"] == "chip" and not status(vm)["failed"], status(vm)
+
+    with VM(folder, [("main", disk, "nvme")]) as vm:
+        started(vm)
+        served()
+        vm.until("os services | grep -q '\"name\":\"engine\",\"state\":\"up\"'", 60)
+        container(vm)
+        vm.run("echo kept > /var/home/intentic/note; echo Europe/Warsaw > /var/lib/os/timezone")
+        vm.run('docker run -d --name busy --restart unless-stopped -v kept:/kept tiny /bin/busybox sh -c "echo inside > /kept/note; while :; do /bin/busybox sleep 1; done"', 60)
+        as_it_was(vm, oldest)
+        vm.until("grep -q '\"online\":true' /run/os/network.json", 15)
+        print("    " + vm.run(owner("ic os update"), 120).replace("\n", "\n    "))
+        vm.run(owner("ic os reboot") + " || true", check=False)
+        vm.restarted()
+        started(vm)
+        vm.until("dmesg | grep -q 'the new system stays'", 120)
+        as_it_was(vm, "2099.12.2.0")
+        s = json.loads(vm.run(owner("ic os status --json 2> /dev/null")))
+        assert s["health"]["verdict"] == "green" and s["rollback"]["version"] == oldest, s
+        vm.run(owner("ic os rollback"))
+        vm.run(owner("ic os reboot") + " || true", check=False)
+        vm.restarted()
+        started(vm)
+        as_it_was(vm, oldest)
         off(vm)
 
 
@@ -4963,7 +5031,7 @@ def test_older_fetched():
     with VM(folder, [disk]) as vm:
         started(vm)
         vm.run(f"rm -rf {PARTS}/*")
-        if version(vm) != "2026.12.1.0":
+        if version(vm) != "2099.12.1.0":
             assert vm.os("back") == "Done"
             again(vm)
         off(vm)
@@ -5025,7 +5093,7 @@ def test_older_update():
         started(vm)
         served()
         Files.spoiled = ""
-        if version(vm) != "2026.12.1.0":
+        if version(vm) != "2099.12.1.0":
             assert vm.os("back") == "Done"
             again(vm)
         vm.until("grep -q '\"online\":true' /run/os/network.json", 15)
@@ -5048,7 +5116,7 @@ def test_older_update():
         assert len(both) == 2 and mine["rootHash"] in both, both
         again(vm)
         new = of_image(vm, "part.json")
-        assert version(vm) == "2026.12.2.0" and new["rootHash"] != mine["rootHash"] and new["rootHash"] in both, new
+        assert version(vm) == "2099.12.2.0" and new["rootHash"] != mine["rootHash"] and new["rootHash"] in both, new
         assert loaded(vm) == (new["version"], True), loaded(vm)
         vm.until("dmesg | grep -q 'the new system stays'", 90)
         assert sorted(both) == sorted(vm.run(f"ls {PARTS} | grep -E '^[0-9a-f]{{64}}$'").split())
@@ -5057,7 +5125,7 @@ def test_older_update():
         assert vm.os("back") == "Done"
         vm.qmp("set_link", name="net0", up=False)
         again(vm)
-        assert version(vm) == "2026.12.1.0" and loaded(vm) == (mine["version"], True), (version(vm), loaded(vm))
+        assert version(vm) == "2099.12.1.0" and loaded(vm) == (mine["version"], True), (version(vm), loaded(vm))
         # As if this card had worked with it. Then a new system with which it does not is worse than this one.
         vm.qmp("set_link", name="net0", up=True)
         vm.until("grep -q '\"online\":true' /run/os/network.json", 30)
@@ -5066,10 +5134,10 @@ def test_older_update():
         worked(vm)
         vm.os("restart")
         vm.restarted()
-        assert version(vm) == "2026.12.2.0", version(vm)
+        assert version(vm) == "2099.12.2.0", version(vm)
         vm.mark = len(vm.harness.data)
         started(vm, 200)
-        assert version(vm) == "2026.12.1.0" and vm.os("status")["Status"]["failed"], status(vm)
+        assert version(vm) == "2099.12.1.0" and vm.os("status")["Status"]["failed"], status(vm)
         vm.run(f"rm -rf {PARTS}/*")
         off(vm)
 

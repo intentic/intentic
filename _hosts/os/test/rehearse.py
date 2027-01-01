@@ -151,7 +151,7 @@ def part_install(pc):
     door = Door()
     metal("enroll", door.file(work / "enroll.json"))
     said = metal("install", images / "one", "--erase", SERIAL)
-    assert "2026.12.1.0 is on the disk" in said and "everything that was checked works" in said, said
+    assert "2099.12.1.0 is on the disk" in said and "everything that was checked works" in said, said
     # It was told which sandbox it belongs to, and the stick that stays in it does not say so any more.
     assert "it connected itself to its sandbox" in said and door.asked[-1][1] == KEY, said
     metal("sh", "mkdir -p /tmp/b; mount -t vfat -o ro /dev/sda2 /tmp/b; "
@@ -167,9 +167,9 @@ def part_update(pc):
     left = re.search(r"(\d+) of (\d+) MB are not there yet", said)
     assert "going through the PC's own connection" in said and left and int(left[1]) * 4 < int(left[2]), said
     said = metal("update", images / "bad", fails=True)
-    assert "2026.12.2.0 is back" in said, said
+    assert "2099.12.2.0 is back" in said, said
     said = metal("update", images / "dead", fails=True)
-    assert "2026.12.2.0 is back" in said and "Kernel panic" in said, said
+    assert "2099.12.2.0 is back" in said and "Kernel panic" in said, said
     metal("check")
     # It holds nothing but this system, and somebody's data all the same. Asked while it runs, it goes on running.
     assert f"--erase {SERIAL}" in metal("install", images / "one", fails=True)

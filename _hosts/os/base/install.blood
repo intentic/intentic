@@ -183,6 +183,14 @@ pub fn new_uuid() -> str needs { Kernel } {
     pub kernelSha256: str
     /// What a PC with an older NVIDIA card also fetches of it (older_card.blood).
     pub olderCard: Option<OlderPart> = .None
+    /// [[OLDEST_UPDATED_FROM]] of the system in it. Releases before 2027.1.1 say nothing of it.
+    pub updatesFrom: str = ""
+}
+
+/// Why a PC that runs `here` is not to take this release, which no longer understands what is on its disk, or none.
+pub fn cannot_follow(offer: Offer, here: str) -> Option<str> {
+    if offer.updatesFrom == "" || !older(here, offer.updatesFrom) { return .None }
+    .Some("${offer.release.version} only follows ${offer.updatesFrom} or newer, and this is $here")
 }
 
 /// Puts a downloaded release into the spare slot and has the firmware try it once. The folder holds
@@ -204,6 +212,7 @@ pub fn stage(folder: str) -> Option<str> needs { Kernel } {
     if offer.release.edition != here.edition { return .Some("that is the ${offer.release.edition} edition and this is the ${here.edition} one") }
     if older(offer.release.version, here.version) { return .Some("${offer.release.version} is older than ${here.version}, which runs now") }
     if offer.rootHash == root_hash() { return .Some("${offer.release.version} is already running") }
+    if cannot_follow(offer, here.version) is .Some(why) { return .Some(why) }
     let kernel = read_file("$folder/kernel.efi") catch { std.os.Errno { .. } => return .Some("the release has no kernel") }
     if hex(std.crypto.sha256(kernel.view_of())) != offer.kernelSha256 { return .Some("the kernel is damaged") }
     if !would_start(kernel.view_of()) { return .Some("its kernel is not signed for Secure Boot, which is on here, so it would not start") }
@@ -231,9 +240,7 @@ pub fn stage(folder: str) -> Option<str> needs { Kernel } {
         // The order keeps starting what runs now; only the next start is the new one.
         start_first(entry_for(root.disk, root.label)?)?
         save_file("/var/lib/os/trial.json", std.json.encode(Trial { hash: offer.rootHash.clone(), entry }), 0o644)?
-        let next: [u8; 2] = [0; 2]
-        put16(mut next, 0, entry)
-        efi_set("BootNext", next)?
+        start_next(entry)?
     } catch { std.os.Errno { code } => return .Some("could not put it in place: ${errno_text(code)}") }
     say("update", "${offer.release.version} is in place for the next start")
     .None

@@ -25,6 +25,15 @@ test("a tag at or below the floor is dead", () => {
     assert.deepEqual(problems("// compat(daemon<1.249.0): x\n// compat(daemon<1.100.0): y"), ["1 dead", "2 dead"]);
 });
 
+test("a release with the time of day in it is later than one of that day's morning", () => {
+    const os = new Map([["os", "2026.12.31.1319"]]);
+    const found = tagFindings("/// compat(os<2026.12.31.1319): x\n/// compat(os<2026.12.31.1320): y\n/// compat(os<2027.1.1.900): z", os);
+    assert.deepEqual(
+        found.map(({ line, problem }) => `${line} ${problem.split(":")[0]}`),
+        ["1 dead"],
+    );
+});
+
 test("a peer with no floor, a malformed body and a missing why are each findings", () => {
     assert.deepEqual(problems("// compat(phone<1.300.0): x"), ["1 names no peer with a floor (daemon)"]);
     assert.deepEqual(problems("// compat(daemon<1.300): x\n// compat(daemon 1.300.0): y\n// compat(daemon<1.300.0-rc.1): z"), [

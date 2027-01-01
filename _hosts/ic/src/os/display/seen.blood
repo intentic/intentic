@@ -30,6 +30,21 @@ priv fn seen_in(record: Option<std.json.Value>) -> Vec<str> {
     [one.as_str() ?? "" for one in ic.json.list(record ?? .Null, "/screens")]
 }
 
+/// The first version that asks.
+const ASKS_SINCE: str = "2027.1.1.413"
+
+/// compat(os<2027.1.1.413): the systems before this kept no record, and somebody has used the screens that are on for as long as
+/// they have had this PC. Each is taken as seen once, at the first look after the update.
+fn take_over(paths: ic.os.Paths, outputs: std.json.Value) needs { std.sys.Clock, std.sys.Fs } {
+    if ic.files.exists(record_file(paths)) || !ic.os.base.came_from_before(paths, ASKS_SINCE) { return }
+    let screens: Vec<str> = []
+    for output in ic.json.list(outputs, "") {
+        if ic.json.flag(output, "/active") != .Some(true) { continue }
+        if known_as(output) is .Some(known) && !screens.contains(known) { screens.push(known) }
+    }
+    let _ = try ic.os.changing(record_file(paths), { => .Some(record_of(screens)) })
+}
+
 /// The names of the screens in use that nobody said they see a picture on.
 fn unseen(paths: ic.os.Paths, outputs: std.json.Value) -> Vec<str> needs { std.sys.Fs } {
     let seen = seen_in(ic.os.read_json(record_file(paths)))
@@ -48,8 +63,10 @@ fn with(seen: [str], known: str) -> Option<str> {
     let all: Vec<str> = [one.clone() for one in seen]
     all.push(known.clone())
     let from = all.len().saturating_sub(MOST)
-    .Some("${jsonx.encode(ic.json.object([("screens", ic.json.strings(all[from..]))]))}\n")
+    .Some(record_of(all[from..]))
 }
+
+priv fn record_of(screens: [str]) -> str { "${jsonx.encode(ic.json.object([("screens", ic.json.strings(screens))]))}\n" }
 
 /// `ic os display seen <output>`: somebody sees a picture on it, so nobody is asked again.
 pub fn mark(name: str) needs { ic.Device } fails { ic.Fail } {

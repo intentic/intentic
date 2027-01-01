@@ -13,3 +13,11 @@ test "a hash tree has 128 hashes to a block" {
     assert tree_blocks(129) == 3
     assert tree_blocks(16384) == 129
 }
+
+test "a release is refused by a PC older than what it follows, and by no other" {
+    let offer = Offer { release: Release { name: "", edition: "", version: "2027.9.1.800", channel: "", repository: "" }, rootHash: "", rootBytes: 0, kernelSha256: "" }
+    assert cannot_follow(offer.clone(), "2026.12.31.1319") is .None
+    offer.updatesFrom = "2027.3.1.900"
+    assert cannot_follow(offer.clone(), "2027.3.1.900") is .None && cannot_follow(offer.clone(), "2027.10.1.0") is .None
+    assert cannot_follow(offer, "2027.2.28.2300") is .Some(_)
+}

@@ -8,23 +8,28 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { root } from "./repo.mjs";
 
-// id: the name a tag spells; file + constant: where the floor lives, as `export const NAME = "x.y.z"` (any quote).
+// id: the name a tag spells; file + constant: where the floor lives, as `export const NAME = "x.y.z"` (any quote), or in
+// Blood `pub const NAME: str = "x.y.z"`.
 // (2026-12-21) `state` is deliberately a peer too: a state conversion is a fallback for bytes an older release wrote.
 // It has its own floor and a check which removes the frozen shapes when that floor moves. The machine agent, phone app,
 // browser extension and runners are served at every release they ever shipped, so none of them is a peer a tag can name.
+// (2027-01-01) `os` is an installed Intentic OS, whose releases are dated and have a fourth number, the time of day: what it
+// left on a PC's disk and what its updater can read of a release. Before its first public beta nothing was kept for one.
 const PEERS = [
     { id: "daemon", file: "_shared/sandbox-contract/src/state/daemon-floor.ts", constant: "OLDEST_SUPPORTED_DAEMON" },
     { id: "state", file: "_sandbox/sandbox/src/store/evolution/state-floor.ts", constant: "OLDEST_CONVERTED_STATE" },
+    { id: "os", file: "_hosts/os/base/release.blood", constant: "OLDEST_UPDATED_FROM" },
 ];
 
-const RELEASE = /^(\d+)\.(\d+)\.(\d+)$/u;
+const RELEASE = /^(\d+)\.(\d+)\.(\d+)(?:\.(\d+))?$/u;
 
 export const isRelease = (text) => RELEASE.test(text);
 
-// Plain x.y.z ordering; both sides are released versions, so no pre-release part to weigh.
+// Plain ordering, number by number; both sides are released versions, so no pre-release part to weigh.
 export const compareReleases = (a, b) => {
-    const left = RELEASE.exec(a).slice(1).map(Number);
-    const right = RELEASE.exec(b).slice(1).map(Number);
+    const numbers = (text) => RELEASE.exec(text).slice(1).map((part) => Number(part ?? 0));
+    const left = numbers(a);
+    const right = numbers(b);
     for (const [index, part] of left.entries()) {
         if (part !== right[index]) {
             return part - right[index];
@@ -38,9 +43,9 @@ export const compareReleases = (a, b) => {
 export const peerFloors = (read = (path) => readFileSync(join(root, path), "utf8")) =>
     new Map(
         PEERS.map(({ id, file, constant }) => {
-            const version = new RegExp(String.raw`export const ${constant}\s*=\s*["'\x60](\d+\.\d+\.\d+)["'\x60]`, "u").exec(read(file) ?? "")?.[1];
+            const version = new RegExp(String.raw`(?:export|pub) const ${constant}(?::\s*str)?\s*=\s*["'\x60](\d+(?:\.\d+){2,3})["'\x60]`, "u").exec(read(file) ?? "")?.[1];
             if (version === undefined) {
-                throw new Error(`${file}: no \`export const ${constant} = "x.y.z"\` to read the ${id} floor from`);
+                throw new Error(`${file}: no \`const ${constant} = "x.y.z"\` to read the ${id} floor from`);
             }
             return [id, version];
         }),

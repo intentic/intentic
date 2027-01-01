@@ -29,7 +29,8 @@ An update goes into the spare of two slots and starts once. It becomes permanent
 - What it says without the app is in [locales](locales), one file for each language of the web app (`_editor/ui/src/i18n/locales.ts`). Only the file of the language that is set is read, and English for what it lacks, so another language costs its 10 KB on the disk and nothing else. Never put a sentence for a person into a program. A letter the console's font lacks stops the build ([image/languages.py](image/languages.py)).
 - There is one language, asked for by the installer and set again by whatever language is picked in the app (`ic os language set`). The boot partition has a copy, for a locked disk and the recovery menu ([base/language.blood](base/language.blood)). Command lines, logs and reasons from the kernel stay English.
 - Names in `base/` are global: two functions with the same name in different files do not compile.
-- It is proven on one real PC, the [ASUS ROG G731GV](test/measured.md), including its security chip, both graphics chips and Secure Boot. Since the public beta `os-2026.12.31.1319`, we do not know which other PCs have it. There is one form of every key, file and message, and none is kept for an older version.
+- It is proven on one real PC, the [ASUS ROG G731GV](test/measured.md), including its security chip, both graphics chips and Secure Boot. Since the public beta `os-2026.12.31.1319`, we do not know which other PCs have it.
+- A PC with any version from `OLDEST_UPDATED_FROM` on ([base/release.blood](base/release.blood)) updates straight to this one. So what it left on the disk, and what its `ic` and its base can read of a release, stays understood, and going back to it works. Mark each line that is only for an older version, `compat(os<first version without it>): why`. **To clean up, raise that version**: the check `compat-tags` then lists every such line, and older PCs refuse the release.
 - Losing a release key ends updates: machines take new keys only from a release signed with the old ones ([Releases](#releases)).
 - SSH is off, and nothing of it runs, until the owner turns it on at the PC ([SSH](#ssh)).
 - A stick's root has another partition id than the same root on a disk, and a kernel of its own that looks for it ([image/assemble.sh](image/assemble.sh)). With one id for both, a stick with the version a PC has would start the PC's copy.
@@ -90,6 +91,8 @@ OS_WORK=~/os-work OS_ONLY=inputs ./build.sh out
 test/system.py work images            # every test, or name some: stick keys update dead
 ```
 
+`oldest` updates a PC from `OLDEST_UPDATED_FROM` to this version and goes back. Its image has that version's base and `ic`, built from its tag, on today's kernel: `test/oldest.sh ~/oldest`, then `OLDEST=~/oldest test/make-images.sh images oldest`.
+
 `blood test` in `base/` runs the unit tests.
 
 ## Releases
@@ -140,6 +143,7 @@ Any of them may hold `"wifi": {"ssid", "password"}`, `"unattended": true`, `"own
 - `image/stick.sh <stick or disk.img> <file>...` puts them there. Windows does not show that partition.
 - A PC is known by its serial numbers and network chips (`os computer`), so installing it again gives it the same card or sandbox.
 - **Install without asking** erases the PC's disk 15 seconds after the start. It takes exactly one internal disk, without this system on it. Otherwise the installer asks as usual.
+- Left in, such a stick starts the system it installed: many firmwares start a stick before the disk, and a PC nobody sits at would wait in the installer for good. Enter, within 15 seconds, opens the installer instead. Any other stick asks.
 - The recovery key then stays on the PC: `os recovery-key`.
 - Whoever holds the stick can read its key and Wi-Fi password. Revoke the key when a stick is lost.
 

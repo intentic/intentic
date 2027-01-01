@@ -31,6 +31,8 @@
             "notClear": "Pendrive każe instalować bez pytania. Do tego potrzebny jest dokładnie jeden dysk, na którym nie ma jeszcze tego systemu.",
             "alone": "System zostanie zainstalowany na dysku {disk}.",
             "soon": "Za {seconds} sekund wszystko na nim zostanie wymazane. Naciśnij Enter, aby to zatrzymać.",
+            "starts": "Intentic OS jest już na dysku {disk}. Komputer uruchomi go za {seconds} sekund.",
+            "startsStop": "Naciśnij Enter, aby zamiast tego go naprawić lub zainstalować od nowa. Po wyjęciu pendrive’a komputer uruchamia się bez tego czekania.",
             "keyLater": "Dysk jest zaszyfrowany, a ten komputer otwiera go sam. {command} pokazuje klucz na wypadek, gdyby kiedyś nie mógł.",
             "wait": "Nie wyjmuj pendrive’a, dopóki system się kopiuje.",
             "usable": "Z komputera można już korzystać. Nie wyjmuj pendrive’a, dopóki system się kopiuje.",

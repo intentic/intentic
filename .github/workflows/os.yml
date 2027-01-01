@@ -3,8 +3,8 @@
 #
 # Every change to it, or to the `ic` it carries, builds the kernel, the base and the test images, and runs the whole system
 # through QEMU (_hosts/os/test/system.py): an install, a restart, the disk's key, updates that are good, bad and dead, a
-# repair from the stick, the recovery menu, Wi-Fi, drives and microVMs. Left out are the desktop, 3 GB of programs, and
-# `sandbox`, which fetches a released image.
+# repair from the stick, the recovery menu, Wi-Fi, drives, microVMs, and an update from the oldest version that can take one.
+# Left out are the desktop, 3 GB of programs, and `sandbox`, which fetches a released image.
 #
 # GitHub-hosted, for /dev/kvm. Nix is Ubuntu's own package; it only fetches and builds what
 # _hosts/os/nix pins. The kernel is compiled anew in every run, which is about an hour of it.
@@ -59,13 +59,15 @@ jobs:
 
       - name: The images
         run: |
+          export OLDEST=$OS_WORK/oldest
+          _hosts/os/test/oldest.sh "$OLDEST"
           . "$OS_WORK/inputs"
-          OS_FIRMWARE= _hosts/os/test/make-images.sh "$OS_WORK/images"
+          OS_FIRMWARE= _hosts/os/test/make-images.sh "$OS_WORK/images" "one two bad dead oldest"
 
       - name: The system, in virtual machines
         run: |
           . "$OS_WORK/inputs"
-          python3 _hosts/os/test/system.py "$OS_WORK/vm" "$OS_WORK/images" stick closed cut keys disk slow_disk nvidia signed attest programs drives settings wifi controllers microvm update fetched early bad dead open passphrase welcome language repair recovery new_engine full_disk
+          python3 _hosts/os/test/system.py "$OS_WORK/vm" "$OS_WORK/images" stick closed cut keys disk slow_disk nvidia signed attest programs drives settings wifi controllers microvm update fetched oldest early bad dead open passphrase welcome language repair recovery new_engine full_disk
 
       - name: What the machines said
         if: failure()

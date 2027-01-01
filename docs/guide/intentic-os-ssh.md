@@ -28,6 +28,8 @@ Save this beside `EFI` on the [install stick](intentic-os.md#install-it) as `int
 
 **With `unattended`, the PC's disk is erased 15 seconds after it starts from the stick.** Afterwards the PC answers to your key. Your router lists its address.
 
+Then take the stick out. Left in, it delays each start by 15 seconds.
+
 [How the file gets onto the stick](../../_hosts/os/README.md#a-stick-that-says-where-the-pc-belongs).
 
 ## What you can do there

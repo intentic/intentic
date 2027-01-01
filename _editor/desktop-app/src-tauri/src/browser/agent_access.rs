@@ -115,6 +115,26 @@ impl Allowed {
     }
 }
 
+/// compat(os<2026.12.31.1941): before this computer's own agents worked here, a site turned off was only no longer allowed, and
+/// the file does not say which those were. So where somebody had chosen anything, agents are paused once, until they say
+/// otherwise next to the list of what is allowed.
+pub(super) fn pause_what_was_not_said(app: &AppHandle) {
+    let file = file_of(&app.state::<Browser>());
+    if history::read::<Value>(&file).is_some_and(|kept| lacks_off(&kept)) {
+        if let Err(error) = change(app, |allowed| {
+            allowed.paused = true;
+            Ok(())
+        }) {
+            eprintln!("intentic: agents in the browser could not be paused: {error}");
+        }
+    }
+}
+
+/// Whether what was allowed was written down before a site could be said to be off. Pure.
+fn lacks_off(kept: &Value) -> bool {
+    kept.is_object() && kept.get("off").is_none()
+}
+
 /// Everything allowed in account `id`, which was taken away, is allowed no longer.
 pub fn forget(app: &AppHandle, id: u32) -> Result<(), String> {
     change(app, |allowed| {
@@ -905,6 +925,17 @@ mod tests {
         assert!(!allowed.is_off(&accounts::site("https://a.test", Some(3))));
         allowed.set("https://a.test", Some(Mode::Read)).unwrap();
         assert!(!allowed.is_off("https://a.test"));
+    }
+
+    #[test]
+    fn what_was_kept_before_a_site_could_be_off_is_told_from_what_is_kept_now() {
+        assert!(lacks_off(
+            &json!({ "paused": false, "sites": { "https://a.test": "act" } })
+        ));
+        assert!(!lacks_off(
+            &serde_json::to_value(Allowed::default()).unwrap()
+        ));
+        assert!(!lacks_off(&Value::Null));
     }
 
     #[test]

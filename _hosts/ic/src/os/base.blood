@@ -102,6 +102,15 @@ pub fn status() -> base.StatusReply needs { System, std.sys.Env } fails { ic.Fai
     held<base.StatusReply>(ask(.Status, QUESTION_LIMIT)?, "Status")?
 }
 
+/// Whether the system this PC was updated from, and can go back to, is older than `version`. Both slots' notes are the base's
+/// (`_hosts/os/base/disk/slots.blood`), which anybody here may read, and the one that runs is never older than itself.
+pub fn came_from_before(paths: ic.os.Paths, version: str) -> bool needs { std.sys.Fs } {
+    [base.PART_ROOT_A, base.PART_ROOT_B].any({ slot =>
+        let noted = ic.json.text(ic.os.read_json(paths.at("/var/lib/os/$slot.json")) ?? .Null, "/release/version")
+        noted is .Some(there) && base.older(there, version)
+    })
+}
+
 /// What this PC can say of itself, and which questions its hardware leaves for a person.
 pub fn check() -> base.CheckReply needs { System, std.sys.Env } fails { ic.Fail } {
     held<base.CheckReply>(ask(.Check, QUESTION_LIMIT)?, "Check")?

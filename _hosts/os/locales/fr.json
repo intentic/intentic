@@ -31,6 +31,8 @@
             "notClear": "La clé USB demande une installation sans question. Il faut pour cela exactement un disque, sans ce système dessus.",
             "alone": "L’installation se fera sur {disk}.",
             "soon": "Tout son contenu sera effacé dans {seconds} secondes. Appuyez sur Entrée pour l’empêcher.",
+            "starts": "Intentic OS est déjà sur {disk}. Le PC le démarre dans {seconds} secondes.",
+            "startsStop": "Appuyez sur Entrée pour le réparer ou le réinstaller. Sans la clé USB, le PC démarre sans cette attente.",
             "keyLater": "Le disque est chiffré, et cette machine l’ouvre toute seule. {command} affiche la clé pour le jour où elle n’y arriverait plus.",
             "wait": "Laissez la clé USB branchée pendant la copie du système.",
             "usable": "La machine est utilisable dès maintenant. Laissez la clé USB branchée pendant la copie du système.",
