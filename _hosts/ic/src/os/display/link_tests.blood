@@ -341,3 +341,28 @@ test "the task asks while a fast signal is shown and is still without one" {
         assert commands().is_empty()
     }
 }
+
+test "a screen nobody sees a picture on is stepped down, a signal at a time" {
+    let now = mode(3840, 2160, 60000)
+    let went: Vec<str> = []
+    while safer(offered(), now) is .Some(less) { went.push(less.sway()); now = less }
+    assert went == ["3840x2160@30.000Hz", "1920x1080@60.000Hz", "1280x720@60.000Hz"]
+    // A fast one on DisplayPort keeps its size as long as it can.
+    let wide = [mode(3440, 1440, 174962), mode(3440, 1440, 99982), mode(3440, 1440, 59973), mode(2560, 1080, 60000), mode(1920, 1080, 60000)]
+    assert safer(wide, wide[0]) == .Some(wide[1])
+    assert safer(wide, wide[1]) == .Some(wide[3])
+    assert safer(wide, wide[3]) == .Some(wide[4])
+    assert safer(wide, wide[4]) is .None
+}
+
+/// Screens of the linuxhw/EDID collection, which the rule was walked through for (143,283 of them, each behind links of
+/// 165 to 594 MHz): the modes that showed what was wrong with an earlier one.
+test "a step down is a slower signal on real screens" {
+    // 50 Hz and 60 Hz are both 594 MHz here.
+    let tv = [mode(4096, 2160, 60000), mode(4096, 2160, 50000), mode(4096, 2160, 30000), mode(1920, 1080, 60000)]
+    assert safer(tv, tv[0]) == .Some(tv[2])
+    // 1920x1200 is 193 MHz and 1280x800 is 83, which their sizes do not say.
+    let monitor = [mode(1920, 1200, 59950), mode(1680, 1050, 59954), mode(1280, 800, 59810), mode(1280, 720, 60000)]
+    assert safer(monitor, monitor[0]) == .Some(monitor[1])
+    assert safer(monitor, monitor[1]) == .Some(monitor[3])
+}

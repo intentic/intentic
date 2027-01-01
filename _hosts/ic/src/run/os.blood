@@ -85,7 +85,8 @@ fn settings(verb: ic.commands.Os) needs { ic.Device } fails { ic.Fail } {
         },
         .Display(display) => match display {
             .List { json } => ic.os.display.list(json)?,
-            .Set { output, mode, scale } => ic.os.display.set(output, mode, scale)?,
+            .Set { output, mode, scale, tried } => ic.os.display.set(output, mode, scale, tried)?,
+            .Seen { output } => ic.os.display.seen.mark(output)?,
             .Brightness { level, json } => ic.os.brightness.run(level, json)?,
         },
         .Keyboard(keyboard) => match keyboard {

@@ -1,0 +1,89 @@
+namespace base
+
+priv fn pci(move at: str, move class: str, move id: str, move driver: str) -> OnPci {
+    OnPci { at, class, vendor: id[0..4].clone(), device: id[5..9].clone(), driver }
+}
+
+priv fn listed(all: Vec<Lacking>) -> str {
+    std.text.join(["${l.kind} ${l.id}${if l.failed { " failed" } else { "" }}" for l in all], ", ")
+}
+
+test "only what a person would miss is said to be without a driver" {
+    // A MacBook Pro of 2012 without the driver for its Wi-Fi, as many of its bridges and controllers have none either.
+    assert listed(pci_lacking([
+        pci("0000:00:00.0", "060000", "8086:0154", "")
+        pci("0000:00:14.0", "0c0330", "8086:1e31", "xhci_hcd")
+        pci("0000:00:16.0", "078000", "8086:1e3a", "mei_me")
+        pci("0000:00:1f.3", "0c0500", "8086:1e03", "")
+        pci("0000:00:1f.6", "118000", "8086:1e24", "")
+        pci("0000:03:00.0", "028000", "14e4:4331", "")
+        pci("0000:04:00.0", "088000", "8086:1547", "")
+    ], [])) == "wifi 14e4:4331"
+    // Halves of a device that no driver takes on any system: a graphics card's second function, AMD's microphones.
+    assert listed(pci_lacking([
+        pci("0000:00:02.1", "038000", "8086:2a43", "")
+        pci("0000:c4:00.5", "048000", "1022:15e2", "")
+        pci("0000:00:1a.0", "0c0300", "8086:2937", "")
+    ], [])) == ""
+    assert maker("14e4") == "Broadcom" && maker("dead") == ""
+}
+
+/// A laptop with a graphics card of its own.
+priv fn laptop() -> Vec<OnPci> {
+    [
+        pci("0000:01:00.0", "030000", "10de:2684", "nvidia")
+        pci("0000:01:00.1", "040300", "10de:22ba", "snd_hda_intel")
+        pci("0000:00:1f.3", "040100", "8086:7e28", "sof-audio-pci-intel-mtl")
+        pci("0000:00:14.3", "028000", "8086:7e40", "iwlwifi")
+    ]
+}
+
+test "a driver that got nothing going has failed" {
+    let working: Vec<str> = ["drm:../../devices/pci0000:00/0000:00:01.0/0000:01:00.0/drm/card1/", "net:../../devices/pci0000:00/0000:00:14.3/net/wlan0/"]
+    assert listed(pci_lacking(laptop(), working)) == "sound 8086:7e28 failed"
+    working.push("sound:../../devices/pci0000:00/0000:00:1f.3/mtl-rt711/sound/card0/")
+    assert listed(pci_lacking(laptop(), working)) == ""
+    // Lent to a virtual machine, a card is not missing.
+    assert listed(pci_lacking([pci("0000:01:00.0", "030000", "10de:2684", "vfio-pci")], [])) == ""
+}
+
+priv fn usb(move id: str, move name: str, classes: Vec<str>, driven: bool) -> OnUsb {
+    OnUsb { vendor: id[0..4].clone(), product: id[5..9].clone(), name, parts: [UsbPart { class: c.clone(), driven, name: "" } for c in classes] }
+}
+
+test "on USB, what programs talk to without a driver is not missing one" {
+    assert listed(usb_lacking([
+        usb("0bda:8172", "Realtek RTL8191S WLAN Adapter", ["ffffff"], false)
+        usb("27c6:55a2", "Goodix FingerPrint Device", ["ff0000"], false)
+        usb("04a9:190a", "Canon CanoScan", ["ffffff"], false)
+        usb("046d:c52b", "Logitech USB Receiver", ["030101", "030102"], true)
+        usb("8087:0026", "", ["e00101", "e00101"], false)
+        // A printer, a reader for signatures, a hub, a telephone being worked on.
+        usb("03f0:1234", "HP LaserJet", ["070102"], false)
+        usb("076b:3031", "OMNIKEY", ["0b0000"], false)
+        usb("05e3:0610", "USB2.0 Hub", ["090001"], false)
+        usb("18d1:4ee7", "Google Pixel", ["ff4201"], false)
+    ])) == "wifi 0bda:8172, fingerprint 27c6:55a2, other 04a9:190a, bluetooth 8087:0026"
+    let phone = UsbPart { class: "ffff00", driven: false, name: "MTP" }
+    assert usb_lacking([OnUsb { vendor: "04e8", product: "6860", name: "Samsung", parts: [phone] }]).len() == 0
+    // A headset whose sound works and whose buttons nobody takes.
+    let headset: Vec<UsbPart> = [UsbPart { class: "010100", driven: true, name: "" }, UsbPart { class: "ff0000", driven: false, name: "" }]
+    assert usb_lacking([OnUsb { vendor: "0951", product: "16a4", name: "HyperX", parts: headset }]).len() == 0
+}
+
+test "a name a device gives itself is only letters by the time a terminal sees it" {
+    assert usb_name("Goodix Technology Co., Ltd.", "Goodix USB2.0 MISC") == "Goodix Technology Co., Ltd. Goodix USB2.0 MISC"
+    assert usb_name("Realtek", "Realtek Wi-Fi") == "Realtek Wi-Fi"
+    assert usb_name("\x1b[2J", "") == "[2J"
+    assert usb_name("", "a\u{9b}31m  ") == "a31m"
+    assert readable("0123456789012345678901234567890123456789012345678901234567890").len() == 48
+}
+
+test "a laptop has a touchpad when something built in points" {
+    let keyboard = "I: Bus=0011 Vendor=0001 Product=0001 Version=ab41\nN: Name=\"AT Translated Set 2 keyboard\"\nB: PROP=0\nB: EV=120013\n"
+    let mouse = "\nI: Bus=0003 Vendor=046d Product=c52b Version=0111\nN: Name=\"Logitech USB Receiver Mouse\"\nB: PROP=1\n"
+    assert !has_touchpad("$keyboard$mouse")
+    assert !has_touchpad("$keyboard\nI: Bus=0018 Vendor=04f3 Product=2a1c Version=0100\nN: Name=\"ELAN Touchscreen\"\nB: PROP=2\n")
+    assert has_touchpad("$mouse\nI: Bus=0018 Vendor=04f3 Product=3195 Version=0100\nN: Name=\"ELAN Touchpad\"\nB: PROP=5\n")
+    assert is_touch("acpi:ELAN0001:PNP0C50:\n") && !is_touch("acpi:PNP0C0A:\n")
+}

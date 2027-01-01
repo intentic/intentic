@@ -20,6 +20,7 @@
             "already": "Intentic OS ist bereits auf diesem Laufwerk.",
             "again": "Das System neu aufspielen und alle Dateien, Sandboxes und Einstellungen behalten",
             "over": "Alles löschen und neu anfangen",
+            "lacks": "Intentic OS hat keinen Treiber für:",
             "confirm": "Alles auf {disk} wird gelöscht. Geben Sie {word} ein, um fortzufahren:",
             "copying": "Das System wird kopiert. Das dauert einige Minuten; lassen Sie den Stick stecken.",
             "putBack": "Fertig. Alles andere auf dem Laufwerk ist, wie es war.",
@@ -33,6 +34,22 @@
             "copyFailed": "Das Kopieren ist fehlgeschlagen: {why}. Lassen Sie den Stick stecken.",
             "done": "Fertig. Ziehen Sie den Stick ab.",
             "goOn": "Drücken Sie die Eingabetaste, um fortzufahren."
+        },
+        "hardware": {
+            "wifi": "WLAN",
+            "network": "Netzwerk",
+            "modem": "Mobile Daten",
+            "bluetooth": "Bluetooth",
+            "sound": "Ton",
+            "graphics": "Grafik",
+            "camera": "Kamera",
+            "disk": "Festplatten-Controller",
+            "cardReader": "Kartenleser",
+            "usb": "USB-Anschlüsse",
+            "touchpad": "Touchpad",
+            "input": "Eingabegerät",
+            "fingerprint": "Fingerabdruckleser",
+            "other": "Gerät"
         },
         "server": {
             "joining": "Tritt seiner Organisation bei. Beim ersten Mal werden dafür einige Gigabyte heruntergeladen.",

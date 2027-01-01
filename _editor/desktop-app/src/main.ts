@@ -8,6 +8,8 @@ import CaptureWindow from "./capture/CaptureWindow.vue";
 import { registerDesktopCatalog } from "./i18n";
 import LinkCard from "./link/LinkCard.vue";
 import { readLink } from "./link/link";
+import { readNewScreen } from "./newScreen/newScreen";
+import NewScreen from "./newScreen/NewScreen.vue";
 import FilePicker from "./picker/FilePicker.vue";
 import { readPick } from "./picker/picker";
 import QuitCard from "./quit/QuitCard.vue";
@@ -20,7 +22,8 @@ import { asksForPin, isSystemSettings } from "./systemSettings/systemSettings";
 // (windows/quit_card.rs); on Intentic OS what the browser would be given of the computer (windows/ask_card.rs), the file
 // picker, when the app hands this window a pick (windows/picker_card.rs), and System settings (windows/system_settings.rs),
 // which also asks the first person at the screen for its PIN; and on Intentic OS's screen the link card's strip, over a web
-// page a link opened there (windows/link_card.rs). It also draws what the Print Screen key does there (shell/capture.rs).
+// page a link opened there (windows/link_card.rs). It also draws what the Print Screen key does there (shell/capture.rs), and
+// asks whether a screen just plugged in has a picture (shell/new_screen.rs).
 // Everything else the app shows is the editor, on this computer's folders (local/main.ts, the local face) or on the
 // hosted workspace; This device, where the launcher's card used to be, is a page of the former.
 
@@ -36,6 +39,7 @@ document.documentElement.toggleAttribute(`data-card-edge`, window.__INTENTIC_CAR
 const asks = readAsk();
 const pick = readPick();
 const link = readLink();
+const newScreen = readNewScreen();
 const app = isCapture()
     ? createApp(CaptureWindow)
     : isSystemSettings()
@@ -46,7 +50,9 @@ const app = isCapture()
           ? createApp({ render: () => h(FilePicker, { card: pick, framed: true }) })
           : link !== undefined
             ? createApp({ render: () => h(LinkCard, { initial: link }) })
-            : createApp(QuitCard);
+            : newScreen !== undefined
+              ? createApp({ render: () => h(NewScreen, { there: newScreen.there }) })
+              : createApp(QuitCard);
 app.config.errorHandler = (error, _instance, info) => {
     console.error(`[vue] ${info}:`, error);
 };

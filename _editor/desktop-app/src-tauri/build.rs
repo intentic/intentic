@@ -108,6 +108,9 @@ const COMMANDS: &[&str] = &[
     "browser_script_turn",
     "browser_script_remove",
     "browser_clear_agent_activity",
+    // Whether a screen just plugged into Intentic OS has a picture (shell/new_screen.rs), for the card that asks.
+    "new_screen_now",
+    "new_screen_answer",
     // The Print Screen key on Intentic OS (shell/capture.rs), for the pages it draws.
     "capture_scene",
     "capture_picture",
@@ -322,6 +325,7 @@ const COMMANDS: &[&str] = &[
     "os_sound_set_effects",
     "os_display_list",
     "os_display_set",
+    "os_display_seen",
     "os_brightness_status",
     "os_brightness_set",
     "os_games_status",

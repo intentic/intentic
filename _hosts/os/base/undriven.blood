@@ -1,0 +1,272 @@
+/// What this PC has and cannot use: no driver took it, or one did and got nothing going.
+///
+/// Nothing is kept: whoever asks gets what the kernel says at that moment. Most of what is on a PC's buses has no driver on any
+/// system and lacks none, bridges and clocks and the processor's own parts above all. So only what a person would miss is
+/// named, by the kind of thing it is for them, and a kind is only in here when what it looks like on real PCs is known.
+namespace base
+
+@derive(std.Json) pub struct Lacking {
+    /// `wifi`, `network`, `modem`, `bluetooth`, `sound`, `graphics`, `camera`, `disk`, `cardReader`, `usb`, `touchpad`, `input`,
+    /// `fingerprint` or `other`.
+    pub kind: str
+    /// Who made it, or what it calls itself; empty when it says neither.
+    pub name: str
+    /// `14e4:4331`, or `ELAN0001`: what one would search for.
+    pub id: str
+    /// There is a driver, and it did not get it going.
+    pub failed: bool
+}
+@derive(std.Json) pub struct HardwareReply { pub lacking: Vec<Lacking> }
+
+/// A device on PCIe as /sys has it. `driver` is empty without one.
+pub struct OnPci { at: str, class: str, vendor: str, device: str, driver: str }
+
+/// One on USB: what it says it is, and for each thing it does the class, whether that has a driver, and its name.
+pub struct OnUsb { vendor: str, product: str, name: str, parts: Vec<UsbPart> }
+pub struct UsbPart { class: str, driven: bool, name: str }
+
+pub fn lacking() -> Vec<Lacking> needs { Kernel } {
+    let all = pci_lacking(on_pci(), working_places())
+    for one in move usb_lacking(on_usb()) { all.push(one) }
+    if touchpad_lacking(read_text("/proc/bus/input/devices") ?? "") is .Some(one) { all.push(one) }
+    all
+}
+
+/// The same for somebody who is about to decide on it. A driver takes its time, Wi-Fi's above all, and what is merely late is
+/// not said to be missing.
+pub fn lacking_for_good() -> Vec<Lacking> needs { Kernel } {
+    while !exists("/run/os/devices") && now_ms() < 40_000 { sleep_ms(100) }
+    let all = lacking()
+    let until = now_ms() + 3000
+    while all.len() > 0 && now_ms() < until { sleep_ms(250); all = lacking() }
+    all
+}
+
+// ---- PCIe
+
+/// Where the kernel has a working sound card, network card or screen output: each link goes through the device it is of.
+priv fn working_places() -> Vec<str> needs { Kernel } {
+    let places: Vec<str> = []
+    for kind in ["sound", "net", "drm"] {
+        for name in list_dir("/sys/class/$kind") {
+            // A screen's socket is no card, and is listed under its card.
+            if kind == "drm" && (!name.starts_with("card") || name.contains("-")) { continue }
+            if kind == "sound" && !name.starts_with("card") { continue }
+            if read_link("/sys/class/$kind/$name") is .Some(to) { places.push("$kind:$to/") }
+        }
+    }
+    places
+}
+
+priv fn on_pci() -> Vec<OnPci> needs { Kernel } {
+    let all: Vec<OnPci> = []
+    for at in list_dir("/sys/bus/pci/devices") {
+        let here = "/sys/bus/pci/devices/$at"
+        all.push(OnPci { at: at.clone(), class: hex_of("$here/class"), vendor: hex_of("$here/vendor"), device: hex_of("$here/device"), driver: last_name(read_link("$here/driver") ?? "") })
+    }
+    all
+}
+
+/// `0x028000` without the 0x.
+priv fn hex_of(path: str) -> str needs { Kernel } { (read_text(path) ?? "").replace("0x", "") }
+
+fn last_name(path: str) -> str {
+    let from: u64 = 0
+    for i in 0..path.len() { if path.byte(i) == '/' { from = i + 1 } }
+    path[from..path.len()].clone()
+}
+
+fn pci_lacking(devices: Vec<OnPci>, working: Vec<str>) -> Vec<Lacking> {
+    let graphics: Set<str> = Set.new<str>()
+    for d in devices { if d.class.starts_with("03") && d.at.ends_with(".0") { let _ = graphics.insert(slot(d.at)) } }
+    let all: Vec<Lacking> = []
+    for d in devices {
+        let .Some(kind) = pci_kind(d) else { continue }
+        // The sound of a graphics card's sockets, which is there with a screen that has any.
+        if kind == "sound" && d.at.ends_with(".1") && graphics.contains(slot(d.at)) { continue }
+        // Lent to a virtual machine.
+        if d.driver == "vfio-pci" || d.driver == "pci-stub" { continue }
+        if d.driver != "" && is_working(kind, d.at, working) { continue }
+        all.push(Lacking { kind, name: maker(d.vendor), id: "${d.vendor}:${d.device}", failed: d.driver != "" })
+    }
+    all
+}
+
+/// `0000:03:00` of `0000:03:00.1`.
+priv fn slot(at: str) -> str { if at.len() < 2 { at.clone() } else { at[0..at.len() - 2].clone() } }
+
+/// Whether a device with a driver does what it is for, as far as the kernel shows it.
+priv fn is_working(kind: str, at: str, working: Vec<str>) -> bool {
+    let class = match kind { "sound" => "sound", "wifi" | "network" => "net", "graphics" => "drm", _ => return true }
+    for place in working { if place.starts_with("$class:") && place.contains("/$at/") { return true } }
+    false
+}
+
+/// What a PCIe device is for its owner, by its class. Of 18,806 PCs looked at, these are the classes where one without a driver
+/// did not do its work.
+fn pci_kind(d: OnPci) -> Option<str> {
+    if d.class.len() != 6 { return .None }
+    let first = d.at.ends_with(".0")
+    match d.class[0..4].clone() {
+        "0280" => .Some("wifi")
+        "0200" => .Some("network")
+        "0d40" => .Some("modem")
+        "0d11" => .Some("bluetooth")
+        "0300" | "0302" => .Some("graphics")
+        // Intel's has a second half of this class that no driver takes.
+        "0380" => if first { .Some("graphics") } else { .None }
+        "0401" | "0403" => .Some("sound")
+        // Intel's for a camera without USB. AMD's has microphones that most laptops do not have.
+        "0480" => if d.vendor == "8086" { .Some("camera") } else { .None }
+        "0400" => .Some("other")
+        "0104" | "0106" | "0107" | "0108" | "0100" => .Some("disk")
+        "0805" => .Some("cardReader")
+        "ff00" => if d.vendor == "10ec" { .Some("cardReader") } else { .None }
+        // USB 2 and later, and Thunderbolt. The controllers of USB 1 that a chipset has are off as often as not.
+        "0c03" => match d.class[4..6].clone() { "20" | "30" | "40" => .Some("usb"), _ => .None }
+        _ => .None
+    }
+}
+
+fn maker(vendor: str) -> str {
+    match vendor {
+        "8086" => "Intel"
+        "1022" | "1002" => "AMD"
+        "10de" => "NVIDIA"
+        "10ec" => "Realtek"
+        "14e4" => "Broadcom"
+        "168c" | "17cb" | "1969" => "Qualcomm"
+        "14c3" => "MediaTek"
+        "1814" => "Ralink"
+        "11ab" | "1b4b" => "Marvell"
+        "1b21" => "ASMedia"
+        "1106" => "VIA"
+        "197b" => "JMicron"
+        "1217" => "O2 Micro"
+        "1180" => "Ricoh"
+        "106b" => "Apple"
+        "144d" => "Samsung"
+        "1102" => "Creative"
+        "1f0a" => "Motorcomm"
+        "1d6a" => "Aquantia"
+        "15b3" => "Mellanox"
+        "1000" => "Broadcom"
+        _ => ""
+    }
+}
+
+// ---- USB
+
+priv fn on_usb() -> Vec<OnUsb> needs { Kernel } {
+    let names = list_dir("/sys/bus/usb/devices")
+    let all: Vec<OnUsb> = []
+    for name in names {
+        if name.contains(":") || name.starts_with("usb") { continue }
+        let here = "/sys/bus/usb/devices/$name"
+        let parts: Vec<UsbPart> = []
+        for part in names {
+            if !part.starts_with("$name:") { continue }
+            let p = "/sys/bus/usb/devices/$part"
+            parts.push(UsbPart {
+                class: "${read_text("$p/bInterfaceClass") ?? ""}${read_text("$p/bInterfaceSubClass") ?? ""}${read_text("$p/bInterfaceProtocol") ?? ""}"
+                driven: exists("$p/driver")
+                name: read_text("$p/interface") ?? ""
+            })
+        }
+        all.push(OnUsb { vendor: read_text("$here/idVendor") ?? "", product: read_text("$here/idProduct") ?? "", name: usb_name(read_text("$here/manufacturer") ?? "", read_text("$here/product") ?? ""), parts })
+    }
+    all
+}
+
+fn usb_lacking(devices: Vec<OnUsb>) -> Vec<Lacking> {
+    let all: Vec<Lacking> = []
+    for d in devices {
+        let is_driven = false
+        let kind: Option<str> = .None
+        for p in d.parts {
+            if p.driven { is_driven = true }
+            if kind is .None { kind = usb_kind(d, p) }
+        }
+        // A part without one beside others that have theirs is an extra: the buttons of a headset, a firmware's own door.
+        if is_driven { continue }
+        if kind is .Some(what) { all.push(Lacking { kind: what, name: d.name.clone(), id: "${d.vendor}:${d.product}", failed: false }) }
+    }
+    all
+}
+
+/// What a USB device is for its owner. Printers, telephones, card readers for signatures and the like have no driver anywhere:
+/// programs talk to them.
+fn usb_kind(d: OnUsb, p: UsbPart) -> Option<str> {
+    if p.class.len() != 6 { return .None }
+    let class = p.class[0..2].clone()
+    if class == "e0" { return .Some(if p.class == "e00101" { "bluetooth" } else { "network" }) }
+    if class == "01" { return .Some("sound") }
+    if class == "03" { return .Some("input") }
+    if class == "08" { return .Some("disk") }
+    if class == "0e" { return .Some("camera") }
+    if class != "ff" { return .None }
+    // A telephone that lends out its files, or is being worked on.
+    if p.class.starts_with("ff42") || p.name.contains("MTP") || p.name.contains("ADB") { return .None }
+    match d.vendor {
+        "27c6" | "138a" | "06cb" | "1c7a" | "10a5" | "2808" | "04f3" => return .Some("fingerprint")
+        "17e9" => return .Some("graphics")
+        _ => {}
+    }
+    let says = d.name.lower()
+    for word in ["802.11", "wlan", "wireless", "wi-fi", "wifi"] { if says.contains(word) { return .Some("wifi") } }
+    .Some("other")
+}
+
+/// Who made it and what it is called, without saying the one in the other again. A device says this itself, and a terminal
+/// obeys some letters, so only ones that are read are kept.
+fn usb_name(maker: str, product: str) -> str {
+    let by = readable(maker)
+    let what = readable(product)
+    if by == "" || what.lower().starts_with(by.lower()) { return what }
+    if what == "" { by } else { "$by $what" }
+}
+
+fn readable(text: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        // What is no ASCII could be a command as well, in two bytes of it.
+        if c < 32 || c >= 127 { continue }
+        if out.len() < 48 { out.push_byte(c) }
+    }
+    let kept = out.to_str() ?? ""
+    kept.trim()
+}
+
+// ---- a laptop's touchpad
+
+/// A touchpad on I²C or SPI that nothing drives. A firmware often names several, of which a laptop has one: it is missing only
+/// when there is none that works.
+priv fn touchpad_lacking(inputs: str) -> Option<Lacking> needs { Kernel } {
+    if has_touchpad(inputs) { return .None }
+    for name in list_dir("/sys/bus/acpi/devices") {
+        let here = "/sys/bus/acpi/devices/$name"
+        if !is_touch(read_text("$here/modalias") ?? "") || (read_text("$here/status") ?? "") != "15" { continue }
+        if exists("$here/physical_node/driver") { continue }
+        return .Some(Lacking { kind: "touchpad", name: "", id: read_text("$here/hid") ?? "", failed: false })
+    }
+    .None
+}
+
+/// HID over I²C and over SPI, by what ACPI calls them.
+fn is_touch(modalias: str) -> bool {
+    for id in [":PNP0C50:", ":ACPI0C50:", ":PNP0C51:", ":ACPI0C51:"] { if modalias.contains(id) { return true } }
+    false
+}
+
+/// Whether /proc/bus/input/devices has one that is built in: it points, and it is not on USB or Bluetooth.
+fn has_touchpad(inputs: str) -> bool {
+    let inside = false
+    for line in inputs.lines() {
+        if line.starts_with("I: Bus=") { inside = !line.starts_with("I: Bus=0003") && !line.starts_with("I: Bus=0005") }
+        if !inside || !line.starts_with("B: PROP=") { continue }
+        // The lowest bit is a thing that moves a pointer; a touchscreen has the second.
+        for odd in ["1", "3", "5", "7", "9", "b", "d", "f"] { if line.trim().ends_with(odd) { return true } }
+    }
+    false
+}

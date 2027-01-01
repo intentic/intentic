@@ -1,0 +1,63 @@
+/// WHICH SCREENS SOMEBODY SEES A PICTURE ON. A screen can be black with everything on this side in order: the cable, an
+/// adapter, a dock or its own port does not carry what it was sent. HDMI 2.0 has a way to ask it ([[ic.os.display.link]]) and
+/// the others have none, so the person is asked, once for each screen that is plugged in: `ic os display list` says which
+/// nobody has answered for (`unseen`) and what to show when they see nothing (`safer`). The app asks
+/// (_editor/desktop-app/src-tauri/src/shell/new_screen.rs), and writes the yes down here.
+///
+/// A screen is known by what it says it is and the kind of plug it is on: the same TV behind another kind of plug is another
+/// way for a picture to go missing. Kept in screens-seen.json, which any program of the owner's may write.
+namespace ic.os.display.seen
+
+fn record_file(paths: ic.os.Paths) -> str { ic.files.join(ic.os.devices.grants_folder(paths), "screens-seen.json") }
+
+/// More screens than anybody plugs in. The ones answered for first go.
+const MOST: u64 = 100
+
+/// The plugs a screen is on that can be another one tomorrow. What is built in, or a virtual machine's, is not asked about.
+const PLUGS: [str; 4] = ["HDMI-", "DP-", "DVI-", "VGA-"]
+
+/// What a screen is written down as: `HDMI-A Panasonic Industry Company Panasonic-TV 0x01010101`.
+fn known_as(output: std.json.Value) -> Option<str> {
+    let name = ic.json.text(output, "/name")?
+    if !PLUGS[..].any({ plug => name.starts_with(plug) }) || !ic.os.display.is_output_name(name) { return .None }
+    let end = name.len()
+    while end > 0 && std.text.is_ascii_digit(name.byte(end - 1)) { end -= 1 }
+    let plug = name[..end].strip_suffix("-") ?? name[..end].clone()
+    .Some("$plug ${ic.os.display.link.identity(output)}")
+}
+
+priv fn seen_in(record: Option<std.json.Value>) -> Vec<str> {
+    [one.as_str() ?? "" for one in ic.json.list(record ?? .Null, "/screens")]
+}
+
+/// The names of the screens in use that nobody said they see a picture on.
+fn unseen(paths: ic.os.Paths, outputs: std.json.Value) -> Vec<str> needs { std.sys.Fs } {
+    let seen = seen_in(ic.os.read_json(record_file(paths)))
+    let names: Vec<str> = []
+    for output in ic.json.list(outputs, "") {
+        if ic.json.flag(output, "/non_desktop") == .Some(true) || ic.json.flag(output, "/active") != .Some(true) { continue }
+        let .Some(known) = known_as(output) else { continue }
+        if !seen.contains(known) { names.push(ic.json.text(output, "/name") ?? "") }
+    }
+    names
+}
+
+/// The record with one more screen, or none where it has it.
+fn with(seen: [str], known: str) -> Option<str> {
+    if seen.any({ one => one == known }) { return .None }
+    let all: Vec<str> = [one.clone() for one in seen]
+    all.push(known.clone())
+    let from = all.len().saturating_sub(MOST)
+    .Some("${jsonx.encode(ic.json.object([("screens", ic.json.strings(all[from..]))]))}\n")
+}
+
+/// `ic os display seen <output>`: somebody sees a picture on it, so nobody is asked again.
+pub fn mark(name: str) needs { ic.Device } fails { ic.Fail } {
+    ic.os.sway.require_screen()?
+    let output = ic.os.display.called(ic.os.sway.require_socket()?, name)?
+    if known_as(output) is .Some(known) {
+        let path = record_file(ic.os.Paths.here())
+        ic.os.changing(path, { => with(seen_in(ic.os.read_json(path)), known) })?
+    }
+    ic.ui.Screen.done("$name shows a picture.")
+}

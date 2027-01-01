@@ -48,6 +48,7 @@ pub fn devices_service() needs { Kernel } {
     for f in helpers { let _ = wait_for(f.pid); close(f.pidfd) }
     say("devices", "every device has its driver after ${now_ms()} ms")
     ready_nvidia()
+    for at in list_dir("/sys/bus/thunderbolt/devices") { let_in("/sys/bus/thunderbolt/devices/$at") }
     note_devices()
     let _ = try save_file("/run/os/devices", "", 0o644)
     let buf = zeros(16384)
@@ -57,6 +58,7 @@ pub fn devices_service() needs { Kernel } {
         let e = uevent(buf[0..n])
         if e.action == "add" || e.action == "change" { if e.modalias != "" { load_for(mut m, e.modalias) } }
         if e.action == "add" && e.subsystem == "drm" { ready_nvidia() }
+        if e.action == "add" && e.subsystem == "thunderbolt" { let_in("/sys${e.path}") }
         if e.subsystem == "drm" { end_what_hung(field(buf[0..n], "WEDGED="), field(buf[0..n], "PID=")) }
         pass_on(events, buf[0..n], e)
         if e.subsystem == "backlight" {
@@ -64,6 +66,25 @@ pub fn devices_service() needs { Kernel } {
             if e.action == "change" { brightness_moved(field(buf[0..n], "SOURCE=")) }
         }
     }
+}
+
+/// A Thunderbolt dock shows its screens by itself, and its network and USB ports only once somebody lets it in. Where the PC
+/// keeps such a device out of its memory, there is nothing to ask about. Where it does not, whoever plugs one in could read
+/// all of it, a locked screen's too, so it stays out.
+priv fn let_in(at: str) needs { Kernel } {
+    if read_text("$at/authorized") != .Some("0") { return () }
+    let name = read_text("$at/device_name") ?? "a Thunderbolt device"
+    if read_text("/sys/bus/thunderbolt/devices/${domain_of(last_name(at))}/iommu_dma_protection") != .Some("1") {
+        warn("devices", "$name stays out, because this PC cannot keep it from its memory")
+        return ()
+    }
+    if try_put("$at/authorized", "1") { say("devices", "let in $name") }
+}
+
+/// `domain0` of `0-301`, which is how the kernel names what hangs on its first Thunderbolt controller.
+fn domain_of(device: str) -> str {
+    let at = device.find("-") catch { NotFound { .. } => return "" }
+    "domain${device[0..at]}"
 }
 
 /// The game service names the full-screen container only while the owner has opted into closing a hung game.

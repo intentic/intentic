@@ -136,8 +136,13 @@ test "os settings verbs parse as their callers spell them" {
             ("display list --json", .Display(.List { json: true })),
             (
                 "display set DP-2 --mode 1920x1080@59.94 --scale 1.5",
-                .Display(.Set { output: "DP-2", mode: .Some("1920x1080@59.94"), scale: .Some(1.5) }),
+                .Display(.Set { output: "DP-2", mode: .Some("1920x1080@59.94"), scale: .Some(1.5), tried: false }),
             ),
+            (
+                "display set DP-2 --mode 1920x1080@60 --try",
+                .Display(.Set { output: "DP-2", mode: .Some("1920x1080@60"), scale: .None, tried: true }),
+            ),
+            ("display seen DP-2", .Display(.Seen { output: "DP-2" })),
             ("keyboard status --json", .Keyboard(.Status { json: true })),
             ("keyboard layouts --json", .Keyboard(.Layouts { json: true })),
             ("keyboard set de --variant nodeadkeys", .Keyboard(.Set { layout: "de", variant: .Some("nodeadkeys") })),
@@ -294,6 +299,7 @@ test "os settings verbs parse as their callers spell them" {
             "os telemetry show --steps 121",
             "os telemetry capture yesterday",
             "os display set",
+            "os display seen",
             "os keyboard set",
             "os bluetooth scan --seconds 0",
             "os printers print",

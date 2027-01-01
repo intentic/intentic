@@ -10,6 +10,7 @@ pub fn client(args: Vec<str>) -> u8 needs { Kernel, std.sys.Env, std.sys.Stdio }
         "status" => Request.Status
         "services" => Request.Services
         "disks" => Request.Disks
+        "hardware" => Request.Hardware
         "network" => Request.Network
         "restart" => Request.Restart
         "off" => Request.PowerOff
@@ -80,7 +81,7 @@ priv fn seconds_from_now(typed: str) -> u64 needs { Kernel } {
 }
 
 priv fn usage() -> u8 needs { std.sys.Stdio } {
-    std.sys.Stdio.eprintln("usage: os [status|services|disks|network|restart|off|keep|back|unlock|recovery|recovery-key|computer]\n       os sleep [<seconds>]\n       os stage <folder>\n       os install <disk> --erase [--passphrase]\n       os repair <disk>\n       os timezone <Area/City>\n       os language [<code>]\n       os say <phrase>...\n       os wifi [join <network>|forget <network>|on|off]\n       os bluetooth <on|off>\n       os brightness [<1 to 100>]\n       os dim <on|off>\n       os drives [open <device>|eject <device>]\n       os attest <random bytes in hexadecimal>\n       os telemetry [<minutes>]\n       os capture <moment>")
+    std.sys.Stdio.eprintln("usage: os [status|services|disks|hardware|network|restart|off|keep|back|unlock|recovery|recovery-key|computer]\n       os sleep [<seconds>]\n       os stage <folder>\n       os install <disk> --erase [--passphrase]\n       os repair <disk>\n       os timezone <Area/City>\n       os language [<code>]\n       os say <phrase>...\n       os wifi [join <network>|forget <network>|on|off]\n       os bluetooth <on|off>\n       os brightness [<1 to 100>]\n       os dim <on|off>\n       os drives [open <device>|eject <device>]\n       os attest <random bytes in hexadecimal>\n       os telemetry [<minutes>]\n       os capture <moment>")
     2
 }
 

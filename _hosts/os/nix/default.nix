@@ -302,7 +302,14 @@ rec {
     ];
   });
 
-  firmware = "${pkgs.linux-firmware}/lib/firmware";
+  # Intel's for the sound on its processors is a collection of its own.
+  firmware = "${pkgs.linux-firmware}/lib/firmware:${soundFirmware}";
+  soundFirmware = pkgs.runCommand "intentic-os-sound-firmware" { } ''
+    mkdir -p $out/intel
+    tar -xf ${pkgs.sof-firmware.src} --strip-components=1
+    cp -a sof* $out/intel/
+    install -D -m 0644 -t $out/licenses LICENCE.* Notice.NXP
+  '';
 
   microcode = pkgs.runCommand "microcode" { nativeBuildInputs = [ pkgs.cpio ]; } ''
     mkdir -p $out/amd-ucode
@@ -340,7 +347,7 @@ rec {
     export OS_HOSTLDFLAGS="${lib.concatMapStringsSep " " (p: "-L${lib.getLib p}/lib -Wl,-rpath,${lib.getLib p}/lib") headers}"
     export PKG_CONFIG_PATH=${lib.concatMapStringsSep ":" (p: "${lib.getDev p}/lib/pkgconfig") headers}
     export BLOOD_CC=${bloodCC} BLOOD_CPU=generic BLOOD_MUSL_SYSROOT=${muslSysroot}
-    export OS_FIRMWARE=${firmware} OS_MICROCODE_FROM=${microcode} PARTS=${parts} CONSOLE_FONTS=${consoleFonts}
+    export OS_FIRMWARE=${firmware} SOUND_LICENSES=${soundFirmware}/licenses OS_MICROCODE_FROM=${microcode} PARTS=${parts} CONSOLE_FONTS=${consoleFonts}
     # For the tests: an access point is made with the first one's help, a firmware that trusts one key with the second's.
     export WPA_CLI=${static.wpa_supplicant}/bin/wpa_cli STUCK_ROUTER=${stuckRouter} TEST_PAD=${testPad} TEST_CARD=${testCard} VIRT_FW_VARS=${pkgs.python3Packages.virt-firmware}/bin/virt-fw-vars
     # How an image made for testing is reached over a network (../test/on-a-pc.sh).

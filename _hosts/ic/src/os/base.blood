@@ -102,6 +102,12 @@ pub fn status() -> base.StatusReply needs { System, std.sys.Env } fails { ic.Fai
     held<base.StatusReply>(ask(.Status, QUESTION_LIMIT)?, "Status")?
 }
 
+/// What this machine has and cannot use, for want of a driver that works.
+pub fn lacking() -> Vec<base.Lacking> needs { System, std.sys.Env } fails { ic.Fail } {
+    let all = held<base.HardwareReply>(ask(.Hardware, QUESTION_LIMIT)?, "Hardware")?
+    all.lacking.clone()
+}
+
 /// How this machine is online, link by link.
 pub fn network() -> base.NetworkReply needs { System, std.sys.Env } fails { ic.Fail } {
     held<base.NetworkReply>(ask(.Network, QUESTION_LIMIT)?, "Network")?

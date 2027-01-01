@@ -20,6 +20,7 @@
             "already": "Na tym dysku jest już Intentic OS.",
             "again": "Wgraj system ponownie i zachowaj wszystkie pliki, sandboxy i ustawienia",
             "over": "Wymaż wszystko i zacznij od nowa",
+            "lacks": "Intentic OS nie ma sterownika dla:",
             "confirm": "Wszystko na dysku {disk} zostanie wymazane. Wpisz {word}, aby kontynuować:",
             "copying": "Kopiowanie systemu. Potrwa to kilka minut; nie wyjmuj pendrive’a.",
             "putBack": "Gotowe. Wszystko inne na dysku jest takie, jak było.",
@@ -33,6 +34,22 @@
             "copyFailed": "Kopiowanie nie powiodło się: {why}. Nie wyjmuj pendrive’a.",
             "done": "Gotowe. Wyjmij pendrive.",
             "goOn": "Naciśnij Enter, aby kontynuować."
+        },
+        "hardware": {
+            "wifi": "Wi-Fi",
+            "network": "Sieć",
+            "modem": "Dane komórkowe",
+            "bluetooth": "Bluetooth",
+            "sound": "Dźwięk",
+            "graphics": "Grafika",
+            "camera": "Kamera",
+            "disk": "Kontroler dysku",
+            "cardReader": "Czytnik kart",
+            "usb": "Porty USB",
+            "touchpad": "Touchpad",
+            "input": "Urządzenie wejściowe",
+            "fingerprint": "Czytnik linii papilarnych",
+            "other": "Urządzenie"
         },
         "server": {
             "joining": "Dołączanie do organizacji. Za pierwszym razem pobiera się przy tym kilka gigabajtów.",

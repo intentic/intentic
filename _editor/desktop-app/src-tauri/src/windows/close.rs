@@ -191,6 +191,26 @@ pub(super) fn card_edge_script() -> &'static str {
     }
 }
 
+/// A window of the app's own page as a card: without a frame, set off by its shadow, in the reader's look and language.
+pub(crate) fn as_card<'a>(
+    builder: WebviewWindowBuilder<'a, tauri::Wry, AppHandle>,
+    app: &AppHandle,
+) -> WebviewWindowBuilder<'a, tauri::Wry, AppHandle> {
+    let worn = app.state::<crate::state::AppState>().worn();
+    builder
+        .decorations(false)
+        .shadow(true)
+        .maximizable(false)
+        .minimizable(false)
+        .skip_taskbar(true)
+        .background_color(card_background(worn))
+        .transparent(own_shadow())
+        .initialization_script(launch_id_script())
+        .initialization_script(card_init_script(app, worn))
+        .initialization_script(card_edge_script())
+        .additional_browser_args(BROWSER_ARGS)
+}
+
 /// What the card's window shows before its page paints: the canvas the card will paint, or nothing at all where the
 /// window is transparent around a card that draws its own shadow.
 pub(super) fn card_background(worn: crate::state::Worn) -> tauri::window::Color {

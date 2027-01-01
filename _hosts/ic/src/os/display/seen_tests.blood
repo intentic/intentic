@@ -1,0 +1,21 @@
+namespace ic.os.display.seen
+
+priv fn screen(name: str, model: str) -> std.json.Value {
+    ic.fake.quoted("{'name':'$name','active':true,'make':'LG Electronics','model':'$model','serial':'7'}")
+}
+
+test "a screen is known by what it is and the kind of plug it is on" {
+    assert known_as(screen("HDMI-A-1", "LG TV")) == .Some("HDMI-A LG Electronics LG TV 7")
+    assert known_as(screen("HDMI-A-2", "LG TV")) == known_as(screen("HDMI-A-1", "LG TV"))
+    assert known_as(screen("DP-11", "LG TV")) == .Some("DP LG Electronics LG TV 7")
+    assert known_as(screen("DVI-D-1", "LG TV")) == .Some("DVI-D LG Electronics LG TV 7")
+    for own in ["eDP-1", "LVDS-1", "DSI-1", "Virtual-1", "HEADLESS-1", "WL-1", "Unknown-1", "DP;1"] { assert known_as(screen(own, "x")) is .None }
+}
+
+test "the record grows by one screen at a time, and the oldest goes" {
+    assert with([], "a") == .Some("{\"screens\":[\"a\"]}\n")
+    assert with(["a", "b"], "a") is .None
+    let many: Vec<str> = ["${i}" for i in 0..MOST]
+    let text = with(many, "new").get()?
+    assert !text.contains("\"0\"") && text.contains("\"1\"") && text.contains("\"new\"")
+}

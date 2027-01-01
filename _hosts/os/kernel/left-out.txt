@@ -1,0 +1,875 @@
+# The drivers Arch Linux's kernel has and ours does not, and why: <pattern> <reason>. compare.py reads it on every build, and
+# a driver that is neither here nor in base.config stops the build. That is how a new kernel's are noticed.
+#
+# A pattern with a slash in it is the Kconfig file, or a folder of them: for hardware no PC has, where the next kernel's
+# needs no look either. In the folders a PC's hardware comes from, each option is named by itself.
+
+# ---- not in a PC: boards for industry, telephones, measuring, television
+drivers/accel/* computing cards for data centres
+drivers/accessibility/* speech hardware and braille on a serial port; a screen reader speaks over the sound card
+drivers/acpi/pmic/* the power chips of Atom tablets, see X86_ANDROID_TABLETS
+drivers/atm/* ATM networks
+drivers/bcma/* inside Broadcom's routers
+drivers/ssb/* inside Broadcom's routers, and its Wi-Fi cards before 2008
+drivers/clk/* clock chips on boards
+drivers/counter/* pulse counters in industry
+drivers/cxl/* memory in a data centre's rack
+drivers/dax/* memory that stays without power, in servers
+drivers/nvdimm/* memory that stays without power, in servers
+drivers/acpi/nfit/* memory that stays without power, in servers
+drivers/devfreq/* the clocks of telephones
+drivers/dibs/* between the parts of an IBM mainframe
+drivers/dpll/* clocks of telephone exchanges
+drivers/edac/* counts memory errors, for an administrator who would read them
+drivers/extcon/* what hangs on a telephone's or an Atom tablet's socket
+drivers/firewire/* reads a PC's memory from outside by design, and its last devices are from 2012
+sound/firewire/* see drivers/firewire
+drivers/fpga/* chips that are programmed on a board
+drivers/fwctl/* the firmware of a data centre's cards
+drivers/gnss/* satellite positioning on boards
+drivers/gpib/* measuring instruments
+drivers/gpio/* pins of boards and of cards for tinkering
+drivers/hte/* measures time in chips that are not a PC's
+drivers/hwmon/* what a board measures, which nothing here shows; the processor's own temperature is in base.config
+drivers/hwspinlock/* in telephones
+drivers/hwtracing/* tracing of a processor, for who develops one
+drivers/iio/* sensors on boards; a laptop's own are behind HID_SENSOR_HUB
+drivers/infiniband/* networks of data centres
+drivers/interconnect/* in telephones
+drivers/ipack/* cards in industry
+drivers/irqchip/* in chips that are not a PC's
+drivers/leds/* lights on boards; a PC's keyboard and case have their drivers under hid and platform
+drivers/macintosh/* a middle mouse button made of keys, which the compositor does
+drivers/mailbox/* in telephones
+drivers/mcb/* cards in industry
+drivers/memory/* in telephones
+drivers/message/* disks on controllers from before 2009
+drivers/mfd/* chips on boards with several things inside; what a PC has of them is chosen by what needs it
+drivers/most/* networks in cars
+drivers/mtd/* bare flash, in routers, and a PC's own firmware, which nothing here writes to
+drivers/mux/* switches on boards
+drivers/net/can/* networks in cars
+drivers/net/dsa/* inside network switches
+drivers/net/fddi/* a network from before 1996
+drivers/net/ieee802154/* radio between sensors
+drivers/net/mctp/* between the chips of a server
+drivers/net/mdio/* inside network switches
+drivers/net/plip/* a network over the printer port
+drivers/net/pse-pd/* power through a network cable, in switches
+drivers/net/slip/* a network over the serial port
+drivers/nfc/* nothing here reads a card
+drivers/ntb/* two servers joined at the bus
+drivers/nvmem/* small memories on boards
+drivers/parport/* the printer port
+drivers/pcmcia/* card slots in laptops from before 2009, which cannot start this
+drivers/phy/* in chips that are not a PC's
+drivers/power/reset/* switches boards off; a PC is switched off by its firmware
+drivers/power/sequencing/* in telephones
+drivers/power/supply/* batteries and chargers of telephones and tablets; a laptop's are behind ACPI
+drivers/pps/* clocks for laboratories
+drivers/ptp/* clocks for laboratories and exchanges
+drivers/pwm/* on boards, and the light of an Atom tablet
+drivers/ras/* counts a server's errors
+drivers/regulator/* voltages on boards
+drivers/remoteproc/* in telephones
+drivers/reset/* in chips that are not a PC's
+drivers/rpmsg/* in telephones
+drivers/rtc/* clock chips on boards; a PC's is in base.config
+drivers/siox/* in industry
+drivers/slimbus/* in telephones
+drivers/soc/* in chips that are not a PC's
+drivers/spi/* on boards; a laptop's two are in base.config
+drivers/target/* a server that gives out its disks
+drivers/uio/* drivers outside the kernel, in industry
+drivers/usb/atm/* DSL modems on USB, from before 2008
+drivers/usb/cdns3/* in chips that are not a PC's
+drivers/usb/chipidea/* in chips that are not a PC's
+drivers/usb/dwc2/* in chips that are not a PC's
+drivers/usb/isp1760/* on boards
+drivers/usb/musb/* on boards
+drivers/usb/phy/* on boards
+drivers/usb/gadget/* a PC that is a USB device of another
+drivers/vdpa/* a data centre's network cards, given to virtual machines
+drivers/w1/* thermometers on a wire
+drivers/watchdog/* boards' and servers'; a PC's are in base.config
+drivers/xen/* virtual machines on Xen
+sound/pcmcia/* see drivers/pcmcia
+sound/xen/* see drivers/xen
+
+# ---- television and radio: nothing here plays them
+drivers/media/common/* television
+drivers/media/dvb-core/* television
+drivers/media/dvb-frontends/* television
+drivers/media/firewire/* television
+drivers/media/mmc/* television
+drivers/media/pci/[a-hj-z]* television, and cards that record it
+drivers/media/pci/ivtv/* television
+drivers/media/radio/* radio
+drivers/media/rc/* remote controls for television
+drivers/media/spi/* television
+drivers/media/test-drivers/* made for testing the kernel
+drivers/media/tuners/* television
+drivers/media/usb/[abcdehs]* television, and boxes that record it
+drivers/media/usb/go7007/* recording boxes from before 2008
+drivers/media/usb/pvrusb2/* television
+drivers/media/usb/ttusb* television
+drivers/staging/media/av7110/* television
+drivers/staging/most/* networks in cars
+drivers/media/cec/* telling a television what to do through its cable, which nothing here does
+DVB_CORE television
+MEDIA_CONTROLLER_DVB television
+MEDIA_ANALOG_TV_SUPPORT television
+MEDIA_DIGITAL_TV_SUPPORT television
+MEDIA_RADIO_SUPPORT radio
+MEDIA_TEST_SUPPORT made for testing the kernel
+DRM_DISPLAY_DP_AUX_CEC see drivers/media/cec
+
+# ---- cameras
+VIDEO_INTEL_IPU6 a laptop's camera without USB: the picture is raw, and only libcamera makes one of it, which is not here. Settings names it as a camera without a driver
+VIDEO_INTEL_IPU7 as VIDEO_INTEL_IPU6
+VIDEO_IPU3_CIO2 as VIDEO_INTEL_IPU6
+VIDEO_IPU3_IMGU as VIDEO_INTEL_IPU6
+IPU_BRIDGE as VIDEO_INTEL_IPU6
+INTEL_VSC as VIDEO_INTEL_IPU6
+INTEL_MEI_VSC as VIDEO_INTEL_IPU6
+INTEL_MEI_VSC_HW as VIDEO_INTEL_IPU6
+USB_LJCA as VIDEO_INTEL_IPU6
+USB_USBIO as VIDEO_INTEL_IPU6
+I2C_LJCA as VIDEO_INTEL_IPU6
+I2C_USBIO as VIDEO_INTEL_IPU6
+INTEL_SKL_INT3472 as VIDEO_INTEL_IPU6
+VIDEO_AMD_ISP4_CAPTURE as VIDEO_INTEL_IPU6, AMD's
+AMD_ISP_PLATFORM as VIDEO_AMD_ISP4_CAPTURE
+DRM_AMD_ISP as VIDEO_AMD_ISP4_CAPTURE
+I2C_DESIGNWARE_AMDISP as VIDEO_AMD_ISP4_CAPTURE
+drivers/media/i2c/* camera chips, as VIDEO_INTEL_IPU6
+drivers/media/platform/* cameras in chips that are not a PC's
+drivers/staging/media/max96712/* cameras in cars
+drivers/media/usb/gspca/* webcams from before 2008, whose picture few programs still read
+drivers/media/usb/pwc/* webcams from before 2008
+drivers/media/usb/stk1160/* digitizes video tapes
+drivers/media/usb/usbtv/* digitizes video tapes
+drivers/media/v4l2-core/* chosen by the camera drivers that need it
+MEDIA_PLATFORM_SUPPORT see drivers/media/platform
+STAGING_MEDIA see drivers/media/platform
+
+# ---- Atom tablets of 2013 to 2016: their firmware is 32-bit and starts no kernel of ours
+X86_ANDROID_TABLETS a tablet whose firmware starts no 64-bit system
+EFI_MIXED as X86_ANDROID_TABLETS
+TOUCHSCREEN_SURFACE3_SPI as X86_ANDROID_TABLETS
+SURFACE3_WMI as X86_ANDROID_TABLETS
+SURFACE_3_POWER_OPREGION as X86_ANDROID_TABLETS
+ASUS_TF103C_DOCK as X86_ANDROID_TABLETS
+YOGABOOK as X86_ANDROID_TABLETS
+YT2_1380 as X86_ANDROID_TABLETS
+MEEGOPAD_ANX7428 as X86_ANDROID_TABLETS
+INTEL_ATOMISP2_* as X86_ANDROID_TABLETS
+INTEL_BXTWC_PMIC_TMU as X86_ANDROID_TABLETS
+INTEL_BXT_PMIC_THERMAL as X86_ANDROID_TABLETS
+INTEL_BYTCRC_PWRSRC as X86_ANDROID_TABLETS
+INTEL_CHTDC_TI_PWRBTN as X86_ANDROID_TABLETS
+INTEL_CHTWC_INT33FE as X86_ANDROID_TABLETS
+INTEL_INT0002_VGPIO as X86_ANDROID_TABLETS
+INTEL_MRFLD_PWRBTN as X86_ANDROID_TABLETS
+INTEL_OAKTRAIL as X86_ANDROID_TABLETS
+INTEL_PUNIT_IPC as X86_ANDROID_TABLETS
+INTEL_SCU_* as X86_ANDROID_TABLETS
+INTEL_SOC_DTS_THERMAL as X86_ANDROID_TABLETS
+INTEL_TELEMETRY as X86_ANDROID_TABLETS
+INTEL_MEI_TXE as X86_ANDROID_TABLETS
+DRM_GMA500 as X86_ANDROID_TABLETS
+HDMI_LPE_AUDIO as X86_ANDROID_TABLETS
+I2C_CHT_WC as X86_ANDROID_TABLETS
+I2C_DESIGNWARE_BAYTRAIL as X86_ANDROID_TABLETS
+I2C_ISCH as X86_ANDROID_TABLETS
+PINCTRL_BAYTRAIL as X86_ANDROID_TABLETS
+PINCTRL_CHERRYVIEW as X86_ANDROID_TABLETS
+USB_ROLES_INTEL_XHCI as X86_ANDROID_TABLETS
+SND_SST_ATOM_HIFI2_PLATFORM_PCI as X86_ANDROID_TABLETS
+SND_SOC_INTEL_BYT* as X86_ANDROID_TABLETS
+SND_SOC_INTEL_CHT* as X86_ANDROID_TABLETS
+drivers/usb/typec/tcpm/* as X86_ANDROID_TABLETS; a laptop's firmware looks after its USB-C ports
+drivers/usb/typec/mux/* as drivers/usb/typec/tcpm
+TYPEC_ANX7411 as drivers/usb/typec/tcpm
+TYPEC_HD3SS3220 as drivers/usb/typec/tcpm
+TYPEC_RT1719 as drivers/usb/typec/tcpm
+TYPEC_STUSB160X as drivers/usb/typec/tcpm
+TYPEC_WUSB3801 as drivers/usb/typec/tcpm
+UCSI_STM32G0 as drivers/usb/typec/tcpm
+
+# ---- PCs from before 2010: their firmware is not UEFI, and nothing here starts on it
+drivers/char/agp/* the graphics slot from before 2005
+drivers/gpu/drm/radeon/* memory of a program given to cards from before 2012, which Mesa does without
+DRM_NOUVEAU_SVM memory shared with a card, for computing, which NVIDIA's own driver is for
+drivers/input/gameport/* the joystick socket of sound cards from before 2002
+drivers/input/serio/* keyboards and mice of other computers
+JOYSTICK_A3D the joystick socket of sound cards from before 2002
+JOYSTICK_ADI as JOYSTICK_A3D
+JOYSTICK_ANALOG as JOYSTICK_A3D
+JOYSTICK_COBRA as JOYSTICK_A3D
+JOYSTICK_GF2K as JOYSTICK_A3D
+JOYSTICK_GRIP* as JOYSTICK_A3D
+JOYSTICK_GUILLEMOT as JOYSTICK_A3D
+JOYSTICK_INTERACT as JOYSTICK_A3D
+JOYSTICK_JOYDUMP as JOYSTICK_A3D
+JOYSTICK_SIDEWINDER as JOYSTICK_A3D
+JOYSTICK_TMDC as JOYSTICK_A3D
+JOYSTICK_DB9 a controller on the printer port
+JOYSTICK_GAMECON as JOYSTICK_DB9
+JOYSTICK_TURBOGRAFX as JOYSTICK_DB9
+JOYSTICK_WALKERA0701 as JOYSTICK_DB9
+JOYSTICK_IFORCE_232 a controller on the serial port
+JOYSTICK_MAGELLAN as JOYSTICK_IFORCE_232
+JOYSTICK_SPACEBALL as JOYSTICK_IFORCE_232
+JOYSTICK_SPACEORB as JOYSTICK_IFORCE_232
+JOYSTICK_STINGER as JOYSTICK_IFORCE_232
+JOYSTICK_TWIDJOY as JOYSTICK_IFORCE_232
+JOYSTICK_WARRIOR as JOYSTICK_IFORCE_232
+JOYSTICK_ZHENHUA as JOYSTICK_IFORCE_232
+JOYSTICK_FSIA6B as JOYSTICK_IFORCE_232
+TABLET_SERIAL_WACOM4 a tablet on the serial port
+MOUSE_SERIAL a mouse on the serial port
+MOUSE_VSXXXAA a mouse of a VAX
+PATA_* disks on a cable from before 2010; what later boards have for a DVD drive is in base.config
+PDC_ADMA as PATA_*
+ATA_GENERIC as PATA_*
+SATA_ACARD_AHCI as PATA_*
+SATA_NV NVIDIA's chipsets from before 2010
+SATA_QSTOR a disk card from before 2010
+SATA_SIS chipsets from before 2010
+SATA_SVW chipsets from before 2010
+SATA_SX4 a disk card from before 2010
+SATA_ULI chipsets from before 2010
+SATA_VIA chipsets from before 2010
+SATA_VITESSE a disk card from before 2010
+SATA_ZPODD takes the power from a DVD drive nobody uses
+AHCI_DWC in chips that are not a PC's
+SATA_AHCI_PLATFORM in chips that are not a PC's
+SATA_DWC in chips that are not a PC's
+drivers/memstick/* Sony's memory cards, last made in 2012
+TIFM_* card readers of laptops from before 2009
+CB710_CORE card readers of laptops from before 2009
+MMC_CB710 card readers of laptops from before 2009
+MMC_SDRICOH_CS as drivers/pcmcia
+MMC_TIFM_SD card readers of laptops from before 2009
+MMC_TOSHIBA_PCI card readers of laptops from before 2009
+MMC_VIA_SDMMC card readers of laptops from before 2009
+MMC_WBSD card readers of laptops from before 2009
+SND_AD1889 sound cards and chips from before 2008
+SND_ALI5451 as SND_AD1889
+SND_ALS* as SND_AD1889
+SND_ATIIXP* as SND_AD1889
+SND_AU88?0 as SND_AD1889
+SND_AW2 as SND_AD1889
+SND_AZT3328 as SND_AD1889
+SND_BT87X as SND_AD1889
+SND_CS4281 as SND_AD1889
+SND_CS46XX* as SND_AD1889
+SND_EMU10K1X as SND_AD1889
+SND_ENS1370 as SND_AD1889
+SND_ES19* as SND_AD1889
+SND_FM801* as SND_AD1889
+SND_INTEL8X0M a modem from before 2008
+SND_KORG1212 as SND_AD1889
+SND_MAESTRO3* as SND_AD1889
+SND_NM256 as SND_AD1889
+SND_RIPTIDE as SND_AD1889
+SND_SONICVIBES as SND_AD1889
+SND_TRIDENT as SND_AD1889
+SND_VIA82XX* as SND_AD1889
+SND_YMFPCI as SND_AD1889
+SND_HDA_CODEC_SI3054 a modem from before 2008
+SND_AC97_POWER_SAVE as SND_AD1889
+SND_ASIHPI sound cards of radio stations and studios, none of them made any more
+SND_DARLA* as SND_ASIHPI
+SND_ECHO3G as SND_ASIHPI
+SND_GINA* as SND_ASIHPI
+SND_HDSP* as SND_ASIHPI
+SND_INDIGO* as SND_ASIHPI
+SND_LAYLA* as SND_ASIHPI
+SND_LOLA as SND_ASIHPI
+SND_LX6464ES as SND_ASIHPI
+SND_MIA as SND_ASIHPI
+SND_MIXART as SND_ASIHPI
+SND_MONA as SND_ASIHPI
+SND_PCXHR as SND_ASIHPI
+SND_RME* as SND_ASIHPI
+SND_VX222 as SND_ASIHPI
+I2C_ALI* chipsets from before 2010
+I2C_AMD756 chipsets from before 2010
+I2C_AMD8111 chipsets from before 2010
+I2C_NFORCE2 chipsets from before 2010
+I2C_SIS* chipsets from before 2010
+I2C_VIA* chipsets from before 2010
+X86_P4_CLOCKMOD a processor from before 2008
+X86_PCC_CPUFREQ servers from before 2012
+X86_POWERNOW_K8 a processor from before 2011
+HW_RANDOM_AMD chipsets from before 2010; the processor has its own
+HW_RANDOM_INTEL as HW_RANDOM_AMD
+HW_RANDOM_VIA as HW_RANDOM_AMD
+TCG_INFINEON security chips from before 2010
+TCG_NSC security chips from before 2010
+TCG_ATMEL security chips from before 2010
+ADM8211 Wi-Fi from before 2009, without WPA2 or without a maker any more
+AT76C50X_USB as ADM8211
+ATH5K* as ADM8211
+B43* Broadcom's Wi-Fi from before 2012, whose firmware may not be passed on
+IPW2* as ADM8211
+IWL3945 as ADM8211
+IWL4965 as ADM8211
+IWLEGACY_* as ADM8211
+LIBERTAS* as ADM8211
+MWL8K as ADM8211
+P54_* as ADM8211
+RT2400PCI as ADM8211
+RT2500PCI as ADM8211
+RT61PCI as ADM8211
+RTL8180 as ADM8211
+HP_ILO a server's remote console, which needs nothing of the kernel
+AMILO_RFKILL laptops from before 2010
+ASUS_LAPTOP laptops from before 2010
+COMPAL_LAPTOP laptops from before 2010
+SAMSUNG_Q10 laptops from before 2010
+SENSORS_HDAPS laptops from before 2010
+SENSORS_LIS3_I2C laptops from before 2010
+SONYPI_COMPAT laptops from before 2010
+ACERHDF a netbook's fan, from before 2010
+IBM_RTL servers from before 2010
+INTEL_IPS the first Core laptops, of 2010, which are a little faster with it
+INPUT_APANEL laptops from before 2010
+INPUT_ATLAS_BTNS a home controller from before 2010
+INPUT_IDEAPAD_SLIDEBAR a laptop of 2009
+VGA_CONSOLE drawn by the graphics driver
+FB_EFI drawn by DRM_SIMPLEDRM
+FB_VESA drawn by DRM_SIMPLEDRM
+EDD asks a firmware that is not UEFI
+ISCSI_IBFT* a server that starts from a disk elsewhere
+
+# ---- not for a PC here: servers' disks and networks, and a cloud's
+SCSI_[A-LN-Z]* a server's disks, and cards from before 2010; what is used most is in base.config
+SCSI_MV* as SCSI_[A-LN-Z]*
+SCSI_MY* as SCSI_[A-LN-Z]*
+SCSI_MPT2SAS a second name for SCSI_MPT3SAS
+MEGARAID_LEGACY as SCSI_[A-LN-Z]*
+MEGARAID_MAILBOX as SCSI_[A-LN-Z]*
+MEGARAID_MM as SCSI_[A-LN-Z]*
+MEGARAID_NEWGEN as SCSI_[A-LN-Z]*
+AIC7* as SCSI_[A-LN-Z]*
+AIC9* as SCSI_[A-LN-Z]*
+BE2ISCSI as SCSI_[A-LN-Z]*
+BLK_DEV_3W_XXXX_RAID as SCSI_[A-LN-Z]*
+CHR_DEV_SCH changes the tapes of a library
+CHR_DEV_ST a tape
+FCOE* a data centre's disks over the network
+ISCSI_* a data centre's disks over the network
+LIBFC* a data centre's disks over the network
+QEDF as FCOE*
+QEDI as FCOE*
+PCMCIA_* as drivers/pcmcia
+TCM_QLA2XXX see drivers/target
+drivers/nvme/target/* see drivers/target
+NVME_FC disks over a data centre's network
+NVME_RDMA disks over a data centre's network
+NVME_TCP* disks over a data centre's network
+NVME_HOST_AUTH disks over a data centre's network
+NVME_MULTIPATH two ways to a server's disk
+NVME_VERBOSE_ERRORS words for what is said in numbers
+drivers/ata/pata_parport/* disks on the printer port
+ATA_OVER_ETH a data centre's disks over the network
+BLK_DEV_FD a floppy drive on the board; one on USB is a USB disk
+BLK_DEV_NBD a disk over the network
+BLK_DEV_RBD a data centre's disks over the network
+BLK_DEV_PCIESSD_MTIP32XX a server's disk of 2012
+drivers/block/rnbd/* a data centre's disks over the network
+drivers/net/ethernet/[3a-z]*com/* network cards from before 2005
+drivers/net/ethernet/8390/* network cards from before 2005
+drivers/net/ethernet/adaptec/* network cards from before 2005
+drivers/net/ethernet/agere/* network cards from before 2008
+drivers/net/ethernet/dec/* network cards from before 2005
+drivers/net/ethernet/dlink/* network cards from before 2005
+drivers/net/ethernet/natsemi/* network cards from before 2005
+drivers/net/ethernet/silan/* network cards from before 2005
+drivers/net/ethernet/sis/* chipsets from before 2009
+drivers/net/ethernet/smsc/* network cards from before 2005, and chips on boards
+drivers/net/ethernet/sun/* Sun's network cards
+drivers/net/ethernet/tehuti/* a 10-gigabit card of 2007
+drivers/net/ethernet/ti/* network cards from before 2005
+drivers/net/ethernet/via/* chipsets from before 2009
+drivers/net/ethernet/rdc/* chips on boards
+drivers/net/ethernet/adi/* chips on boards
+drivers/net/ethernet/alacritech/* a server's network card
+drivers/net/ethernet/alibaba/* a cloud's own network card
+drivers/net/ethernet/altera/* chips on boards
+drivers/net/ethernet/amazon/* a cloud's own network card
+drivers/net/ethernet/asix/* chips on boards
+drivers/net/ethernet/brocade/* a data centre's network card
+drivers/net/ethernet/cadence/* chips on boards
+drivers/net/ethernet/cavium/* a data centre's network card
+drivers/net/ethernet/chelsio/* a data centre's network card
+drivers/net/ethernet/cisco/* a data centre's network card
+drivers/net/ethernet/davicom/* chips on boards
+drivers/net/ethernet/emulex/* a data centre's network card
+drivers/net/ethernet/engleder/* in industry
+drivers/net/ethernet/fungible/* a data centre's network card
+drivers/net/ethernet/google/* a cloud's own network card
+drivers/net/ethernet/hisilicon/* a server's network card
+drivers/net/ethernet/huawei/* a data centre's network card
+drivers/net/ethernet/intel/idpf/* a data centre's network card
+drivers/net/ethernet/intel/ixd/* a data centre's network card
+drivers/net/ethernet/marvell/octeon_ep*/* a data centre's network card
+drivers/net/ethernet/marvell/prestera/* inside network switches
+drivers/net/ethernet/mellanox/mlx?/* what a data centre does with the cards, on top of what a network needs
+drivers/net/ethernet/mellanox/mlx5/core/* as drivers/net/ethernet/mellanox/mlx?
+drivers/net/ethernet/mellanox/mlxfw/* inside network switches
+drivers/net/ethernet/mellanox/mlxsw/* inside network switches
+drivers/net/ethernet/meta/* a cloud's own network card
+drivers/net/ethernet/micrel/* chips on boards
+drivers/net/ethernet/microchip/* chips on boards
+drivers/net/ethernet/microsoft/* a cloud's own network card
+drivers/net/ethernet/mucse/* a server's network card
+drivers/net/ethernet/netronome/* a data centre's network card
+drivers/net/ethernet/ni/* measuring instruments
+drivers/net/ethernet/pensando/* a data centre's network card
+drivers/net/ethernet/qlogic/* a data centre's network card
+drivers/net/ethernet/qualcomm/* in telephones
+drivers/net/ethernet/rocker/* made for testing the kernel
+drivers/net/ethernet/samsung/* in telephones
+drivers/net/ethernet/sfc/* a data centre's network card
+drivers/net/ethernet/synopsys/* in chips that are not a PC's
+drivers/net/ethernet/vertexcom/* a network over the power line, on boards
+drivers/net/ethernet/wangxun/* a server's network card
+drivers/net/ethernet/wiznet/* chips on boards
+drivers/net/ethernet/xilinx/* chips that are programmed on a board
+drivers/net/ethernet/zte/* a data centre's network card
+NET_VENDOR_XIRCOM as drivers/pcmcia
+CX_ECAT in industry
+ETHOC chips that are programmed on a board
+FEALNX a network card from before 2005
+OA_TC6 chips on boards
+AMD8111_ETH chipsets from before 2010
+PCNET32 a network card from before 2005
+PDS_CORE a data centre's network card
+ATL1* network chips from before 2010
+ATL2 network chips from before 2010
+B44 network chips from before 2010
+BCMGENET in chips that are not a PC's
+BNGE a data centre's network card
+BNX2X_SRIOV a network card shared out to virtual machines
+BNXT_* a network card shared out to virtual machines, and a data centre's use of it
+CNIC disks over a data centre's network
+SYSTEMPORT in chips that are not a PC's
+E100 a network card from before 2008
+FM10K inside network switches
+I40EVF a network card shared out to virtual machines
+I40E_DCB what a data centre does with the card
+ICE_* what a data centre does with the card
+IGBVF a network card shared out to virtual machines
+IGB_DCA what a data centre does with the card
+IXGBEVF* a network card shared out to virtual machines
+IXGBE_DC? what a data centre does with the card
+MVMDIO in chips that are not a PC's
+SKGE* network chips from before 2008
+8139CP a network card from before 2005
+8139TOO_* what one network card from before 2005 needs
+R8169_LEDS lets a program set the light on the socket
+STMMAC_PCI boards for developing the chip
+drivers/net/phy/[a-z]*/* chips on boards; the cards' are in base.config
+ADIN* chips on boards; the cards' are in base.config
+AIR_* as ADIN*
+AMD_PHY as ADIN*
+AS21XXX_PHY as ADIN*
+BCM* as ADIN*
+BROADCOM_PHY as ADIN*
+CICADA_PHY as ADIN*
+CORTINA_PHY as ADIN*
+DAVICOM_PHY as ADIN*
+DP83* as ADIN*
+FIXED_PHY as ADIN*
+ICPLUS_PHY as ADIN*
+INTEL_XWAY_PHY as ADIN*
+LED_TRIGGER_PHY as ADIN*
+LSI_ET1011C_PHY as ADIN*
+LXT_PHY as ADIN*
+MARVELL_88* as ADIN*
+MAXLINEAR_86110_PHY as ADIN*
+MICREL_PHY as ADIN*
+MICRO*_PHY as ADIN*
+NATIONAL_PHY as ADIN*
+NCN26000_PHY as ADIN*
+NXP_*_PHY as ADIN*
+QSEMI_PHY as ADIN*
+RENESAS_PHY as ADIN*
+SFP as ADIN*
+STE10XP as ADIN*
+TERANETICS_PHY as ADIN*
+VITESSE_PHY as ADIN*
+XILINX_GMII2RGMII as ADIN*
+drivers/net/wwan/* a modem for the mobile network needs ModemManager, which is not here
+MHI_BUS_* as drivers/net/wwan
+MHI_NET as drivers/net/wwan
+USB_NET_QMI_WWAN as drivers/net/wwan
+USB_NET_CDC_MBIM as drivers/net/wwan
+USB_NET_HUAWEI_CDC_NCM as drivers/net/wwan
+USB_NET_KALMIA as drivers/net/wwan
+USB_HSO as drivers/net/wwan
+USB_SIERRA_NET as drivers/net/wwan
+USB_VL600 as drivers/net/wwan
+USB_CDC_PHONET as drivers/net/wwan
+USB_WDM as drivers/net/wwan
+USB_SERIAL_OPTION as drivers/net/wwan
+USB_SERIAL_QUALCOMM as drivers/net/wwan
+USB_SERIAL_QCAUX as drivers/net/wwan
+USB_SERIAL_SIERRAWIRELESS as drivers/net/wwan
+USB_SERIAL_IPW as drivers/net/wwan
+INTEL_SAR_INT1092 as drivers/net/wwan
+DELL_DW5826E_RESET as drivers/net/wwan
+NOZOMI as drivers/net/wwan
+USB_IPHETH an iPhone lends its network only to who is paired with it, which usbmuxd does, and it is not here
+USB_ALI_M5632 cables between two PCs, and network sticks from before 2005
+USB_AN2720 as USB_ALI_M5632
+USB_CATC as USB_ALI_M5632
+USB_EPSON2888 as USB_ALI_M5632
+USB_KAWETH as USB_ALI_M5632
+USB_KC2190 as USB_ALI_M5632
+USB_NET_CX82310_ETH as USB_ALI_M5632
+USB_NET_GL620A as USB_ALI_M5632
+USB_NET_INT51X1 as USB_ALI_M5632
+USB_NET_PLUSB as USB_ALI_M5632
+USB_PEGASUS as USB_ALI_M5632
+ATH10K_[DT]* for who develops the driver
+ATH10K_SPECTRAL for who develops the driver
+ATH10K_SDIO in boxes that are not PCs
+ATH10K_USB a stick that was never sold
+ATH11K_[CDS]* for who develops the driver
+ATH11K_AHB in chips that are not a PC's
+ATH12K_[CDT]* for who develops the driver
+ATH12K_AHB in chips that are not a PC's
+ATH6KL* in telephones and tablets from before 2014
+ATH9K_* what an access point does with the card, and for who develops the driver
+CARL9170_DEBUGFS for who develops the driver
+WCN36XX* in telephones
+WIL6210* a radio for docks that ended in 2017
+BRCMDBG for who develops the driver
+BRCM_TRACING for who develops the driver
+IWLWIFI_DEBUG* for who develops the driver
+IWLWIFI_DEVICE_TRACING for who develops the driver
+MWIFIEX_SDIO in tablets, see X86_ANDROID_TABLETS
+MT76??S in Chromebooks
+WILC1000_* on boards
+MM81X* a radio for sensors
+NXPWIFI* on boards
+PLFXLC a network over light
+QTNFMAC_PCIE in access points
+RT2800USB_UNKNOWN sticks nobody has seen work
+RT2X00_LIB_DEBUGFS for who develops the driver
+RTW88_DEBUG* for who develops the driver
+RTW89_DEBUG* for who develops the driver
+RTL8723BS as X86_ANDROID_TABLETS
+RSI_* on boards
+WFX on boards
+CW1200* in telephones
+WL1* on boards
+WLCORE* on boards
+VIRT_WIFI made for testing
+ZD1211RW as ADM8211; its firmware may not be passed on
+BT_HCIBCM203X adapters from before 2006
+BT_HCIBFUSB adapters from before 2006
+BT_HCIBPA10X a measuring instrument
+BT_HCIBTSDIO in telephones
+BT_HCIUART_* adapters of telephones, and on boards
+BT_MRVL* in tablets, see X86_ANDROID_TABLETS
+BT_MTK* on boards
+BT_NXPUART on boards
+BT_VIRTIO made for testing
+
+# ---- no hardware at all: what a kernel can do besides
+AMT a tunnel between networks
+BAREUDP a tunnel between networks
+BONDING two network cards as one
+drivers/net/team/* two network cards as one
+drivers/net/ppp/* a modem's or a router's way into the network
+EQUALIZER two network cards as one
+FUJITSU_ES between two servers
+GENEVE a tunnel between networks
+GTP in the mobile network
+IFB shapes what comes in
+IPVTAP a virtual machine's network, which here is a bridge
+MACVTAP a virtual machine's network, which here is a bridge
+MACSEC encrypts between network switches
+NETCONSOLE* the kernel's log over the network
+NETDEVSIM made for testing the kernel
+NET_FC a data centre's network
+NET_VRF a router's
+NLMON listens to the kernel's own messages
+NTB_NETDEV see drivers/ntb
+OVPN OpenVPN does without
+PFCP in the mobile network
+VSOCKMON listens to a virtual machine's messages
+XEN_* see drivers/xen
+drivers/md/* disks joined, copied, cached and made to fail; what the system and an owner's disks need is in base.config
+BLK_DEV_NULL_BLK made for testing the kernel
+BLK_DEV_RAM a disk in memory; tmpfs is that
+BLK_DEV_UBLK* a disk that is a program
+BLK_DEV_ZONED_LOOP made for testing the kernel
+BLK_DEV_DRBD a disk over the network
+ZRAM_* more ways to compress what is swapped, and counting it
+ANDROID_BINDER_* telephones
+DEVTMPFS_SAFE the base mounts it, with these flags
+FW_LOADER_COMPRESS* the image is compressed as a whole
+FW_LOADER_DEBUG for who develops the kernel
+FW_UPLOAD lets a program write a device's firmware
+RUST* drivers in Rust, which would bring a compiler
+DEVMEM the PC's memory as a file
+DEVPORT the PC's ports as a file
+HANGCHECK_TIMER the softlockup detector is that
+LP_CONSOLE see drivers/parport
+PPDEV see drivers/parport
+PRINTER see drivers/parport
+TELCLOCK telephone exchanges
+HW_RANDOM_* on boards; the processor has its own
+SSIF_IPMI_BMC inside a server's controller
+TCG_* security chips on boards and in Chromebooks; a PC's are in base.config
+drivers/char/xillybus/* chips that are programmed on a board
+CPU_FREQ_GOV_* the base picks between the two there are
+CPU_IDLE_GOV_* the base does not pick
+X86_AMD_FREQ_SENSITIVITY processors from before 2014
+X86_AMD_PSTATE_UT made for testing the kernel
+drivers/crypto/* cards and chips that encrypt for servers; a PC's processor does it itself
+drivers/dma/* copies memory in servers and on boards; the processors' own ports do without
+drivers/dma-buf/* telephones
+DMI_SYSFS what the firmware says of the PC, in a second form
+FW_CFG_SYSFS QEMU's own way into a machine
+EFI_BOOTLOADER_CONTROL telephones
+EFI_CAPSULE_LOADER lets a program write the firmware
+EFI_COCO_SECRET see INTEL_TDX_GUEST
+EFI_CUSTOM_SSDT_OVERLAYS lets a variable change what the firmware says there is
+EFI_RCI2_TABLE Dell's servers
+EFI_SOFT_RESERVE memory kept for a program, in servers
+EFI_VARS_PSTORE_DEFAULT_DISABLE the base says it
+OVMF_DEBUG_LOG for who develops a virtual machine's firmware
+drivers/firmware/google/* Chromebooks
+drivers/firmware/qcom/* in telephones
+DRM_LOAD_EDID_FIRMWARE a screen's own words replaced by a file, which nobody here would make
+DRM_PANIC* the kernel's last words on the screen, and a PC here restarts five seconds later
+DRM_RAS counts a server's errors
+DRM_AMD_ACP sound of a processor of 2015, in Chromebooks
+DRM_AMD_SECURE_DISPLAY proves a picture was shown, which nothing here asks
+DRM_I2C_NXP_TDA998X on boards
+DRM_CLIENT_LOG the kernel's log instead of the console
+DRM_DISPLAY_DP_AUX_CHARDEV lets a program talk to a screen past the driver
+DRM_HISI_HIBMC a server's remote console
+DRM_I915_GVT_KVMGT Intel's graphics shared out to virtual machines, on processors before 2020
+DRM_I915_PXP films that may not be copied, which no program here plays
+INTEL_MEI_HDCP as DRM_I915_PXP
+drivers/gpu/drm/panel/* panels on boards
+drivers/gpu/drm/sitronix/* panels on boards
+drivers/gpu/drm/solomon/* panels on boards
+drivers/gpu/drm/tiny/* panels on boards
+DRM_COREBOOTDRM a PC with coreboot says it the UEFI way here
+DRM_VGEM made for testing the kernel
+DRM_VKMS made for testing the kernel
+DRM_VMWGFX_MKSSTATS counts for who develops it
+DRM_XEN_FRONTEND see drivers/xen
+TRACE_GPU_MEM telephones
+HID_BPF changes a keyboard or a mouse by a program, which nothing here loads
+I2C_HID_OF on boards
+INTEL_ISH_FIRMWARE_DOWNLOADER Chromebooks
+HYPERV_BALLOON gives memory back to Windows; a machine is as large as it was made
+HYPERV_UTILS the clock and the switching off of a machine in Windows, which both work without
+MSHV_ROOT virtual machines under Windows' own
+PCI_HYPERV* cards of a Windows PC given to a virtual machine
+I2C_* buses on boards, tests, and adapters for tinkering
+VIRTIO_IOMMU a virtual machine inside another
+INTEL_IOMMU_SVM memory shared with a server's accelerators
+drivers/misc/* chips on boards, and a server's own; a PC's are in base.config
+MMC_* chips that are not a PC's, and tests
+SDIO_UART a serial port on a memory card's bus
+USB_MASS_STORAGE see drivers/usb/gadget
+PCIE_* what servers do on the bus
+PCIEAER* counts errors on the bus
+PCI_IOV a card shared out to virtual machines
+PCI_MESON in chips that are not a PC's
+PCI_NPEM the lights on a server's disks
+PCI_PF_STUB a card shared out to virtual machines
+PCI_STUB VFIO_PCI is that
+PCI_PWRCTRL_* on boards
+PCI_SW_SWITCHTEC a server's switch
+HOTPLUG_PCI_* ways of plugging from before PCIe
+CXL_PMU counts for a data centre
+DWC_PCIE_PMU counts for a data centre
+PINCTRL_* pins on boards
+PNP_DEBUG_MESSAGES for who develops the kernel
+INTEL_RAPL* how much a processor may draw, which the firmware decides here
+SOUNDWIRE_QCOM in telephones
+STAGING drivers nobody is done with
+DEVFREQ_THERMAL telephones
+GENERIC_ADC_THERMAL on boards
+THERMAL_* the kernel's own way is used
+INT3406_THERMAL dims a laptop's screen when it is hot
+ACPI_DPTF reports to a program for the heat, which is not here
+DPTF_* as ACPI_DPTF
+USB4_STREAM a program's own traffic between two PCs
+LDISC_AUTOLOAD lets any program load a driver for a kind of serial line
+MOXA_* cards with serial ports, in industry
+NULL_TTY a serial port that is not there
+N_HDLC in industry
+RPMSG_TTY in telephones
+HVC_XEN* see drivers/xen
+drivers/tty/serial/* serial ports in industry and on boards; a PC's are in base.config
+SCSI_UFS* a telephone's
+USB_TMC measuring instruments
+USB_CONN_GPIO on boards
+USB_LED* lights on boards
+USB_ULPI_BUS on boards
+USB_DWC3_* in chips that are not a PC's
+drivers/usb/host/* in chips that are not a PC's
+USB_MDC800 a camera of 1998
+USB_MICROTEK a scanner of 1998
+USB_MON listens to what every USB device says, a keyboard too
+USB_STORAGE_* card readers and disk boxes from before 2008
+drivers/usb/usbip/* a USB device over the network
+drivers/vfio/* a server's cards given to virtual machines
+VHOST_* a server's disks given to virtual machines
+drivers/virt/* a virtual machine that hides from its host, and other hosts' tools
+VIRTIO_* what only some hosts offer
+VMW* gives memory back to VMware; a machine is as large as it was made
+drivers/platform/mellanox/* inside network switches
+drivers/platform/chrome/* Chromebooks; what a Framework shares with them is in base.config
+KEYBOARD_CROS_EC Chromebooks; a Framework's keyboard is an ordinary one
+HID_GOOGLE_HAMMER Chromebooks
+HID_VIVALDI Chromebooks
+MT7921S in Chromebooks
+AMD_XGBE_DCB what a data centre does with the card
+BLKDEV_UBLK_LEGACY_OPCODES as BLK_DEV_UBLK*
+SCSI_3W_* as SCSI_[A-LN-Z]*
+MEDIA_PCI_SUPPORT television, and VIDEO_INTEL_IPU6
+drivers/staging/iio/* as drivers/iio
+HID_CP2112 an adapter for tinkering
+HID_FT260 an adapter for tinkering
+HID_MCP2* an adapter for tinkering
+HID_GFRM a television's remote control
+HID_TIVO a television's remote control
+HID_GT683R the lights of a laptop of 2012
+HID_PICOLCD* a small display on a server
+HID_SENSOR_CUSTOM_SENSOR sensors only their maker's program reads
+HID_THINGM a light on USB, which its program drives by itself
+HID_U2FZERO the light of a security key, which works without
+INPUT_MATRIXKMAP keys on boards
+INPUT_MOUSEDEV* a mouse the way programs read it before 2005
+INPUT_PCSPKR the beep
+INPUT_ATI_REMOTE2 a remote control from before 2010
+INPUT_KEYSPAN_REMOTE a remote control from before 2010
+INPUT_POWERMATE a knob from before 2010
+INPUT_CM109 telephones on USB from before 2010
+INPUT_YEALINK telephones on USB from before 2010
+INPUT_IMS_PCU in aeroplanes
+INPUT_AMD_SFH_TABLETMODE a laptop folded into a tablet, which its maker's driver or INTEL_VBTN says
+INPUT_[A-Z0-9]* buttons, buzzers and sensors on boards and in telephones
+JOYSTICK_* controllers on a board's pins
+drivers/input/keyboard/* keys on boards
+MOUSE_GPIO a board's
+MOUSE_PS2_TOUCHKIT a touchscreen that says it is a mouse, from before 2010
+MOUSE_SYNAPTICS_I2C touchpads on boards
+RMI4_* what a touchpad's maker measures and writes with
+drivers/input/touchscreen/* touchscreens on boards and in telephones; those a laptop's firmware can name are in base.config
+SURFACE_AGGREGATOR_CDEV for who develops the driver
+ACPI_CMPC a school's laptop of 2008
+ADV_SWBUTTON in industry
+BARCO_P50_GPIO a conference room's box
+MERAKI_MX100 a router
+PCENGINES_APU2 a router
+PORTWELL_EC in industry
+SEL3350_PLATFORM in industry
+SILICOM_PLATFORM a router
+WINMATE_FM07_KEYS in industry
+SIEMENS_SIMATIC_* in industry
+TOSHIBA_HAPS a falling laptop parks the head of its hard disk, if a program asks it to
+AMD_HSMP_* a server's processors
+AMD_PMF_UTIL_SUPPORT for who develops the driver
+INTEL_EHL_PSE_IO in industry
+INTEL_ISHTP_ECLITE in industry
+INTEL_IFS a server's processors
+INTEL_PLR_TPMI a server's processors
+INTEL_TPMI a server's processors
+INTEL_SDSI a server's processors
+INTEL_SPEED_SELECT_INTERFACE a server's processors
+INTEL_UNCORE_FREQ_CONTROL a server's processors
+INTEL_PMT_CRASHLOG for who develops the processor
+INTEL_RST wakes a PC of 2012 to put it to sleep more deeply
+INTEL_TURBO_MAX_3 the fastest core of a processor of 2016; the later ones say it themselves
+INTEL_WMI_SBL_FW_UPDATE lets a program write the firmware
+THINKPAD_LMI lets a program change what the firmware is set to
+USB_SISUSBVGA a screen adapter of 2005
+USB_ISIGHTFW an old Mac's camera, whose firmware is in macOS alone
+drivers/usb/misc/* gadgets that a program of their own drives, and hubs on boards
+USB_SERIAL_* machines that are not made any more with a serial port inside; the adapters are in base.config
+drivers/video/backlight/* panels on boards; a laptop's is its graphics driver's or its firmware's
+SND_*OSS* sound the way programs asked for it before 2005
+SND_DEBUG for who develops the kernel
+SND_CTL_INPUT_VALIDATION for who develops the kernel
+SND_UTIMER a clock for music programs, made by one of them
+SND_UMP_LEGACY_RAWMIDI MIDI 2.0 as an old program reads it
+SND_SEQ_UMP MIDI 2.0 between programs
+SND_ALOOP PipeWire does that
+SND_VIRMIDI PipeWire does that
+SND_DUMMY made for testing
+SND_PCMTEST made for testing
+SND_MPU401 a MIDI socket from before 2005
+SND_MTPAV MIDI on the printer port
+SND_MTS64 MIDI on the printer port
+SND_PORTMAN2X4 MIDI on the printer port
+SND_SERIAL_U16550 MIDI on the serial port
+SND_HDA_INPUT_BEEP the beep
+SND_HDA_PATCH_LOADER a sound chip's settings replaced by a file, which nobody here would make
+SND_HDA_RECONFIG as SND_HDA_PATCH_LOADER
+SND_HDA_ACPI in chips that are not a PC's
+SND_SOC_AMD_ACP3x a Chromebook of 2019
+SND_SOC_AMD_CZ_* a Chromebook of 2018
+SND_SOC_AMD_RV_RT5682_MACH a Chromebook of 2019
+SND_AMD_ASOC_* chosen by the boards that need it
+sound/soc/codecs/* a chip alone plays nothing: the boards in base.config bring their own
+sound/soc/intel/avs/* Chromebooks of 2015 to 2018
+SND_SOC_INTEL_AVS as sound/soc/intel/avs
+SND_SOC_INTEL_BDW_RT56* Chromebooks of 2015
+SND_SOC_INTEL_CML_LP_DA7219_MAX98357A_MACH a Chromebook of 2019
+SND_SOC_INTEL_EHL_RT5660_MACH in industry
+SND_SOC_INTEL_GLK_* Chromebooks of 2018
+SND_SOC_INTEL_SOF_CML_RT1011_RT5682_MACH a Chromebook of 2020
+SND_SOC_INTEL_SOF_PCM512x_MACH a board for tinkering
+SND_SOC_INTEL_SOF_WM8804_MACH a board for tinkering
+sound/soc/[adf-hmx]*/* in chips that are not a PC's
+SND_SOC_USB telephones
+SND_USB_AUDIO_QMI telephones
+# ---- the processor: other hosts' guests, secrets a server keeps from its owner, and old programs
+ACRN_GUEST a machine on a host nobody has
+BHYVE_GUEST a machine on a host nobody has
+JAILHOUSE_GUEST a machine on a host nobody has
+PARAVIRT_SPINLOCKS a machine on a host with more machines than processors
+arch/x86/xen/* see drivers/xen
+KVM_XEN see drivers/xen
+AMD_MEM_ENCRYPT memory a cloud's owner cannot read; a PC's owner has it
+AMD_SECURE_AVIC as AMD_MEM_ENCRYPT
+INTEL_TDX_* as AMD_MEM_ENCRYPT
+KVM_INTEL_TDX as AMD_MEM_ENCRYPT
+X86_SGX* as AMD_MEM_ENCRYPT
+EFI_HANDOVER_PROTOCOL the kernel is started as a program of the firmware
+LEGACY_VSYSCALL_XONLY programs from before 2013
+MODIFY_LDT_SYSCALL programs of 16 bits
+X86_16BIT programs of 16 bits
+X86_IOPL_IOPERM lets a program at the PC's ports
+X86_X32_ABI programs nobody has
+MAXSMP more than 512 processors
+MITIGATION_SLS no hardware: how the kernel is compiled, which base.config's part on security says
+MTRR_SANITIZER firmware from before 2010
+X86_CPA_STATISTICS for who develops the kernel
+X86_CPUID the processor's own words as a file; every program can ask it itself
+X86_CPU_RESCTRL a server's memory shared out
+X86_INTEL_TSX_MODE_AUTO an instruction Intel has switched off since
+X86_MCE_INJECT made for testing the kernel
+X86_PMEM_LEGACY memory that stays without power, in servers
+X86_POSTED_MSI fewer interruptions, for a server's disks
+arch/x86/Kconfig.debug for who develops the kernel
+arch/x86/crypto/* ciphers nothing here uses
+PERF_EVENTS_AMD_* for who measures a processor
+ACPI_* a server's, a virtual machine's, and for who develops the kernel; a PC's are in base.config
+drivers/acpi/apei/* counts a server's errors

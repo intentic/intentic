@@ -8,14 +8,12 @@
  * the next once that is answered; closed any other way than by its button, the answer is no. */
 
 use super::bounds::{center_over, confirm_window};
-use super::close::{card_background, card_edge_script, own_shadow, owned_by};
-use super::mode::card_init_script;
-use super::scripts::{launch_id_script, BROWSER_ARGS};
+use super::close::{as_card, owned_by};
 use super::shown_face;
 use serde::Serialize;
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Mutex, PoisonError};
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 /// The card's window, and not a face.
 pub const ASK: &str = "ask";
@@ -68,26 +66,15 @@ pub fn ask(app: &AppHandle, asks: &Asks) -> bool {
 
 fn build(app: &AppHandle, asks: &Asks) -> Result<(), String> {
     let parent = shown_face(app);
-    let worn = app.state::<crate::state::AppState>().worn();
     // Until the page has said how tall it is (bounds.rs `fit_to_content`).
     let size = confirm_window();
     let handed = serde_json::to_string(asks).map_err(|error| error.to_string())?;
-    let mut builder = WebviewWindowBuilder::new(app, ASK, WebviewUrl::App("index.html".into()))
+    let builder = WebviewWindowBuilder::new(app, ASK, WebviewUrl::App("index.html".into()))
         .title("Question")
         .inner_size(size.width, size.height)
-        .decorations(false)
-        .shadow(true)
-        .maximizable(false)
-        .minimizable(false)
-        .skip_taskbar(true)
-        .background_color(card_background(worn))
-        .transparent(own_shadow())
-        .initialization_script(launch_id_script())
-        .initialization_script(card_init_script(app, worn))
-        .initialization_script(card_edge_script())
         .initialization_script(format!("window.__INTENTIC_ASK__ = {handed};"))
-        .additional_browser_args(BROWSER_ARGS)
         .visible(false);
+    let mut builder = as_card(builder, app);
     if let Some(parent) = &parent {
         builder = owned_by(builder, parent)
             .map_err(|error| format!("it could not be owned by the app's window: {error}"))?;

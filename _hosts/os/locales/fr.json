@@ -20,6 +20,7 @@
             "already": "Intentic OS est déjà sur ce disque.",
             "again": "Remettre le système et garder tous les fichiers, sandboxes et réglages",
             "over": "Tout effacer et repartir de zéro",
+            "lacks": "Intentic OS n'a pas de pilote pour :",
             "confirm": "Tout le contenu de {disk} sera effacé. Tapez {word} pour continuer :",
             "copying": "Copie du système. Cela prend quelques minutes ; laissez la clé USB branchée.",
             "putBack": "Terminé. Tout le reste du disque est comme avant.",
@@ -33,6 +34,22 @@
             "copyFailed": "La copie a échoué : {why}. Laissez la clé USB branchée.",
             "done": "Terminé. Retirez la clé USB.",
             "goOn": "Appuyez sur Entrée pour continuer."
+        },
+        "hardware": {
+            "wifi": "Wi-Fi",
+            "network": "Réseau",
+            "modem": "Données mobiles",
+            "bluetooth": "Bluetooth",
+            "sound": "Son",
+            "graphics": "Carte graphique",
+            "camera": "Caméra",
+            "disk": "Contrôleur de disque",
+            "cardReader": "Lecteur de cartes",
+            "usb": "Ports USB",
+            "touchpad": "Pavé tactile",
+            "input": "Périphérique d'entrée",
+            "fingerprint": "Lecteur d'empreintes",
+            "other": "Périphérique"
         },
         "server": {
             "joining": "Connexion à son organisation. La première fois, quelques gigaoctets sont téléchargés.",

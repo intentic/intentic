@@ -94,6 +94,12 @@ export const IntenticOsFailedUpdateSchema = z.object({
 });
 export type IntenticOsFailedUpdate = z.infer<typeof IntenticOsFailedUpdateSchema>;
 
+// One thing in the computer that the system cannot use. `kind` is what it is for a person (`wifi`, `touchpad`, `other`; the
+// list is in _hosts/os/base/undriven.blood and may grow), `id` what one would search for (`14e4:4331`), `name` empty when it
+// has none. `failed`: there is a driver, and it did not get it going.
+export const IntenticOsUndrivenSchema = z.object({ kind: z.string(), name: z.string(), id: z.string(), failed: z.boolean() });
+export type IntenticOsUndriven = z.infer<typeof IntenticOsUndrivenSchema>;
+
 // `ic os status --json`: one line. A key a newer ic adds is dropped, not refused.
 export const IntenticOsStatusSchema = z.object({
     os: z.literal(INTENTIC_OS_NAME),
@@ -117,6 +123,8 @@ export const IntenticOsStatusSchema = z.object({
     // Whether the owner has kept the disk's recovery key, which they show by typing one group of it back at the machine's
     // own screen; null for a disk that opens by itself.
     keyKept: z.boolean().nullable(),
+    // Absent from a system that does not say, as the ones before it was added (2027-01) did not.
+    withoutDriver: z.array(IntenticOsUndrivenSchema).optional(),
 });
 export type IntenticOsStatus = z.infer<typeof IntenticOsStatusSchema>;
 
@@ -298,7 +306,8 @@ export type IntenticOsDisplayMode = z.infer<typeof IntenticOsDisplayModeSchema>;
 // (null while it is off), `modes` every mode it offers, `scale` how much bigger everything is drawn (null while off).
 // Two say that its cable or its port does not carry the mode it was set to, and are there only while that is so:
 // `halfColours` that it shows that mode with the colours of four pixels sent as one (YCbCr 4:2:0), `loweredFrom` that it
-// shows a slower one, and which it was set to.
+// shows a slower one, and which it was set to. `unseen` is there on a screen in use that nobody has said they see a picture
+// on, and `safer` beside it with the mode to try when they do not, while there is a slower one (2027-01).
 export const IntenticOsDisplaySchema = z.object({
     name: z.string(),
     make: z.string().nullable(),
@@ -309,6 +318,8 @@ export const IntenticOsDisplaySchema = z.object({
     scale: z.number().positive().nullable(),
     halfColours: z.boolean().optional(),
     loweredFrom: IntenticOsDisplayModeSchema.optional(),
+    unseen: z.boolean().optional(),
+    safer: IntenticOsDisplayModeSchema.optional(),
 });
 export type IntenticOsDisplay = z.infer<typeof IntenticOsDisplaySchema>;
 export const IntenticOsDisplayListSchema = z.object({ outputs: z.array(IntenticOsDisplaySchema) });

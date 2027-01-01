@@ -218,6 +218,8 @@ export const osDisplayList = async (): Promise<IntenticOsDisplayList | null> =>
     (await invoke<IntenticOsDisplayList | null>(`os_display_list`)) ?? null;
 export const osDisplaySet = (output: string, change: { readonly mode?: IntenticOsDisplayMode; readonly scale?: number }): Promise<void> =>
     invoke(`os_display_set`, { output, mode: change.mode ?? null, scale: change.scale ?? null });
+/** Somebody sees a picture on it, so nobody is asked about it (shell/new_screen.rs). */
+export const osDisplaySeen = (output: string): Promise<void> => invoke(`os_display_seen`, { output });
 /** The built-in screen's; both null on a computer without one. */
 export const osBrightnessStatus = async (): Promise<IntenticOsBrightness | null> =>
     (await invoke<IntenticOsBrightness | null>(`os_brightness_status`)) ?? null;

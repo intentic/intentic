@@ -10,6 +10,9 @@ An update goes into the spare of two slots and starts once. It becomes permanent
 
 - Only [base/kernel](base/kernel) makes system calls.
 - The build stops when the kernel did not take an option from [kernel/base.config](kernel/base.config).
+- It also stops at a driver that Arch Linux's kernel has and ours does not, unless [kernel/left-out.txt](kernel/left-out.txt) says why ([kernel/compare.py](kernel/compare.py)). So every driver a new kernel brings is decided on.
+- What is in a PC and has no driver that works is named before the installer erases anything, in **System settings ▸ System** and by `ic os status` ([base/undriven.blood](base/undriven.blood)). For a PC that runs another system, [kernel/covers.py](kernel/covers.py) says it from its list of devices.
+- A Thunderbolt device is let in by itself only where the processor keeps it out of memory that is not its own ([base/devices.blood](base/devices.blood)).
 - An image built with `OS_HARNESS=1` has a root shell on a virtual port. Never publish one.
 - `OS_TRACE=1` builds a kernel that can be traced ([kernel/trace.config](kernel/trace.config)), for PCs of our own. The published kernel leaves tracing out, for safety, and `publish-os.sh` takes no such image.
 - The desktop's browser has an account of its own and runs in a container the base starts ([base/browser.blood](base/browser.blood)): no Docker, no sway, nothing of the home. What it keeps is in `/var/lib/os/browser`, which only it and root can read. A file or socket of the system it is to have is named there too. The `apart` test looks from inside, `vault` from outside.
@@ -159,6 +162,8 @@ A dark or locked screen stops nothing. Asleep, the hardware stops, and every san
 ## Screens on HDMI
 
 - 4K at 60 Hz needs a cable and a port for 18 Gbit/s. With a slower one the screen stays black while the driver and sway both report a good link. [ic's link task](../ic/src/os/display/link.blood) asks the screen itself, over the wires its EDID comes on. When no picture gets through, it has the colours of four pixels sent as one, which takes half the signal, and only then a slower mode. The mode the owner chose stays in the settings.
+- Over other plugs, and through many adapters and docks, no screen can be asked. So the app asks the person, once for each new screen, on it and on another one that is on ([new_screen.rs](../../_editor/desktop-app/src-tauri/src/shell/new_screen.rs)). Without a yes the picture gets simpler every 30 seconds, and after the simplest it is back as it was. `ic os display seen <screen>` is the yes.
+- Those steps were walked through for 143,277 real screens ([linuxhw/EDID](https://github.com/linuxhw/EDID)) behind links that carry 165 to 590 MHz. Of the screens that could show something over such a link, 999 in 1000 did.
 - Only NVIDIA's driver can be told to halve the colours, with [our patch](kernel/nvidia/03-halve-the-colours-for-a-slow-cable.patch). On other cards the slower mode comes at once. GTX 16 and RTX 20 cards have to draw such a picture once more at each refresh: [this patch](kernel/nvidia/05-say-when-a-drawn-picture-is-done.patch) makes that work under Wayland, and leaves out the refreshes at which nothing changed.
 - NVIDIA's driver leaves open whether a TV may cut the edges off, and many then do. [Our patch](kernel/nvidia/02-cut-nothing-off-on-a-tv.patch) says no, as Linux says for every other card.
 - NVIDIA's I²C adapters answer single-byte reads only. A write and a read in one transfer give the same wrong byte each time.

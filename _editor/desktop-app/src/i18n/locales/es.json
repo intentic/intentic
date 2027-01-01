@@ -507,6 +507,27 @@
         "previous": "Versión anterior",
         "updateFailed": "Una actualización no arrancó bien en este ordenador, así que volvió a la versión anterior. No se volverá a instalar; la siguiente versión sí.",
         "updateFailedVersion": "La versión {version} no arrancó bien en este ordenador, así que volvió a la versión anterior. No se volverá a instalar; la siguiente versión sí.",
+        "hardware": {
+            "title": "No funciona",
+            "none": "Sin controlador",
+            "failed": "El controlador no arranca",
+            "kind": {
+                "wifi": "Wi-Fi",
+                "network": "Red",
+                "modem": "Datos móviles",
+                "bluetooth": "Bluetooth",
+                "sound": "Sonido",
+                "graphics": "Gráficos",
+                "camera": "Cámara",
+                "disk": "Controladora de disco",
+                "cardReader": "Lector de tarjetas",
+                "usb": "Puertos USB",
+                "touchpad": "Panel táctil",
+                "input": "Dispositivo de entrada",
+                "fingerprint": "Lector de huellas",
+                "other": "Dispositivo"
+            }
+        },
         "isolationTitle": "Aislamiento de los sandboxes",
         "isolation": {
             "auto": "MicroVM para los sandboxes que pueden usar Docker; contenedor para el resto.",
@@ -1481,6 +1502,17 @@
             "outcome": "Sus agentes podrán ejecutar comandos aquí y leer tus archivos.",
             "yes": "Permitir"
         }
+    },
+    "newScreen": {
+        "seesThis": "¿Ves esto?",
+        "seesOn": "¿Ves una imagen en {name}?",
+        "unnamed": "la pantalla nueva",
+        "next": "En {count} segundo llega una imagen más sencilla. | En {count} segundos llega una imagen más sencilla.",
+        "nothing": "Sin imagen en {name}",
+        "check": "¿Está encendida y en esta entrada? Si es así, prueba con otro cable o puerto.",
+        "kept": "Esta pantalla se queda en {width} × {height}, {rate} Hz",
+        "own": "Probar {width} × {height}, {rate} Hz",
+        "yes": "Sí"
     },
     "picker": {
         "title": {

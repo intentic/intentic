@@ -14,6 +14,8 @@ struct Read {
     policy: ic.os.policy.Policy = ic.os.policy.Policy {}
     kata: bool = false
     trials: ic.os.update_trial.Trials = ic.os.update_trial.Trials {}
+    /// What this computer has and cannot use; `.None` when the base does not say.
+    lacking: Option<Vec<base.Lacking>> = .None
 }
 
 /// `ic os status [--json]`.
@@ -42,6 +44,7 @@ pub fn run(json: bool) needs { ic.Device } fails { ic.Fail } {
         policy: ic.os.policy.current()?,
         kata: ic.os.policy.kata_available() ?? false,
         trials,
+        lacking: (try ic.os.base.lacking()).ok(),
     })
     if json { return ic.os.emit_json(status) }
     ic.ui.Screen.report("Intentic OS ${word(status, "/edition")}", .Some(word(status, "/image")))
@@ -65,7 +68,7 @@ fn status_value(read: Read) -> std.json.Value {
     }
     let failure: std.json.Value = .Null
     if read.trials.shown_failure() is .Some(entry) { failure = ic.os.update_trial.failure_value(entry) }
-    ic.json.object([
+    let fields: Vec<(str, std.json.Value)> = [
         ("os", ic.json.str("intentic-os")),
         ("edition", ic.json.str(ic.json.text(release, "/edition") ?? "")),
         ("version", ic.json.str(ic.json.text(release, "/version") ?? "")),
@@ -81,7 +84,14 @@ fn status_value(read: Read) -> std.json.Value {
         ("vmRuntime", ic.json.bool(read.kata)),
         ("failedUpdate", failure),
         ("keyKept", if key_kept is .Some(kept) { ic.json.bool(kept) } else { std.json.Value.Null }),
-    ])
+    ]
+    if read.lacking is .Some(all) { fields.push(("withoutDriver", ic.json.items([lacking_value(one) for one in all]))) }
+    ic.json.object(fields)
+}
+
+/// One thing nothing drives, or whose driver did not get it going (`failed`).
+priv fn lacking_value(one: base.Lacking) -> std.json.Value {
+    ic.json.object([("kind", ic.json.str(one.kind)), ("name", ic.json.str(one.name)), ("id", ic.json.str(one.id)), ("failed", ic.json.bool(one.failed))])
 }
 
 /// One system as `{image, version, digest, timestamp}`; null for none. A release does not say when it was built, so
@@ -133,6 +143,10 @@ fn facts(status: std.json.Value) -> Vec<(str, str)> {
     fields.push(("Isolation", "${word(status, "/isolation")}, $kata"))
     if ic.json.flag(status, "/keyKept") is .Some(kept) {
         fields.push(("Recovery key", if kept { "kept" } else { "not kept yet: `ic os recovery show`" }))
+    }
+    for one in ic.json.list(status, "/withoutDriver") {
+        let what = ic.util.trimmed("${word(one, "/name")} (${word(one, "/id")})")
+        fields.push((if ic.json.flag(one, "/failed") == .Some(true) { "Did not start" } else { "No driver" }, "${word(one, "/kind")}: $what"))
     }
     fields
 }

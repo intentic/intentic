@@ -20,6 +20,7 @@
             "already": "Intentic OS is on this disk already.",
             "again": "Put the system on it again, and keep every file, sandbox and setting",
             "over": "Erase all of it and start over",
+            "lacks": "Intentic OS has no driver for:",
             "confirm": "Everything on {disk} will be erased. Type {word} to go on:",
             "copying": "Copying the system. This takes a few minutes; leave the stick in.",
             "putBack": "Done. Everything else on the disk is as it was.",
@@ -33,6 +34,22 @@
             "copyFailed": "Copying failed: {why}. Leave the stick in.",
             "done": "Done. Take the stick out.",
             "goOn": "Press Enter to go on."
+        },
+        "hardware": {
+            "wifi": "Wi-Fi",
+            "network": "Network",
+            "modem": "Mobile data",
+            "bluetooth": "Bluetooth",
+            "sound": "Sound",
+            "graphics": "Graphics",
+            "camera": "Camera",
+            "disk": "Disk controller",
+            "cardReader": "Card reader",
+            "usb": "USB ports",
+            "touchpad": "Touchpad",
+            "input": "Input device",
+            "fingerprint": "Fingerprint reader",
+            "other": "Device"
         },
         "server": {
             "joining": "Joining its organisation. The first time, this downloads a few gigabytes.",

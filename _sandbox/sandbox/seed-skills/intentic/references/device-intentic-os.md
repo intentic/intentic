@@ -19,7 +19,7 @@ These are the same things a person changes in System settings on its own screen:
 | `mcp__devices__os_sound_input_set` | Hear through another of those, set how loud it hears, mute or unmute it. |
 | `mcp__devices__os_sound_effects` | What is done to the sound: fuller speakers, even loudness, surround on headphones or over HDMI. |
 | `mcp__devices__os_sound_effects_set` | Turn one on or off. |
-| `mcp__devices__os_display_list` | Its screens, each with the modes it offers and its scale; `loweredFrom` or `halfColours` where its cable or port was too slow for the mode it was set to. The server edition has none and says so. |
+| `mcp__devices__os_display_list` | Its screens, each with the modes it offers and its scale; `loweredFrom` or `halfColours` where its cable or port was too slow for the mode it was set to, `unseen` until somebody there says it shows a picture. The server edition has none and says so. |
 | `mcp__devices__os_display_set` | Change a screen's mode or scale. |
 | `mcp__devices__os_keyboard_status` | The keyboard layout in use. |
 | `mcp__devices__os_keyboard_layouts` | The layouts it knows, about a hundred: give `search` ("German", "ch"). |

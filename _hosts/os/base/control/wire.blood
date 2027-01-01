@@ -13,6 +13,8 @@ pub const STATUS_SOCKET: str = "/run/os/status.sock"
     Status
     Services
     Disks
+    /// What this PC has and cannot use (undriven.blood). It tells what is plugged in, so only the owner's side gets it.
+    Hardware
     Network
     Restart
     PowerOff
@@ -88,6 +90,7 @@ pub const STATUS_SOCKET: str = "/run/os/status.sock"
     Status(StatusReply)
     Services(ServicesReply)
     Disks(DisksReply)
+    Hardware(HardwareReply)
     Network(NetworkReply)
     Wifi(WifiReply)
     Drives(DrivesReply)
@@ -105,6 +108,7 @@ pub fn reply_text(r: Reply) -> str {
         .Status(s) => "{\"Status\":${std.json.encode(s)}}"
         .Services(s) => "{\"Services\":${std.json.encode(s)}}"
         .Disks(d) => "{\"Disks\":${std.json.encode(d)}}"
+        .Hardware(h) => "{\"Hardware\":${std.json.encode(h)}}"
         .Network(n) => "{\"Network\":${std.json.encode(n)}}"
         .Wifi(w) => "{\"Wifi\":${std.json.encode(w)}}"
         .Attested(p) => "{\"Attested\":${std.json.encode(p)}}"

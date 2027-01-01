@@ -33,6 +33,7 @@ import {
     healthOf,
     isolationOf,
     nextChannelOf,
+    undrivenOf,
     waitingOf,
     waitingVersionOf,
 } from "../device/intenticOs/systemCard";
@@ -41,9 +42,10 @@ import BrowserBackup from "./BrowserBackup.vue";
 
 // THE SYSTEM: the version this computer runs, its boot's health, and one step with it (look for an update, download the
 // one found, restart into the one that waits), whichever comes next. While a change runs, its lines; after, how it ended.
-// Under it the quieter choices: which versions this computer gets, the one before, how sandboxes are kept apart, and a
-// terminal on the computer itself, off until the owner turns it on; then the browser's backup. Last, what helps on the day it will not start: the
-// disk's recovery key, and the menu that repairs it.
+// Under it what is in the computer and has no driver that works, then the quieter choices: which versions this computer
+// gets, the one before, how sandboxes are kept apart, and a terminal on the computer itself, off until the owner turns it
+// on; then the browser's backup. Last, what helps on the day it will not start: the disk's recovery key, and the menu that
+// repairs it.
 
 const t = useT();
 
@@ -121,6 +123,7 @@ const pickChannel = (value: string): void => {
     }
 };
 
+const undriven = computed(() => (status.value === undefined ? [] : undrivenOf(status.value)));
 const isolation = computed(() => (status.value === undefined ? undefined : isolationOf(status.value)));
 
 /* THE TERMINAL ON THIS COMPUTER, outside every sandbox: none until the app has said whether it is on. */
@@ -216,6 +219,14 @@ onMounted(() => void readTerminal());
             </RowNote>
             <!-- A version that failed them and was gone back from: ic never installs it again, and the next one comes as usual. -->
             <RowNote v-if="failedUpdate" icon="exclamation-circle" tone="warning">{{ failedSentence(failedUpdate.version) }}</RowNote>
+        </RowGroup>
+
+        <RowGroup v-if="undriven.length > 0" :label="t(`desktop.os.hardware.title`)">
+            <Row v-for="(one, at) in undriven" :key="at" :icon="one.icon" :title="t(`desktop.os.hardware.kind.${one.kind}`)" :description="one.about">
+                <template #control>
+                    <StatusBadge size="xs" variant="warning" :label="one.failed ? t(`desktop.os.hardware.failed`) : t(`desktop.os.hardware.none`)" />
+                </template>
+            </Row>
         </RowGroup>
 
         <RowGroup>

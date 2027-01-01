@@ -20,6 +20,7 @@
             "already": "Intentic OS ya está en este disco.",
             "again": "Volver a poner el sistema y conservar todos los archivos, sandboxes y ajustes",
             "over": "Borrarlo todo y empezar de cero",
+            "lacks": "Intentic OS no tiene controlador para:",
             "confirm": "Se borrará todo lo que hay en {disk}. Escribe {word} para continuar:",
             "copying": "Copiando el sistema. Tarda unos minutos; deja la memoria USB conectada.",
             "putBack": "Listo. Todo lo demás del disco está como estaba.",
@@ -33,6 +34,22 @@
             "copyFailed": "La copia ha fallado: {why}. Deja la memoria USB conectada.",
             "done": "Listo. Retira la memoria USB.",
             "goOn": "Pulsa Intro para continuar."
+        },
+        "hardware": {
+            "wifi": "Wi-Fi",
+            "network": "Red",
+            "modem": "Datos móviles",
+            "bluetooth": "Bluetooth",
+            "sound": "Sonido",
+            "graphics": "Gráficos",
+            "camera": "Cámara",
+            "disk": "Controladora de disco",
+            "cardReader": "Lector de tarjetas",
+            "usb": "Puertos USB",
+            "touchpad": "Panel táctil",
+            "input": "Dispositivo de entrada",
+            "fingerprint": "Lector de huellas",
+            "other": "Dispositivo"
         },
         "server": {
             "joining": "Uniéndose a su organización. La primera vez se descargan unos cuantos gigabytes.",

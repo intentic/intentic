@@ -1,0 +1,7 @@
+{
+    "$schema": "../gen/schemas/desktop-schema.json",
+    "identifier": "new-screen",
+    "description": "Whether there is a picture on a screen just plugged into Intentic OS (shell/new_screen.rs): the question on a card of the app's own bundle, on that screen and on another. Local content that reads what the question is about and answers it.",
+    "windows": ["new-screen", "new-screen-there"],
+    "permissions": ["core:default", "allow-new-screen-now", "allow-new-screen-answer"]
+}

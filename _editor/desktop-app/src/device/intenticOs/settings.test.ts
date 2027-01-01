@@ -261,6 +261,8 @@ it(`keeps a screen's new mode only at the reader's word, and puts it back by its
     expect(settings.displayTrial.value?.output).toBe(`DP-2`);
     settings.keepDisplay();
     expect(settings.displayTrial.value).toBeUndefined();
+    // Whoever says yes to it sees a picture on it, and is not asked about that (shell/new_screen.rs).
+    expect(asked(`os_display_seen`).map((call) => call.args)).toEqual([{ output: `DP-2` }]);
     await advanceTimersByTimeAsync(DISPLAY_TRIAL_MS);
     expect(asked(`os_display_set`)).toHaveLength(1);
 
@@ -269,6 +271,7 @@ it(`keeps a screen's new mode only at the reader's word, and puts it back by its
     await settings.undoDisplay();
     expect(asked(`os_display_set`).at(-1)?.args).toEqual({ output: `eDP-1`, mode: null, scale: 1.5 });
     expect(settings.displayTrial.value).toBeUndefined();
+    expect(asked(`os_display_seen`)).toHaveLength(1);
 
     // Nobody answers: it goes back by itself, to what the reader last said yes to.
     await settings.setDisplay(`DP-2`, { mode: fullHd });

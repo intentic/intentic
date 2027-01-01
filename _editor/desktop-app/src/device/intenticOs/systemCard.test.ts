@@ -12,6 +12,7 @@ import {
     restartOf,
     startRun,
     tagOf,
+    undrivenOf,
     waitingOf,
     waitingVersionOf,
 } from "./systemCard";
@@ -81,4 +82,16 @@ it(`says how a change ended only where the status read after it cannot`, () => {
     expect([said({}), said({ apply: true }), said({ verb: `shutdown`, apply: true })]).toEqual([undefined, `restarting`, `shuttingDown`]);
     expect([said({ outcome: `failed`, code: 1 }), said({ outcome: `failed`, code: null, timedOut: true })]).toEqual([`failed`, `timedOut`]);
     expect([said({ outcome: `notOs`, code: 3 }), said({ outcome: `busy`, code: null, ran: false })]).toEqual([`notOs`, `busy`]);
+});
+
+it(`names what has no driver by what it is for its owner, a kind it does not know being a device, and nothing where the system does not say`, () => {
+    const withoutDriver = [
+        { kind: `wifi`, name: `Broadcom`, id: `14e4:43ba`, failed: false },
+        { kind: `hologram`, name: ``, id: `1234:5678`, failed: true },
+    ];
+    expect(undrivenOf({ ...BOOTED, withoutDriver })).toEqual([
+        { kind: `wifi`, icon: `wifi`, about: `Broadcom · 14e4:43ba`, failed: false },
+        { kind: `other`, icon: `cpu`, about: `1234:5678`, failed: true },
+    ]);
+    expect(undrivenOf(BOOTED)).toEqual([]);
 });

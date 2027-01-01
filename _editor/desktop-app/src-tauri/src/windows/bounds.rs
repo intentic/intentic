@@ -176,7 +176,7 @@ pub(super) const CONFIRM_OPENING_HEIGHT: f64 = if cfg!(target_os = "windows") {
 /// the windows it decorates, and Tauri's `shadow` is Windows' DWM shadow). The `p-6` around the card in QuitCard.vue,
 /// which holds Tailwind's `shadow-lg` whole. None where WebKit cannot draw a clear window (rendering.rs `see_through`),
 /// nor on Windows, which draws its own shadow outside the window. The same for the whole run.
-pub(super) fn card_gutter() -> f64 {
+pub(crate) fn card_gutter() -> f64 {
     #[cfg(target_os = "linux")]
     if crate::rendering::see_through() {
         return 24.0;

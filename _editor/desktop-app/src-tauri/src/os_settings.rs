@@ -260,11 +260,13 @@ pub fn sound_set_effects_args(
     Ok(args)
 }
 
-/// At least one of the two: a mode the screen offers, and how much bigger everything is drawn.
+/// At least one of the two: a mode the screen offers, and how much bigger everything is drawn. `tried`, until the next
+/// start only.
 pub fn display_set_args(
     output: &str,
     mode: Option<&Mode>,
     scale: Option<f64>,
+    tried: bool,
 ) -> Result<Vec<String>, String> {
     if !is_output_name(output) {
         return Err(format!("{output:?} is not a screen's name"));
@@ -285,7 +287,18 @@ pub fn display_set_args(
     if args.len() == 4 {
         return Err("a display change names a mode, a scale, or both".into());
     }
+    if tried {
+        args.push("--try".into());
+    }
     Ok(args)
+}
+
+/// Somebody sees a picture on it.
+pub fn display_seen_args(output: &str) -> Result<Vec<String>, String> {
+    if !is_output_name(output) {
+        return Err(format!("{output:?} is not a screen's name"));
+    }
+    Ok(owned(&["os", "display", "seen", output]))
 }
 
 pub fn keyboard_set_args(layout: &str, variant: Option<&str>) -> Result<Vec<String>, String> {
@@ -609,6 +622,12 @@ pub struct Display {
     /// It shows the mode it was set to with the colours of four pixels sent as one, for the same reason. There only then.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub half_colours: Option<bool>,
+    /// It is in use, and nobody has said they see a picture on it (ic's os/display/seen.blood). There only then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unseen: Option<bool>,
+    /// The mode to try when they do not, where there is one below this.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub safer: Option<Mode>,
 }
 
 /// `ic os display list --json`: every screen, by the connector the other verbs name it by.
@@ -621,7 +640,11 @@ pub struct DisplayList {
 impl Answer for DisplayList {
     fn valid(&self) -> bool {
         self.outputs.iter().all(|output| {
-            let shown = output.current.iter().chain(&output.lowered_from);
+            let shown = output
+                .current
+                .iter()
+                .chain(&output.lowered_from)
+                .chain(&output.safer);
             output.modes.iter().chain(shown).all(Mode::valid)
                 && output.scale.is_none_or(|scale| scale > 0.0)
         })
@@ -1111,8 +1134,38 @@ pub async fn os_display_set(
     scale: Option<f64>,
 ) -> Result<(), String> {
     intentic_os()?;
-    let args = display_set_args(&output, mode.as_ref(), scale)?;
+    let args = display_set_args(&output, mode.as_ref(), scale, false)?;
     off_thread(move |image| change(image, &args, CHANGE_LIMIT).map(drop)).await
+}
+
+/// `ic os display seen <output>`: a change of it was kept, by somebody who could read the question.
+#[tauri::command]
+pub async fn os_display_seen(output: String) -> Result<(), String> {
+    intentic_os()?;
+    off_thread(move |_| screen_seen(&output)).await
+}
+
+/* THE SCREENS, FOR shell/new_screen.rs, which has a thread of its own to wait on. */
+
+/// The screens as they are now, none on an edition without any.
+pub fn displays_now() -> Result<Vec<Display>, String> {
+    let list = read::<DisplayList, _>(&Image::installed(), &DISPLAY_LIST_ARGS, READ_LIMIT, true)?;
+    Ok(list.map(|list| list.outputs).unwrap_or_default())
+}
+
+/// Shows `output` in `mode`, until the next start or `kept` after that too.
+pub fn show_mode(output: &str, mode: &Mode, kept: bool) -> Result<(), String> {
+    let args = display_set_args(output, Some(mode), None, !kept)?;
+    change(&Image::installed(), &args, CHANGE_LIMIT).map(drop)
+}
+
+pub fn screen_seen(output: &str) -> Result<(), String> {
+    change(
+        &Image::installed(),
+        &display_seen_args(output)?,
+        CHANGE_LIMIT,
+    )
+    .map(drop)
 }
 
 /// `ic os keyboard status --json`. Null on a computer that is not Intentic OS, or has no screen.
@@ -2076,6 +2129,7 @@ mod tests {
                         refresh: 59.94,
                     }),
                     Some(1.25),
+                    false,
                 ),
                 &[
                     "os",
@@ -2089,8 +2143,8 @@ mod tests {
                 ],
             ),
             (
-                display_set_args("eDP-1", None, Some(2.0)),
-                &["os", "display", "set", "eDP-1", "--scale", "2"],
+                display_set_args("eDP-1", None, Some(2.0), true),
+                &["os", "display", "set", "eDP-1", "--scale", "2", "--try"],
             ),
             (
                 keyboard_set_args("de", Some("nodeadkeys")),
@@ -2291,16 +2345,16 @@ mod tests {
         ] {
             assert!(time_zone_set_args(bad).is_err(), "{bad:?}");
         }
-        assert!(display_set_args("DP-2", None, None).is_err());
-        assert!(display_set_args("DP-2", None, Some(5.0)).is_err());
-        assert!(display_set_args("DP-2", None, Some(f64::NAN)).is_err());
-        assert!(display_set_args("--all", None, Some(1.0)).is_err());
+        assert!(display_set_args("DP-2", None, None, false).is_err());
+        assert!(display_set_args("DP-2", None, Some(5.0), false).is_err());
+        assert!(display_set_args("DP-2", None, Some(f64::NAN), false).is_err());
+        assert!(display_set_args("--all", None, Some(1.0), false).is_err());
         let flat = Mode {
             width: 0,
             height: 1080,
             refresh: 60.0,
         };
-        assert!(display_set_args("DP-2", Some(&flat), None).is_err());
+        assert!(display_set_args("DP-2", Some(&flat), None, false).is_err());
         assert!(keyboard_set_args("de", Some("--x")).is_err());
         assert!(drive_import_args("/dev/sda1", "work", Some("../etc"), None).is_err());
         assert!(drive_import_args("sda1", "work", None, None).is_err());

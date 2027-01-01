@@ -319,6 +319,7 @@ priv fn answer(r: Request, peer: u64) -> Reply needs { Kernel, std.sys.Env } {
             Reply.Services(ServicesReply { services: list })
         }
         .Disks => Reply.Disks(DisksReply { disks: disks() })
+        .Hardware => Reply.Hardware(HardwareReply { lacking: lacking() })
         .Network => {
             let none = NetworkReply { links: [], online: false }
             let n = std.json.decode<NetworkReply>(read_text("/run/os/network.json") ?? "") catch { std.json.Bad { .. } => none }

@@ -507,6 +507,27 @@
         "previous": "Poprzednia wersja",
         "updateFailed": "Aktualizacja nie uruchomiła się poprawnie na tym komputerze, więc wrócił on do poprzedniej wersji. Nie zostanie zainstalowana ponownie; następna wersja tak.",
         "updateFailedVersion": "Wersja {version} nie uruchomiła się poprawnie na tym komputerze, więc wrócił on do poprzedniej wersji. Nie zostanie zainstalowana ponownie; następna wersja tak.",
+        "hardware": {
+            "title": "Nie działa",
+            "none": "Brak sterownika",
+            "failed": "Sterownik się nie uruchomił",
+            "kind": {
+                "wifi": "Wi-Fi",
+                "network": "Sieć",
+                "modem": "Dane komórkowe",
+                "bluetooth": "Bluetooth",
+                "sound": "Dźwięk",
+                "graphics": "Grafika",
+                "camera": "Kamera",
+                "disk": "Kontroler dysku",
+                "cardReader": "Czytnik kart",
+                "usb": "Porty USB",
+                "touchpad": "Touchpad",
+                "input": "Urządzenie wejściowe",
+                "fingerprint": "Czytnik linii papilarnych",
+                "other": "Urządzenie"
+            }
+        },
         "isolationTitle": "Izolacja sandboxów",
         "isolation": {
             "auto": "Mikromaszyny dla sandboxów z dostępem do Dockera, kontenery dla reszty.",
@@ -1481,6 +1502,17 @@
             "outcome": "Jego agenci będą mogli uruchamiać tu polecenia i czytać twoje pliki.",
             "yes": "Pozwól"
         }
+    },
+    "newScreen": {
+        "seesThis": "Widzisz to?",
+        "seesOn": "Czy widzisz obraz na {name}?",
+        "unnamed": "nowym ekranie",
+        "next": "Za {count} sekundę pojawi się prostszy obraz. | Za {count} sekundy pojawi się prostszy obraz. | Za {count} sekund pojawi się prostszy obraz.",
+        "nothing": "Brak obrazu na {name}",
+        "check": "Czy jest włączony i ustawiony na to wejście? Jeśli tak, spróbuj innego kabla lub portu.",
+        "kept": "Ten ekran zostaje przy {width} × {height}, {rate} Hz",
+        "own": "Spróbuj {width} × {height}, {rate} Hz",
+        "yes": "Tak"
     },
     "picker": {
         "title": {

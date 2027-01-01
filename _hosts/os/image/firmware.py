@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 """The firmware this kernel's drivers can ask for: firmware.py <modules dir> <all firmware> <out dir> [<left out>]
 
+All the firmware there is comes in several folders, with a colon between them.
+
 What is left out is an expression for the names' beginnings: with NVIDIA's own driver in the image, nouveau is never asked to
 drive a card that needs a hundred megabytes of it. Drivers name their files, some by pattern, and Bluetooth's put many
-together from what the chip says it is: those are under BUILT. A name that is a link in the collection stays one, beside
+together from what the chip says it is, and sound's from what the laptop does: those are under BUILT. A name that is a link in the collection stays one, beside
 what it points at.
 """
 import glob, os, pathlib, re, shutil, subprocess, sys
 
-modules, every, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[3])
+modules, folders, out = pathlib.Path(sys.argv[1]), [pathlib.Path(p) for p in sys.argv[2].split(":")], pathlib.Path(sys.argv[3])
 found = [str(p) for p in modules.rglob("*.ko")]
 without = re.compile(sys.argv[4]) if len(sys.argv) > 4 else None
 names = set()
@@ -18,10 +20,21 @@ BUILT = {
     "btusb": ["qca/rampatch_usb_*.bin", "qca/nvm_usb_*.bin"],
     "btbcm": ["brcm/BCM*.hcd"],
     "btmtk": ["mediatek/BT_RAM_CODE_*.bin"],
+    # Without its own a laptop of Intel's or AMD's has no sound at all (../kernel/base.config). Of Intel's, the .ldc files only
+    # make a log of the chip's readable.
+    "snd-sof-intel-hda-common": ["intel/sof/**/*.ri", "intel/sof-ipc4/**/*.ri", "intel/sof-ipc4-lib/**/*.bin", "intel/sof*tplg/**/*.tplg"],
+    "snd-sof-amd-acp": ["amd/sof", "amd/sof-tplg"],
+    # How loud a laptop's amplifiers may play, by the laptop.
+    "snd-hda-scodec-tas2781": ["TAS2XXX*.bin", "TIAS*.bin", "TXNW*.bin", "INT8866*.bin"],
+    "snd-soc-tas2783-sdw": ["[0-9A-F]" * 4 + "-*.bin", "tas2783-*.bin"],
+    "snd-hda-scodec-cs35l56": ["cirrus/cs35l57-*", "cirrus/cs35l63-*"],
+    "snd-hda-scodec-aw88399": ["awinic/aw88399_acf*.bin"],
+    "snd-soc-rt1320-sdw": ["realtek/rt13*/*"],
+    "snd-soc-sdca": ["sdca"],
 }
 
 
-def place(name):
+def place(every, name):
     """Puts one file in the image and answers its size. A link on the way to it, to a file or a folder, stays a link, so
     what several cards share is there once."""
     at = pathlib.Path()
@@ -36,7 +49,7 @@ def place(name):
         link.parent.mkdir(parents=True, exist_ok=True)
         if not link.is_symlink():
             link.symlink_to(os.path.relpath(target, at.parent))
-        return place(target.joinpath(*name.parts[i + 1 :]))
+        return place(every, target.joinpath(*name.parts[i + 1 :]))
     to = out / name
     if to.exists():
         return 0
@@ -52,9 +65,9 @@ for module in modules.rglob("*.ko"):
     names.update(BUILT.get(module.stem, []))
 size, missing = 0, 0
 for name in sorted(names):
-    matched = [pathlib.Path(f) for f in glob.glob(str(every / name))]
+    matched = [(every, pathlib.Path(f)) for every in folders for f in glob.glob(str(every / name), recursive=True)]
     missing += not matched
-    files = [f for m in matched for f in ([m] if not m.is_dir() else [c for c in m.rglob("*") if not c.is_dir()])]
-    for file in files:
-        size += place(file.relative_to(every))
+    for every, m in matched:
+        for file in [m] if not m.is_dir() else [c for c in m.rglob("*") if not c.is_dir()]:
+            size += place(every, file.relative_to(every))
 print(f"firmware: {len(names)} names, {size // 1000000} MB, {missing} not in the collection")

@@ -405,6 +405,10 @@ pub fn run() {
             shell::screen::os_screen_allow,
             shell::screen::os_screen_device,
             #[cfg(target_os = "linux")]
+            shell::new_screen::new_screen_now,
+            #[cfg(target_os = "linux")]
+            shell::new_screen::new_screen_answer,
+            #[cfg(target_os = "linux")]
             shell::capture::capture_scene,
             #[cfg(target_os = "linux")]
             shell::capture::capture_picture,
@@ -479,6 +483,7 @@ pub fn run() {
             os_settings::os_sound_set_effects,
             os_settings::os_display_list,
             os_settings::os_display_set,
+            os_settings::os_display_seen,
             os_settings::brightness::os_brightness_status,
             os_settings::brightness::os_brightness_set,
             os_settings::games::os_games_status,

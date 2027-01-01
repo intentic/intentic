@@ -507,6 +507,27 @@
         "previous": "Previous version",
         "updateFailed": "An update didn't start properly on this computer, so it went back to the version before. It won't be installed again; the next version will be.",
         "updateFailedVersion": "Version {version} didn't start properly on this computer, so it went back to the version before. It won't be installed again; the next version will be.",
+        "hardware": {
+            "title": "Not working",
+            "none": "No driver",
+            "failed": "Driver didn't start",
+            "kind": {
+                "wifi": "Wi-Fi",
+                "network": "Network",
+                "modem": "Mobile data",
+                "bluetooth": "Bluetooth",
+                "sound": "Sound",
+                "graphics": "Graphics",
+                "camera": "Camera",
+                "disk": "Disk controller",
+                "cardReader": "Card reader",
+                "usb": "USB ports",
+                "touchpad": "Touchpad",
+                "input": "Input device",
+                "fingerprint": "Fingerprint reader",
+                "other": "Device"
+            }
+        },
         "isolationTitle": "Sandbox isolation",
         "isolation": {
             "auto": "MicroVMs for sandboxes that can use Docker, containers for the rest.",
@@ -1481,6 +1502,17 @@
             "outcome": "Its agents can run commands here and read your files.",
             "yes": "Allow"
         }
+    },
+    "newScreen": {
+        "seesThis": "Do you see this?",
+        "seesOn": "Do you see a picture on {name}?",
+        "unnamed": "the new screen",
+        "next": "A simpler picture follows in {count} second. | A simpler picture follows in {count} seconds.",
+        "nothing": "No picture on {name}",
+        "check": "Is it on, and set to this input? If so, try another cable or port.",
+        "kept": "This screen stays at {width} × {height}, {rate} Hz",
+        "own": "Try {width} × {height}, {rate} Hz",
+        "yes": "Yes"
     },
     "picker": {
         "title": {

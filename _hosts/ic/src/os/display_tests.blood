@@ -56,6 +56,8 @@ test "every screen list the contract shows is what the mapping makes" {
         let slower: Less = .Slower { than: at(3840, 2160, 60000) }
         assert list_value(tv(30000), [("HDMI-A-1", slower)]) == ic.json.list(golden, "/displayList")[1]
         assert list_value(tv(60000), [("HDMI-A-1", .HalfColours)]) == ic.json.list(golden, "/displayList")[2]
+        // One just plugged in, which nobody has said they see a picture on.
+        assert list_value(tv(60000), [], ["HDMI-A-1"]) == ic.json.list(golden, "/displayList")[3]
         assert jsonx.encode(list_value(.Null)) == "{\"outputs\":[]}"
     }
 }
@@ -137,6 +139,33 @@ test "a screen is set in the file and on the screen" {
     }
 }
 
+test "a mode that is only tried is not kept" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        desk()
+        set("DP-2", .Some("1920x1080@60"), .None, true)?
+        assert !ic.files.exists(FILE)
+        assert bounded.Script.ran()[1].cmd.args == ["-s", "/run/sway.sock", "-r", "output DP-2 mode 1920x1080@60.000Hz"]
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("DP-2 is set until the next start.")
+    }
+}
+
+test "a screen is asked about until somebody sees a picture on it" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        desk()
+        // The laptop's own is never asked about, and neither is one that is off.
+        list(true)?
+        let said = ic.fake.json(std.sys.Stdio.Capture.stdout_text()?)
+        assert [ic.json.flag(one, "/unseen") == .Some(true) for one in ic.json.list(said, "/outputs")] == [false, true, false]
+        assert ic.json.count(ic.json.list(said, "/outputs")[1], "/safer/width") == .Some(3840)
+        ic.os.display.seen.mark("DP-2")?
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("DP-2 shows a picture.")
+        assert ic.files.text("/os/var/lib/intentic-os/screens-seen.json") == .Some("{\"screens\":[\"DP Dell Inc. DELL U2720Q 8XKQ123\"]}\n")
+        std.sys.Stdio.Capture.clear_stdout()
+        list(true)?
+        assert !std.sys.Stdio.Capture.stdout_text()?.contains("unseen")
+    }
+}
+
 test "what a screen does not offer is refused before anything is kept" {
     provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
         desk()
@@ -167,7 +196,7 @@ test "the screens are listed for a person and for a program" {
         assert shown.contains("HDMI-A-1")
         std.sys.Stdio.Capture.clear_stdout()
         list(true)?
-        assert std.sys.Stdio.Capture.stdout_text()? == "${jsonx.encode(list_value(ic.fake.json(OUTPUTS)))}\n"
+        assert std.sys.Stdio.Capture.stdout_text()? == "${jsonx.encode(list_value(ic.fake.json(OUTPUTS), [], ["DP-2"]))}\n"
     }
 }
 

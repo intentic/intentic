@@ -312,7 +312,8 @@ priv fn os_display_spec() -> ic.cli.Spec {
         The screens: resolution and size (desktop edition; exit 4 on the server edition)
         """, [
         ic.cli.command("list", """
-            Every screen: its name, make and model, whether it is on, its mode, the modes it offers, its scale
+            Every screen: its name, make and model, whether it is on, its mode, the modes it offers, its scale. One
+            nobody said they see a picture on is "unseen", with the mode to try when they do not as "safer"
             """, [
             ic.cli.flag("json", "One line of JSON; every human line goes to stderr"),
         ]),
@@ -326,6 +327,10 @@ priv fn os_display_spec() -> ic.cli.Spec {
             ic.cli.option("scale", """
                 How much bigger everything is drawn: 1 is actual size, 2 twice as big (0.5 to 4)
                 """).of(.Real),
+            ic.cli.flag("try", "Until the next start only"),
+        ]),
+        ic.cli.command("seen", "Say that there is a picture on a screen, so nobody is asked about it", [
+            ic.cli.operand("output", "The screen, by its connector name").must(),
         ]),
         ic.cli.command("brightness", """
             How bright a laptop's own screen is, or set it, now and at every start: {"panel","percent"}, both null

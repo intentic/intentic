@@ -27,6 +27,9 @@ mkdir -p "$work"
 work=$(cd "$work" && pwd)
 linux=7.3.11
 linux_sha256=8113b22d40f3b971283e134e5c666b3ad7f3874d9c1e9bbc0356ca3ff6cfc65e
+# What Arch Linux chose for the same kernel, which kernel/compare.py holds ours against: the commit of its linux package.
+arch=08dc1469c6a85b57985a67d29f992e839497ffd3
+arch_sha256=8e739a0709bb257d9b6fc5311d314417c80ffb54b493ea9986f27865cfe15a23
 
 # ---- the desktop app, which is what the desktop edition shows, and what keeps its passwords: OS_APP and OS_KEYRING, or the
 # newest release. It is not named in this folder like the other downloads: that is the app of the day somebody last edited
@@ -38,7 +41,7 @@ if [ "${OS_EDITION:-}" = desktop ] && { [ -z "${OS_APP:-}" ] || [ -z "${OS_KEYRI
     name=${name#./}
     if [[ $name =~ ^Intentic-([0-9.]+)-amd64\.deb$ ]]; then version=${BASH_REMATCH[1]} app=$name; sums+="$sha256  $name"$'\n'; fi
     if [ "$name" = intentic-keyring-linux-amd64 ]; then sums+="$sha256  $name"$'\n'; fi
-  done <<< "$(curl -fsSL --retry 3 "$releases/latest/download/SHA256SUMS")"
+  done <<< "$(curl -fsSL --retry 3 "$releases/latest/download/SHA2568e739a0709bb257d9b6fc5311d314417c80ffb54b493ea9986f27865cfe15a23S")"
   [ -n "$version" ] || { echo "the newest release at $releases has no app for this system" >&2; exit 1; }
   released() { # file
     mkdir -p "$work/app"
@@ -89,6 +92,12 @@ if [ "$(cat "$work/kernel$trace.built" 2> /dev/null)" != "$want" ]; then
   "$here/kernel/build-kernel.sh" "$KERNEL_SRC" "$KERNEL_OUT" config
   # An option the kernel did not take is one we think we have.
   [ ! -s "$KERNEL_OUT/config.missed" ] || exit 1
+  # And a driver a big distribution has is one we have, or one we can say why not.
+  theirs=$work/arch-$arch.config
+  [ -f "$theirs" ] || curl -fsSL --retry 3 -o "$theirs" "https://gitlab.archlinux.org/archlinux/packaging/packages/linux/-/raw/$arch/config.x86_64"
+  echo "$arch_sha256  $theirs" | sha256sum -c - > /dev/null
+  grep -qF "Linux/x86 $linux" "$theirs" || { echo "the Arch package at $arch is not of Linux $linux: take the commit that is (build.sh)" >&2; exit 1; }
+  python3 "$here/kernel/compare.py" "$KERNEL_OUT/.config" "$theirs" "$KERNEL_SRC" "$here/kernel/left-out.txt"
   "$here/kernel/build-kernel.sh" "$KERNEL_SRC" "$KERNEL_OUT" modules > "$work/kernel$trace.log" 2>&1 || { tail -30 "$work/kernel$trace.log"; exit 1; }
   echo "$want" > "$work/kernel$trace.built"
   rm -f "$work/nvidia$trace.built"

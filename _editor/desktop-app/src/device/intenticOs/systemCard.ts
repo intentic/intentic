@@ -1,5 +1,5 @@
 import type { IntenticOsChannel, IntenticOsStatus, IntenticOsUpdateCheck } from "@intentic/sandbox-contract/schemas/intentic-os";
-import type { StatusVariant } from "@intentic/ui";
+import type { IconName, StatusVariant } from "@intentic/ui";
 import type { OsRunEnd, OsRunEvent, OsVerb } from "../../desktopOs";
 
 // THIS SYSTEM, READ (src-tauri/src/os.rs runs `ic os`, system.ts holds it, System settings' SystemPane.vue draws it): what waits for the
@@ -108,6 +108,40 @@ export const isolationOf = (status: IntenticOsStatus): OsIsolation => ({
     mode: status.isolation,
     vmMissing: status.isolation !== `container` && !status.vmRuntime,
 });
+
+/** What a thing in the computer without a working driver is for its owner, as base/undriven.blood names it. */
+const HARDWARE_ICONS = {
+    wifi: `wifi`,
+    network: `ports`,
+    modem: `broadcast-tower`,
+    bluetooth: `bluetooth`,
+    sound: `volume-up`,
+    graphics: `desktop`,
+    camera: `camera`,
+    disk: `database`,
+    cardReader: `save`,
+    usb: `plug`,
+    touchpad: `trackpad`,
+    input: `pointer`,
+    fingerprint: `user`,
+    other: `cpu`,
+} as const satisfies Record<string, IconName>;
+export type HardwareKind = keyof typeof HARDWARE_ICONS;
+
+/** One thing in this computer the system cannot use: no driver, or one that `failed`. */
+export interface UndrivenRow {
+    readonly kind: HardwareKind;
+    readonly icon: IconName;
+    readonly about: string;
+    readonly failed: boolean;
+}
+
+/** What this computer has and cannot use, none from a system that does not say. A kind a newer one adds is a device. */
+export const undrivenOf = (status: IntenticOsStatus): UndrivenRow[] =>
+    (status.withoutDriver ?? []).map(({ kind, name, id, failed }) => {
+        const known = kind in HARDWARE_ICONS ? (kind as HardwareKind) : `other`;
+        return { kind: known, icon: HARDWARE_ICONS[known], about: [name, id].filter((part) => part !== ``).join(` · `), failed };
+    });
 
 /** What a check for updates found, as the card says it. `waiting`: the version it found is the one staged already.
  * `failed`: the newest version is one that failed its checks on this computer, which ic never installs again. */

@@ -62,10 +62,28 @@ fn clock(mode: ic.os.display.Mode) -> u64 {
 
 /// The mode to show where `now` does not get through: the same size at its highest rate that any cable carries, else the
 /// largest of the same shape, else the largest.
-fn slower(modes: [ic.os.display.Mode], now: ic.os.display.Mode) -> Option<ic.os.display.Mode> {
+fn slower(modes: [ic.os.display.Mode], now: ic.os.display.Mode) -> Option<ic.os.display.Mode> { within(modes, now, ANY_CABLE) }
+
+/// What the ways to a screen carry, in kHz, each one a step down for one that stayed black: HDMI 2.0, any HDMI cable, DVI
+/// and the oldest HDMI, and 720p, which every screen with a picture at all has shown since. The last two are a little below
+/// what their cables do, as [[clock]] is: a screen can ask for longer pauses than most.
+const STEPS: [u64; 4] = [600_000, ANY_CABLE, 160_000, 70_000]
+
+/// The mode to show somebody who sees nothing in `now`, one step down. `.None` when there is none below it. A step takes a
+/// fifth off at least: 4096x2160 at 50 Hz is the same signal as at 60 Hz, with longer pauses.
+fn safer(modes: [ic.os.display.Mode], now: ic.os.display.Mode) -> Option<ic.os.display.Mode> {
+    for most in STEPS[..] {
+        if clock(now) <= most { continue }
+        if within(modes, now, std.num.min(most, clock(now) * 8 / 10)) is .Some(less) { return .Some(less) }
+    }
+    .None
+}
+
+/// The mode most like `now` that is slower and takes no more than `most`.
+priv fn within(modes: [ic.os.display.Mode], now: ic.os.display.Mode, most: u64) -> Option<ic.os.display.Mode> {
     let best: Option<ic.os.display.Mode> = .None
     for mode in modes {
-        if clock(mode) > ANY_CABLE || clock(mode) >= clock(now) { continue }
+        if clock(mode) > most || clock(mode) >= clock(now) { continue }
         if !(best is .Some(b)) || is_nearer(mode, b, now) { best = .Some(mode) }
     }
     best
@@ -497,7 +515,7 @@ fn place(outputs: std.json.Value, one: Watched) -> Port {
 }
 
 /// Which screen an output has.
-priv fn identity(output: std.json.Value) -> str {
+fn identity(output: std.json.Value) -> str {
     std.text.join([ic.json.text(output, path) ?? "" for path in ["/make", "/model", "/serial"][..]], " ")
 }
 

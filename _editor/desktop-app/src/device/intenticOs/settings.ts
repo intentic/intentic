@@ -13,6 +13,7 @@ import type {
 import { ref } from "vue";
 import {
     osDisplayList,
+    osDisplaySeen,
     osDisplaySet,
     osKeyboardLayouts,
     osKeyboardSet,
@@ -282,13 +283,22 @@ export const undoDisplay = async (): Promise<void> => {
     await applyDisplay(undoing.output, change);
 };
 
-/** Keep the change on trial. */
-export const keepDisplay = (): void => {
-    if (trial !== undefined) {
-        clearTimeout(trial.timer);
-    }
+/** Take the change off trial, as it is. */
+const endTrial = (): string | undefined => {
+    const output = trial?.output;
+    clearTimeout(trial?.timer);
     trial = undefined;
     displayTrial.value = undefined;
+    return output;
+};
+
+/** Keep the change on trial, which somebody who sees that screen does. */
+export const keepDisplay = (): void => {
+    const output = endTrial();
+    if (output !== undefined) {
+        // Where that could not be kept, they are asked about the screen the next time.
+        osDisplaySeen(output).catch((error: unknown) => console.warn(`${output} is not noted as seen:`, error));
+    }
 };
 
 /** Show a screen at another mode, or draw everything bigger or smaller on it: on trial until kept. */
@@ -299,7 +309,7 @@ export const setDisplay = async (output: string, change: Readonly<DisplayChange>
     }
     // A change made over one still on trial keeps the first one's "before", which is what the reader last said yes to.
     const before = trial?.output === output ? trial : undefined;
-    keepDisplay();
+    endTrial();
     const changed = await applyDisplay(output, change);
     if (!changed) {
         return;

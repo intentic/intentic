@@ -53,3 +53,7 @@ test "no virtual machine is given virtual machines of its own" {
     assert virtualization_options("kvm") == .None
     assert virtualization_options("nvidia_drm") == .None
 }
+
+test "a Thunderbolt device's controller is in its name" {
+    assert domain_of("0-301") == "domain0" && domain_of("1-0") == "domain1" && domain_of("domain0") == ""
+}

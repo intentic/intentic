@@ -507,6 +507,27 @@
         "previous": "Vorherige Version",
         "updateFailed": "Ein Update ist auf diesem Computer nicht richtig gestartet, deshalb ist er zur vorherigen Version zurückgekehrt. Es wird nicht noch einmal installiert, die nächste Version schon.",
         "updateFailedVersion": "Version {version} ist auf diesem Computer nicht richtig gestartet, deshalb ist er zur vorherigen Version zurückgekehrt. Sie wird nicht noch einmal installiert, die nächste Version schon.",
+        "hardware": {
+            "title": "Funktioniert nicht",
+            "none": "Kein Treiber",
+            "failed": "Treiber startet nicht",
+            "kind": {
+                "wifi": "WLAN",
+                "network": "Netzwerk",
+                "modem": "Mobile Daten",
+                "bluetooth": "Bluetooth",
+                "sound": "Ton",
+                "graphics": "Grafik",
+                "camera": "Kamera",
+                "disk": "Festplatten-Controller",
+                "cardReader": "Kartenleser",
+                "usb": "USB-Anschlüsse",
+                "touchpad": "Touchpad",
+                "input": "Eingabegerät",
+                "fingerprint": "Fingerabdruckleser",
+                "other": "Gerät"
+            }
+        },
         "isolationTitle": "Trennung der Sandboxes",
         "isolation": {
             "auto": "MicroVMs für Sandboxes, die Docker nutzen können, sonst Container.",
@@ -1481,6 +1502,17 @@
             "outcome": "Ihre Agenten können hier Befehle ausführen und deine Dateien lesen.",
             "yes": "Erlauben"
         }
+    },
+    "newScreen": {
+        "seesThis": "Siehst du das hier?",
+        "seesOn": "Siehst du ein Bild auf {name}?",
+        "unnamed": "dem neuen Bildschirm",
+        "next": "In {count} Sekunde folgt ein einfacheres Bild. | In {count} Sekunden folgt ein einfacheres Bild.",
+        "nothing": "Kein Bild auf {name}",
+        "check": "Ist er an und auf diesem Eingang? Dann probiere ein anderes Kabel oder einen anderen Anschluss.",
+        "kept": "Dieser Bildschirm bleibt bei {width} × {height}, {rate} Hz",
+        "own": "{width} × {height}, {rate} Hz versuchen",
+        "yes": "Ja"
     },
     "picker": {
         "title": {

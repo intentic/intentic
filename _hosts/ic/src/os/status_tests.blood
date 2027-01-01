@@ -111,13 +111,29 @@ test "every status the contract shows is what the mapping makes" {
             let isolation = match ic.json.text(example, "/isolation") ?? "" {
                 "vm" => ic.os.policy.Isolation.Vm, "container" => ic.os.policy.Isolation.Container, _ => ic.os.policy.Isolation.Auto,
             }
+            let lacking: Option<Vec<base.Lacking>> = .None
+            if ic.json.has(example, "/withoutDriver") {
+                lacking = .Some([base.Lacking {
+                    kind: ic.json.text(one, "/kind").get()?, name: ic.json.text(one, "/name").get()?,
+                    id: ic.json.text(one, "/id").get()?, failed: ic.json.flag(one, "/failed").get()?,
+                } for one in ic.json.list(example, "/withoutDriver")])
+            }
             let status = status_value(Read {
                 release: named, channel, standing, health, policy: ic.os.policy.Policy { isolation },
-                kata: ic.json.flag(example, "/vmRuntime") == .Some(true), trials,
+                kata: ic.json.flag(example, "/vmRuntime") == .Some(true), trials, lacking,
             })
             assert status == example
         }
     }
+}
+
+test "what this computer cannot use is named" {
+    let status = status_value(Read { release: release(), lacking: .Some([
+        base.Lacking { kind: "wifi", name: "Broadcom", id: "14e4:43ba", failed: false },
+        base.Lacking { kind: "sound", name: "", id: "8086:7e28", failed: true },
+    ]) })
+    let told = ["$name: $value" for (name, value) in facts(status)]
+    assert told.contains("No driver: wifi: Broadcom (14e4:43ba)") && told.contains("Did not start: sound: (8086:7e28)")
 }
 
 test "a base that does not answer leaves the rest worth saying" {

@@ -229,6 +229,8 @@ fn rules(pid: u32) -> String {
             // The small window of a video whose tab was left (programs.rs), while the person types into another.
             format!("for_window {small} \"floating enable\""),
             format!("no_focus {small}"),
+            // Whether a screen just plugged in has a picture (new_screen.rs): whoever is typing goes on.
+            format!("no_focus [pid={pid} title=\"^New screen\"]"),
             format!("for_window [app_id=\"^xdg-desktop-portal\"] {floats}"),
             // Where it is typed is for a press to say: with two windows side by side, the pointer only passes over one.
             "focus_follows_mouse no".to_string(),
@@ -585,6 +587,7 @@ impl Shell {
             Say::Sway(kind, event) => self.heard(kind, &event),
             Say::Began => {
                 look_at_monitors(&self.app);
+                super::new_screen::outputs_changed();
                 self.look();
                 self.look_at_workspaces();
             }
@@ -637,6 +640,11 @@ impl Shell {
     fn heard(&mut self, kind: u32, event: &Value) {
         let change = event["change"].as_str().unwrap_or_default();
         let window = event["container"]["id"].as_i64();
+        if kind == ipc::EVENT_WINDOW && matches!(change, "new" | "title") {
+            super::new_screen::window_named(
+                event["container"]["name"].as_str().unwrap_or_default(),
+            );
+        }
         match (kind, change) {
             (ipc::EVENT_BINDING, _) => {
                 if let Some(key) = key(event) {
@@ -645,6 +653,7 @@ impl Shell {
             }
             (ipc::EVENT_OUTPUT, _) => {
                 look_at_monitors(&self.app);
+                super::new_screen::outputs_changed();
                 self.programs.monitors_changed();
             }
             (ipc::EVENT_WORKSPACE, _) => self.look_at_workspaces(),
@@ -1024,6 +1033,7 @@ pub(super) fn start(app: &AppHandle) {
     if SAY.set(to).is_err() {
         return;
     }
+    super::new_screen::start(app);
     let shell = Shell::new(app);
     std::thread::spawn(move || shell.run(&from));
     // allow(product-polling): blocks on sway's events; the sleep is the retry after the subscription failed or the
