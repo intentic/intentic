@@ -274,7 +274,7 @@ const ensure = async (
     link: RemoteLink,
     device: string,
     refusal: Refusal = forPerson,
-): Promise<{ readonly uplinkId: string; readonly info: RemoteInfo }> => {
+): Promise<{ readonly uplinkId: string; readonly info: RemoteInfo; readonly iceServers: readonly RemoteIceServer[] }> => {
     const uplinks = held.netd;
     const refused = refusalOf(held, link, device, refusal);
     if (refused !== undefined || uplinks === undefined) {
@@ -282,8 +282,8 @@ const ensure = async (
     }
     const uplinkId = uplinkIdOf(device);
     // The setting is read before anything is registered: two opens racing still register the uplink once.
-    const iceServers = iceUrlsOf(await held.deps.iceServers());
-    await held.deps.keys.load();
+    const [rawIceServers] = await Promise.all([held.deps.iceServers(), held.deps.keys.load()]);
+    const iceServers = iceUrlsOf(rawIceServers);
     // On disk before anything is registered: a pair the next daemon could not read back would leave the device dialling a
     // token nobody knows. One a failed start took back meanwhile is made anew.
     let keys: RemoteKeys;
@@ -295,18 +295,19 @@ const ensure = async (
     const said = uplinks.connected(uplinkId) ? await held.deps.control(uplinkId).info() : undefined;
     const info = said ?? (await startOnce(held, link, device, uplinkId, keys, uplinks, iceServers));
     held.running.set(device, { uplinkId, info, link });
-    return { uplinkId, info };
+    return { uplinkId, info, iceServers: rawIceServers };
 };
 
 // The device's keys, for a token on a session it already serves; none is a device remote access never ran on.
-const keysFor = async (held: Held, device: string): Promise<RemoteKeys> => {
-    const uplinkId = uplinkIdOf(device);
+const keysForUplink = async (held: Held, device: string, uplinkId: string): Promise<RemoteKeys> => {
     await held.deps.keys.load();
     if (!held.deps.keys.has(uplinkId)) {
         throw notFound(`remote access has not run on "${device}"`);
     }
     return held.deps.keys.of(uplinkId);
 };
+
+const keysFor = (held: Held, device: string): Promise<RemoteKeys> => keysForUplink(held, device, uplinkIdOf(device));
 
 const requireFull = (caller: RemoteCaller, what: string): void => {
     if (!caller.full) {
@@ -329,12 +330,14 @@ const status = async (held: Held, device: string, caller: RemoteCaller): Promise
     const uplinkId = uplinkIdOf(device);
     const up = refused === undefined && held.netd?.connected(uplinkId) === true;
     const control = held.deps.control(uplinkId);
-    const info = up ? await control.info() : held.running.get(device)?.info;
+    const [info, terminalsRead] = up
+        ? await Promise.all([control.info(), caller.full ? control.terminals() : Promise.resolve(undefined)])
+        : [held.running.get(device)?.info, undefined];
     const allow = up && info !== undefined ? info.allow : await link.cardAllows(device).catch(() => NO_ALLOW);
     const environments = link.environments(device);
     const screen = servesScreen(environments);
     const off = refused ?? switchedOff(device, { ...allow, view: allow.view && screen }, caller);
-    const listed = up && caller.full ? ((await control.terminals()) ?? []) : [];
+    const listed = terminalsRead ?? [];
     const terminals = listed.map((terminal) => ({ ...terminal, environment: fromRemoted(terminal.environment, environments) }));
     return {
         acceptsContainer: true,
@@ -353,7 +356,7 @@ const openScreen = async (held: Held, device: string, monitor: string | undefine
     if (!servesScreen(link.environments(device))) {
         throw conflict(`"${device}" is a WSL distro: the computer's screen is its Windows side's. Open it on "${parseHostConnection(device).card}".`);
     }
-    const { uplinkId, info } = await ensure(held, link, device);
+    const { uplinkId, info, iceServers } = await ensure(held, link, device);
     if (!info.allow.view) {
         throw conflict(`Watching the screen is off on "${device}".`);
     }
@@ -365,7 +368,7 @@ const openScreen = async (held: Held, device: string, monitor: string | undefine
     const readOnly = !(caller.full && info.allow.control);
     const opened = tokenOf(held, held.deps.keys.of(uplinkId), `media/${session}`, readOnly);
     record(held, caller, "screen.open", device, { session, readOnly });
-    return { session, path: `${DEVICE_MEDIA_PATH}/${uplinkId}/${session}`, readOnly, iceServers: [...(await held.deps.iceServers())], ...opened };
+    return { session, path: `${DEVICE_MEDIA_PATH}/${uplinkId}/${session}`, readOnly, iceServers: [...iceServers], ...opened };
 };
 
 const openTerminal = async (held: Held, input: RemoteOpenTerminalInput, caller: RemoteCaller): Promise<RemoteTerminalOpened> => {
@@ -420,13 +423,21 @@ const refresh = async (held: Held, device: string, session: string, caller: Remo
     if (!session.startsWith(SCREEN_PREFIX)) {
         throw notFound(`no screen or terminal "${session}"`);
     }
-    if (held.netd?.connected(uplinkIdOf(device)) !== true && (await held.deps.link(device)).restsBetween === true) {
+    const uplinkId = uplinkIdOf(device);
+    if (held.netd?.connected(uplinkId) !== true && (await held.deps.link(device)).restsBetween === true) {
         throw notFound(`"${device}" stopped showing its screen; it has to be opened again`);
     }
     // After a daemon restart nothing is remembered of the device yet: remoted, whose uplink outlived it, says.
-    const uplinkId = uplinkIdOf(device);
-    const said = held.running.get(device)?.info ?? (held.netd?.connected(uplinkId) === true ? await held.deps.control(uplinkId).info() : undefined);
-    return tokenOf(held, await keysFor(held, device), `media/${session}`, !(caller.full && said?.allow.control === true));
+    const known = held.running.get(device)?.info;
+    const [said, keys] = await Promise.all([
+        known !== undefined
+            ? Promise.resolve(known)
+            : held.netd?.connected(uplinkId) === true
+              ? held.deps.control(uplinkId).info()
+              : Promise.resolve(undefined),
+        keysForUplink(held, device, uplinkId),
+    ]);
+    return tokenOf(held, keys, `media/${session}`, !(caller.full && said?.allow.control === true));
 };
 
 const closeTerminal = async (held: Held, device: string, session: string, caller: RemoteCaller): Promise<void> => {

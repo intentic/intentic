@@ -37,20 +37,38 @@ const refuse = (c: Context<AppEnv>, status: 400 | 403 | 404 | 409 | 502, error: 
 
 // The body cut into the machine's chunk size, whatever sizes the socket hands over; `devices copy` cuts its own the same way.
 export async function* chunksOf(body: ReadableStream<Uint8Array>, size: number): AsyncGenerator<Buffer> {
-    let pending: Buffer[] = [];
+    let pending: Uint8Array[] = [];
     let held = 0;
     for await (const piece of body) {
-        pending.push(Buffer.from(piece));
-        held += piece.byteLength;
-        while (held >= size) {
-            const whole = Buffer.concat(pending);
-            yield whole.subarray(0, size);
-            pending = [whole.subarray(size)];
-            held = whole.byteLength - size;
+        if (piece.byteLength === 0) {
+            continue;
         }
+        pending.push(piece);
+        held += piece.byteLength;
+        if (held < size) {
+            continue;
+        }
+        const whole =
+            pending.length === 1
+                ? Buffer.isBuffer(pending[0])
+                    ? pending[0]
+                    : Buffer.from(pending[0]!.buffer, pending[0]!.byteOffset, pending[0]!.byteLength)
+                : Buffer.concat(pending, held);
+        let at = 0;
+        while (whole.byteLength - at >= size) {
+            yield whole.subarray(at, at + size);
+            at += size;
+        }
+        const left = whole.byteLength - at;
+        pending = left === 0 ? [] : [Buffer.from(whole.subarray(at))];
+        held = left;
     }
     if (held > 0) {
-        yield Buffer.concat(pending);
+        yield pending.length === 1
+            ? Buffer.isBuffer(pending[0])
+                ? pending[0]
+                : Buffer.from(pending[0]!.buffer, pending[0]!.byteOffset, pending[0]!.byteLength)
+            : Buffer.concat(pending, held);
     }
 }
 

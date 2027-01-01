@@ -164,8 +164,15 @@ const savePath = (deps: CameraToolDeps, asked: string): string | undefined => {
 const forModel = async (jpeg: Buffer): Promise<{ readonly data: string; readonly width: number; readonly height: number; readonly fullWidth: number; readonly fullHeight: number } | undefined> => {
     try {
         const meta = await sharp(jpeg).metadata();
+        const width = meta.width;
+        const height = meta.height;
+        const unrotated = meta.orientation === undefined || meta.orientation === 1;
+        const hasEoi = jpeg.length >= 2 && jpeg.at(-2) === 0xff && jpeg.at(-1) === 0xd9;
+        if (meta.format === "jpeg" && unrotated && hasEoi && width !== undefined && height !== undefined && width <= MODEL_IMAGE_EDGE && height <= MODEL_IMAGE_EDGE) {
+            return { data: jpeg.toString("base64"), width, height, fullWidth: width, fullHeight: height };
+        }
         const { data, info } = await sharp(jpeg).rotate().resize(MODEL_IMAGE_EDGE, MODEL_IMAGE_EDGE, { fit: "inside", withoutEnlargement: true }).jpeg({ quality: 82 }).toBuffer({ resolveWithObject: true });
-        return { data: data.toString("base64"), width: info.width, height: info.height, fullWidth: meta.width ?? info.width, fullHeight: meta.height ?? info.height };
+        return { data: data.toString("base64"), width: info.width, height: info.height, fullWidth: width ?? info.width, fullHeight: height ?? info.height };
     } catch {
         // a frame that does not decode is said in words, its file still kept for a look by hand
         return undefined;
@@ -189,12 +196,13 @@ const snapshot = async (deps: CameraToolDeps, input: z.infer<z.ZodObject<typeof 
     if ("content" in taken) {
         return taken;
     }
-    const kept = await deps.snapshots.write(input.camera, taken.wallMs, taken.jpeg);
-    if (saveTo !== undefined) {
-        await mkdir(dirname(saveTo), { recursive: true });
-        await writeFile(saveTo, taken.jpeg);
-    }
-    const picture = await forModel(taken.jpeg);
+    const [kept, picture] = await Promise.all([
+        deps.snapshots.write(input.camera, taken.wallMs, taken.jpeg),
+        forModel(taken.jpeg),
+        saveTo === undefined
+            ? Promise.resolve()
+            : mkdir(dirname(saveTo), { recursive: true }).then(() => writeFile(saveTo, taken.jpeg)),
+    ]);
     const size = picture === undefined ? "" : ` ${String(picture.fullWidth)}×${String(picture.fullHeight)}${picture.width === picture.fullWidth ? "" : `, shown here at ${String(picture.width)}×${String(picture.height)}`}.`;
     const said =
         `${input.camera}, captured ${new Date(taken.wallMs).toISOString()}${taken.fromStream ? " (the newest frame of a stream already open)" : ""}.${size}\n` +

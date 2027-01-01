@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import type { HostAway, HostLeft, HostSummary } from "@intentic/sandbox-contract/schemas/hosts";
 import type { Logger } from "pino";
 import { opt } from "../../opt.js";
@@ -125,14 +126,16 @@ const arm = (watch: Watch, id: string, ms: number): void => {
 };
 
 // It holds a socket: whatever it was, it is here now, and the owner hears it is back if they were told it went.
-const connected = (watch: Watch, id: string): void => {
+const connected = (watch: Watch, id: string, save = true): void => {
     disarm(watch, id);
     const before = watch.records.get(id);
     if (before?.connected === true) {
         return;
     }
     watch.records.set(id, { since: watch.deps.now(), connected: true });
-    persist(watch);
+    if (save) {
+        persist(watch);
+    }
     if (before?.told !== undefined) {
         watch.deps.logger.info({ id, awayForMs: watch.deps.now() - before.since }, "hosts: a computer the owner was told of is back");
         watch.deps.changed();
@@ -199,12 +202,22 @@ const due = async (watch: Watch, id: string): Promise<void> => {
 
 const rekeyed = (watch: Watch, from: string, to: string): void => {
     const record = watch.records.get(from);
-    forget(watch, from);
+    disarm(watch, from);
+    const deleted = watch.records.delete(from);
     if (record === undefined || !watch.deps.tracks(to)) {
+        if (deleted) {
+            persist(watch);
+            if (record?.told !== undefined) {
+                watch.deps.changed();
+            }
+        }
         return;
     }
     watch.records.set(to, record);
     persist(watch);
+    if (record.told !== undefined) {
+        watch.deps.changed();
+    }
     if (record.connected !== true && record.told === undefined) {
         arm(watch, to, record.since + watch.graceMs - watch.deps.now());
     }
@@ -233,7 +246,7 @@ const adoptOne = (watch: Watch, id: string, record: AwayRecord, holding: Readonl
         const here = holding.has(id) || heardSince?.connected === true;
         if (here && record.told !== undefined && record.connected !== true) {
             watch.records.set(id, record);
-            connected(watch, id);
+            connected(watch, id, false);
         }
         return;
     }
@@ -252,7 +265,7 @@ const start = async (
 ): Promise<() => void> => {
     const unfollow = follow((event) => heard(watch, event));
     for (const id of holding.filter(watch.deps.tracks)) {
-        connected(watch, id);
+        connected(watch, id, false);
     }
     const kept = await watch.deps.store.read().catch((err: Error) => {
         watch.deps.logger.warn({ err }, "hosts: could not read which computers were away; every one starts over");
@@ -262,7 +275,9 @@ const start = async (
     for (const [id, record] of Object.entries(kept).filter(([key]) => watch.deps.tracks(key))) {
         adoptOne(watch, id, record, live);
     }
-    persist(watch);
+    if (!isDeepStrictEqual(Object.fromEntries(watch.records), kept)) {
+        persist(watch);
+    }
     watch.deps.changed();
     return () => {
         unfollow();

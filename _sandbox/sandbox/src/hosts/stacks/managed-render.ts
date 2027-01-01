@@ -100,6 +100,9 @@ const isAre = (names: readonly string[]): string => (names.length === 1 ? "is" :
 // Every way the stack's names cannot be filled, each a sentence; empty when every one can. The values it found are left
 // in `values`: read once, so a secret taken out of the store meanwhile can never fill as an empty one.
 const refusalsOf = async (names: readonly string[], sources: RenderSources, values: Map<string, string>): Promise<string[]> => {
+    if (names.length === 0) {
+        return [];
+    }
     let gates: readonly CredentialGate[];
     try {
         gates = await sources.gates();
@@ -114,18 +117,28 @@ const refusalsOf = async (names: readonly string[], sources: RenderSources, valu
             `${listedNames(gated)} ${isAre(gated)} behind a named approver, and a deploy runs with nobody there to approve it: take the gate off in Secrets, or give the stack a secret of its own.`,
         );
     }
-    for (const name of names) {
-        const value = await sources.own(name);
+    const owned = await Promise.all(names.map((name) => sources.own(name)));
+    const missing: string[] = [];
+    for (let index = 0; index < names.length; index += 1) {
+        const name = names[index]!;
+        const value = owned[index];
         if (value !== undefined) {
             values.set(name, value);
-            continue;
+        } else {
+            missing.push(name);
         }
-        const elsewhere = await sources.heldElsewhere(name);
-        refusals.push(
-            elsewhere === undefined
-                ? `No secret named "${name}" is stored in this sandbox: store it (\`secrets ask ${name}\`, or \`secrets import ${name} --stdin\`), then deploy again.`
-                : `"${name}" is held only by ${elsewhere}, and a deploy fills from this sandbox's own secret store alone: store a copy here (\`secrets import ${name} --stdin\`), then deploy again.`,
-        );
+    }
+    if (missing.length > 0) {
+        const elsewhereList = await Promise.all(missing.map((name) => sources.heldElsewhere(name)));
+        for (let index = 0; index < missing.length; index += 1) {
+            const name = missing[index]!;
+            const elsewhere = elsewhereList[index];
+            refusals.push(
+                elsewhere === undefined
+                    ? `No secret named "${name}" is stored in this sandbox: store it (\`secrets ask ${name}\`, or \`secrets import ${name} --stdin\`), then deploy again.`
+                    : `"${name}" is held only by ${elsewhere}, and a deploy fills from this sandbox's own secret store alone: store a copy here (\`secrets import ${name} --stdin\`), then deploy again.`,
+            );
+        }
     }
     return refusals;
 };
@@ -157,8 +170,8 @@ const misplaced = (spec: ManagedSpec): string[] => {
 };
 
 // The stack's `.env` and registry logins, or the refusal.
-export const renderManaged = async (spec: ManagedSpec, sources: RenderSources): Promise<Rendered> => {
-    const secretNames = secretNamesOf(spec);
+export const renderManaged = async (spec: ManagedSpec, sources: RenderSources, knownNames?: readonly string[]): Promise<Rendered> => {
+    const secretNames = knownNames ?? secretNamesOf(spec);
     const values = new Map<string, string>();
     const refusals = [...misplaced(spec), ...(await refusalsOf(secretNames, sources, values))];
     if (refusals.length > 0) {
@@ -191,16 +204,32 @@ export const renderManaged = async (spec: ManagedSpec, sources: RenderSources): 
 // The shortest value masked in what the machine printed back: shorter ones would mangle the text more than they hide.
 const MASKED_MIN = 4;
 
+// Precomputes the sorted replacement pairs once so masking several fields (output, error, rollback output/error) does
+// not re-sort or recompute surface forms on every call.
+export const maskerFor = (values: ReadonlyMap<string, string>): ((text: string) => string) => {
+    const replacements: { readonly form: string; readonly ref: string }[] = [];
+    const longestFirst = [...values.entries()].filter(([, value]) => value.length >= MASKED_MIN).toSorted(([, left], [, right]) => right.length - left.length);
+    for (const [name, value] of longestFirst) {
+        const ref = secretReference(name);
+        for (const form of surfaceForms(value)) {
+            replacements.push({ form, ref });
+        }
+    }
+    if (replacements.length === 0) {
+        return (text) => text;
+    }
+    return (text: string): string => {
+        let masked = text;
+        for (const { form, ref } of replacements) {
+            if (masked.includes(form)) {
+                masked = masked.split(form).join(ref);
+            }
+        }
+        return masked;
+    };
+};
+
 // What a hook or compose printed, with every value this deploy filled put back as its reference, in each form a reader
 // may see it (raw, JSON-escaped, percent-encoded): a hook that echoes its environment must not put a secret into the
 // answer, which the extension keeps in its deploy records where agents read.
-export const maskedText = (text: string, values: ReadonlyMap<string, string>): string => {
-    let masked = text;
-    const longestFirst = [...values.entries()].filter(([, value]) => value.length >= MASKED_MIN).toSorted(([, left], [, right]) => right.length - left.length);
-    for (const [name, value] of longestFirst) {
-        for (const form of surfaceForms(value)) {
-            masked = masked.split(form).join(secretReference(name));
-        }
-    }
-    return masked;
-};
+export const maskedText = (text: string, values: ReadonlyMap<string, string>): string => maskerFor(values)(text);

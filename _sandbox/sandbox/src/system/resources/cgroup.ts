@@ -112,6 +112,25 @@ export const readCpuQuota = async (read: ReadText = readText): Promise<number | 
     return Number.isFinite(cores) && cores > 0 ? cores : undefined;
 };
 
+/** Reads only the three cgroup memory files host reclaim checks (memory.current, memory.stat, memory.pressure). */
+export const readReclaimCgroup = async (
+    read: ReadText = readText,
+): Promise<Pick<CgroupReading, "memoryBytes" | "memoryBreakdown"> & { readonly pressure: { readonly memory?: PressureSnapshot | undefined } }> => {
+    const [current, memoryStat, memoryPressure] = await Promise.all([
+        read(`${CGROUP}/memory.current`),
+        read(`${CGROUP}/memory.stat`),
+        read(`${CGROUP}/memory.pressure`).then((text) => text ?? read("/proc/pressure/memory")),
+    ]);
+    return {
+        memoryBytes: cgroupNumber(current),
+        ...opt("memoryBreakdown", memoryBreakdownOf(flatKeyed(memoryStat))),
+        pressure: { memory: memoryPressure === undefined ? undefined : parsePressure(memoryPressure) },
+    };
+};
+
+/** Reads only memory.current, for measuring cgroup bytes right after a reclaim write. */
+export const readCgroupMemoryBytes = async (read: ReadText = readText): Promise<number | undefined> => cgroupNumber(await read(`${CGROUP}/memory.current`));
+
 export const readCgroup = async (read: ReadText = readText): Promise<CgroupReading> => {
     const [cpuStat, cpuQuotaCores, current, max, memoryStat, swap, swapMax, events, pressure] = await Promise.all([
         read(`${CGROUP}/cpu.stat`),

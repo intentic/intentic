@@ -115,10 +115,28 @@ export interface HostPowerCheckDeps {
     readonly logger: Pick<Logger, "info">;
 }
 
+// How long a fresh describe for host power stands before another booking re-asks the computer.
+const POWER_REFRESH_FRESH_MS = 30_000;
+const lastRefreshed = new Map<string, number>();
+
 /** Raises a host-power card in `conversationId` when the computer it runs on would stop work due at `dueAt`; answers it, or undefined when none went up. */
 export const raiseHostPowerCard = async (deps: HostPowerCheckDeps, conversationId: string, dueAt: number): Promise<Need | undefined> => {
+    // Work due within POWER_LEAD_MS raises nothing whatever the computer says, so skip I/O and the remote describe RPC.
+    if (dueAt - deps.now() < POWER_LEAD_MS) {
+        return undefined;
+    }
     const host = await deps.selfHost();
     if (host === undefined) {
+        return undefined;
+    }
+    // An already-open card for this computer suppresses a second one regardless of findings; check locally before RPC.
+    const existing = await deps.needs.list({});
+    const open = existing.find((need) => need.subject.kind === "host-power" && need.subject.device === host.device && isOpenNeed(need));
+    if (open !== undefined) {
+        deps.logger.info(
+            { conversationId, device: host.device, why: `${open.id} is already open for it, in conversation ${open.conversationId}` },
+            "host power: card already open; skipping check",
+        );
         return undefined;
     }
     // a computer that does not re-describe itself in time is judged by what it said last
@@ -134,7 +152,7 @@ export const raiseHostPowerCard = async (deps: HostPowerCheckDeps, conversationI
         return undefined;
     }
     const ids = blockers.map((blocker) => blocker.id);
-    const suppressed = powerCardSuppressed(await deps.needs.list({}), host.device, blockers, now);
+    const suppressed = powerCardSuppressed(existing, host.device, blockers, now);
     if (suppressed !== undefined) {
         deps.logger.info({ conversationId, device: host.device, blockers: ids, why: suppressed }, "host power: booked work would be slept through; no new card");
         return undefined;
@@ -158,7 +176,14 @@ const hostPowerCheckDeps = (services: Services): HostPowerCheckDeps => ({
         const running = hostRunningSandbox(devices, ownSlug(services));
         return running === undefined ? undefined : powerDoorOf(devices, running);
     },
-    refresh: (device) => services.hostHub.refresh(device, REFRESH_MS),
+    refresh: async (device) => {
+        const at = Date.now();
+        if (at - (lastRefreshed.get(device) ?? 0) < POWER_REFRESH_FRESH_MS) {
+            return;
+        }
+        await services.hostHub.refresh(device, REFRESH_MS);
+        lastRefreshed.set(device, Date.now());
+    },
     power: (device) => services.hostHub.state(device).facts?.power,
     needs: services.needs,
     logger: services.logger,

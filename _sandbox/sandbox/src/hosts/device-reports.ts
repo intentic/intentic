@@ -332,9 +332,15 @@ export const deviceRows = (
     setupCard?: string,
 ): Device[] => {
     const syncOnly = installs.filter(({ card }) => card === "");
+    const installById = new Map<string, FileInstall>();
+    for (const install of installs) {
+        if (!installById.has(install.id)) {
+            installById.set(install.id, install);
+        }
+    }
     const placed = new Set<FileInstall>();
     const rows = hosts.map(({ host, result }): Device => {
-        const install = installs.find(({ id }) => id === host.id) ?? setupInstall(host, syncOnly, setupCard);
+        const install = installById.get(host.id) ?? setupInstall(host, syncOnly, setupCard);
         if (install !== undefined) {
             placed.add(install);
         }
@@ -379,31 +385,38 @@ export const devices = async (services: Services, { files: given, held = false }
         // Per environment, not per card: Windows and each distro on it run their own agent, so each is read through its
         // own connection and lands as its own row with its own door.
         const hosts = hostConnections(await hostSummaries(services, files));
-        const answered = await Promise.all(
-            hosts.map(async (host) => ({
-                host,
-                // An offline machine is never asked; the call would just hang until the deadline for an answer already
-                // known.
-                result: !host.online ? ({ gap: "offline" } as const) : held ? heldReading(host) : await served(services, host.id),
-            })),
-        );
-        const rows = deviceRows(answered, await fileInstalls(services), setupHostCard(services.config));
+        const [answered, installs] = await Promise.all([
+            Promise.all(
+                hosts.map(async (host) => ({
+                    host,
+                    // An offline machine is never asked; the call would just hang until the deadline for an answer already
+                    // known.
+                    result: !host.online ? ({ gap: "offline" } as const) : held ? heldReading(host) : await served(services, host.id),
+                })),
+            ),
+            fileInstalls(services),
+        ]);
+        const rows = deviceRows(answered, installs, setupHostCard(services.config));
         // Whether this sandbox runs commands on its own machine, which only this daemon knows (egress/host-shell.ts).
         return withHostShell(rows, sandboxSlugOf(services.config.sandbox.name), commandingCards(files.cards));
     });
 
-// The host-capability devices as the readings ALREADY IN HAND describe them: `devices` without the asking, for callers
-// that must not spend a round trip on a laptop (composing a turn's prompt, deciding whether a route can act at all).
-// File access is absent on purpose rather than for cheapness: a volunteered report carries no `hostId`, so it
-// could never be the machine a command is sent to.
-export const heldHostDevices = async (services: Services): Promise<Device[]> =>
+// Pure projection from already-read host summaries so callers that also read summaries never fetch cards & enrollments twice.
+export const heldHostDevicesFrom = (summaries: readonly HostSummary[]): Device[] =>
     deviceRows(
-        hostConnections(await hostSummaries(services)).map((host) => ({
+        hostConnections(summaries).map((host) => ({
             host,
             result: heldReading(host),
         })),
         [],
     );
+
+// The host-capability devices as the readings ALREADY IN HAND describe them: `devices` without the asking, for callers
+// that must not spend a round trip on a laptop (composing a turn's prompt, deciding whether a route can act at all).
+// File access is absent on purpose rather than for cheapness: a volunteered report carries no `hostId`, so it
+// could never be the machine a command is sent to.
+export const heldHostDevices = async (services: Services, files?: HostFiles): Promise<Device[]> =>
+    heldHostDevicesFrom(await hostSummaries(services, files));
 
 // The rows of these connections alone, each read as every reader reads one: from memory while that is fresh, asked again
 // where it has aged. No other computer is asked.

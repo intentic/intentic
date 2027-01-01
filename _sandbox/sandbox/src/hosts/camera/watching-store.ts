@@ -1,6 +1,7 @@
 import { mkdir, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { undefinedIfMissing } from "@intentic/base/errors";
+import { mapPool } from "@intentic/base/async";
+import { isMissing, undefinedIfMissing } from "@intentic/base/errors";
 import { WatchEventSchema, type WatchingSession, WatchingSessionSchema } from "@intentic/sandbox-contract/schemas/camera";
 import { statePath, stateRelPath } from "../../state-paths.js";
 import { defineDocument } from "../../store/evolution/documents.js";
@@ -30,20 +31,37 @@ export const frameFileOf = (wallMs: number): string => `${new Date(wallMs).toISO
 
 /** The watching sessions' folders under a workspace's records. */
 export const watchingFiles = (workspaceRoot: string) => {
-    const { dirOf, ...folders } = sessionFolders<WatchingSession, typeof watchingSessionDocument, typeof watchEventsDocument>(
+    const { dirOf, removeSession, ...folders } = sessionFolders<WatchingSession, typeof watchingSessionDocument, typeof watchEventsDocument>(
         statePath(workspaceRoot, ".intentic/records/camera/", "watching"),
         "watching",
         { session: watchingSessionDocument, events: watchEventsDocument, eventsFile: "events.jsonl" },
     );
     const framesDir = (id: string): string => join(dirOf(id), "frames");
+    const ensuredFrames = new Set<string>();
     return {
         ...folders,
         framesDir,
+        removeSession: async (id: string): Promise<void> => {
+            ensuredFrames.delete(id);
+            await removeSession(id);
+        },
         // Writes one kept frame into the session's frames folder; answers its path.
         writeFrame: async (id: string, file: string, jpeg: Uint8Array): Promise<string> => {
-            await mkdir(framesDir(id), { recursive: true });
-            const path = join(framesDir(id), file);
-            await writeFile(path, jpeg);
+            const dir = framesDir(id);
+            if (!ensuredFrames.has(id)) {
+                await mkdir(dir, { recursive: true });
+                ensuredFrames.add(id);
+            }
+            const path = join(dir, file);
+            try {
+                await writeFile(path, jpeg);
+            } catch (error) {
+                if (!isMissing(error)) {
+                    throw error;
+                }
+                await mkdir(dir, { recursive: true });
+                await writeFile(path, jpeg);
+            }
             return path;
         },
     };
@@ -61,23 +79,36 @@ export interface SnapshotFiles {
 /** The snapshots the `camera` tools keep, one JPEG each named by camera and capture time. */
 export const snapshotFiles = (workspaceRoot: string): SnapshotFiles => {
     const dir = statePath(workspaceRoot, ".intentic/records/camera/", "snapshots");
+    let ensured = false;
     return {
         write: async (ref, wallMs, jpeg) => {
-            await mkdir(dir, { recursive: true });
+            if (!ensured) {
+                await mkdir(dir, { recursive: true });
+                ensured = true;
+            }
             const path = join(dir, `${ref.replaceAll(":", "-")}-${frameFileOf(wallMs)}`);
-            await writeFile(path, jpeg);
+            try {
+                await writeFile(path, jpeg);
+            } catch (error) {
+                if (!isMissing(error)) {
+                    throw error;
+                }
+                await mkdir(dir, { recursive: true });
+                await writeFile(path, jpeg);
+            }
             return path;
         },
         expire: async (before) => {
             const names = ((await readdir(dir).catch(undefinedIfMissing)) ?? []).filter((name) => name.endsWith(".jpg"));
             const old: string[] = [];
-            for (const name of names) {
-                const written = await stat(join(dir, name)).catch(undefinedIfMissing);
+            await mapPool(names, 16, async (name) => {
+                const path = join(dir, name);
+                const written = await stat(path).catch(undefinedIfMissing);
                 if (written !== undefined && written.mtimeMs < before) {
-                    await rm(join(dir, name), { force: true });
+                    await rm(path, { force: true });
                     old.push(name);
                 }
-            }
+            });
             return old;
         },
     };

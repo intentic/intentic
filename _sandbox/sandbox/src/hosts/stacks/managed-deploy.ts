@@ -14,7 +14,7 @@ import { stackGrantFor } from "../../secrets/stack-grants/stack-grants.js";
 import { committedStack, exactCommit, repoFolder, stackAtCommit } from "./device-stack-bundle.js";
 import { carriesOperations, deployManagedStack, deviceStacks, type ManagedStackFields, managedStackClient, type StackServices } from "./device-stacks.js";
 import { operated, type OperationPace } from "./managed-operation.js";
-import { listedNames, maskedText, renderManaged, type RenderSources, secretNamesOf } from "./managed-render.js";
+import { listedNames, maskerFor, renderManaged, type RenderSources, secretNamesOf } from "./managed-render.js";
 
 /* A MANAGED DEPLOY (contracts/device-stacks.contract.ts `deployManagedDeviceStack`): the one door through which a
    secret's value reaches a server unattended. The Deployments extension holds the policy (its stacks manifest, queue,
@@ -41,7 +41,7 @@ export interface ManagedDeployDeps {
     readonly grants: Pick<Grants, "read">;
     readonly secrets: RenderSources;
     readonly marks: SecretMarks;
-    readonly uses: { readonly record: (use: SecretUse) => Promise<void> };
+    readonly uses: { readonly record: (use: SecretUse) => Promise<void>; readonly recordMany?: (uses: readonly SecretUse[]) => Promise<void> };
     // Fetches the repository's remote, for a commit the checkout lacks; answers why it failed, or nothing.
     readonly fetchRemote: (dir: string) => Promise<string | undefined>;
     readonly now: () => number;
@@ -103,50 +103,72 @@ const fieldsOf = (input: DeviceStackManagedDeployInput, env: string | undefined,
 });
 
 // Everything decided before the computer is given anything: each step of 2 to 5 above, or its refusal.
-const ready = async (deps: ManagedDeployDeps, input: DeviceStackManagedDeployInput) => {
+const ready = async (deps: ManagedDeployDeps, input: DeviceStackManagedDeployInput, precomputedNames?: readonly string[]) => {
     const dir = await repoFolder(deps.device.workspace.root, input.repo);
     const { commit, composeFile } = await resolved(deps, dir, input);
     // A grant is for the computer, by its card: every environment of it (a WSL distro) is the same computer.
     const device = parseHostConnection(input.id).card;
     const spec = specOf(input);
-    await refuseUngranted(deps, input, device, secretNamesOf(spec));
-    const rendered = await renderManaged(spec, deps.secrets);
+    const names = precomputedNames ?? secretNamesOf(spec);
+    await refuseUngranted(deps, input, device, names);
+    const rendered = await renderManaged(spec, deps.secrets, names);
     if (!rendered.ok) {
         throw new ORPCError("PRECONDITION_FAILED", { message: rendered.error });
     }
     await refuseOthers(deps, input);
     // Each name leaves the store here, into the `.env` or a registry login: the uses log says so, names only.
     const detail = `${input.name} on ${device}`.slice(0, DETAIL_MAX);
-    for (const name of rendered.secretNames) {
-        await deps.uses.record({ name, lane: "deploy", detail, at: deps.now() });
-    }
-    const mark = await deps.marks.marker();
+    const writeUses = async (): Promise<void> => {
+        if (rendered.secretNames.length === 0) {
+            return;
+        }
+        const at = deps.now();
+        if (deps.uses.recordMany !== undefined) {
+            await deps.uses.recordMany(rendered.secretNames.map((name) => ({ name, lane: "deploy" as const, detail, at })));
+            return;
+        }
+        for (const name of rendered.secretNames) {
+            await deps.uses.record({ name, lane: "deploy", detail, at: deps.now() });
+        }
+    };
+    const [, mark] = await Promise.all([writeUses(), deps.marks.marker()]);
     const secretMarks = Object.fromEntries([...rendered.values].map(([name, value]) => [name, mark(name, value)]));
-    const deploy = { id: input.id, name: input.name, repo: input.repo, commit, composeFile, fields: fieldsOf(input, rendered.env, [...rendered.registries]) };
-    return { deploy, commit, secretNames: [...rendered.secretNames], secretMarks, mask: (text: string) => maskedText(text, rendered.values) };
+    const deploy = { id: input.id, name: input.name, repo: input.repo, dir, commit, composeFile, fields: fieldsOf(input, rendered.env, [...rendered.registries]) };
+    return { deploy, commit, secretNames: [...rendered.secretNames], secretMarks, mask: maskerFor(rendered.values) };
 };
 
 const specOf = (input: DeviceStackManagedDeployInput) => ({ env: input.env ?? {}, registries: input.registries ?? [] });
 
 // The values an operation another daemon handed over may have printed, for its text alone: none is sent anywhere, and one
-// that cannot be read any more was taken out by the computer already.
-const maskOfFollowed = async (deps: ManagedDeployDeps, input: DeviceStackManagedDeployInput): Promise<(text: string) => string> => {
-    const rendered = await renderManaged(specOf(input), deps.secrets);
-    return rendered.ok ? (text) => maskedText(text, rendered.values) : (text) => text;
+// that cannot be read any more was taken out by the computer already. Reads only the sandbox's own values directly so
+// following a deploy never re-checks gates or re-renders dotenv/registry logins.
+const maskOfFollowed = async (deps: ManagedDeployDeps, names: readonly string[]): Promise<(text: string) => string> => {
+    if (names.length === 0) {
+        return (text) => text;
+    }
+    const found = await Promise.all(names.map(async (name) => [name, await deps.secrets.own(name).catch(() => undefined)] as const));
+    const values = new Map<string, string>();
+    for (const [name, value] of found) {
+        if (value !== undefined) {
+            values.set(name, value);
+        }
+    }
+    return maskerFor(values);
 };
 
 export const deployManaged = async (deps: ManagedDeployDeps, input: DeviceStackManagedDeployInput): Promise<DeviceStackManagedDeployResult> => {
     managedStackClient(deps.device, input.id);
     const { operation } = input;
+    const names = secretNamesOf(specOf(input));
     if (operation !== undefined && carriesOperations(deps.device, input.id)) {
         return await operated(
             {
                 device: deps.device,
                 pace: deps.pace,
-                ready: async () => await ready(deps, input),
-                maskOfFollowed: async () => await maskOfFollowed(deps, input),
+                ready: async () => await ready(deps, input, names),
+                maskOfFollowed: async () => await maskOfFollowed(deps, names),
             },
-            { device: input.id, stack: input.name, commit: input.commit, secretNames: secretNamesOf(specOf(input)), operation },
+            { device: input.id, stack: input.name, commit: input.commit, secretNames: names, operation },
         );
     }
     if (operation !== undefined && operation.ask !== "start") {
@@ -155,7 +177,7 @@ export const deployManaged = async (deps: ManagedDeployDeps, input: DeviceStackM
     if (operation !== undefined) {
         deps.log(`deploy of ${input.name} on ${input.id}: its agent does not finish a deploy by itself yet, so this sandbox drives it, as before`);
     }
-    const { deploy, commit, secretNames, secretMarks, mask } = await ready(deps, input);
+    const { deploy, commit, secretNames, secretMarks, mask } = await ready(deps, input, names);
     const result = await deployManagedStack(deps.device, deploy, mask);
     return { ...result, stack: input.name, commit, secretNames, secretMarks };
 };
@@ -174,20 +196,24 @@ const heldBy = (source: SecretStore["source"]): string | undefined => {
     }
 };
 
-const secretSources = (services: Services): RenderSources => ({
-    own: (name) => services.sandboxSecrets.get(name),
-    heldElsewhere: async (name) => {
-        const held = (await services.secretRegistry()).find((secret) => secret.name === name);
-        const elsewhere = held === undefined ? undefined : heldBy(held.source);
-        if (elsewhere !== undefined) {
-            return elsewhere;
-        }
-        // only the refusal's words lose where the name lives; it is refused as not stored either way
-        const pointer = (await services.deviceSecrets.listed().catch(() => [])).find((entry) => entry.pointer.name === name);
-        return pointer === undefined ? undefined : `the keyring on ${pointer.machine}`;
-    },
-    gates: () => services.credentialGates.list(),
-});
+const secretSources = (services: Services): RenderSources => {
+    let registry: ReturnType<Services["secretRegistry"]> | undefined;
+    let pointers: Promise<Awaited<ReturnType<Services["deviceSecrets"]["listed"]>>> | undefined;
+    return {
+        own: (name) => services.sandboxSecrets.get(name),
+        heldElsewhere: async (name) => {
+            const held = (await (registry ??= services.secretRegistry())).find((secret) => secret.name === name);
+            const elsewhere = held === undefined ? undefined : heldBy(held.source);
+            if (elsewhere !== undefined) {
+                return elsewhere;
+            }
+            // only the refusal's words lose where the name lives; it is refused as not stored either way
+            const pointer = (await (pointers ??= services.deviceSecrets.listed().catch(() => []))).find((entry) => entry.pointer.name === name);
+            return pointer === undefined ? undefined : `the keyring on ${pointer.machine}`;
+        },
+        gates: () => services.credentialGates.list(),
+    };
+};
 
 // The remote a commit is fetched from: `origin`, else the first one the repository names.
 const remoteOf = async (dir: string): Promise<string | undefined> => {

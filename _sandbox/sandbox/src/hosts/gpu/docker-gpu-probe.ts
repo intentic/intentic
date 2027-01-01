@@ -39,8 +39,11 @@ export const probeDockerGpu = async (services: Services): Promise<CapabilityProb
     if (process.env["SANDBOX_VM"] === "1") {
         return { checked: true, ok: false, message: "GPU access is unsupported on hosted sandboxes." };
     }
-    await devices(services);
-    const host = await hostRunningSelf(services);
+    let host = await hostRunningSelf(services);
+    if (host === undefined) {
+        await devices(services);
+        host = await hostRunningSelf(services);
+    }
     const image = process.env["SANDBOX_IMAGE"];
     if (host === undefined || !image) {
         return unchecked("The machine running this sandbox is not connected as a device, so its GPU is checked when the sandbox next starts.");

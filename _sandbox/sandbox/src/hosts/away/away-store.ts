@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { HostLeftSchema } from "@intentic/sandbox-contract/schemas/hosts";
 import { z } from "zod";
 import { defineDocument } from "../../store/evolution/documents.js";
@@ -34,7 +35,7 @@ export const fileAwayStore = (historyRoot: string): AwayStore => {
             return Object.fromEntries(Object.entries(computers).map(([id, record]): [string, AwayRecord] => [id, keptRecord(record)]));
         },
         write: async (records) => {
-            await file.update(() => ({ computers: { ...records } }));
+            await file.update((current) => (isDeepStrictEqual(current.computers, records) ? current : { computers: { ...records } }));
         },
     };
 };

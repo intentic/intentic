@@ -1,3 +1,4 @@
+import { mapPool } from "@intentic/base/async";
 import {
     CAMERA_MAX_WATCH_MINUTES,
     parseCameraRef,
@@ -132,13 +133,15 @@ const persist = (state: State, id: string, work: Promise<unknown>): Promise<void
 
 const append = (state: State, running: Running, event: WatchEvent): Promise<void> => persist(state, running.session.id, state.deps.files.append(running.session.id, event));
 
-const update = (state: State, running: Running, changes: Partial<WatchingSession>): void => {
+const update = (state: State, running: Running, changes: Partial<WatchingSession>, write = true): void => {
     running.session = { ...running.session, ...changes };
     // A frame that lands while the stop waits for it is counted; the stop writes the record.
     if (running.stopping !== undefined) {
         return;
     }
-    void persist(state, running.session.id, state.deps.files.writeSession(running.session));
+    if (write) {
+        void persist(state, running.session.id, state.deps.files.writeSession(running.session));
+    }
     notify(state);
 };
 
@@ -226,7 +229,8 @@ const keep = async (state: State, running: Running, frame: CameraFrameItem): Pro
     }
     running.reference = signature ?? running.reference;
     await append(state, running, { type: "frame", at, file, why: changed ? "change" : "interval", ...opt("change", change === undefined ? undefined : Math.min(1, change)) });
-    update(state, running, { frames: running.session.frames + 1, changes: running.session.changes + (changed ? 1 : 0) });
+    // Kept counts stay in memory while running (recounted from events.jsonl on crash recovery) instead of rewriting session.json per frame.
+    update(state, running, { frames: running.session.frames + 1, changes: running.session.changes + (changed ? 1 : 0) }, false);
     if (changed) {
         maybeWake(state, running, { path, at, change: change ?? 0 });
     }
@@ -424,7 +428,8 @@ const events = async (state: State, id: string, ask: Omit<WatchEventsInput, "id"
         return undefined;
     }
     const all = await state.deps.files.events(id);
-    const after = ask.since === undefined ? all : all.filter((event) => Date.parse(timeOf(event)) > Date.parse(ask.since ?? ""));
+    const sinceMs = ask.since === undefined ? undefined : Date.parse(ask.since);
+    const after = sinceMs === undefined ? all : all.filter((event) => Date.parse(timeOf(event)) > sinceMs);
     const limit = Math.min(ask.limit ?? EVENTS_DEFAULT, WATCH_EVENTS_MAX);
     return { session, events: after.slice(0, limit), more: after.length > limit };
 };
@@ -435,18 +440,36 @@ const recover = async (state: State): Promise<string[]> => {
     const { files } = state.deps;
     const left = (await files.sessions()).filter((session) => session.state !== "stopped" && !state.running.has(session.id));
     const recovered: string[] = [];
-    for (const session of left) {
+    await mapPool(left, 8, async (session) => {
         try {
             const at = iso(state.now());
+            const existing = await files.events(session.id);
+            let frames = 0;
+            let changes = 0;
+            for (const event of existing) {
+                if (event.type === "frame") {
+                    frames += 1;
+                    if (event.why === "change") {
+                        changes += 1;
+                    }
+                }
+            }
             await files.append(session.id, { type: "stopped", at, reason: "error", message: LEFT_RUNNING });
-            const stopped: WatchingSession = { ...session, state: "stopped", stoppedAt: at, stopReason: "error" };
+            const stopped: WatchingSession = {
+                ...session,
+                state: "stopped",
+                stoppedAt: at,
+                stopReason: "error",
+                frames: Math.max(session.frames, frames),
+                changes: Math.max(session.changes, changes),
+            };
             await files.writeSession(stopped);
             auditStop(state, stopped, { kind: "system", reason: "daemon restart" });
             recovered.push(session.id);
         } catch (error) {
             state.deps.logger.warn({ err: error, session: session.id }, "watching: a session left running could not be marked stopped");
         }
-    }
+    });
     if (recovered.length > 0) {
         notify(state);
     }
@@ -455,9 +478,7 @@ const recover = async (state: State): Promise<string[]> => {
 
 const expire = async (state: State, before: number): Promise<string[]> => {
     const old = (await state.deps.files.sessions()).filter((session) => session.state === "stopped" && Date.parse(session.stoppedAt ?? session.startedAt) < before);
-    for (const session of old) {
-        await state.deps.files.removeSession(session.id);
-    }
+    await mapPool(old, 8, (session) => state.deps.files.removeSession(session.id));
     if (old.length > 0) {
         notify(state);
     }

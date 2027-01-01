@@ -65,11 +65,24 @@ export interface QueuedReader {
     readonly finish: (reason: "closed") => void;
 }
 
+// Shared read-only zero buffer for silence fills (sliced via subarray, never mutated by downstream PCM consumers).
+let silentPcm = new Int16Array(0);
+const zeroPcm = (samples: number): Int16Array => {
+    if (silentPcm.length < samples) {
+        silentPcm = new Int16Array(samples);
+    }
+    return silentPcm.subarray(0, samples);
+};
+
 interface ReaderState {
     readonly format: ReaderFormat;
     readonly decoder: (rate: number, channels: 1 | 2) => Decode;
-    readonly queue: StreamEvent[];
+    readonly queue: (StreamEvent | undefined)[];
+    queueHead: number;
+    // Cursor to the oldest non-dropped sound event in `queue`, so overrun drops stay O(1) amortized.
+    soundHead: number;
     readonly out: AudioItem[];
+    outHead: number;
     readonly maxSound: number;
     // Packets and ticks queued: what the bound counts.
     sound: number;
@@ -91,17 +104,72 @@ const signal = (state: ReaderState): void => {
     waiting?.();
 };
 
+const compactQueue = (state: ReaderState): void => {
+    while (state.queueHead < state.queue.length && state.queue[state.queueHead] === undefined) {
+        state.queueHead += 1;
+    }
+    if (state.queueHead === state.queue.length) {
+        state.queue.length = 0;
+        state.queueHead = 0;
+        state.soundHead = 0;
+    } else if (state.queueHead >= 64 && state.queueHead * 2 >= state.queue.length) {
+        state.queue.splice(0, state.queueHead);
+        state.soundHead = Math.max(0, state.soundHead - state.queueHead);
+        state.queueHead = 0;
+    }
+};
+
 // Drops the oldest packet or tick, widening the lost span; false when there is none to drop.
 const dropOldest = (state: ReaderState): boolean => {
-    const at = state.queue.findIndex(isSound);
-    const [gone] = at === -1 ? [] : state.queue.splice(at, 1);
-    if (gone?.type !== "packet" && gone?.type !== "tick") {
-        return false;
+    if (state.soundHead < state.queueHead) {
+        state.soundHead = state.queueHead;
     }
-    state.sound -= 1;
-    const toMs = gone.type === "packet" ? gone.wallMs + (gone.samples * 1000) / DEVICE_AUDIO_SAMPLE_RATE : gone.wallMs;
-    state.dropped = { fromMs: state.dropped?.fromMs ?? gone.wallMs, toMs: Math.max(state.dropped?.toMs ?? toMs, toMs) };
-    return true;
+    while (state.soundHead < state.queue.length) {
+        const gone = state.queue[state.soundHead];
+        if (gone !== undefined && isSound(gone)) {
+            state.queue[state.soundHead] = undefined;
+            state.soundHead += 1;
+            state.sound -= 1;
+            if (gone.type === "packet" || gone.type === "tick") {
+                const toMs = gone.type === "packet" ? gone.wallMs + (gone.samples * 1000) / DEVICE_AUDIO_SAMPLE_RATE : gone.wallMs;
+                state.dropped = { fromMs: state.dropped?.fromMs ?? gone.wallMs, toMs: Math.max(state.dropped?.toMs ?? toMs, toMs) };
+            }
+            compactQueue(state);
+            return true;
+        }
+        state.soundHead += 1;
+    }
+    return false;
+};
+
+const shiftQueue = (state: ReaderState): StreamEvent | undefined => {
+    while (state.queueHead < state.queue.length) {
+        const event = state.queue[state.queueHead];
+        state.queue[state.queueHead] = undefined;
+        state.queueHead += 1;
+        if (event !== undefined) {
+            compactQueue(state);
+            return event;
+        }
+    }
+    compactQueue(state);
+    return undefined;
+};
+
+const shiftOut = (state: ReaderState): AudioItem | undefined => {
+    if (state.outHead >= state.out.length) {
+        return undefined;
+    }
+    const item = state.out[state.outHead]!;
+    state.outHead += 1;
+    if (state.outHead === state.out.length) {
+        state.out.length = 0;
+        state.outHead = 0;
+    } else if (state.outHead >= 64 && state.outHead * 2 >= state.out.length) {
+        state.out.splice(0, state.outHead);
+        state.outHead = 0;
+    }
+    return item;
 };
 
 // Zeros from where the last sound ended up to `untilMs`, at most FILL_MAX_MS of them.
@@ -114,7 +182,7 @@ const zeros = (state: ReaderState, untilMs: number): void => {
     const until = Math.min(untilMs, from + FILL_MAX_MS);
     while (until - from > FILL_AFTER_MS) {
         const frames = Math.round((Math.min(FILL_CHUNK_MS, until - from) * rate) / 1000);
-        state.out.push({ type: "pcm", pcm: new Int16Array(frames * channels), wallMs: from });
+        state.out.push({ type: "pcm", pcm: zeroPcm(frames * channels), wallMs: from });
         from += (frames * 1000) / rate;
     }
     state.nextMs = from;
@@ -180,7 +248,7 @@ const push = (state: ReaderState, event: StreamEvent): void => {
 
 const next = async (state: ReaderState): Promise<AudioItem | undefined> => {
     for (;;) {
-        const item = state.out.shift();
+        const item = shiftOut(state);
         if (item !== undefined) {
             state.finished ||= item.type === "end";
             return item;
@@ -195,7 +263,7 @@ const next = async (state: ReaderState): Promise<AudioItem | undefined> => {
             state.out.push({ type: "gap", fromMs, toMs, reason: "overrun" });
             continue;
         }
-        const event = state.queue.shift();
+        const event = shiftQueue(state);
         if (event === undefined) {
             await new Promise<void>((resolve) => {
                 state.wake = resolve;
@@ -214,7 +282,10 @@ const finish = (state: ReaderState, reason: "closed"): void => {
         return;
     }
     state.queue.length = 0;
+    state.queueHead = 0;
+    state.soundHead = 0;
     state.out.length = 0;
+    state.outHead = 0;
     state.sound = 0;
     state.dropped = undefined;
     state.ended = true;
@@ -228,7 +299,10 @@ export const queuedReader = (format: ReaderFormat, decoder: (rate: number, chann
         format,
         decoder,
         queue: [],
+        queueHead: 0,
+        soundHead: 0,
         out: [],
+        outHead: 0,
         maxSound: Math.max(1, Math.ceil(format.queueMs / DEVICE_AUDIO_FRAME_MS)),
         sound: 0,
         dropped: undefined,

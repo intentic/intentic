@@ -326,24 +326,18 @@ const withdraw = async (state: PulseState, ref: string): Promise<void> => {
 };
 
 const sourcesPass = async (state: PulseState): Promise<void> => {
-    const granted = new Set((await state.deps.broker.sources()).filter((source) => source.granted).map((source) => source.ref));
+    const granted = new Set((await state.deps.broker.sources({ grantedOnly: true })).filter((source) => source.granted).map((source) => source.ref));
     state.wantsSources = granted.size > 0;
     const wasRunning = state.running;
     if (!(await serveAsNeeded(state))) {
         return;
     }
     let changed = !wasRunning;
-    for (const ref of state.offered.keys()) {
-        if (!granted.has(ref)) {
-            await withdraw(state, ref);
-            changed = true;
-        }
-    }
-    for (const ref of granted) {
-        if (!state.offered.has(ref)) {
-            await offer(state, ref);
-            changed = true;
-        }
+    const withdrawals = [...state.offered.keys()].filter((ref) => !granted.has(ref)).map((ref) => withdraw(state, ref));
+    const offers = [...granted].filter((ref) => !state.offered.has(ref)).map((ref) => offer(state, ref));
+    if (withdrawals.length > 0 || offers.length > 0) {
+        await Promise.all([...withdrawals, ...offers]);
+        changed = true;
     }
     // Skip `pactl list short sources` when nothing changed and indices are already populated (saves one pactl fork
     // every 15 s for the daemon's entire lifetime while an audio source stays granted).
@@ -404,12 +398,13 @@ const recordersPass = async (state: PulseState): Promise<void> => {
     }
     const recorded = new Set(lines(await state.deps.seams.pactl("list", "short", "source-outputs")).map(([, source = ""]) => source));
     const now = state.now();
+    const taking: Promise<void>[] = [];
     for (const [ref, offered] of state.offered) {
         const index = state.indices.get(offered.name);
         const recording = index !== undefined && recorded.has(index);
         const lease = state.leases.get(ref);
         if (recording && lease === undefined && (state.reopenAfter.get(ref) ?? 0) <= now) {
-            await take(state, ref, offered);
+            taking.push(take(state, ref, offered));
         } else if (recording && lease !== undefined) {
             lease.idleSince = undefined;
         } else if (!recording && lease !== undefined) {
@@ -418,6 +413,9 @@ const recordersPass = async (state: PulseState): Promise<void> => {
                 closeLease(state, ref);
             }
         }
+    }
+    if (taking.length > 0) {
+        await Promise.all(taking);
     }
 };
 
@@ -523,15 +521,16 @@ export const createAudioPulse = (deps: AudioPulseDeps): AudioPulse => {
                 }
             };
             const sources = serialized(async () => {
-                await sourcesPass(state);
+                await inTurn(state, () => sourcesPass(state));
                 follow();
             }, warn("reading the granted sources"));
-            sources();
             // On a timer only while a computer is connected, whose listing it reads; the last one dropping is one pass
             // more, which finds its sources gone and lets the server go.
             const whileHosts = deps.whileHosts ?? ((start: () => () => void) => start());
             let stopping = false;
+            let startedLooking = false;
             const stopLooking = whileHosts(() => {
+                startedLooking = true;
                 sources();
                 // allow(product-polling): what the owner grants on a computer reaches remoted's listing, which pushes nothing; only while a computer is connected.
                 const slow = startPeriodic({ everyMs: SOURCES_PASS_MS, run: sources });
@@ -542,6 +541,9 @@ export const createAudioPulse = (deps: AudioPulseDeps): AudioPulse => {
                     }
                 };
             });
+            if (!startedLooking) {
+                sources();
+            }
             const stopScreen = followScreen(state, warn("looking for the screen's sound pipe"));
             return () => {
                 stopping = true;
@@ -571,7 +573,10 @@ export const pulseSeams = (dir: string = AUDIO_DIR, screenPipes: readonly string
     const pactl = (...args: string[]): Promise<string | undefined> => probe([PACTL, "--server", server, ...args]);
     const answers = async (): Promise<boolean> => (await pactl("info")) !== undefined;
     return {
-        available: async () => (await exists(PULSEAUDIO)) && (await exists(PACTL)),
+        available: async () => {
+            const [pa, ctl] = await Promise.all([exists(PULSEAUDIO), exists(PACTL)]);
+            return pa && ctl;
+        },
         screenPipe: async () => (await Promise.all(screenPipes.map(fifoAt))).find((pipe) => pipe !== undefined),
         watchScreen: (changed) => {
             const stops = screenPipes.map((pipe) => watchScreenFolder(pipe, changed));

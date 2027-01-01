@@ -170,6 +170,11 @@ export const createCrashWatch = (deps: CrashWatchDeps): (() => Promise<void>) =>
     const now = deps.now ?? Date.now;
     let askedAt = Number.NEGATIVE_INFINITY;
     let running = false;
+    // Loaded lazily on the first non-empty heartbeat crash report and kept in step with our own writes so 60 s ticks
+    // never re-read or re-parse host-crashes.jsonl when there are no crashes or only already-recorded ones.
+    let keptCache: HostCrashRow[] | undefined;
+    let lastCheckedSelf: string | undefined;
+    const lastPinged = new Map<string, Pinged | undefined>();
     return async () => {
         if (running) {
             return;
@@ -185,14 +190,30 @@ export const createCrashWatch = (deps: CrashWatchDeps): (() => Promise<void>) =>
                 }
                 return;
             }
+            const doors = selfDoors(self);
+            const currentPings = doors.map((door) => [door, deps.pinged(door)] as const);
+            if (lastCheckedSelf === self && currentPings.every(([door, ping]) => ping !== undefined && lastPinged.get(door) === ping)) {
+                return;
+            }
+            const reported = currentPings.flatMap(([, ping]) => crashesOf(ping));
+            lastCheckedSelf = self;
+            lastPinged.clear();
+            for (const [door, ping] of currentPings) {
+                lastPinged.set(door, ping);
+            }
+            if (reported.length === 0) {
+                return;
+            }
             const card = parseHostConnection(self).card;
-            const kept = await readHostCrashes(deps.logsDir);
-            const fresh = unheard(kept, card, selfDoors(self).flatMap((door) => crashesOf(deps.pinged(door))));
+            const kept = (keptCache ??= await readHostCrashes(deps.logsDir));
+            const fresh = unheard(kept, card, reported);
             if (fresh.length === 0) {
                 return;
             }
             const heardAt = new Date(now()).toISOString();
-            await keepRows(deps.logsDir, kept, fresh.map((event) => ({ ...event, host: card, heardAt })));
+            const added: HostCrashRow[] = fresh.map((event) => ({ ...event, host: card, heardAt }));
+            await keepRows(deps.logsDir, kept, added);
+            keptCache = [...kept, ...added].slice(-HOST_CRASHES_KEPT);
             for (const event of fresh) {
                 deps.log.warn({ host: card, code: event.code, at: event.at, kind: event.kind }, `host: ${card} reported ${event.kind === "gpu-reset" ? "a GPU reset" : "a crash"} (${event.code}) at ${event.at}`);
             }

@@ -62,11 +62,22 @@ const holderAsk = (ask: PhoneAsk): PhoneHolderAsk => ({ machine: ask.machine, se
 
 export const createPhoneLeases = ({ now, timer, remote }: { readonly now: () => number; readonly timer: SessionTimer; readonly remote?: RemotePhones | undefined }): PhoneLeases => {
     const book = createPhoneBook();
-    // The calls waiting now, woken by every change that could make a phone theirs.
-    const waiting = new Set<() => void>();
-    const changed = (): void => {
-        for (const wake of waiting) {
-            wake();
+    // The calls waiting now, keyed by machine so a release on one computer never wakes waiters on another.
+    const waiting = new Map<string, Set<() => void>>();
+    const changed = (machine?: string): void => {
+        if (machine !== undefined) {
+            const set = waiting.get(machine);
+            if (set !== undefined) {
+                for (const wake of set) {
+                    wake();
+                }
+            }
+            return;
+        }
+        for (const set of waiting.values()) {
+            for (const wake of set) {
+                wake();
+            }
         }
     };
 
@@ -75,7 +86,7 @@ export const createPhoneLeases = ({ now, timer, remote }: { readonly now: () => 
     const lendHere = (ask: PhoneAsk): boolean => {
         const { lent, ended } = book.lend(holderAsk(ask), now());
         if (ended) {
-            changed();
+            changed(ask.machine);
         }
         return lent;
     };
@@ -96,20 +107,28 @@ export const createPhoneLeases = ({ now, timer, remote }: { readonly now: () => 
         // Another sandbox has it: not this conversation's after all, which keeps its place at the head of this line.
         book.giveBack(held);
         book.place(held, Number.POSITIVE_INFINITY, true);
-        changed();
+        changed(ask.machine);
         return { lent: false, elsewhere: { at: now(), busy: there } };
     };
 
-    // Until something changes, or `ms` pass.
-    const nextChange = async (ms: number): Promise<void> => {
+    // Until something changes on `machine`, or `ms` pass.
+    const nextChange = async (machine: string, ms: number): Promise<void> => {
         await new Promise<void>((resolve) => {
+            let set = waiting.get(machine);
+            if (set === undefined) {
+                set = new Set();
+                waiting.set(machine, set);
+            }
             const done = (): void => {
                 cancel();
-                waiting.delete(done);
+                set.delete(done);
+                if (set.size === 0 && waiting.get(machine) === set) {
+                    waiting.delete(machine);
+                }
                 resolve();
             };
             const cancel = timer(Math.max(1, ms), done);
-            waiting.add(done);
+            set.add(done);
         });
     };
 
@@ -129,7 +148,7 @@ export const createPhoneLeases = ({ now, timer, remote }: { readonly now: () => 
                 if (tried.elsewhere !== undefined) {
                     ends.push(now() + RETRY_MS);
                 }
-                await nextChange(Math.min(...ends) - now());
+                await nextChange(ask.machine, Math.min(...ends) - now());
                 if (!book.placed(held)) {
                     // The caller's turn ended while its call waited: nobody reads this answer, and the phone is not lent to it.
                     return { by: ask.conversationId, since: now(), until: now(), ahead: 0, placeUntil: now() };

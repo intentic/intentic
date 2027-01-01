@@ -285,6 +285,7 @@ export const jsonEntries = <E>(path: string, { entry, mode, onUnreadable = "setA
 // A newest-last log kept to its `cap` newest entries, over its store's own file, whose shape, mode and refusal stay the store's.
 export interface BoundedLog<E> {
     readonly append: (entry: E) => Promise<void>;
+    readonly appendMany: (entries: readonly E[]) => Promise<void>;
     // Rewrites every entry `match` picks; the file is rewritten even when none does.
     readonly amend: (match: (entry: E) => boolean, patch: (entry: E) => E) => Promise<void>;
     // Oldest first, as the file holds them.
@@ -294,6 +295,12 @@ export interface BoundedLog<E> {
 export const boundedLog = <E>(file: JsonFile<E[]>, cap: number): BoundedLog<E> => ({
     append: async (entry) => {
         await file.update((entries) => [...entries, entry].slice(-cap));
+    },
+    appendMany: async (added) => {
+        if (added.length === 0) {
+            return;
+        }
+        await file.update((entries) => [...entries, ...added].slice(-cap));
     },
     amend: async (match, patch) => {
         await file.update((entries) => entries.map((entry) => (match(entry) ? patch(entry) : entry)));

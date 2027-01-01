@@ -80,18 +80,24 @@ const writeKeys = async (dir: string, uplinkId: string, keys: RemoteKeys): Promi
 // Each pair `from` holds is written into `dir` unless `dir` already has one for that device, and removed from `from`.
 // A file that is not a pair is left where it is.
 const moveKeys = async (from: string, dir: string): Promise<void> => {
-    for (const name of await namesIn(from)) {
-        const path = join(from, name);
-        const keys = await readKeys(path);
-        if (keys === undefined) {
-            continue;
-        }
-        const uplinkId = name.slice(0, -SUFFIX.length);
-        if ((await readKeys(join(dir, name))) === undefined) {
-            await writeKeys(dir, uplinkId, keys);
-        }
-        await rm(path, { force: true });
+    const names = await namesIn(from);
+    if (names.length === 0) {
+        return;
     }
+    await Promise.all(
+        names.map(async (name) => {
+            const path = join(from, name);
+            const [keys, existing] = await Promise.all([readKeys(path), readKeys(join(dir, name))]);
+            if (keys === undefined) {
+                return;
+            }
+            const uplinkId = name.slice(0, -SUFFIX.length);
+            if (existing === undefined) {
+                await writeKeys(dir, uplinkId, keys);
+            }
+            await rm(path, { force: true });
+        }),
+    );
 };
 
 // The pairs in `dir`, made owner-only (the directory 0700, each file 0600). `movedFrom`, where an earlier build kept
@@ -106,8 +112,10 @@ export const fileRemoteKeys = (dir: string, options: { readonly movedFrom?: stri
         if (options.movedFrom !== undefined) {
             await moveKeys(options.movedFrom, dir);
         }
-        for (const name of await namesIn(dir)) {
-            pairs.set(name.slice(0, -SUFFIX.length), await readKeys(join(dir, name)));
+        const names = await namesIn(dir);
+        const loaded = await Promise.all(names.map(async (name) => [name.slice(0, -SUFFIX.length), await readKeys(join(dir, name))] as const));
+        for (const [uplinkId, keys] of loaded) {
+            pairs.set(uplinkId, keys);
         }
     };
     // Behind any write or removal of the same file still going.

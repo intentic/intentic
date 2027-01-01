@@ -90,19 +90,17 @@ const untilStart = async (reader: CameraReader): Promise<{ readonly width: numbe
     }
 };
 
-/** One frame as a part of the MJPEG body: its boundary, its headers (the computer's frame count and capture time), the
- * JPEG and the line that ends it. Pure. */
-const mjpegPart = (frame: Pick<CameraFrameItem, "jpeg" | "seq" | "wallMs">): Buffer =>
-    Buffer.concat([
-        Buffer.from(
-            `--${MJPEG_BOUNDARY}\r\nContent-Type: image/jpeg\r\nContent-Length: ${String(frame.jpeg.length)}\r\nX-Intentic-Seq: ${String(frame.seq)}\r\nX-Intentic-Captured: ${String(Math.round(frame.wallMs))}\r\n\r\n`,
-        ),
-        frame.jpeg,
-        Buffer.from("\r\n"),
-    ]);
+const CRLF = Buffer.from("\r\n");
+
+/** One frame's MJPEG part header: its boundary, content headers, and the computer's frame count and capture time. Pure. */
+const mjpegHeader = (frame: Pick<CameraFrameItem, "jpeg" | "seq" | "wallMs">): Buffer =>
+    Buffer.from(
+        `--${MJPEG_BOUNDARY}\r\nContent-Type: image/jpeg\r\nContent-Length: ${String(frame.jpeg.length)}\r\nX-Intentic-Seq: ${String(frame.seq)}\r\nX-Intentic-Captured: ${String(Math.round(frame.wallMs))}\r\n\r\n`,
+    );
 
 // The body: a part per frame the reader hands over (the newest each time it is pulled, so a slow caller skips frames
-// rather than falling behind); the caller hanging up closes the reader.
+// rather than falling behind); the caller hanging up closes the reader. Enqueues the header, frame bytes and CRLF
+// separately so each JPEG payload is streamed without an extra full-frame copy.
 const mjpegBody = (reader: CameraReader): ReadableStream<Uint8Array> =>
     new ReadableStream<Uint8Array>({
         pull: async (controller) => {
@@ -114,7 +112,9 @@ const mjpegBody = (reader: CameraReader): ReadableStream<Uint8Array> =>
                     return;
                 }
                 if (item.type === "frame") {
-                    controller.enqueue(mjpegPart(item));
+                    controller.enqueue(mjpegHeader(item));
+                    controller.enqueue(item.jpeg);
+                    controller.enqueue(CRLF);
                     return;
                 }
             }
@@ -167,7 +167,11 @@ const snapshot = async (services: CameraDoorServices, c: Context<AppEnv>): Promi
             "x-intentic-captured": String(Math.round(taken.wallMs)),
             "x-intentic-camera-source": taken.fromStream ? "stream" : "camera",
         };
-        return new Response(new Uint8Array(taken.jpeg), { status: 200, headers });
+        const body =
+            taken.jpeg.buffer instanceof ArrayBuffer
+                ? new Uint8Array(taken.jpeg.buffer, taken.jpeg.byteOffset, taken.jpeg.byteLength)
+                : new Uint8Array(taken.jpeg);
+        return new Response(body, { status: 200, headers });
     });
 };
 

@@ -28,13 +28,37 @@ const LOOK_EVERY_MS = 30_000;
 // A daemon that has just started waits for the computers' reports, which say which copy each made last.
 const WARMUP_MS = 60_000;
 
+const AVG_RE = /avg\d+=([0-9.]+)/gu;
+
 /** Whether an io.pressure file says the disk has been quiet: `full` below the line over ten seconds, one minute and five. */
 export const diskQuiet = (pressure: string | undefined): boolean => {
-    const full = pressure?.split("\n").find((line) => line.startsWith("full"));
-    return [...(full ?? "").matchAll(/avg\d+=([0-9.]+)/gu)].every(([, percent]) => Number(percent) < QUIET_PERCENT);
+    if (pressure === undefined) {
+        return true;
+    }
+    const full = pressure.split("\n").find((line) => line.startsWith("full"));
+    if (full === undefined) {
+        return true;
+    }
+    for (const match of full.matchAll(AVG_RE)) {
+        if (!(Number(match[1]) < QUIET_PERCENT)) {
+            return false;
+        }
+    }
+    return true;
 };
 
-const readDiskQuiet = async (read: ReadText): Promise<boolean> => diskQuiet((await read(PRESSURE_FILES[0])) ?? (await read(PRESSURE_FILES[1])));
+const maxMadeRun = (reports: readonly DeviceReport[]): number | undefined => {
+    let best: number | undefined;
+    for (const report of reports) {
+        for (const pairing of report.pairings) {
+            const run = pairing.stateCopy?.run;
+            if (run !== undefined && (best === undefined || run > best)) {
+                best = run;
+            }
+        }
+    }
+    return best;
+};
 
 // The copy as it stands: the last one that came due, when a computer was first seen to have made it, and since when the
 // disk has been holding one back.
@@ -87,15 +111,34 @@ export const createStateCopy = (deps: StateCopyDeps): StateCopy => {
     let rounds: { readonly dispose: () => void } | undefined;
     // Counts the times the setting was read, so an answer that comes in late never undoes a newer one.
     let readings = 0;
+    // Remembers which PSI file exists on this kernel so 30 s ticks skip a guaranteed-ENOENT read on systems using /proc/pressure/io.
+    let pressurePath: (typeof PRESSURE_FILES)[number] | undefined;
+    const readPressure = async (): Promise<string | undefined> => {
+        if (pressurePath !== undefined) {
+            const text = await deps.read(pressurePath);
+            if (text !== undefined) {
+                return text;
+            }
+            pressurePath = undefined;
+        }
+        const first = await deps.read(PRESSURE_FILES[0]);
+        if (first !== undefined) {
+            pressurePath = PRESSURE_FILES[0];
+            return first;
+        }
+        const second = await deps.read(PRESSURE_FILES[1]);
+        if (second !== undefined) {
+            pressurePath = PRESSURE_FILES[1];
+        }
+        return second;
+    };
     const look = async (stopped: AbortSignal): Promise<void> => {
-        const reports = await deps.reports();
-        const made = reports.flatMap(({ pairings }) => pairings.flatMap(({ stateCopy }) => stateCopy?.run ?? []));
-        const quiet = await readDiskQuiet(deps.read);
+        const [reports, pressure] = await Promise.all([deps.reports(), readPressure()]);
         if (stopped.aborted) {
             return;
         }
         const waited = turn.waitingSince;
-        turn = nextTurn(turn, { now: deps.now(), made: made.length === 0 ? undefined : Math.max(...made), quiet });
+        turn = nextTurn(turn, { now: deps.now(), made: maxMadeRun(reports), quiet: diskQuiet(pressure) });
         deps.say({ wanted: true, ...opt("run", turn.offered) });
         if (waited !== turn.waitingSince) {
             deps.changed();

@@ -225,6 +225,8 @@ const reclaimWrite = async (
 export interface HostReclaimDeps {
     readonly hostSource: HostSource;
     readonly readCgroup: () => Promise<ReclaimReading>;
+    // Optional fast path reading only memory.current after a reclaim write; falls back to readCgroup().memoryBytes.
+    readonly readMemoryBytes?: () => Promise<number | undefined>;
     // How many agent turns are running in this sandbox right now.
     readonly activeTurns: () => number;
     readonly now?: () => number;
@@ -308,7 +310,7 @@ const reclaimWrites = async (
 const reclaimOnce = async (
     logger: Pick<Logger, "info" | "warn">,
     asked: Asked,
-    readCgroup: () => Promise<ReclaimReading>,
+    readMemoryBytes: () => Promise<number | undefined>,
     kernel: Kernel,
 ): Promise<{ readonly outcome: WriteOutcome; readonly bytes: number }> => {
     const { host, cgroup, turns, target } = asked;
@@ -319,7 +321,7 @@ const reclaimOnce = async (
         return { outcome, bytes: 0 };
     }
     const beforeBytes = cgroup.memoryBytes ?? 0;
-    const afterBytes = (await readCgroup()).memoryBytes ?? 0;
+    const afterBytes = (await readMemoryBytes()) ?? 0;
     const freed = Math.max(0, beforeBytes - afterBytes);
     logger.info(
         {
@@ -378,11 +380,12 @@ const pressOnce = async (
     if (tooSmall(cgroup)) {
         return { result: refused("small"), unwritable: false };
     }
+    const readAfter = deps.readMemoryBytes ?? (async () => (await deps.readCgroup()).memoryBytes);
     const steps = { bytes: PRESS_STEP_BYTES, now, until: now() + PRESS_BUDGET_MS };
     const { outcome, bytes } = await reclaimOnce(
         logger,
         { host, cgroup, turns: deps.activeTurns(), target: pressTarget(host, cgroup), swappiness: 0, steps },
-        deps.readCgroup,
+        readAfter,
         kernel,
     );
     if (outcome === "unwritable") {
@@ -446,8 +449,9 @@ export const startHostReclaim = (logger: Pick<Logger, "info" | "warn">, deps: Ho
             return;
         }
         lastReclaimAt = now();
+        const readAfter = deps.readMemoryBytes ?? (async () => (await deps.readCgroup()).memoryBytes);
         // Prefer cold file cache when active (swappiness=0); let cold anon into zram when idle (swappiness=200).
-        const { outcome, bytes } = await reclaimOnce(logger, { host, cgroup, turns, target, swappiness: turns > 0 ? 0 : 200 }, deps.readCgroup, kernel);
+        const { outcome, bytes } = await reclaimOnce(logger, { host, cgroup, turns, target, swappiness: turns > 0 ? 0 : 200 }, readAfter, kernel);
         off = outcome === "unwritable";
         if (outcome === "full" || outcome === "partial") {
             given = { at: lastReclaimAt, hostBefore: host.availableBytes, bytes };

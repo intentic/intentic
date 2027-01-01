@@ -1,4 +1,4 @@
-import { within } from "@intentic/base/async";
+import { SingleFlight, within } from "@intentic/base/async";
 import type { DeviceRun, DeviceRunState, RunBuiltFrom, RunOutput } from "@intentic/sandbox-contract/schemas/run-targets";
 import type { Logger } from "pino";
 import { opt } from "../../opt.js";
@@ -20,6 +20,11 @@ const RUN_ID = String.raw`[A-Za-z0-9._-]+-[0-9a-f]{6}`;
 
 // One run as app_status lists it: `▶ <id>  <name>  <said>  (started <at>[, ended <at>])`.
 const RUN_LINE = new RegExp(String.raw`^(▶|■|\?) (${RUN_ID}) {2}(.+?) {2}(.+) {2}\(started ([^,)]+)(?:, ended ([^)]+))?\)$`);
+const EXIT_CODE = /^exited with (?:code (-?\d+)|(0x[0-9A-Fa-f]+))/;
+const LOGS_HEADER = /, (\d+) bytes(?:,[^:]*)?:$/;
+const NOTHING_PRINTED = /^\(nothing printed yet;.*\)$/;
+const STARTED_RUN = new RegExp(String.raw`^Started .+? as (${RUN_ID})\b`);
+const FELL_RUN = new RegExp(String.raw`^.+? \((${RUN_ID})\) (?:exited|ended|stopped)`);
 const stateOf = (glyph: string): DeviceRunState => (glyph === "▶" ? "running" : glyph === "■" ? "ended" : "unknown");
 
 export type ListedRun = Omit<DeviceRun, "device" | "repo" | "ports" | "startedBy" | "builtFrom" | "landsSince">;
@@ -30,7 +35,7 @@ const parseRunLine = (line: string): ListedRun | undefined => {
         return undefined;
     }
     const [, glyph = "", id = "", name = "", said = "", startedAt = "", endedAt] = match;
-    const code = /^exited with (?:code (-?\d+)|(0x[0-9A-Fa-f]+))/.exec(said);
+    const code = EXIT_CODE.exec(said);
     const exitCode = code === null ? undefined : code[1] !== undefined ? Number(code[1]) : Number.parseInt(code[2] ?? "", 16);
     const run: ListedRun = { id, name, state: stateOf(glyph), said, startedAt };
     if (exitCode !== undefined && !Number.isNaN(exitCode)) {
@@ -58,27 +63,38 @@ export interface RunLogsRead {
 // app_logs: the run's line, `<log>, <total> bytes:`, then what it printed (or a sentence saying it printed nothing).
 export const parseRunLogs = (text: string): RunLogsRead => {
     const all = text.split("\n");
-    const header = all.findIndex((line) => /, \d+ bytes(?:,[^:]*)?:$/.test(line));
+    let header = -1;
+    let total = 0;
+    for (let index = 0; index < all.length; index += 1) {
+        const match = LOGS_HEADER.exec(all[index] ?? "");
+        if (match !== null) {
+            header = index;
+            total = Number(match[1] ?? 0);
+            break;
+        }
+    }
     if (header === -1) {
         return { run: undefined, total: 0, lines: [] };
     }
-    const run = all
-        .slice(0, header)
-        .map(parseRunLine)
-        .find((entry) => entry !== undefined);
-    const total = Number(/, (\d+) bytes/.exec(all[header] ?? "")?.[1] ?? 0);
+    let run: ListedRun | undefined;
+    for (let index = 0; index < header; index += 1) {
+        run = parseRunLine(all[index] ?? "");
+        if (run !== undefined) {
+            break;
+        }
+    }
     const body = all.slice(header + 1);
-    const nothing = total === 0 || (body.length === 1 && /^\(nothing printed yet;.*\)$/.test(body[0] ?? ""));
+    const nothing = total === 0 || (body.length === 1 && NOTHING_PRINTED.test(body[0] ?? ""));
     return { run, total, lines: nothing ? [] : body };
 };
 
 // What app_start's answer names as the run it started, or the run that fell over at once: undefined when it names none.
 export const startedRun = (text: string): { id: string; ended: boolean } | undefined => {
-    const started = new RegExp(String.raw`^Started .+? as (${RUN_ID})\b`).exec(text);
+    const started = STARTED_RUN.exec(text);
     if (started?.[1] !== undefined) {
         return { id: started[1], ended: false };
     }
-    const fell = new RegExp(String.raw`^.+? \((${RUN_ID})\) (?:exited|ended|stopped)`).exec(text);
+    const fell = FELL_RUN.exec(text);
     return fell?.[1] === undefined ? undefined : { id: fell[1], ended: true };
 };
 
@@ -142,6 +158,8 @@ export interface DevicePolls<T> {
     readonly read: (device: string, ask: () => Promise<T>, link?: object) => Promise<T>;
     // Somebody acts on the computer: nothing read so far stands, that of an ask still on its way and its silence included.
     readonly forget: (device: string) => void;
+    // Drops every key under a prefix (e.g. per-stack reads of one computer when any stack changes on it).
+    readonly forgetPrefix: (prefix: string) => void;
 }
 
 interface Polled<T> {
@@ -218,6 +236,13 @@ export const createDevicePolls = <T>({ freshMs, staleMs = freshMs, silent, now =
             return last.value;
         },
         forget: (device) => void polled.delete(device),
+        forgetPrefix: (prefix) => {
+            for (const key of polled.keys()) {
+                if (key.startsWith(prefix)) {
+                    polled.delete(key);
+                }
+            }
+        },
     };
 };
 
@@ -295,10 +320,14 @@ const seenRun = (own: Held | undefined, device: string, run: ListedRun, landsSin
 
 const keyOf = (device: string, id: string): string => `${device}\n${id}`;
 
+const HELD_PRUNE_THRESHOLD = 500;
+
 export const createDeviceRuns = (deps: {
     readonly call: DeviceToolCall;
     readonly tunnels: () => Pick<DeviceTunnels, "close">;
     readonly logger: Pick<Logger, "info">;
+    // Current connection object for `device`: a reconnect resets cached lists and silence backoff immediately.
+    readonly link?: (device: string) => object | undefined;
     // Lands into a repository since a moment (run-builds.ts), for a run's `landsSince`.
     readonly landsSince?: (repo: string, since: number) => number;
     readonly now?: () => number;
@@ -309,6 +338,8 @@ export const createDeviceRuns = (deps: {
         silent: (device, error) => callFailure("device", device, "app_status", error, LIST_MS).kind === "timeout",
         ...opt("now", deps.now),
     });
+    // Coalesces concurrent in-flight app_logs RPCs for the same run & tail size across open viewers without caching past completion.
+    const logReads = new SingleFlight<string, RunLogsRead>();
 
     const asked = async (device: string, tool: string, args: DeviceToolArgs, timeoutMs: number): Promise<string> => {
         const { text, refused } = await deps.call(device, tool, args, timeoutMs);
@@ -327,14 +358,28 @@ export const createDeviceRuns = (deps: {
             return;
         }
         own.ended = true;
-        const stillHeld = new Set(
-            [...held.entries()].filter(([key, other]) => key.startsWith(`${device}\n`) && !other.ended).flatMap(([, other]) => other.ports),
-        );
-        for (const port of own.ports.filter((entry) => !stillHeld.has(entry))) {
-            if (await deps.tunnels().close(device, port)) {
-                deps.logger.info({ device, port, run: id }, "device run ended: closed the port the sandbox reached for it");
+        if (own.ports.length === 0) {
+            return;
+        }
+        const prefix = `${device}\n`;
+        const stillHeld = new Set<number>();
+        for (const [key, other] of held) {
+            if (key.startsWith(prefix) && !other.ended) {
+                for (const port of other.ports) {
+                    stillHeld.add(port);
+                }
             }
         }
+        const tunnels = deps.tunnels();
+        await Promise.all(
+            own.ports
+                .filter((entry) => !stillHeld.has(entry))
+                .map(async (port) => {
+                    if (await tunnels.close(device, port)) {
+                        deps.logger.info({ device, port, run: id }, "device run ended: closed the port the sandbox reached for it");
+                    }
+                }),
+        );
     };
 
     const listed = async (device: string): Promise<readonly ListedRun[]> => parseRunList(await asked(device, "app_status", {}, LIST_MS));
@@ -342,6 +387,15 @@ export const createDeviceRuns = (deps: {
     // The computer's lines are what the polls share; what this sandbox holds of each run is laid over them per ask.
     const seen = async (device: string, runs: readonly ListedRun[]): Promise<DeviceRun[]> => {
         await Promise.all(runs.filter((run) => run.state === "ended").map((run) => release(device, run.id)));
+        if (held.size > HELD_PRUNE_THRESHOLD) {
+            const prefix = `${device}\n`;
+            const present = new Set(runs.map((run) => keyOf(device, run.id)));
+            for (const [key, entry] of held) {
+                if (key.startsWith(prefix) && entry.ended && !present.has(key)) {
+                    held.delete(key);
+                }
+            }
+        }
         return runs.map((run) => withHeld(device, run));
     };
 
@@ -375,19 +429,18 @@ export const createDeviceRuns = (deps: {
                 void release(device, id);
             }
         },
-        list: async (device) => await seen(device, await polls.read(device, () => listed(device))),
+        list: async (device) => await seen(device, await polls.read(device, () => listed(device), deps.link?.(device))),
         stop,
         stopNamed: async (device, name, by) => {
             // Asked now, never of the polls: a run started since their last read would be left running.
             const running = (await seen(device, await listed(device))).filter((run) => run.name === name && run.state === "running");
-            const stopped: { id: string; text: string }[] = [];
-            for (const run of running) {
-                stopped.push({ id: run.id, text: await stop(device, run.id, { by }) });
-            }
-            return stopped;
+            return await Promise.all(running.map(async (run) => ({ id: run.id, text: await stop(device, run.id, { by }) })));
         },
         output: async (device, id, { since, lines }) => {
-            const read = parseRunLogs(await asked(device, "app_logs", { id, lines: since === undefined ? lines : MAX_TAIL_LINES }, LOGS_MS));
+            const requestedLines = since === undefined ? lines : MAX_TAIL_LINES;
+            const read = await logReads.run(`${device}\n${id}\n${String(requestedLines)}`, async () =>
+                parseRunLogs(await asked(device, "app_logs", { id, lines: requestedLines }, LOGS_MS)),
+            );
             if (read.run?.state === "ended") {
                 if (held.get(keyOf(device, id))?.ended === false) {
                     polls.forget(device);
@@ -401,8 +454,14 @@ export const createDeviceRuns = (deps: {
             return answer;
         },
         deviceOf: (id) => {
-            const found = [...held.keys()].findLast((key) => key.endsWith(`\n${id}`));
-            return found?.split("\n")[0];
+            const suffix = `\n${id}`;
+            let found: string | undefined;
+            for (const key of held.keys()) {
+                if (key.endsWith(suffix)) {
+                    found = key;
+                }
+            }
+            return found?.slice(0, found.length - suffix.length);
         },
     };
 };

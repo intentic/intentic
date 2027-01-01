@@ -37,16 +37,25 @@ export interface LentDeps {
 
 const GPU_ASK = 'capabilities request docker --set gpu=on --why "…"';
 
-// A card switch, its schema default filled in where the card predates it (`screen` defaults on, the sensors off).
-const switchOn = (config: LentDevice["config"], key: keyof DeviceScopes): boolean => {
-    if (config === undefined) {
-        return false;
-    }
-    const filled = DeviceScopesSchema.safeParse(config);
-    return (filled.success ? filled.data[key] : config[key]) === "on";
+// Prepared once per device before iterating HOST_CAPABILITIES, avoiding repeated DeviceScopesSchema parses and linear feature scans.
+interface PreparedDevice {
+    readonly device: LentDevice;
+    readonly features: ReadonlySet<string>;
+    readonly scopes: Partial<DeviceScopes> | undefined;
+}
+
+const prepareDevice = (device: LentDevice): PreparedDevice => {
+    const config = device.config;
+    const filled = config === undefined ? undefined : DeviceScopesSchema.safeParse(config);
+    return {
+        device,
+        features: new Set(device.features),
+        scopes: filled === undefined ? undefined : filled.success ? filled.data : config,
+    };
 };
 
-const deviceRow = (capability: HostCapability, device: LentDevice): LentCapability => {
+const deviceRow = (capability: HostCapability, prepared: PreparedDevice): LentCapability => {
+    const { device, features, scopes } = prepared;
     const base = {
         ...opt("lastSeen", device.lastSeen),
         ...opt("observedAt", device.observedAt),
@@ -67,10 +76,10 @@ const deviceRow = (capability: HostCapability, device: LentDevice): LentCapabili
     if (!device.online) {
         return { ...base, state: "offline", reason: `${device.device} is not connected now.` };
     }
-    if (capability.feature !== undefined && !device.features.includes(capability.feature)) {
+    if (capability.feature !== undefined && !features.has(capability.feature)) {
         return { ...base, state: "unsupported", reason: `The agent on ${device.device} is too old to lend this, or its computer has no way to; updating that agent may bring it.` };
     }
-    if (switchOn(device.config, consent.switch)) {
+    if (scopes?.[consent.switch] === "on") {
         return { ...base, state: "lent", readiness: "unverified" };
     }
     return {
@@ -84,7 +93,7 @@ const deviceRow = (capability: HostCapability, device: LentDevice): LentCapabili
 /** Every row, GPU first, then each computer's in the registry's order. */
 export const lentCapabilities = async (deps: LentDeps): Promise<LentCapability[]> => {
     const rows: LentCapability[] = [];
-    const devices = await deps.devices();
+    const devices = (await deps.devices()).filter((device) => REF_DEVICE.test(device.device)).map(prepareDevice);
     for (const capability of HOST_CAPABILITIES) {
         if (capability.transport === "container") {
             const row: LentCapability = {
@@ -115,10 +124,8 @@ export const lentCapabilities = async (deps: LentDeps): Promise<LentCapability[]
             }
             continue;
         }
-        for (const device of devices) {
-            if (REF_DEVICE.test(device.device)) {
-                rows.push(deviceRow(capability, device));
-            }
+        for (const prepared of devices) {
+            rows.push(deviceRow(capability, prepared));
         }
     }
     return rows;

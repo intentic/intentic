@@ -5,13 +5,13 @@ import {
     HOST_NATIVE_ENVIRONMENT,
     hostConnectionKey,
     machinePresence,
+    parseHostConnection,
     userDistrosOf,
 } from "@intentic/sandbox-contract/schemas/hosts";
 import { z } from "zod";
 import type { RpcMessage } from "../agent/tools/turn-mounts.js";
 import type { Services } from "../composition.js";
 import type { PeerCallOrigin, PeerCallRoute } from "../peers/peer-routes.js";
-import { hostConnectionOf } from "./host-connection.js";
 
 // A CALL NAMING A DISTRO GOES TO THAT DISTRO WHILE THE WINDOWS SIDE IS DOWN (2026-10-15). A turn mounts one server per
 // card, and a card's key is its Windows side, so every call to "rog" went to that one socket. On 10-13 rog's Windows
@@ -31,6 +31,9 @@ const CrossingSchema = z.object({ params: z.object({ arguments: z.looseObject({ 
 
 /** The side a call's `in` names, as the environment key its enrollment records (`wsl:<distro>`), and the call without it. */
 const crossingOf = (message: RpcMessage): { readonly named: string; readonly rest: RpcMessage } | undefined => {
+    if (message.params?.["arguments"] === undefined) {
+        return undefined;
+    }
     const parsed = CrossingSchema.safeParse(message);
     if (!parsed.success) {
         return undefined;
@@ -84,6 +87,9 @@ const AppStopCallSchema = z.object({ method: z.literal("tools/call"), params: z.
 
 /** The message with an app_stop's `by` set to the conversation it comes from; any other message as it is. */
 const stampedStop = (message: RpcMessage, conversationId: string | undefined): RpcMessage => {
+    if (message.method !== "tools/call" || message.params?.["name"] !== "app_stop") {
+        return message;
+    }
     const parsed = AppStopCallSchema.safeParse(message);
     if (!parsed.success) {
         return message;
@@ -142,15 +148,20 @@ const ciRunnerRefusal = (
 const ciRunnerRoute =
     (services: Pick<Services, "hosts" | "hostHub">) =>
     async (id: string, message: RpcMessage): Promise<PeerCallRoute | undefined> => {
-        const tool = ToolCallSchema.safeParse(message).data?.params.name;
-        if (message.method !== "tools/call" || tool === undefined || !CI_RUNNER_TOOL.test(tool)) {
+        if (message.method !== "tools/call") {
             return undefined;
         }
-        const { card, environment } = await hostConnectionOf(services, id);
+        const tool = ToolCallSchema.safeParse(message).data?.params.name;
+        if (tool === undefined || !CI_RUNNER_TOOL.test(tool)) {
+            return undefined;
+        }
+        const enrolled = await services.hosts.list();
+        const own = enrolled.find((entry) => entry.id === id);
+        const { card, environment } = own === undefined ? parseHostConnection(id) : { card: own.card, environment: own.environment };
         if (environment !== HOST_NATIVE_ENVIRONMENT) {
             return undefined;
         }
-        const recorded = (await services.hosts.list()).filter((entry) => entry.card === card && entry.environment.startsWith("wsl:"));
+        const recorded = enrolled.filter((entry) => entry.card === card && entry.environment.startsWith("wsl:"));
         const facts = services.hostHub.state(id).facts;
         if (!isWindowsCard(facts, recorded.length)) {
             return undefined;
@@ -196,13 +207,15 @@ const crossingRoute =
         if (message.method !== "tools/call" || services.hostHub.online(id)) {
             return undefined;
         }
-        const { card, environment } = await hostConnectionOf(services, id);
+        const enrolled = await services.hosts.list();
+        const own = enrolled.find((entry) => entry.id === id);
+        const { card, environment } = own === undefined ? parseHostConnection(id) : { card: own.card, environment: own.environment };
         if (environment !== HOST_NATIVE_ENVIRONMENT) {
             return undefined;
         }
         // The machine's presence as every screen reads it (the contract's `machinePresence`), its native side being this
         // very connection.
-        const sides = (await services.hosts.list())
+        const sides = enrolled
             .filter((entry) => entry.card === card && entry.environment !== HOST_NATIVE_ENVIRONMENT)
             .map((entry) => ({ key: entry.environment, online: services.hostHub.online(entry.id) }));
         const presence = machinePresence([{ key: HOST_NATIVE_ENVIRONMENT, online: false }, ...sides]);

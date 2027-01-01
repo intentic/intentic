@@ -54,7 +54,7 @@ import { liveTurnConversations } from "../conversations/actor/conversation-holdi
 import { hostLedgerDoor, hostRoomSource } from "../hosts/host-memory.js";
 import { startHostReclaim } from "../hosts/reclaim/host-reclaim.js";
 import { whileHostsConnected } from "../hosts/connected/while-hosts.js";
-import { readCgroup } from "../system/resources/cgroup.js";
+import { readCgroupMemoryBytes, readReclaimCgroup } from "../system/resources/cgroup.js";
 import { BACKUP_CARE_EVERY_MS, BACKUP_CARE_WARMUP_MS } from "../hosts/backup-care/backup-care.js";
 import { CI_DISK_EVERY_MS } from "../hosts/ci-disk/ci-disk-watch.js";
 import { startGpuWatch } from "../hosts/gpu/gpu-watch.js";
@@ -290,7 +290,8 @@ const wireRoomWakes = (services: BootPhase["services"], logger: BootPhase["logge
     // agent's blanket drop_caches becomes a fallback instead of the first resort (host-reclaim.ts).
     const reclaim = startHostReclaim(logger, {
         hostSource,
-        readCgroup: async () => readCgroup(),
+        readCgroup: () => readReclaimCgroup(),
+        readMemoryBytes: () => readCgroupMemoryBytes(),
         activeTurns: () => liveTurnConversations(services.conversations).length,
     });
     // A person's "Free memory" (POST /system/memory/reclaim) presses the same reclaim, so the two never run at once.

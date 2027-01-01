@@ -23,6 +23,13 @@ const CallSchema = z.object({
 });
 const SerialSchema = z.object({ serial: z.string().min(1).optional().catch(undefined) });
 
+type CallArguments = z.infer<typeof CallSchema>["params"]["arguments"];
+
+const busyMsOf = (name: string, args: CallArguments): number => {
+    const deadline = deviceDeadlineOf(name, DeadlineArgumentsSchema.catch({}).parse(args));
+    return deadline === undefined || deadline === "quick" ? 0 : deadline.ms;
+};
+
 /** The phone a device call uses, by the serial it names, and the longest it may keep it busy; undefined for a call that uses none. Pure. */
 export const phoneInCall = (message: unknown): { readonly serial: string | undefined; readonly busyMs: number } | undefined => {
     const call = CallSchema.safeParse(message);
@@ -30,11 +37,13 @@ export const phoneInCall = (message: unknown): { readonly serial: string | undef
         return undefined;
     }
     const { name, arguments: args } = call.data.params;
-    const deadline = deviceDeadlineOf(name, DeadlineArgumentsSchema.catch({}).parse(args));
-    const busyMs = deadline === undefined || deadline === "quick" ? 0 : deadline.ms;
     if (USES_PHONE.has(name)) {
-        return { serial: SerialSchema.parse(args).serial, busyMs: name === "android_install" ? INSTALL_MS : busyMs };
+        return { serial: SerialSchema.parse(args).serial, busyMs: name === "android_install" ? INSTALL_MS : busyMsOf(name, args) };
     }
-    const adb = ADB.exec(programInCall(name, ProgramArgumentsSchema.catch({}).parse(args))?.commandLine ?? "");
-    return adb === null ? undefined : { serial: SERIAL.exec(adb[1] ?? "")?.[1], busyMs };
+    const program = programInCall(name, ProgramArgumentsSchema.catch({}).parse(args));
+    if (program === undefined) {
+        return undefined;
+    }
+    const adb = ADB.exec(program.commandLine);
+    return adb === null ? undefined : { serial: SERIAL.exec(adb[1] ?? "")?.[1], busyMs: busyMsOf(name, args) };
 };

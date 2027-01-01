@@ -125,8 +125,15 @@ interface BrokerState {
 
 // Every stream of a ref, at any size, as the listing counts it.
 const liveOf = (state: BrokerState, ref: string) => {
-    const streams = [...state.streams.values()].filter((stream) => stream.ref === ref);
-    return { live: streams.some((stream) => stream.live()), readers: streams.reduce((sum, stream) => sum + stream.readers(), 0) };
+    let live = false;
+    let readers = 0;
+    for (const stream of state.streams.values()) {
+        if (stream.ref === ref) {
+            live ||= stream.live();
+            readers += stream.readers();
+        }
+    }
+    return { live, readers };
 };
 
 const notify = (state: BrokerState, ref: string): void => {
@@ -291,7 +298,12 @@ const snapshot = async (state: BrokerState, ref: string, ask: SnapshotAsk, by: R
                   }
                   return { ref, jpeg: answer.jpeg, wallMs: answer.wallMs ?? state.now(), fromStream: false };
               })
-            : { ref, jpeg: Buffer.from(running.jpeg), wallMs: running.wallMs, fromStream: true };
+            : {
+                  ref,
+                  jpeg: Buffer.isBuffer(running.jpeg) ? running.jpeg : Buffer.from(running.jpeg.buffer, running.jpeg.byteOffset, running.jpeg.byteLength),
+                  wallMs: running.wallMs,
+                  fromStream: true,
+              };
     state.deps.audit({
         actor: readerActor(by),
         action: "device.camera.snapshot",

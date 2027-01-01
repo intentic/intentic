@@ -1,5 +1,6 @@
 import { access } from "node:fs/promises";
 import { join } from "node:path";
+import { SingleFlight } from "@intentic/base/async";
 import type { Capability, DeviceScopes } from "@intentic/sandbox-contract/schemas/capabilities";
 import { opusPcmDecoder } from "@intentic/speech/opus";
 import { type DeviceFacts, HOST_NATIVE_ENVIRONMENT, parseHostConnection } from "@intentic/sandbox-contract/schemas/hosts";
@@ -138,7 +139,8 @@ const stateCopy = ({ logger, whole }: Pick<CompositionCore, "logger" | "whole">)
 
 export const hostsSlice = defineSlice<HostsSlice>({
     build: ({ config: { historyRoot, workspaceRoot }, logger, peerTools, whole }: Pick<CompositionCore, "config" | "logger" | "peerTools" | "whole">) => {
-        const cards = (): Promise<readonly Capability[]> => whole().capabilities.list();
+        const readCards = new SingleFlight<string, readonly Capability[]>();
+        const cards = (): Promise<readonly Capability[]> => readCards.run("list", () => whole().capabilities.list());
         const link = hubRemoteLink(() => whole().hostHub, cards);
         const phoneLink = phoneRemoteLink({ hub: () => whole().phoneHub, wake: () => whole().phoneWake, cards });
         return {
@@ -196,6 +198,7 @@ export const hostsSlice = defineSlice<HostsSlice>({
                 call: (device, tool, args, timeoutMs) => callTool(whole(), device, tool, { ...args }, AbortSignal.timeout(timeoutMs)),
                 tunnels: () => whole().deviceTunnels,
                 logger,
+                link: (device) => whole().hostHub.client(device),
                 landsSince: (repo, since) => whole().runBuilds.landsSince(repo, since),
             }),
             audio: createAudioBroker({
@@ -220,7 +223,7 @@ export const hostsSlice = defineSlice<HostsSlice>({
             }),
             audioPulse: createAudioPulse({
                 broker: {
-                    sources: () => whole().audio.sources(),
+                    sources: (options) => whole().audio.sources(options),
                     open: (ref, options) => whole().audio.open(ref, options),
                     usePulse: (sourceOf) => whole().audio.usePulse(sourceOf),
                 },

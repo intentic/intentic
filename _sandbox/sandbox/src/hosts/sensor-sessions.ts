@@ -1,11 +1,13 @@
 import { randomBytes } from "node:crypto";
 import { readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { mapPool } from "@intentic/base/async";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import type { TurnProfile } from "@intentic/sandbox-contract/schemas/agent";
 import type { TurnStarter } from "../seams/turn-starter.js";
 import { deliverWake } from "../seams/wake-delivery.js";
-import { type AnyDocument, type DocumentUnit, openDocument, openLedger } from "../store/open-document.js";
+import type { JsonFile } from "../store/json-file.js";
+import { type AnyDocument, type DocumentUnit, type Ledger, openDocument, openLedger } from "../store/open-document.js";
 
 // What a listening session (audio/listening.ts) and a watching session (camera/watching.ts) have in common: their ids and
 // clocks, and the wake that continues the conversation that started one.
@@ -118,6 +120,27 @@ export const wakeConversation = async (services: WakeServices, source: "listenin
 };
 
 const SESSION_ID = /^[a-z0-9-]{1,64}$/u;
+// Keep recent session handles alive so file-memo and keptLines incremental JSONL reads avoid re-parsing every poll.
+const HANDLE_CACHE_MAX = 256;
+const READ_AT_ONCE = 16;
+
+const cachedHandle = <V>(cache: Map<string, V>, id: string, create: () => V): V => {
+    const held = cache.get(id);
+    if (held !== undefined) {
+        cache.delete(id);
+        cache.set(id, held);
+        return held;
+    }
+    const made = create();
+    cache.set(id, made);
+    if (cache.size > HANDLE_CACHE_MAX) {
+        const oldest = cache.keys().next().value;
+        if (oldest !== undefined) {
+            cache.delete(oldest);
+        }
+    }
+    return made;
+};
 
 /** The sessions' folders under a records folder: each one's `session.json` and its events, a line each in `eventsFile`.
  * Ids are the contract's `[a-z0-9-]`, so one never names a path outside. */
@@ -133,8 +156,11 @@ export const sessionFolders = <Session extends { readonly id: string }, Doc exte
         return join(root, id);
     };
     const eventsPath = (id: string): string => join(dirOf(id), documents.eventsFile);
-    const record = (id: string) => openDocument<Doc, Session | null>(documents.session, join(dirOf(id), "session.json"), { fallback: () => null });
-    const ledger = (id: string) => openLedger(documents.events, eventsPath(id), { cap: "never" });
+    const records = new Map<string, JsonFile<Session | null>>();
+    const ledgers = new Map<string, Ledger<DocumentUnit<Events>>>();
+    const record = (id: string) =>
+        cachedHandle(records, id, () => openDocument<Doc, Session | null>(documents.session, join(dirOf(id), "session.json"), { fallback: () => null }));
+    const ledger = (id: string) => cachedHandle(ledgers, id, () => openLedger(documents.events, eventsPath(id), { cap: "never", keepParsed: true }));
     const readSession = async (id: string): Promise<Session | undefined> => (SESSION_ID.test(id) ? ((await record(id).read()) ?? undefined) : undefined);
     return {
         dirOf,
@@ -146,8 +172,14 @@ export const sessionFolders = <Session extends { readonly id: string }, Doc exte
         // Every session on record, in no order; a folder whose record cannot be read is left out.
         sessions: async (): Promise<Session[]> => {
             const names = (await readdir(root).catch(undefinedIfMissing)) ?? [];
-            const read = await Promise.all(names.map((name) => readSession(name)));
-            return read.filter((session) => session !== undefined);
+            const found: Session[] = [];
+            await mapPool(names, READ_AT_ONCE, async (name) => {
+                const session = await readSession(name);
+                if (session !== undefined) {
+                    found.push(session);
+                }
+            });
+            return found;
         },
         append: async (id: string, event: DocumentUnit<Events>): Promise<void> => {
             await ledger(id).append(event);
@@ -155,6 +187,8 @@ export const sessionFolders = <Session extends { readonly id: string }, Doc exte
         // Oldest first.
         events: (id: string): Promise<DocumentUnit<Events>[]> => ledger(id).read(),
         removeSession: async (id: string): Promise<void> => {
+            records.delete(id);
+            ledgers.delete(id);
             await rm(dirOf(id), { recursive: true, force: true });
         },
     };

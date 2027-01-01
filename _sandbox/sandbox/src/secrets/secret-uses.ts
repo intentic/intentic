@@ -34,13 +34,14 @@ export const secretUsesDocument = defineDocument({ path: stateRelPath(".intentic
 
 export interface SecretUsesStore {
     readonly record: (use: SecretUse) => Promise<void>;
+    readonly recordMany?: (uses: readonly SecretUse[]) => Promise<void>;
     readonly all: () => Promise<readonly SecretUse[]>;
 }
 
 export const fileSecretUses = (path: string): SecretUsesStore => {
     const file = openEntries(secretUsesDocument, path, { mode: 0o600 });
     const log = boundedLog(file, USE_CAP);
-    return { record: (use) => log.append(use), all: () => log.read() };
+    return { record: (use) => log.append(use), recordMany: (uses) => log.appendMany(uses), all: () => log.read() };
 };
 
 // The newest row per name; rows are appended in time order, so the last one wins by construction.

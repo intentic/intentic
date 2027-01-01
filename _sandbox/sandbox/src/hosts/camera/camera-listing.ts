@@ -12,8 +12,11 @@ import { opt } from "../../opt.js";
 // The card's own words, if the catalog lost them (or has not been given them yet).
 const FALLBACK_LABEL = "See through its cameras";
 
+let cachedSeeCameraLabel: string | undefined;
+
 /** The camera switch's label on the device card. */
-const seeCameraLabel = (): string => coreFields("device").find((field) => field.key === DEVICE_CAMERA_SWITCH)?.label ?? FALLBACK_LABEL;
+const seeCameraLabel = (): string =>
+    (cachedSeeCameraLabel ??= coreFields("device").find((field) => field.key === DEVICE_CAMERA_SWITCH)?.label ?? FALLBACK_LABEL);
 
 /** The sentence a camera whose switch is off says. */
 export const switchOffWords = (device: string): string => `Turn on "${seeCameraLabel()}" on ${device}'s card to let this sandbox see through its cameras.`;

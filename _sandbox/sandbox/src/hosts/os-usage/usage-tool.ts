@@ -1,4 +1,6 @@
 import { hostname } from "node:os";
+import { SingleFlight } from "@intentic/base/async";
+import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
 import type { DeviceFacts } from "@intentic/sandbox-contract/schemas/hosts";
 import type { DaemonDeviceToolName } from "@intentic/sandbox-contract/policy/devices/device-tools";
 import { type McpTool, textResult, tool } from "@intentic/sandbox-contract/peer-mcp-server";
@@ -59,6 +61,8 @@ export interface UsageDevice {
 export interface UsageToolDeps {
     readonly store: Pick<UsageStore, "read" | "span">;
     readonly device: (id: string) => Promise<UsageDevice | undefined>;
+    // Lighter lookup for tools/list filtering: skips enrollment checks when only platform and facts are read.
+    readonly peek?: (id: string) => Promise<Pick<UsageDevice, "platform" | "facts"> | undefined>;
     readonly zone: () => Promise<Zone>;
     readonly now: () => number;
     /** The part this sandbox's own container is counted as on the PC that runs it. */
@@ -103,8 +107,7 @@ const answer = async (deps: UsageToolDeps, id: string, args: z.output<typeof Usa
     if (args.every !== undefined && (everyMs === undefined || everyMs === 0)) {
         return textResult('`every` is a length like "15m", "1h" or "1d".', true);
     }
-    const span = await deps.store.span(id);
-    const device = await deps.device(id);
+    const [span, device] = await Promise.all([deps.store.span(id), deps.device(id)]);
     if (span === undefined) {
         return textResult(`There are no usage figures of "${id}". ${whyNone(id, device)}`);
     }
@@ -139,36 +142,52 @@ export const usageTool = (deps: UsageToolDeps): McpTool<string> =>
 type UsageServices = Pick<Services, "capabilities" | "hostHub" | "hosts" | "osUsage" | "sandboxSettings">;
 
 /** What the tool reads of this sandbox. */
-export const usageToolDeps = (services: UsageServices): UsageToolDeps => ({
-    store: services.osUsage,
-    device: async (id) => {
-        const card = (await services.capabilities.list()).find((entry) => entry.kind === "device" && entry.id === id);
-        if (card?.kind !== "device") {
-            return undefined;
-        }
-        const state = services.hostHub.state(id);
-        return {
-            platform: card.config.platform,
-            enrolled: await services.hosts.enrolled(id),
-            online: state.online,
-            lastSeen: state.lastSeen,
-            facts: state.facts,
-        };
-    },
-    zone: async () => asZone((await services.sandboxSettings.get()).timezone) ?? UTC,
-    now: Date.now,
-    // A container's name for itself is the start of its id, as the system names its part.
-    own: `work/${hostname()}`,
-});
+export const usageToolDeps = (services: UsageServices): UsageToolDeps => {
+    const readCards = new SingleFlight<string, readonly Capability[]>();
+    const cardOf = async (id: string) => {
+        const cards = await readCards.run("list", () => services.capabilities.list());
+        const card = cards.find((entry) => entry.kind === "device" && entry.id === id);
+        return card?.kind === "device" ? card : undefined;
+    };
+    return {
+        store: services.osUsage,
+        peek: async (id) => {
+            const card = await cardOf(id);
+            if (card === undefined) {
+                return undefined;
+            }
+            return { platform: card.config.platform, facts: services.hostHub.state(id).facts };
+        },
+        device: async (id) => {
+            const card = await cardOf(id);
+            if (card === undefined) {
+                return undefined;
+            }
+            const state = services.hostHub.state(id);
+            return {
+                platform: card.config.platform,
+                enrolled: await services.hosts.enrolled(id),
+                online: state.online,
+                lastSeen: state.lastSeen,
+                facts: state.facts,
+            };
+        },
+        zone: async () => asZone((await services.sandboxSettings.get()).timezone) ?? UTC,
+        now: Date.now,
+        // A container's name for itself is the start of its id, as the system names its part.
+        own: `work/${hostname()}`,
+    };
+};
 
 /**
  * The computers the tool may have something to say of: those with figures here, those on Intentic OS, and a Linux one
  * that has not said yet what it runs. None of the granted ones is, and the tool is not listed.
  */
-export const usageDevices = async (deps: Pick<UsageToolDeps, "store" | "device">, ids: readonly string[]): Promise<string[]> => {
+export const usageDevices = async (deps: Pick<UsageToolDeps, "store" | "device" | "peek">, ids: readonly string[]): Promise<string[]> => {
+    const inspect = deps.peek ?? deps.device;
     const may = await Promise.all(
         ids.map(async (id) => {
-            const device = await deps.device(id);
+            const device = await inspect(id);
             const unknown = device?.facts === undefined && device?.platform === "linux";
             return unknown || device?.facts?.intenticOs !== undefined || (await deps.store.span(id)) !== undefined;
         }),

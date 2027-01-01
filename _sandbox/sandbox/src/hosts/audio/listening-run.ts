@@ -36,7 +36,13 @@ const STOP_OF_END = {
 
 const FLOAT_OF_INT16 = 1 / 32_768;
 
-const floats = (pcm: Int16Array): Float32Array => Float32Array.from(pcm, (sample) => sample * FLOAT_OF_INT16);
+const floats = (pcm: Int16Array): Float32Array => {
+    const out = new Float32Array(pcm.length);
+    for (let index = 0; index < pcm.length; index += 1) {
+        out[index] = pcm[index]! * FLOAT_OF_INT16;
+    }
+    return out;
+};
 
 interface PumpState {
     pausedAt: number | undefined;

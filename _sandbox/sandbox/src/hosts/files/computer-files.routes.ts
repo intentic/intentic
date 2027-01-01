@@ -84,8 +84,8 @@ const openedFor = async (
     if (asked === "unsatisfiable" || asked.start === 0) {
         return { file, at: 0 };
     }
-    await file.close();
-    return { file: await openComputerFileAt(services, computer, path, asked.start), at: asked.start };
+    const [, reopened] = await Promise.all([file.close(), openComputerFileAt(services, computer, path, asked.start)]);
+    return { file: reopened, at: asked.start };
 };
 
 /** GET /computer-files/raw?ticket=[&download=1]: the ticketed file's bytes, in ranges, inline or as an attachment. The

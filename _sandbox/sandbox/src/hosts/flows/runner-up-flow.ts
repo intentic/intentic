@@ -28,14 +28,16 @@ export const runnerUpFlow = async (services: Services, hostId: string, input: De
         });
     }
     // Overlay ships as approved bytes plus sha256, re-checked on the machine; definition ships settings only, best-effort.
-    const definition = await Promise.resolve()
-        .then(() => settingsDefinition(services))
-        .then((settings) => (Object.keys(settings.settings).length === 0 ? undefined : emitDefinitionToml(settings)))
-        // settings ride along best-effort; the runner is built without them, never refused
-        .catch(() => undefined);
     // The overlay this sandbox wants, composed now on a base the machine can pull; none is no overlay, and a compose that
     // failed throws, or the runner would be built without it.
-    const overlay = await runnerOverlay(services);
+    const [definition, overlay] = await Promise.all([
+        Promise.resolve()
+            .then(() => settingsDefinition(services))
+            .then((settings) => (Object.keys(settings.settings).length === 0 ? undefined : emitDefinitionToml(settings)))
+            // settings ride along best-effort; the runner is built without them, never refused
+            .catch(() => undefined),
+        runnerOverlay(services),
+    ]);
     return {
         ...input,
         parentUrl,

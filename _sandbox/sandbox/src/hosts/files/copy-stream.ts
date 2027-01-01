@@ -59,7 +59,8 @@ export const copyStream = (client: CopyClient, copy: string, { size, from = 0, u
         if (offset >= size && chunk.sha256 !== hash.digest("hex")) {
             throw new Error("what arrived is not what the computer read");
         }
-        return new Uint8Array(offset > until ? bytes.subarray(0, until - start) : bytes);
+        const slice = offset > until ? bytes.subarray(0, until - start) : bytes;
+        return new Uint8Array(slice.buffer, slice.byteOffset, slice.byteLength);
     };
     return new ReadableStream<Uint8Array>({
         pull: async (controller) => {

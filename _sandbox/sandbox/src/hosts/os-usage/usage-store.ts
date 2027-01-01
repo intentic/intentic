@@ -1,6 +1,7 @@
-import { readdir, rename, rm } from "node:fs/promises";
+import { open, readdir, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { serialLock } from "@intentic/base/async";
+import { isDeepStrictEqual } from "node:util";
+import { mapPool, serialLock } from "@intentic/base/async";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import {
     type IntenticOsProgramUsage,
@@ -145,23 +146,95 @@ export interface UsageStore {
     readonly forget: (card: string) => Promise<void>;
 }
 
+const EDGE_CHUNK_BYTES = 64 * 1024;
+const READ_DAYS_CONCURRENCY = 8;
+
+const parseUsageLine = (line: string): UsageEntry | undefined => {
+    if (line === "") {
+        return undefined;
+    }
+    try {
+        const parsed = UsageEntrySchema.safeParse(JSON.parse(line));
+        return parsed.success ? parsed.data : undefined;
+    } catch {
+        return undefined;
+    }
+};
+
+// Reads only the first or last line chunk of a day's JSONL file so heldUntil() and span() don't parse multi-MB files.
+// Falls back to undefined ("could not resolve from chunk") when a single line exceeds EDGE_CHUNK_BYTES.
+const readEdgeFast = async (path: string, at: 0 | -1): Promise<{ readonly found: boolean; readonly entry: UsageEntry | undefined }> => {
+    const handle = await open(path, "r").catch(undefinedIfMissing);
+    if (handle === undefined) {
+        return { found: true, entry: undefined };
+    }
+    try {
+        const { size } = await handle.stat();
+        if (size === 0) {
+            return { found: true, entry: undefined };
+        }
+        const length = Math.min(size, EDGE_CHUNK_BYTES);
+        const start = at === 0 ? 0 : size - length;
+        const { buffer, bytesRead } = await handle.read(Buffer.allocUnsafe(length), 0, length, start);
+        const text = buffer.subarray(0, bytesRead).toString("utf8");
+        const whole = length === size;
+        if (at === 0) {
+            const cut = whole ? text.length : text.lastIndexOf("\n");
+            if (cut <= 0) {
+                return { found: false, entry: undefined };
+            }
+            for (const line of text.slice(0, cut).split("\n")) {
+                const entry = parseUsageLine(line);
+                if (entry !== undefined) {
+                    return { found: true, entry };
+                }
+            }
+            return { found: whole, entry: undefined };
+        }
+        const firstNl = whole ? -1 : text.indexOf("\n");
+        if (!whole && firstNl === -1) {
+            return { found: false, entry: undefined };
+        }
+        const lines = text.slice(firstNl + 1).split("\n");
+        for (let index = lines.length - 1; index >= 0; index -= 1) {
+            const entry = parseUsageLine(lines[index] ?? "");
+            if (entry !== undefined) {
+                return { found: true, entry };
+            }
+        }
+        return { found: whole, entry: undefined };
+    } finally {
+        await handle.close();
+    }
+};
+
 export const fileUsageStore = (historyRoot: string, now: () => number = Date.now): UsageStore => {
     const root = join(historyRoot, "os-usage");
     // One write at a time over all PCs: a report is judged by what is kept, so two at once could both be taken.
     const serial = serialLock();
+    // Cached per-card {since, until} (or null when empty), kept in step with take/sweep/rekey/forget.
+    const spans = new Map<string, { readonly since: number; readonly until: number } | null>();
     const dirOf = (card: string): string => {
         if (!CARD.test(card)) {
             throw new Error(`"${card}" is not a computer's card`);
         }
         return join(root, card);
     };
-    const ledger = (card: string, day: string) => openLedger(osUsageDocument, join(dirOf(card), `${day}.jsonl`), { cap: DAY_CAP });
+    const dayPath = (card: string, day: string): string => join(dirOf(card), `${day}.jsonl`);
+    const ledger = (card: string, day: string) => openLedger(osUsageDocument, dayPath(card, day), { cap: DAY_CAP });
     const daysOf = async (card: string): Promise<string[]> =>
         ((await readdir(dirOf(card)).catch(undefinedIfMissing)) ?? []).flatMap((name) => DAY_FILE.exec(name)?.[1] ?? []).toSorted();
-    // The newest day with a report this build can read; the reports of a day are in the order of their time.
+    // The oldest or newest day with a report this build can read; the reports of a day are in the order of their time.
     const edge = async (card: string, days: readonly string[], at: 0 | -1): Promise<UsageEntry | undefined> => {
         for (const day of at === 0 ? days : days.toReversed()) {
             // one day at a time, since the first one read nearly always answers
+            const fast = await readEdgeFast(dayPath(card, day), at);
+            if (fast.found) {
+                if (fast.entry !== undefined) {
+                    return fast.entry;
+                }
+                continue;
+            }
             const entry = (await ledger(card, day).read()).at(at);
             if (entry !== undefined) {
                 return entry;
@@ -169,28 +242,57 @@ export const fileUsageStore = (historyRoot: string, now: () => number = Date.now
         }
         return undefined;
     };
-    const heldUntil = async (card: string): Promise<number | undefined> => (await edge(card, await daysOf(card), -1))?.until;
-    const forget = (card: string): Promise<void> => rm(dirOf(card), { recursive: true, force: true });
+    const spanOf = async (card: string): Promise<{ readonly since: number; readonly until: number } | undefined> => {
+        const cached = spans.get(card);
+        if (cached !== undefined) {
+            return cached ?? undefined;
+        }
+        const days = await daysOf(card);
+        if (days.length === 0) {
+            spans.set(card, null);
+            return undefined;
+        }
+        const [first, last] = await Promise.all([edge(card, days, 0), edge(card, days, -1)]);
+        const computed = first === undefined || last === undefined ? null : { since: first.at, until: last.until };
+        spans.set(card, computed);
+        return computed ?? undefined;
+    };
+    const heldUntil = async (card: string): Promise<number | undefined> => (await spanOf(card))?.until;
+    const forget = (card: string): Promise<void> => {
+        spans.delete(card);
+        return rm(dirOf(card), { recursive: true, force: true });
+    };
 
-    // A day that is short already comes out as it was, and is not written again.
-    const shortenDay = async (card: string, day: string): Promise<void> => {
+    // A day that is short already comes out as it was, and is not read or written a second time.
+    const shortenDay = async (card: string, day: string): Promise<boolean> => {
         const file = ledger(card, day);
         const before = await file.read();
+        const next = shortened(before);
+        if (isDeepStrictEqual(before, next)) {
+            return false;
+        }
         // No two reports begin at one moment, so where each began says which line it is.
         const read = new Set(before.map((entry) => entry.at));
-        const after = new Map(shortened(before).map((entry) => [entry.at, entry]));
-        await file.rewrite((entry) => (read.has(entry.at) ? after.get(entry.at) : entry));
+        const after = new Map(next.map((entry) => [entry.at, entry]));
+        return (await file.rewrite((entry) => (read.has(entry.at) ? after.get(entry.at) : entry))) > 0;
     };
 
     const sweepCard = async (card: string): Promise<void> => {
+        let changed = false;
         for (const day of await daysOf(card)) {
             const ended = Date.parse(`${day}T00:00:00Z`) + DAY_MS;
             // one file at a time: a sweep is in no hurry
             if (ended < now() - USAGE_KEPT_MS) {
-                await rm(join(dirOf(card), `${day}.jsonl`), { force: true });
+                await rm(dayPath(card, day), { force: true });
+                changed = true;
             } else if (ended < now() - FULL_MS) {
-                await shortenDay(card, day);
+                if (await shortenDay(card, day)) {
+                    changed = true;
+                }
             }
+        }
+        if (changed) {
+            spans.delete(card);
         }
     };
 
@@ -199,7 +301,8 @@ export const fileUsageStore = (historyRoot: string, now: () => number = Date.now
         take: (card, report) =>
             serial(async () => {
                 const entry = entryOf(report);
-                const until = await heldUntil(card);
+                const known = await spanOf(card);
+                const until = known?.until;
                 if (entry === undefined) {
                     return { taken: true, ...opt("until", until) };
                 }
@@ -211,7 +314,12 @@ export const fileUsageStore = (historyRoot: string, now: () => number = Date.now
                 if (until !== undefined && entry.at < until) {
                     return { taken: false, until };
                 }
-                await ledger(card, utcDayOf(entry.at)).append(entry);
+                const { pruned } = await ledger(card, utcDayOf(entry.at)).append(entry);
+                if (pruned) {
+                    spans.delete(card);
+                } else {
+                    spans.set(card, { since: known === undefined ? entry.at : Math.min(known.since, entry.at), until: entry.until });
+                }
                 return { taken: true, until: entry.until };
             }),
         read: async (card, since, until) => {
@@ -219,17 +327,25 @@ export const fileUsageStore = (historyRoot: string, now: () => number = Date.now
             const from = utcDayOf(since - DAY_MS);
             const to = utcDayOf(until);
             const days = (await daysOf(card)).filter((day) => day >= from && day <= to);
+            const byDay = Array.from<readonly UsageEntry[]>({ length: days.length });
+            await mapPool(
+                days.map((day, index) => ({ day, index })),
+                READ_DAYS_CONCURRENCY,
+                async ({ day, index }) => {
+                    byDay[index] = await ledger(card, day).read();
+                },
+            );
             const entries: UsageEntry[] = [];
-            for (const day of days) {
-                entries.push(...(await ledger(card, day).read()));
+            for (const dayEntries of byDay) {
+                for (const entry of dayEntries) {
+                    if (entry.until > since && entry.at < until) {
+                        entries.push(entry);
+                    }
+                }
             }
-            return entries.filter((entry) => entry.until > since && entry.at < until);
+            return entries;
         },
-        span: async (card) => {
-            const days = await daysOf(card);
-            const [first, last] = [await edge(card, days, 0), await edge(card, days, -1)];
-            return first === undefined || last === undefined ? undefined : { since: first.at, until: last.until };
-        },
+        span: spanOf,
         sweep: () =>
             serial(async () => {
                 for (const card of (await readdir(root).catch(undefinedIfMissing)) ?? []) {
@@ -244,6 +360,8 @@ export const fileUsageStore = (historyRoot: string, now: () => number = Date.now
                 if (from !== to && (await daysOf(from)).length > 0) {
                     await forget(to);
                     await rename(dirOf(from), dirOf(to));
+                    spans.delete(from);
+                    spans.delete(to);
                 }
             }),
         forget: (card) => serial(() => forget(card)),

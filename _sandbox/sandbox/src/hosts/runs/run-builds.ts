@@ -110,8 +110,16 @@ export const createRunBuilds = (now: () => number = Date.now): RunBuilds => {
             return held === undefined ? undefined : { waited: held.waited, landedDuring: held.landedDuring };
         },
         settled: async (repos, onWait) => {
+            if (live.size === 0) {
+                return;
+            }
             const wanted = new Set(repos);
-            const holding = [...live.values()].filter((held) => wanted.has(held.repo));
+            const holding: Live[] = [];
+            for (const held of live.values()) {
+                if (wanted.has(held.repo)) {
+                    holding.push(held);
+                }
+            }
             if (holding.length === 0) {
                 return;
             }
@@ -124,9 +132,16 @@ export const createRunBuilds = (now: () => number = Date.now): RunBuilds => {
         landed: (repos) => {
             const at = now();
             for (const repo of new Set(repos)) {
-                const log = lands.get(repo) ?? [];
+                let log = lands.get(repo);
+                if (log === undefined) {
+                    log = [];
+                    lands.set(repo, log);
+                }
                 log.push(at);
-                lands.set(repo, log.length > LAND_LOG_SIZE ? log.slice(-LAND_LOG_SIZE) : log);
+                // Amortize compaction so steady-state lands past LAND_LOG_SIZE don't copy the full array on every push.
+                if (log.length >= LAND_LOG_SIZE * 2) {
+                    log.splice(0, log.length - LAND_LOG_SIZE);
+                }
                 for (const held of live.values()) {
                     if (held.repo === repo) {
                         held.landedDuring += 1;
@@ -134,7 +149,20 @@ export const createRunBuilds = (now: () => number = Date.now): RunBuilds => {
                 }
             }
         },
-        landsSince: (repo, since) => (lands.get(repo) ?? []).filter((at) => at > since).length,
+        landsSince: (repo, since) => {
+            const log = lands.get(repo);
+            if (log === undefined) {
+                return 0;
+            }
+            const start = Math.max(0, log.length - LAND_LOG_SIZE);
+            let count = 0;
+            for (let index = log.length - 1; index >= start; index -= 1) {
+                if (log[index]! > since) {
+                    count += 1;
+                }
+            }
+            return count;
+        },
     };
 };
 

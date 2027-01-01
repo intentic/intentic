@@ -2,14 +2,18 @@
    much sound it holds, and whether it was coded in stereo. */
 
 // The frame duration each configuration names, in 48 kHz samples: SILK 10/20/40/60 ms, hybrid 10/20, CELT 2.5/5/10/20.
+const SILK_SAMPLES = [480, 960, 1920, 2880] as const;
+const HYBRID_SAMPLES = [480, 960] as const;
+const CELT_SAMPLES = [120, 240, 480, 960] as const;
+
 const frameSamples = (config: number): number => {
     if (config < 12) {
-        return [480, 960, 1920, 2880][config % 4] ?? 960;
+        return SILK_SAMPLES[config & 3] ?? 960;
     }
     if (config < 16) {
-        return [480, 960][config % 2] ?? 960;
+        return HYBRID_SAMPLES[config & 1] ?? 960;
     }
-    return [120, 240, 480, 960][config % 4] ?? 960;
+    return CELT_SAMPLES[config & 3] ?? 960;
 };
 
 /** The samples per channel a packet holds at 48 kHz: its frame duration times the frames its code says it carries. */

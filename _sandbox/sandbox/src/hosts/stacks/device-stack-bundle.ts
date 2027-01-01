@@ -1,12 +1,15 @@
 import { createHash } from "node:crypto";
-import { createReadStream } from "node:fs";
-import { mkdtemp, realpath, rm, stat } from "node:fs/promises";
+import { createWriteStream } from "node:fs";
+import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
+import { Transform } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { stderrOf } from "@intentic/base/errors";
 import { sizeLabel } from "@intentic/base/format";
-import { defaultGit } from "@intentic/base/git";
+import { defaultGit, GIT_SAFETY_ARGS, gitLimitMs } from "@intentic/base/git";
 import { ORPCError } from "@orpc/server";
+import { spawnAs } from "../../workload/workload-class.js";
 import { hasGitEntry, isValidRepoId, repoDirOf, ROOT_REPO } from "../../workspace/layout/repo-discovery.js";
 
 // A WORKSPACE REPOSITORY'S COMMITTED TREE, PACKED FOR A STACK'S DEPLOY (device-stacks.ts). Only a commit is deployed,
@@ -142,30 +145,89 @@ export const exactCommit = async (dir: string, repo: string, wanted: string, fet
     );
 };
 
-const sha256Of = async (file: string): Promise<string> => {
+// Streams `git archive` straight into `file` while hashing SHA-256 and enforcing STACK_BUNDLE_MAX_BYTES in one pass,
+// avoiding both a second full-file read for the digest and writing gigabytes to disk before refusing an oversized repo.
+const archiveAndHash = async (dir: string, repo: string, commit: string, file: string): Promise<{ readonly size: number; readonly sha256: string }> => {
+    const child = spawnAs(
+        { class: "command" },
+        "git",
+        ["--no-optional-locks", "-c", "core.fileMode=false", ...GIT_SAFETY_ARGS, "-C", dir, "archive", "--format=tar", commit],
+        { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, LC_ALL: "C", LANG: "C" } },
+    );
+    const limitMs = gitLimitMs("archive", true);
+    let timedOut = false;
+    const timer =
+        limitMs === undefined
+            ? undefined
+            : setTimeout(() => {
+                  timedOut = true;
+                  child.kill("SIGTERM");
+              }, limitMs);
+    timer?.unref?.();
+
     const hash = createHash("sha256");
-    for await (const piece of createReadStream(file)) {
-        hash.update(piece);
+    let size = 0;
+    let overLimit = false;
+    const stderrChunks: Buffer[] = [];
+    child.stderr.on("data", (chunk: Buffer) => {
+        if (stderrChunks.length < 32) {
+            stderrChunks.push(chunk);
+        }
+    });
+    const exited = new Promise<{ readonly code: number | null; readonly signal: NodeJS.Signals | null }>((resolve, reject) => {
+        child.once("error", reject);
+        child.once("close", (code, signal) => resolve({ code, signal }));
+    });
+    const meter = new Transform({
+        transform(chunk: Buffer, _encoding, callback) {
+            size += chunk.byteLength;
+            if (size > STACK_BUNDLE_MAX_BYTES) {
+                overLimit = true;
+                child.kill("SIGTERM");
+                callback(new Error("stack bundle limit exceeded"));
+                return;
+            }
+            hash.update(chunk);
+            callback(null, chunk);
+        },
+    });
+    try {
+        const [pipeResult, exitResult] = await Promise.allSettled([pipeline(child.stdout, meter, createWriteStream(file)), exited]);
+        if (overLimit) {
+            throw refused(
+                `"${repo}" at ${commit.slice(0, 12)} packs to over ${sizeLabel(STACK_BUNDLE_MAX_BYTES)}, past the ${sizeLabel(STACK_BUNDLE_MAX_BYTES)} a deploy carries: keep data, media and build output out of the repository (or mark them export-ignore in .gitattributes)`,
+            );
+        }
+        if (timedOut) {
+            throw new Error(`git archive timed out after ${String(limitMs)}ms`);
+        }
+        if (exitResult.status === "rejected") {
+            throw exitResult.reason;
+        }
+        if (exitResult.value.code !== 0) {
+            const said = Buffer.concat(stderrChunks).toString("utf8").trim();
+            throw new Error(said || `git archive exited with code ${String(exitResult.value.code ?? exitResult.value.signal)}`);
+        }
+        if (pipeResult.status === "rejected") {
+            throw pipeResult.reason;
+        }
+        return { size, sha256: hash.digest("hex") };
+    } finally {
+        if (timer !== undefined) {
+            clearTimeout(timer);
+        }
     }
-    return hash.digest("hex");
 };
 
 // Packs `commit`'s tree as a tar into a folder of its own and hands it to `send`, removing it whatever `send` does. Packed
 // to disk rather than into memory: the daemon must not hold half a gigabyte for one request, and the send reads it back a
-// chunk at a time. A tree past the bound is packed once and then refused, which costs the disk no more than the
-// repository already takes.
+// chunk at a time. A tree past the bound is cut off mid-stream as soon as it crosses STACK_BUNDLE_MAX_BYTES.
 export const withPackedTree = async <T>(dir: string, repo: string, commit: string, send: (packed: PackedTree) => Promise<T>): Promise<T> => {
     const folder = await mkdtemp(join(tmpdir(), "intentic-stack-"));
     try {
         const file = join(folder, "tree.tar");
-        await defaultGit(dir, ["archive", "--format=tar", "-o", file, commit]);
-        const { size } = await stat(file);
-        if (size > STACK_BUNDLE_MAX_BYTES) {
-            throw refused(
-                `"${repo}" at ${commit.slice(0, 12)} packs to ${sizeLabel(size)}, past the ${sizeLabel(STACK_BUNDLE_MAX_BYTES)} a deploy carries: keep data, media and build output out of the repository (or mark them export-ignore in .gitattributes)`,
-            );
-        }
-        return await send({ file, size, sha256: await sha256Of(file) });
+        const { size, sha256 } = await archiveAndHash(dir, repo, commit, file);
+        return await send({ file, size, sha256 });
     } finally {
         await rm(folder, { recursive: true, force: true });
     }

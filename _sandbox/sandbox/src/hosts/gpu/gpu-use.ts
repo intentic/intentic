@@ -1,9 +1,11 @@
 import { recentJobProcess, runnerDirOf } from "../../system/resources/process-scan.js";
-import { parseProcStat } from "@intentic/base/proc-stat";
+import { readStats } from "../../system/resources/proc/proc-table.js";
+import { type ParsedProcStat, parseProcStat } from "@intentic/base/proc-stat";
 import { ownerOf } from "../../seams/workload-stamp.js";
 import { readPids } from "../../seams/session-processes.js";
 import { readdir, readFile, readlink } from "node:fs/promises";
 import { basename, join } from "node:path";
+import { mapPool } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
 import { writeFileAtomic, writeFileAtomicSync } from "@intentic/base/fs";
 import { HOST_CRASH_LOOKBACK_MS } from "@intentic/sandbox-contract/schemas/hosts";
@@ -137,6 +139,17 @@ const readProc = async (path: string): Promise<string | undefined> => {
     }
 };
 
+const PROC_CONCURRENCY = 8;
+const FD_BATCH = 8;
+
+// Immutable cmdline-derived fields cached per live process on `/proc` so 15 s ticks skip re-reading every PID's cmdline.
+interface CachedProcCmd {
+    readonly key: string;
+    readonly runner: string | undefined;
+    readonly gpuRunOn: string | undefined;
+}
+const procCmdCache = new Map<number, CachedProcCmd>();
+
 // Whether one process holds a GPU device node open.
 const holdsGpu = async (fdDir: string): Promise<boolean> => {
     let fds: string[];
@@ -146,16 +159,27 @@ const holdsGpu = async (fdDir: string): Promise<boolean> => {
         // a process gone, or one this daemon may not look into, holds nothing it can see
         return false;
     }
-    for (const fd of fds) {
-        try {
-            if (GPU_NODE.test(await readlink(join(fdDir, fd)))) {
+    for (let at = 0; at < fds.length; at += FD_BATCH) {
+        const batch = fds.slice(at, at + FD_BATCH);
+        const targets = await Promise.all(
+            batch.map((fd) =>
+                readlink(join(fdDir, fd)).catch(() => undefined),
+            ),
+        );
+        for (const target of targets) {
+            if (target !== undefined && GPU_NODE.test(target)) {
                 return true;
             }
-        } catch {
-            // a descriptor closed between the listing and the read
         }
     }
     return false;
+};
+
+const gpuRunOnFrom = (environ: string): string | undefined => {
+    const device = argvOf(environ)
+        .find((entry) => entry.startsWith(`${GPU_RUN_ON_ENV}=`))
+        ?.slice(GPU_RUN_ON_ENV.length + 1);
+    return device !== undefined && device !== "" ? device : undefined;
 };
 
 /**
@@ -169,34 +193,89 @@ export const sampleGpuUse = async ({ proc = "/proc", devices }: { readonly proc?
     const runs = new Map<number, string>();
     const sessions = new Map<number, number>();
     const on = new Set<string>();
-    for (const pid of await readPids(proc)) {
+    const realProc = proc === "/proc";
+    const pids = await readPids(proc);
+    const stats: ReadonlyMap<number, ParsedProcStat> | undefined = realProc ? await readStats(pids) : undefined;
+
+    await mapPool(pids, PROC_CONCURRENCY, async (pid) => {
         const dir = join(proc, String(pid));
-        if (devices && (await holdsGpu(join(dir, "fd")))) {
-            const name = ((await readProc(join(dir, "comm"))) ?? "").trim();
-            const stat = parseProcStat((await readProc(join(dir, "stat"))) ?? "");
-            const owner = ownerOf((await readProc(join(dir, "environ"))) ?? "");
+        const liveStat = stats?.get(pid);
+        if (realProc && liveStat === undefined) {
+            return;
+        }
+        const cacheKey = realProc && liveStat?.startTimeTicks !== undefined ? `${liveStat.startTimeTicks}:${liveStat.comm}` : undefined;
+        const cached = cacheKey === undefined ? undefined : procCmdCache.get(pid);
+        const hit = cached !== undefined && cached.key === cacheKey;
+
+        let environ: string | undefined;
+        const getEnviron = async (): Promise<string> => (environ ??= (await readProc(join(dir, "environ"))) ?? "");
+
+        const [gpuHeld, cmdline] = await Promise.all([
+            devices ? holdsGpu(join(dir, "fd")) : Promise.resolve(false),
+            hit ? Promise.resolve(undefined) : readProc(join(dir, "cmdline")),
+        ]);
+
+        if (hit) {
+            if (devices && cached.runner !== undefined) {
+                runs.set(pid, cached.runner);
+            }
+            if (cached.gpuRunOn !== undefined) {
+                on.add(cached.gpuRunOn);
+            }
+        } else {
+            const rawCmdline = cmdline ?? "";
+            const runnerPath = runnerDirOf(rawCmdline);
+            const runner = runnerPath === undefined ? undefined : basename(runnerPath);
+            if (devices && runner !== undefined) {
+                runs.set(pid, runner);
+            }
+            let gpuRunOn: string | undefined;
+            if (isDevicesExec(argvOf(rawCmdline))) {
+                gpuRunOn = gpuRunOnFrom(await getEnviron());
+                if (gpuRunOn !== undefined) {
+                    on.add(gpuRunOn);
+                }
+            }
+            if (cacheKey !== undefined) {
+                procCmdCache.set(pid, { key: cacheKey, runner, gpuRunOn });
+            }
+        }
+
+        if (gpuHeld) {
+            let name: string;
+            let stat: ParsedProcStat | undefined = liveStat;
+            let envText: string;
+            if (stat !== undefined) {
+                name = stat.comm.trim();
+                envText = await getEnviron();
+            } else {
+                const [commText, statText, env] = await Promise.all([
+                    readProc(join(dir, "comm")),
+                    readProc(join(dir, "stat")),
+                    getEnviron(),
+                ]);
+                name = (commText ?? "").trim();
+                stat = parseProcStat(statText ?? "");
+                envText = env;
+            }
+            const owner = ownerOf(envText);
             const startTimeTicks = stat?.startTimeTicks;
-            const job = proc === "/proc" && startTimeTicks !== undefined ? recentJobProcess(pid, startTimeTicks) : undefined;
+            const job = realProc && startTimeTicks !== undefined ? recentJobProcess(pid, startTimeTicks) : undefined;
             if (stat?.session !== undefined) {
                 sessions.set(pid, stat.session);
             }
             holders.push({ pid, name: name || String(pid), startTimeTicks, owner, jobId: job?.jobId, runId: job && basename(job.dir) });
         }
-        const cmdline = (await readProc(join(dir, "cmdline"))) ?? "";
-        const runner = devices ? runnerDirOf(cmdline) : undefined;
-        if (runner) {
-            runs.set(pid, basename(runner));
-        }
-        const argv = argvOf(cmdline);
-        if (isDevicesExec(argv)) {
-            const device = argvOf((await readProc(join(dir, "environ"))) ?? "")
-                .find((entry) => entry.startsWith(`${GPU_RUN_ON_ENV}=`))
-                ?.slice(GPU_RUN_ON_ENV.length + 1);
-            if (device !== undefined && device !== "") {
-                on.add(device);
+    });
+
+    if (stats !== undefined) {
+        for (const pid of procCmdCache.keys()) {
+            if (!stats.has(pid)) {
+                procCmdCache.delete(pid);
             }
         }
     }
+
     for (const holder of holders) {
         const session = sessions.get(holder.pid);
         if (session !== undefined) {

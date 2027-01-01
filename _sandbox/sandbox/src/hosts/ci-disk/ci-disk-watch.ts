@@ -121,6 +121,23 @@ const toTell = (record: CiDiskRecord, now: number): boolean => {
 
 const sayable = ({ told: _told, ...trouble }: CiDiskRecord): CiDiskTrouble => trouble;
 
+// One gigabyte: ignore sub-GB freeBytes jitter on live hosts so 5-minute rounds do not rewrite ci-disks.json or
+// broadcast SSE invalidations when nothing meaningfully changed.
+const FREE_BYTES_BUCKET = 1_000_000_000;
+
+const recordSig = (record: CiDiskRecord): string =>
+    `${record.kind}\0${record.since}\0${record.drive}\0${Math.floor(record.freeBytes / FREE_BYTES_BUCKET)}\0${record.totalBytes}\0${record.problem ?? ""}\0${record.told?.at ?? ""}\0${record.told?.kind ?? ""}`;
+
+const mapSig = (entries: ReadonlyMap<string, CiDiskRecord>, onlyTold: boolean): string => {
+    const parts: string[] = [];
+    for (const [id, record] of entries) {
+        if (!onlyTold || record.told !== undefined) {
+            parts.push(`${id}=${recordSig(record)}`);
+        }
+    }
+    return parts.join("\n");
+};
+
 export const createCiDiskWatch = (deps: CiDiskWatchDeps): CiDiskWatch => {
     const records = new Map<string, CiDiskRecord>();
     // Since when a connected computer with a record has said nothing of its disk.
@@ -181,24 +198,31 @@ export const createCiDiskWatch = (deps: CiDiskWatchDeps): CiDiskWatch => {
             }
         },
         round: async () => {
-            const before = JSON.stringify([...records]);
+            const beforeStore = mapSig(records, false);
+            const beforeRoster = mapSig(records, true);
             const now = deps.now();
             const beats = deps.beats().filter((one) => now - one.at <= FRESH_MS);
             for (const beat of beats) {
                 // one computer at a time: a word to the owner goes out before the next is judged
                 await judge(beat.id, beat.disk, now);
             }
-            for (const id of [...records.keys()].filter((known) => !beats.some((beat) => beat.id === known))) {
+            const active = new Set(beats.map((beat) => beat.id));
+            for (const id of records.keys()) {
+                if (active.has(id)) {
+                    continue;
+                }
                 // one at a time, and only for a computer that is away with something told of it
                 if (!(await deps.enrolled(id))) {
                     records.delete(id);
                     silent.delete(id);
                 }
             }
-            if (JSON.stringify([...records]) === before) {
+            if (mapSig(records, true) !== beforeRoster) {
+                deps.changed();
+            }
+            if (mapSig(records, false) === beforeStore) {
                 return;
             }
-            deps.changed();
             try {
                 await deps.store.write(Object.fromEntries(records));
             } catch (err) {

@@ -187,6 +187,7 @@ export const identityLearned = (
 export const noteInstall = async ({ hosts }: Hosts, id: string, said: MachineIdentity = {}): Promise<boolean> => {
     const now = Date.now();
     let learned = false;
+    let changed = false;
     await hosts.update((records) => {
         const held = records.find((entry) => entry.id === id);
         if (held === undefined) {
@@ -194,11 +195,15 @@ export const noteInstall = async ({ hosts }: Hosts, id: string, said: MachineIde
         }
         const next = { ...held, ...identityLearned(said, held) };
         learned = next.machineId !== held.machineId || next.environment !== held.environment;
-        return !learned && held.seenAt !== undefined && now - held.seenAt < SEEN_THROTTLE_MS
-            ? undefined
-            : records.map((entry) => (entry === held ? { ...next, seenAt: now } : entry));
+        if (!learned && held.seenAt !== undefined && now - held.seenAt < SEEN_THROTTLE_MS) {
+            return undefined;
+        }
+        changed = true;
+        return records.map((entry) => (entry === held ? { ...next, seenAt: now } : entry));
     });
-    publishRuntimeChange("hosts");
+    if (changed) {
+        publishRuntimeChange("hosts");
+    }
     return learned;
 };
 
@@ -242,8 +247,16 @@ export const verifySyncToken = async (services: Stored & Pick<Services, "members
 // hold, or undefined when none is named so (sandbox-contract protocol/doors/loopback-proof.ts): the proof is keyed with
 // the digest, which never leaves here.
 export const proveInstall = async ({ hosts }: Hosts, key: string, sandboxId: string, challenge: string): Promise<string | undefined> => {
-    const digest = (await hosts.records()).value.flatMap((held) => [held.hash, fileDigestOf(held) ?? held.hash]).find((held) => held !== "" && tokenEquals(proofKeyOf(held), key));
-    return digest === undefined ? undefined : loopbackProof(digest, sandboxId, challenge);
+    for (const held of (await hosts.records()).value) {
+        if (held.hash !== "" && tokenEquals(proofKeyOf(held.hash), key)) {
+            return loopbackProof(held.hash, sandboxId, challenge);
+        }
+        const fileDigest = fileDigestOf(held);
+        if (fileDigest !== undefined && fileDigest !== "" && fileDigest !== held.hash && tokenEquals(proofKeyOf(fileDigest), key)) {
+            return loopbackProof(fileDigest, sandboxId, challenge);
+        }
+    }
+    return undefined;
 };
 
 // In memory only: a stale report would serve a laptop's old folder list long after it's gone. Keyed by the grant's key,
@@ -276,18 +289,22 @@ export interface FileInstall {
     readonly report?: DeviceReport;
 }
 
-export const fileInstalls = async ({ hosts }: Hosts): Promise<FileInstall[]> =>
-    (await hosts.records()).value.flatMap((held) => {
+export const fileInstallsFrom = (records: readonly Install[]): FileInstall[] =>
+    records.flatMap((held) => {
         const { id, card, files } = held;
         return files === undefined ? [] : [{ id, card, sync: syncOf(held, files), ...opt("report", reports.get(keyMaterialOf(files.key))?.report) }];
     });
 
-// The reports those installs posted, newest first.
-export const deviceReports = async ({ hosts }: Hosts): Promise<DeviceReport[]> =>
-    (await hosts.records()).value
+export const fileInstalls = async ({ hosts }: Hosts): Promise<FileInstall[]> => fileInstallsFrom((await hosts.records()).value);
+
+export const deviceReportsFrom = (records: readonly Install[]): DeviceReport[] =>
+    records
         .flatMap(({ files }) => reports.get(keyMaterialOf(files?.key ?? "")) ?? [])
         .toSorted((a, b) => b.receivedAt - a.receivedAt)
         .map(({ report }) => report);
+
+// The reports those installs posted, newest first.
+export const deviceReports = async ({ hosts }: Hosts): Promise<DeviceReport[]> => deviceReportsFrom((await hosts.records()).value);
 
 // Takes the file grant from every install `revoked` picks, in one write; what holds a card keeps it. Answers their names.
 // Over records this build cannot read the revoke is refused (ManifestUnreadableError), and authorized_keys re-derived
@@ -299,7 +316,11 @@ export const revokeFiles = async (services: Stored, revoked: (held: Install) => 
     let gone: readonly Install[] = [];
     await services.hosts.update((records) => {
         gone = records.filter((held) => held.files !== undefined && revoked(held));
-        return gone.length === 0 ? undefined : records.flatMap((held) => (gone.includes(held) ? withoutFiles(held) : [held]));
+        if (gone.length === 0) {
+            return undefined;
+        }
+        const goneSet = new Set(gone);
+        return records.flatMap((held) => (goneSet.has(held) ? withoutFiles(held) : [held]));
     });
     const problem = gone.length > 0 ? undefined : await syncFileProblem(services.config.historyRoot);
     if (problem !== undefined) {
@@ -326,19 +347,30 @@ const ENROLLMENT_RETENTION_MS = 90 * DAY_MS;
 export const dropUnusedInstalls = async ({ hosts, hostHub, logger }: Fleet, sinceLookMs: number | undefined, now: number = Date.now()): Promise<void> => {
     const offMs = Math.max(0, (sinceLookMs ?? 0) - DAY_MS);
     const dropped: string[] = [];
-    await hosts.update((records) =>
-        records.flatMap((held) => {
+    await hosts.update((records) => {
+        let changed = false;
+        const next = records.flatMap((held) => {
             if (held.seenAt === undefined || hostHub.online(held.id)) {
-                return [{ ...held, seenAt: now }];
+                if (held.seenAt !== now) {
+                    changed = true;
+                    return [{ ...held, seenAt: now }];
+                }
+                return [held];
             }
             const seenAt = Math.min(now, held.seenAt + offMs);
             if (now - seenAt < ENROLLMENT_RETENTION_MS) {
-                return [offMs === 0 ? held : { ...held, seenAt }];
+                if (seenAt !== held.seenAt) {
+                    changed = true;
+                    return [{ ...held, seenAt }];
+                }
+                return [held];
             }
+            changed = true;
             dropped.push(nameOf(held));
             return [];
-        }),
-    );
+        });
+        return changed ? next : undefined;
+    });
     if (dropped.length > 0) {
         logger.info({ dropped }, "hosts: dropped the enrollments of computers unused for ninety days");
         publishRuntimeChange("hosts");

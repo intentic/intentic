@@ -50,6 +50,7 @@ export interface TunnelReach {
 }
 
 interface Held {
+    readonly key: string;
     readonly tunnel: DeviceTunnel;
     readonly server: Server;
     // Every connection it accepted and has not yet seen close: a server's close() only stops new ones and waits for
@@ -125,6 +126,7 @@ const listenLocal = async (localPort: number): Promise<{ readonly server: Server
 export const createDeviceTunnels = (deps: { readonly hub: () => HostHub; readonly logger: Logger }): DeviceTunnels => {
     const held = new Map<string, Held>();
     const pending = new Map<string, Pending>();
+    let cachedPorts: ReadonlySet<number> | undefined;
 
     const accept = (entry: Held, socket: Socket): void => {
         const { device, devicePort, host } = entry.tunnel;
@@ -135,9 +137,10 @@ export const createDeviceTunnels = (deps: { readonly hub: () => HostHub; readonl
         entry.sockets.add(socket);
         socket.once("close", () => entry.sockets.delete(socket));
         socket.pause();
-        const client = deps.hub().client(device);
+        const hub = deps.hub();
+        const client = hub.client(device);
         // Asked again for each connection: a standing tunnel was opened before the device was back to say what it can.
-        const refused = unreachable(deps.hub(), device, host);
+        const refused = unreachable(hub, device, host);
         if (client === undefined || refused !== undefined) {
             deps.logger.info({ device, devicePort, host, refused }, "device tunnel: a connection arrived that the device cannot take; refused");
             socket.destroy();
@@ -149,7 +152,7 @@ export const createDeviceTunnels = (deps: { readonly hub: () => HostHub; readonl
             socket.destroy();
         }, TICKET_MS);
         timer.unref?.();
-        pending.set(ticket, { socket, tunnel: keyOf(device, devicePort, host), timer });
+        pending.set(ticket, { socket, tunnel: entry.key, timer });
         socket.on("close", () => {
             if (pending.get(ticket)?.socket === socket) {
                 clearTimeout(timer);
@@ -236,9 +239,10 @@ export const createDeviceTunnels = (deps: { readonly hub: () => HostHub; readonl
                 return raced.tunnel;
             }
             const tunnel: DeviceTunnel = { device, ...opt("host", host), devicePort, localPort: port, url: `http://127.0.0.1:${port}`, openedAt: new Date().toISOString() };
-            const entry: Held = { tunnel, server, sockets: new Set(), streams: 0 };
+            const entry: Held = { key, tunnel, server, sockets: new Set(), streams: 0 };
             server.on("connection", (socket) => accept(entry, socket));
             held.set(key, entry);
+            cachedPorts = undefined;
             deps.logger.info({ device, host, devicePort, localPort: port, standing }, "device tunnel opened");
             return tunnel;
         },
@@ -249,18 +253,20 @@ export const createDeviceTunnels = (deps: { readonly hub: () => HostHub; readonl
                 return false;
             }
             held.delete(key);
+            cachedPorts = undefined;
             await shut(entry);
             return true;
         },
         list: () => [...held.values()].map((entry) => ({ ...entry.tunnel, ...opt("failure", entry.failure) })),
         whenOnline: (device, timeoutMs) => deps.hub().whenOnline(device, timeoutMs),
-        ports: () => new Set([...held.values()].map((entry) => entry.tunnel.localPort)),
+        ports: () => (cachedPorts ??= new Set([...held.values()].map((entry) => entry.tunnel.localPort))),
         route,
         closeAll: () => {
             for (const entry of held.values()) {
                 void shut(entry);
             }
             held.clear();
+            cachedPorts = undefined;
             for (const waiting of pending.values()) {
                 clearTimeout(waiting.timer);
                 waiting.socket.destroy();

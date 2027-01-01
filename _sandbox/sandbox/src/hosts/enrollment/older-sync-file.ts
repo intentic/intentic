@@ -38,8 +38,17 @@ export const syncEnrollmentsDocument = defineDocument({
     granularity: "entries",
 });
 
-const syncFile = (historyRoot: string): JsonFile<SyncEnrollment[]> =>
-    openEntries(syncEnrollmentsDocument, join(historyRoot, syncEnrollmentsDocument.path), { mode: 0o600, idKeys: ["key"], onUnreadable: "refuse" });
+// One JsonFile handle per historyRoot so file-memo caches sync-enrollments.json across writes and token checks.
+const syncFiles = new Map<string, JsonFile<SyncEnrollment[]>>();
+const syncFile = (historyRoot: string): JsonFile<SyncEnrollment[]> => {
+    const held = syncFiles.get(historyRoot);
+    if (held !== undefined) {
+        return held;
+    }
+    const opened = openEntries(syncEnrollmentsDocument, join(historyRoot, syncEnrollmentsDocument.path), { mode: 0o600, idKeys: ["key"], onUnreadable: "refuse" });
+    syncFiles.set(historyRoot, opened);
+    return opened;
+};
 
 const rowOf = (held: Install): SyncEnrollment[] => {
     const { files, hash, enrolledAt } = held;

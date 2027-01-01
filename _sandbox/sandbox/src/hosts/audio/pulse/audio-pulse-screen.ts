@@ -67,10 +67,7 @@ export const loadScreenSink = async (pactl: Pactl, pipe: ScreenPipe, logger: Pic
 };
 
 export const unloadScreenSink = async (pactl: Pactl, screen: ScreenSink): Promise<void> => {
-    await pactl("unload-module", screen.module);
-    if (screen.idle !== undefined) {
-        await pactl("unload-module", screen.idle);
-    }
+    await Promise.all([pactl("unload-module", screen.module), ...(screen.idle === undefined ? [] : [pactl("unload-module", screen.idle)])]);
 };
 
 const rowsOf = async (pactl: Pactl, what: string): Promise<string[][]> =>

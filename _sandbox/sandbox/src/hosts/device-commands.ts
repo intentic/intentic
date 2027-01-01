@@ -16,14 +16,14 @@ import {
     devRebuildPidPath,
     pathReach,
 } from "@intentic/sandbox-contract/schemas/devices";
-import { HOST_NATIVE_ENVIRONMENT, hostConnectionKey } from "@intentic/sandbox-contract/schemas/hosts";
+import { HOST_NATIVE_ENVIRONMENT, hostConnectionKey, parseHostConnection } from "@intentic/sandbox-contract/schemas/hosts";
 import { powershellQuote, shellQuote } from "@intentic/sandbox-run/quote";
 import { ORPCError } from "@orpc/server";
 import type { Services } from "../composition.js";
 import type { SyncMode } from "../peers/enrollment.js";
-import { callTool, heldHostDevices, stalePull } from "./device-reports.js";
+import { callTool, heldHostDevicesFrom, stalePull } from "./device-reports.js";
 import { pairedByProblem } from "./enrollment/paired-by.js";
-import { hostConnectionOf } from "./host-connection.js";
+import { hostSummaries, readHostFiles } from "./host-peer.js";
 import { ownSlug } from "./self-host.js";
 
 // This product's own CLI, run from a button on a device the user connected. The set of actions is closed and the
@@ -429,14 +429,18 @@ const doorPlatform = (door: Device | undefined, card: Capability | undefined): s
 // so no other action mints a credential as a side effect of being run.
 const commandFacts = async (services: Services, input: DeviceCommandInput, by: string | undefined): Promise<DeviceCommandFacts> => {
     const spec = DEVICE_COMMANDS[input.command];
+    // Read cards and enrollments once and share across connection lookup, sibling list, and held device readings.
+    const files = await readHostFiles(services);
+    const [enrolled, summaries] = await Promise.all([files.enrolled(), hostSummaries(services, files)]);
     // By card, since an environment of a machine is a connection of that card rather than a card of its own; which
     // card is the enrollment's own say.
-    const connection = await hostConnectionOf(services, input.id);
-    const card = (await services.capabilities.list()).find((capability) => capability.id === connection.card);
-    const siblings = (await services.hosts.list()).filter((entry) => entry.card === connection.card);
+    const record = enrolled.find((entry) => entry.id === input.id);
+    const connection = record === undefined ? parseHostConnection(input.id) : { card: record.card, environment: record.environment };
+    const card = files.cards.find((capability) => capability.id === connection.card);
+    const siblings = enrolled.filter((entry) => entry.card === connection.card);
     // Held readings only, never a fresh pull: the facts arrive at connect and a command must not wait on a laptop to
     // describe itself again before it can be sent.
-    const door = (await heldHostDevices(services)).find((device) => device.hostId === input.id);
+    const door = heldHostDevicesFrom(summaries).find((device) => device.hostId === input.id);
     return {
         card: connection.card,
         environment: connection.environment,

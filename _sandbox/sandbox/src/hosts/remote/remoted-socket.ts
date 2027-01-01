@@ -66,7 +66,8 @@ export const askSocket = (socket: string, ask: SocketAsk): Promise<SocketAnswer 
                     const value = response.headers[name];
                     return Array.isArray(value) ? value[0] : value;
                 };
-                resolve({ status: response.statusCode ?? 0, body: Buffer.concat(chunks), header });
+                const body = chunks.length === 1 ? chunks[0]! : Buffer.concat(chunks, size);
+                resolve({ status: response.statusCode ?? 0, body, header });
             });
             response.on("error", resolve);
         });
@@ -81,20 +82,28 @@ type AnyFrame = DeviceFrame<unknown, { readonly kind: string }, { readonly type:
 // clock, any frame after starts it again), and the request ended once the reader stops for any reason.
 async function* watched<Frame extends AnyFrame>(frames: AsyncIterable<Frame>, destroy: () => void, stallMs: number) {
     let stalled = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const reset = (): void => {
-        clearTimeout(timer);
-        timer = setTimeout(() => {
-            stalled = true;
-            destroy();
-        }, stallMs);
-        timer.unref();
+    const onStall = (): void => {
+        stalled = true;
+        destroy();
     };
-    reset();
+    const arm = (): ReturnType<typeof setTimeout> => {
+        const handle = setTimeout(onStall, stallMs);
+        handle.unref();
+        return handle;
+    };
+    let timer: ReturnType<typeof setTimeout> | undefined = arm();
+    const reset = (): void => {
+        if (timer !== undefined) {
+            timer.refresh();
+            return;
+        }
+        timer = arm();
+    };
     try {
         for await (const frame of frames) {
             if (frame.type === "event" && frame.event.kind === "paused") {
                 clearTimeout(timer);
+                timer = undefined;
             } else {
                 reset();
             }

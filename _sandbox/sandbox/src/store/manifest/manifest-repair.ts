@@ -1,5 +1,5 @@
 import { relative } from "node:path";
-import { isReportedManifest } from "@intentic/sandbox-contract/state/workspace-state";
+import { isReportedManifest, REPORTED_MANIFEST_PATHS, REPORTED_VOLUME_FILES } from "@intentic/sandbox-contract/state/workspace-state";
 
 // Registry of what can be repaired about a manifest, keyed by absolute path like manifest-problems.ts; populated when a
 // store constructs itself.
@@ -13,10 +13,19 @@ type ManifestEditor = (edit: ManifestEdit) => Promise<boolean>;
 
 // Keyed by absolute path, like manifest-problems.ts; made relative at the boundary where the root is known.
 const byPath = new Map<string, ManifestEditor>();
+const REPAIRABLE = [...REPORTED_MANIFEST_PATHS, ...REPORTED_VOLUME_FILES];
 
-// Called by jsonFile on construction; a rebuilt store replaces its editor instead of stacking one.
+const isRepairablePath = (path: string): boolean => {
+    const normalized = path.replaceAll("\\", "/");
+    return REPAIRABLE.some((rel) => normalized === rel || normalized.endsWith(`/${rel}`));
+};
+
+// Called by jsonFile on construction; a rebuilt store replaces its editor instead of stacking one. Only paths that
+// `repairManifest` can actually reach are kept, so transient or per-session files never accumulate here.
 export const registerManifestEditor = (path: string, editor: ManifestEditor): void => {
-    byPath.set(path, editor);
+    if (isRepairablePath(path)) {
+        byPath.set(path, editor);
+    }
 };
 
 // Why a repair didn't happen, in terms the browser can show (most refusals are ordinary races, not failures); undefined

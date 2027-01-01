@@ -85,10 +85,14 @@ const STACKS_MANAGED: DeviceNeed = { feature: DEVICE_FEATURE_STACKS_MANAGED, to:
 interface StackPolls {
     readonly stacks: DevicePolls<DeviceStacks>;
     readonly host: DevicePolls<HostStats>;
+    readonly stackStats: DevicePolls<StackStats>;
+    readonly stackConfig: DevicePolls<StackConfig>;
 }
 
 const POLL_FRESH_MS = 5_000;
 const POLL_STALE_MS = 30_000;
+const STACK_STATS_FRESH_MS = 3_000;
+const STACK_STATS_STALE_MS = 15_000;
 // A call that got no answer, or none that reads as one. A switched-off tool or an old agent has words of its own.
 const unanswered = (_id: string, error: Error): boolean => error instanceof ORPCError && error.code === "BAD_GATEWAY";
 
@@ -100,19 +104,30 @@ const pollsOf = ({ hostHub }: Pick<StackServices, "hostHub">): StackPolls => {
         return held;
     }
     const options = { freshMs: POLL_FRESH_MS, staleMs: POLL_STALE_MS, silent: unanswered };
-    const polls: StackPolls = { stacks: createDevicePolls(options), host: createDevicePolls(options) };
+    const polls: StackPolls = {
+        stacks: createDevicePolls(options),
+        host: createDevicePolls(options),
+        stackStats: createDevicePolls({ freshMs: STACK_STATS_FRESH_MS, staleMs: STACK_STATS_STALE_MS, silent: unanswered }),
+        stackConfig: createDevicePolls(options),
+    };
     pollsOfHub.set(hostHub, polls);
     return polls;
 };
 
+const forgetDeviceStacks = (polls: StackPolls, id: string): void => {
+    polls.stacks.forget(id);
+    polls.stackStats.forgetPrefix(`${id}\0`);
+    polls.stackConfig.forgetPrefix(`${id}\0`);
+};
+
 // Something done to a computer's stacks: no listing read before it ended is given after it, however it ended.
 export const changingStacks = async <T>(services: StackServices, id: string, change: () => Promise<T>): Promise<T> => {
-    const { stacks } = pollsOf(services);
-    stacks.forget(id);
+    const polls = pollsOf(services);
+    forgetDeviceStacks(polls, id);
     try {
         return await change();
     } finally {
-        stacks.forget(id);
+        forgetDeviceStacks(polls, id);
     }
 };
 
@@ -150,11 +165,17 @@ const inspectStack = async <T>(services: StackServices, id: string, args: StackI
     return parsedToolAnswer(id, "stack_inspect", await relayTool(services, id, "stack_inspect", args, READ_DEADLINE_MS), schema);
 };
 
-export const deviceStackStats = async (services: StackServices, { id, name }: DeviceStackInput): Promise<StackStats> =>
-    await inspectStack(services, id, { name, view: "stats" }, StackStatsSchema);
+export const deviceStackStats = async (services: StackServices, { id, name }: DeviceStackInput): Promise<StackStats> => {
+    const client = deviceClientFor(services, id, [STACKS_INSPECT]);
+    const ask = async () => parsedToolAnswer(id, "stack_inspect", await relayTool(services, id, "stack_inspect", { name, view: "stats" }, READ_DEADLINE_MS), StackStatsSchema);
+    return await pollsOf(services).stackStats.read(`${id}\0${name}`, ask, client);
+};
 
-export const deviceStackConfig = async (services: StackServices, { id, name }: DeviceStackInput): Promise<StackConfig> =>
-    await inspectStack(services, id, { name, view: "config" }, StackConfigSchema);
+export const deviceStackConfig = async (services: StackServices, { id, name }: DeviceStackInput): Promise<StackConfig> => {
+    const client = deviceClientFor(services, id, [STACKS_INSPECT]);
+    const ask = async () => parsedToolAnswer(id, "stack_inspect", await relayTool(services, id, "stack_inspect", { name, view: "config" }, READ_DEADLINE_MS), StackConfigSchema);
+    return await pollsOf(services).stackConfig.read(`${id}\0${name}`, ask, client);
+};
 
 export const deviceStackFiles = async (services: StackServices, { id, name, service, path }: DeviceStackPathInput): Promise<StackFiles> =>
     await inspectStack(services, id, { name, view: "files", service, path }, StackFilesSchema);
@@ -214,7 +235,7 @@ export const deployDeviceStack = async (services: StackServices, input: DeviceSt
 // The deploy reads next whose stack it would replace, so the boards' last listing does not stand for it.
 export const managedStackClient = (services: StackServices, id: string): HostClient => {
     const client = deviceClientFor(services, id, [STACKS, PROGRAMS, STACKS_MANAGED]);
-    pollsOf(services).stacks.forget(id);
+    forgetDeviceStacks(pollsOf(services), id);
     return client;
 };
 
@@ -230,6 +251,8 @@ export interface ManagedStackDeploy {
     readonly id: string;
     readonly name: string;
     readonly repo: string;
+    // Already-resolved repository folder from `repoFolder`, when the caller resolved it for commit lookup.
+    readonly dir?: string;
     // A full sha the repository holds (device-stack-bundle.ts exactCommit), and the compose file inside it.
     readonly commit: string;
     readonly composeFile: string;
@@ -239,7 +262,7 @@ export interface ManagedStackDeploy {
 // The commit's tree in the machine's staging, and all of deploy_stack's arguments for it.
 export const stagedDeploy = async (services: StackServices, input: ManagedStackDeploy): Promise<{ readonly client: HostClient; readonly args: DeployStackToolArgs }> => {
     const client = managedStackClient(services, input.id);
-    const dir = await repoFolder(services.workspace.root, input.repo);
+    const dir = input.dir ?? (await repoFolder(services.workspace.root, input.repo));
     const source = await withPackedTree(dir, input.repo, input.commit, (packed) => staged(client, input.id, input.name, packed));
     return { client, args: { source, name: input.name, composeFile: input.composeFile, commit: input.commit, ...input.fields } };
 };

@@ -3,7 +3,7 @@ import type { HostSummary } from "@intentic/sandbox-contract/schemas/hosts";
 import { type Device, hostRunningSandbox } from "@intentic/sandbox-contract/schemas/devices";
 import { sandboxSlugOf } from "@intentic/sandbox-run";
 import type { Services } from "../composition.js";
-import { askedHostDevices, heldHostDevices } from "./device-reports.js";
+import { askedHostDevices, heldHostDevices, heldHostDevicesFrom } from "./device-reports.js";
 import { hostSummaries } from "./host-peer.js";
 
 // The machine THIS sandbox runs on, when the owner has connected it as a device. Anything that has to happen out there
@@ -60,9 +60,10 @@ export interface HostDeviceReach {
 
 // Only the machines a turn could get wrong: one environment is a machine whose every command lands in the only place
 // it could. Limited to the granted ids, since a machine this turn cannot reach is not one to describe.
-export const machineReach = (summaries: readonly HostSummary[], ids: readonly string[]): MachineReach[] =>
-    summaries
-        .filter((summary) => ids.includes(summary.id) && summary.environments.length > 1)
+export const machineReach = (summaries: readonly HostSummary[], ids: readonly string[]): MachineReach[] => {
+    const allowed = new Set(ids);
+    return summaries
+        .filter((summary) => allowed.has(summary.id) && summary.environments.length > 1)
         .map((summary) => ({
             id: summary.id,
             environments: summary.environments.map((environment) => ({
@@ -72,6 +73,7 @@ export const machineReach = (summaries: readonly HostSummary[], ids: readonly st
                 home: environment.facts?.home,
             })),
         }));
+};
 
 // One entry per granted host card, which is exactly the set `peerToolsOf("device", …)` mounts as `devices`; undefined
 // with no card at all, so a prompt composed from it says nothing rather than promising tools that aren't there.
@@ -80,7 +82,9 @@ export const hostDeviceReach = async (services: Services, granted: readonly Capa
     if (ids.length === 0) {
         return undefined;
     }
-    const held = await heldHostDevices(services);
-    const machines = machineReach(await hostSummaries(services), ids);
-    return { ids, self: hostRunningSandbox(held, ownSlug(services)), slug: ownSlug(services), ...(machines.length === 0 ? {} : { machines }) };
+    const summaries = await hostSummaries(services);
+    const held = heldHostDevicesFrom(summaries);
+    const machines = machineReach(summaries, ids);
+    const slug = ownSlug(services);
+    return { ids, self: hostRunningSandbox(held, slug), slug, ...(machines.length === 0 ? {} : { machines }) };
 };

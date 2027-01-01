@@ -93,11 +93,17 @@ export const IGNORES: readonly string[] = [
 // leading `/` anchors it to the root; `**` is any number of folders, the root included. Any other pattern matches
 // nothing. That errs on one side only: a change this reads as carried costs a device one sync cycle it did not need,
 // while a change read as ignored would wait for the session's backstop scan.
-type Glob = readonly string[];
+type CompiledSegment =
+    | { readonly kind: "doublestar" }
+    | { readonly kind: "star" }
+    | { readonly kind: "exact"; readonly value: string }
+    | { readonly kind: "regex"; readonly re: RegExp };
+
+type CompiledGlob = readonly CompiledSegment[];
 
 const UNDERSTOOD = /^[^?[\]!\\{}]+$/;
 
-const globOf = (pattern: string): { readonly anywhere: boolean; readonly segments: Glob } | undefined => {
+const globOf = (pattern: string): { readonly anywhere: boolean; readonly segments: readonly string[] } | undefined => {
     if (!UNDERSTOOD.test(pattern)) {
         return undefined;
     }
@@ -107,38 +113,98 @@ const globOf = (pattern: string): { readonly anywhere: boolean; readonly segment
     return pattern.includes("/") ? { anywhere: false, segments: pattern.split("/") } : { anywhere: true, segments: [pattern] };
 };
 
-const nameMatches = (glob: string, name: string): boolean => {
-    if (!glob.includes("*")) {
-        return glob === name;
-    }
+const compileWildcard = (glob: string): RegExp => {
     const parts = glob.split("*").map((part) => part.replace(/[.+^${}()|\\]/g, "\\$&"));
-    return new RegExp(`^${parts.join("[^/]*")}$`).test(name);
+    return new RegExp(`^${parts.join("[^/]*")}$`);
 };
 
-const segmentsMatch = (glob: Glob, path: readonly string[]): boolean => {
-    const [head, ...rest] = glob;
-    if (head === undefined) {
-        return path.length === 0;
+const compileSegment = (segment: string): CompiledSegment => {
+    if (segment === "**") {
+        return { kind: "doublestar" };
     }
-    if (head === "**") {
+    if (segment === "*") {
+        return { kind: "star" };
+    }
+    if (!segment.includes("*")) {
+        return { kind: "exact", value: segment };
+    }
+    return { kind: "regex", re: compileWildcard(segment) };
+};
+
+const segmentMatches = (segment: CompiledSegment, name: string): boolean => {
+    switch (segment.kind) {
+        case "star":
+            return true;
+        case "exact":
+            return segment.value === name;
+        case "regex":
+            return segment.re.test(name);
+        case "doublestar":
+            return true;
+    }
+};
+
+const segmentsMatchAt = (glob: CompiledGlob, gi: number, path: readonly string[], pi: number, pathLen: number): boolean => {
+    if (gi === glob.length) {
+        return pi === pathLen;
+    }
+    const head = glob[gi]!;
+    if (head.kind === "doublestar") {
         // zero folders, or one more and try again
-        return segmentsMatch(rest, path) || (path.length > 0 && segmentsMatch(glob, path.slice(1)));
+        return segmentsMatchAt(glob, gi + 1, path, pi, pathLen) || (pi < pathLen && segmentsMatchAt(glob, gi, path, pi + 1, pathLen));
     }
-    const [name, ...tail] = path;
-    return name !== undefined && nameMatches(head, name) && segmentsMatch(rest, tail);
+    if (pi >= pathLen) {
+        return false;
+    }
+    return segmentMatches(head, path[pi]!) && segmentsMatchAt(glob, gi + 1, path, pi + 1, pathLen);
 };
 
 export const syncIgnoreMatcher = (patterns: readonly string[]): ((relPath: string) => boolean) => {
-    const globs = patterns.flatMap((pattern) => globOf(pattern) ?? []);
-    const named = globs.filter((glob) => glob.anywhere).map((glob) => glob.segments[0] ?? "");
-    const rooted = globs.filter((glob) => !glob.anywhere).map((glob) => glob.segments);
+    const exactNames = new Set<string>();
+    const wildcardNames: RegExp[] = [];
+    const rooted: CompiledGlob[] = [];
+    for (const pattern of patterns) {
+        const parsed = globOf(pattern);
+        if (parsed === undefined) {
+            continue;
+        }
+        if (parsed.anywhere) {
+            const name = parsed.segments[0] ?? "";
+            if (name.includes("*")) {
+                wildcardNames.push(compileWildcard(name));
+            } else {
+                exactNames.add(name);
+            }
+        } else {
+            rooted.push(parsed.segments.map(compileSegment));
+        }
+    }
     return (relPath: string): boolean => {
-        const segments = relPath.split(/[\\/]/).filter((segment) => segment !== "" && segment !== ".");
-        if (segments.some((segment) => named.some((glob) => nameMatches(glob, segment)))) {
-            return true;
+        const raw = relPath.includes("\\") ? relPath.split(/[\\/]/) : relPath.split("/");
+        const segments: string[] = [];
+        for (const segment of raw) {
+            if (segment === "" || segment === ".") {
+                continue;
+            }
+            if (exactNames.has(segment)) {
+                return true;
+            }
+            for (const re of wildcardNames) {
+                if (re.test(segment)) {
+                    return true;
+                }
+            }
+            segments.push(segment);
         }
         // The path itself and every folder above it, each against every rooted pattern.
-        return segments.some((_, index) => rooted.some((glob) => segmentsMatch(glob, segments.slice(0, index + 1))));
+        for (let len = 1; len <= segments.length; len += 1) {
+            for (const glob of rooted) {
+                if (segmentsMatchAt(glob, 0, segments, 0, len)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     };
 };
 

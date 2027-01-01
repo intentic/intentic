@@ -1,3 +1,4 @@
+import { mapPool } from "@intentic/base/async";
 import {
     AUDIO_MAX_LISTEN_MINUTES,
     type AudioSettings,
@@ -298,8 +299,10 @@ const begin = async (state: State, input: ListenStartInput, by: ListenBy): Promi
     const readers = await openReaders(state, input, by);
     const session = sessionOf(state, input, by, settings);
     try {
-        await state.deps.files.writeSession(session);
-        await state.deps.files.append(session.id, { type: "started", at: session.startedAt, source: session.source, label: session.label });
+        await Promise.all([
+            state.deps.files.writeSession(session),
+            state.deps.files.append(session.id, { type: "started", at: session.startedAt, source: session.source, label: session.label }),
+        ]);
     } catch (error) {
         readers.reader.close();
         readers.recorder?.close();
@@ -444,14 +447,14 @@ const recover = async (state: State): Promise<string[]> => {
         return [];
     }
     const recovered: string[] = [];
-    for (const session of left) {
+    await mapPool(left, 8, async (session) => {
         try {
             await recoverOne(state, session);
             recovered.push(session.id);
         } catch (error) {
             state.deps.logger.warn({ err: error, session: session.id }, "listening: a session left running could not be marked stopped");
         }
-    }
+    });
     notify(state);
     return recovered;
 };
@@ -461,16 +464,18 @@ const expire = async (state: State, what: "transcripts" | "recordings", before: 
     const old = (await files.sessions()).filter(
         (session) => session.state === "stopped" && Date.parse(session.stoppedAt ?? session.startedAt) < before && (what === "transcripts" || session.recordingPath !== undefined),
     );
-    for (const session of old) {
+    await mapPool(old, 8, async (session) => {
         if (what === "transcripts") {
             await files.removeSession(session.id);
-            continue;
+            return;
         }
         await files.removeRecording(session.id);
         const { recordingPath: _gone, ...rest } = session;
-        await files.writeSession(rest);
-        await files.append(session.id, { type: "note", at: iso(state.now()), text: "The recording was removed once it was past its keeping time." });
-    }
+        await Promise.all([
+            files.writeSession(rest),
+            files.append(session.id, { type: "note", at: iso(state.now()), text: "The recording was removed once it was past its keeping time." }),
+        ]);
+    });
     if (old.length > 0) {
         notify(state);
     }

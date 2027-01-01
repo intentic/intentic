@@ -2,6 +2,7 @@ import { z } from "zod";
 import { MCP_PROTOCOL_VERSION, type McpTool, textResult } from "@intentic/sandbox-contract/peer-mcp-server";
 import type { MountCall, RpcEndpoint } from "../../agent/tools/turn-mounts.routes.js";
 import type { RpcMessage } from "../../agent/tools/turn-mounts.js";
+import { isJsonObject } from "@intentic/sandbox-contract/documents";
 import { errorMessage } from "@intentic/base/errors";
 import { opt } from "../../opt.js";
 import type { HostSummary } from "@intentic/sandbox-contract/schemas/hosts";
@@ -108,11 +109,14 @@ const mergedListing = (listings: readonly { readonly id: string; readonly tools:
     const holders = new Map<string, string[]>();
     for (const { id, tools } of listings) {
         for (const tool of tools) {
-            if (!first.has(tool.name)) {
+            let list = holders.get(tool.name);
+            if (list === undefined) {
                 first.set(tool.name, tool);
                 order.push(tool.name);
+                list = [];
+                holders.set(tool.name, list);
             }
-            holders.set(tool.name, [...(holders.get(tool.name) ?? []), id]);
+            list.push(id);
         }
     }
     const listed = listings.map((listing) => listing.id);
@@ -123,10 +127,47 @@ const mergedListing = (listings: readonly { readonly id: string; readonly tools:
     });
 };
 
+// Memoized by the listing's `result` object reference, which PeerHub.knownTools keeps stable until tools change.
+const parsedToolsCache = new WeakMap<object, ListedTool[] | null>();
+const ownDeviceToolsCache = new WeakMap<object, ReadonlySet<string>>();
+
 // A tools/list answer's tools, a malformed one dropped; undefined for anything that is not a listing.
 const toolsOf = (answer: RpcMessage | undefined): ListedTool[] | undefined => {
-    const listing = Listing.safeParse(answer?.result);
-    return listing.success ? listing.data.tools.flatMap((raw) => ListedTool.safeParse(raw).data ?? []) : undefined;
+    const raw = answer?.result;
+    if (!isJsonObject(raw)) {
+        return undefined;
+    }
+    const cached = parsedToolsCache.get(raw);
+    if (cached !== undefined) {
+        return cached ?? undefined;
+    }
+    const listing = Listing.safeParse(raw);
+    const parsed = listing.success ? listing.data.tools.flatMap((entry) => ListedTool.safeParse(entry).data ?? []) : null;
+    parsedToolsCache.set(raw, parsed);
+    return parsed ?? undefined;
+};
+
+const ownDeviceNamesOf = (answer: RpcMessage | undefined): ReadonlySet<string> | undefined => {
+    const raw = answer?.result;
+    if (!isJsonObject(raw)) {
+        return undefined;
+    }
+    const cached = ownDeviceToolsCache.get(raw);
+    if (cached !== undefined) {
+        return cached;
+    }
+    const tools = toolsOf(answer);
+    if (tools === undefined) {
+        return undefined;
+    }
+    const names = new Set<string>();
+    for (const tool of tools) {
+        if (tool.inputSchema?.properties?.[DEVICE_ARGUMENT] !== undefined) {
+            names.add(tool.name);
+        }
+    }
+    ownDeviceToolsCache.set(raw, names);
+    return names;
 };
 
 // One card's listing: its own answer within `waitMs`, else what its bridge remembers it listing, else none. `failure` is
@@ -190,9 +231,11 @@ const ownListing = async (deps: DevicesDeps, ids: readonly string[]): Promise<Li
 };
 
 const listTools = async (deps: DevicesDeps, ids: readonly string[], message: RpcMessage, call: MountCall, waitMs: number): Promise<RpcMessage> => {
-    const cards = await Promise.all(ids.map(async (id) => await cardListing(deps, id, message, call, waitMs)));
+    const [cards, own] = await Promise.all([
+        Promise.all(ids.map(async (id) => await cardListing(deps, id, message, call, waitMs))),
+        ownListing(deps, ids),
+    ]);
     const listings = cards.flatMap(({ id, tools }) => (tools === undefined ? [] : [{ id, tools }]));
-    const own = await ownListing(deps, ids);
     if (listings.length === 0 && own.length === 0) {
         // Nothing listed at all, nor remembered: the first bridge's own error says why, as one device's server did.
         return cards[0]?.failure ?? { jsonrpc: "2.0", id: message.id ?? null, result: { tools: [] } };
@@ -211,11 +254,7 @@ const instructionsOf = (lines: readonly string[]): string =>
 
 // Whether any card lists this tool with a `device` of its own, which only the listing it last sent says.
 const hasOwnDevice = (deps: DevicesDeps, ids: readonly string[], name: string): boolean =>
-    ids.some(
-        (id) =>
-            toolsOf(deps.remembered(id))?.some((tool) => tool.name === name && tool.inputSchema?.properties?.[DEVICE_ARGUMENT] !== undefined) ===
-            true,
-    );
+    ids.some((id) => ownDeviceNamesOf(deps.remembered(id))?.has(name) === true);
 
 // The call as the named card's bridge reads it: `device` taken out and the tool's own put back under that name, and
 // run_command's `timeout` read as timeoutMs.
@@ -256,7 +295,8 @@ const callTool = async (deps: DevicesDeps, ids: readonly string[], message: RpcM
         const result = await own.tool.call(args, id).catch((error: unknown) => textResult(errorMessage(error), true));
         return message.id === undefined ? undefined : { jsonrpc: "2.0", id: message.id, result };
     }
-    const answer = await deps.device({ kind: "device", id }, forwardedCall(message, params.data, hasOwnDevice(deps, ids, params.data.name)), call);
+    const ownDevice = params.data.arguments?.[OWN_DEVICE_ARGUMENT] !== undefined && hasOwnDevice(deps, ids, params.data.name);
+    const answer = await deps.device({ kind: "device", id }, forwardedCall(message, params.data, ownDevice), call);
     if (answer?.error === undefined) {
         return answer;
     }

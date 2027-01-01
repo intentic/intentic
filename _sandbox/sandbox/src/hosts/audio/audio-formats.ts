@@ -49,8 +49,8 @@ const CRC_TABLE = Uint32Array.from({ length: 256 }, (_unused, index) => {
 /** Ogg's page checksum: CRC-32, polynomial 0x04C11DB7, unreflected, starting at zero. Pure. */
 export const oggCrc = (bytes: Uint8Array): number => {
     let crc = 0;
-    for (const byte of bytes) {
-        crc = ((crc << 8) ^ (CRC_TABLE[((crc >>> 24) ^ byte) & 0xff] ?? 0)) >>> 0;
+    for (let index = 0; index < bytes.length; index += 1) {
+        crc = ((crc << 8) ^ CRC_TABLE[((crc >>> 24) ^ bytes[index]!) & 0xff]!) >>> 0;
     }
     return crc;
 };
@@ -62,16 +62,35 @@ interface Page {
 }
 
 const pageBytes = (serial: number, sequence: number, page: Page): Buffer => {
-    const lacing = page.packets.flatMap((packet) => [...Array.from({ length: Math.floor(packet.length / 255) }, () => 255), packet.length % 255]);
-    const head = Buffer.alloc(27 + lacing.length);
-    head.write("OggS", 0, "ascii");
-    head[5] = page.flags;
-    head.writeBigInt64LE(page.granule, 6);
-    head.writeUInt32LE(serial, 14);
-    head.writeUInt32LE(sequence, 18);
-    head[26] = lacing.length;
-    Buffer.from(lacing).copy(head, 27);
-    const bytes = Buffer.concat([head, ...page.packets]);
+    let lacingLength = 0;
+    let bodyLength = 0;
+    for (let index = 0; index < page.packets.length; index += 1) {
+        const len = page.packets[index]!.length;
+        lacingLength += Math.floor(len / 255) + 1;
+        bodyLength += len;
+    }
+    const bytes = Buffer.allocUnsafe(27 + lacingLength + bodyLength);
+    bytes.write("OggS", 0, "ascii");
+    bytes[4] = 0;
+    bytes[5] = page.flags;
+    bytes.writeBigInt64LE(page.granule, 6);
+    bytes.writeUInt32LE(serial, 14);
+    bytes.writeUInt32LE(sequence, 18);
+    bytes.writeUInt32LE(0, 22);
+    bytes[26] = lacingLength;
+    let laceAt = 27;
+    let bodyAt = 27 + lacingLength;
+    for (let index = 0; index < page.packets.length; index += 1) {
+        const packet = page.packets[index]!;
+        let remaining = packet.length;
+        while (remaining >= 255) {
+            bytes[laceAt++] = 255;
+            remaining -= 255;
+        }
+        bytes[laceAt++] = remaining;
+        bytes.set(packet, bodyAt);
+        bodyAt += packet.length;
+    }
     bytes.writeUInt32LE(oggCrc(bytes), 22);
     return bytes;
 };

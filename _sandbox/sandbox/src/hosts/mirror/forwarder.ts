@@ -45,17 +45,41 @@ const HEARTBEAT_MS = 5_000;
 // outright, it would end the whole mirror on the client's side.
 const MAX_STREAMS = 512;
 
-const uvarintBytes = (value: number): Buffer => {
-    const bytes: number[] = [];
+const uvarintLength = (value: number): number => {
+    let length = 1;
     let rest = value;
     while (rest >= 0x80) {
-        bytes.push((rest % 0x80) | 0x80);
+        length += 1;
         rest = Math.floor(rest / 0x80);
     }
-    return Buffer.from([...bytes, rest]);
+    return length;
 };
 
+const writeUvarint = (target: Buffer, offset: number, value: number): number => {
+    let at = offset;
+    let rest = value;
+    while (rest >= 0x80) {
+        target[at++] = (rest % 0x80) | 0x80;
+        rest = Math.floor(rest / 0x80);
+    }
+    target[at++] = rest;
+    return at;
+};
+
+const uvarintBytes = (value: number): Buffer => {
+    const out = Buffer.allocUnsafe(uvarintLength(value));
+    writeUvarint(out, 0, value);
+    return out;
+};
+
+const HEARTBEAT_FRAME = Buffer.from([KIND.heartbeat]);
+const EMPTY_BUFFER = Buffer.alloc(0);
+
 interface Inbound {
+    readonly available: () => number;
+    readonly takeByte: () => number;
+    readonly byte: () => Promise<number>;
+    readonly u16: () => Promise<number>;
     readonly bytes: (count: number) => Promise<Buffer>;
     readonly uvarint: () => Promise<number>;
 }
@@ -63,35 +87,126 @@ interface Inbound {
 // Reads the connection as the protocol asks for it and no faster, so what a client sends early waits in its own socket.
 const inboundOf = (carrier: Readable): Inbound => {
     const chunks = carrier[Symbol.asyncIterator]();
-    let held: Buffer = Buffer.alloc(0);
-    const bytes = async (count: number): Promise<Buffer> => {
-        while (held.length < count) {
-            const next = await chunks.next();
-            if (next.done === true) {
-                throw new ForwarderError("the connection ended");
-            }
-            held = held.length === 0 ? next.value : Buffer.concat([held, next.value]);
+    const queue: Buffer[] = [];
+    let head = 0;
+    let offset = 0;
+    let total = 0;
+
+    const pull = async (): Promise<number> => {
+        const next = await chunks.next();
+        if (next.done === true) {
+            throw new ForwarderError("the connection ended");
         }
-        const taken = held.subarray(0, count);
-        held = held.subarray(count);
-        return taken;
+        const chunk: Buffer = Buffer.isBuffer(next.value)
+            ? next.value
+            : next.value instanceof Uint8Array
+              ? Buffer.from(next.value.buffer, next.value.byteOffset, next.value.byteLength)
+              : Buffer.from(String(next.value));
+        if (chunk.length === 0) {
+            return 0;
+        }
+        queue.push(chunk);
+        return chunk.length;
     };
-    return {
-        bytes,
-        uvarint: async () => {
-            let value = 0;
-            for (let scale = 1; ; scale *= 0x80) {
-                const byte = (await bytes(1)).readUInt8();
-                value += (byte & 0x7f) * scale;
-                if (value > Number.MAX_SAFE_INTEGER || scale > 2 ** 63) {
-                    throw new ForwarderError("a number out of range");
-                }
-                if (byte < 0x80) {
-                    return value;
-                }
+
+    const advance = (): void => {
+        const current = queue[head];
+        if (current !== undefined && offset >= current.length) {
+            head += 1;
+            offset = 0;
+            if (head === queue.length) {
+                queue.length = 0;
+                head = 0;
+            } else if (head >= 32 && head * 2 >= queue.length) {
+                queue.splice(0, head);
+                head = 0;
             }
-        },
+        }
     };
+
+    const takeByte = (): number => {
+        const current = queue[head]!;
+        const value = current[offset++]!;
+        total -= 1;
+        if (offset === current.length) {
+            advance();
+        }
+        return value;
+    };
+
+    const byte = async (): Promise<number> => {
+        while (total < 1) {
+            total += await pull();
+        }
+        return takeByte();
+    };
+
+    const bytes = async (count: number): Promise<Buffer> => {
+        if (count === 0) {
+            return EMPTY_BUFFER;
+        }
+        while (total < count) {
+            total += await pull();
+        }
+        const first = queue[head]!;
+        const remaining = first.length - offset;
+        if (remaining >= count) {
+            const taken = first.subarray(offset, offset + count);
+            offset += count;
+            total -= count;
+            if (offset === first.length) {
+                advance();
+            }
+            return taken;
+        }
+        const out = Buffer.allocUnsafe(count);
+        let written = 0;
+        while (written < count) {
+            const chunk = queue[head]!;
+            const take = Math.min(chunk.length - offset, count - written);
+            chunk.copy(out, written, offset, offset + take);
+            offset += take;
+            written += take;
+            total -= take;
+            if (offset === chunk.length) {
+                advance();
+            }
+        }
+        return out;
+    };
+
+    const u16 = async (): Promise<number> => {
+        while (total < 2) {
+            total += await pull();
+        }
+        const first = queue[head]!;
+        if (first.length - offset >= 2) {
+            const value = first.readUInt16BE(offset);
+            offset += 2;
+            total -= 2;
+            if (offset === first.length) {
+                advance();
+            }
+            return value;
+        }
+        return (takeByte() << 8) | takeByte();
+    };
+
+    const uvarint = async (): Promise<number> => {
+        let value = 0;
+        for (let scale = 1; ; scale *= 0x80) {
+            const nextByte = total >= 1 ? takeByte() : await byte();
+            value += (nextByte & 0x7f) * scale;
+            if (value > Number.MAX_SAFE_INTEGER || scale > 2 ** 63) {
+                throw new ForwarderError("a number out of range");
+            }
+            if (nextByte < 0x80) {
+                return value;
+            }
+        }
+    };
+
+    return { available: () => total, takeByte, byte, u16, bytes, uvarint };
 };
 
 // The fields of a protobuf message, by number: a varint as its value, a length-delimited one as its bytes.
@@ -160,7 +275,9 @@ const answerOf = (error: string): Buffer => {
 
 // What the streams share: putting one message on the connection, and going on once it takes more.
 interface Carrier {
-    readonly send: (kind: number, stream: number, ...rest: Buffer[]) => void;
+    readonly send: (kind: number, stream: number) => void;
+    readonly sendVarint: (kind: number, stream: number, value: number) => void;
+    readonly sendData: (stream: number, data: Buffer) => void;
     readonly ready: (next: () => void) => void;
 }
 
@@ -168,6 +285,7 @@ interface Carrier {
 // port sent waits here once the client's window is full, so neither side's reader outruns the other's.
 class ForwardedStream extends Duplex {
     private readonly unread: Buffer[] = [];
+    private unreadHead = 0;
     private unreadBytes = 0;
     private wanted = false;
     private inputEnded = false;
@@ -241,9 +359,7 @@ class ForwardedStream extends Duplex {
         }
         const now = chunk.subarray(0, Math.min(chunk.length, this.room, MAX_DATA));
         this.room -= now.length;
-        const length = Buffer.alloc(2);
-        length.writeUInt16BE(now.length);
-        this.carrier.send(KIND.data, this.id, length, now);
+        this.carrier.sendData(this.id, now);
         this.carrier.ready(() => this.put(chunk.subarray(now.length), done));
     }
 
@@ -273,12 +389,20 @@ class ForwardedStream extends Duplex {
         if (!this.wanted || this.readableEnded || this.destroyed) {
             return;
         }
-        const next = this.unread.shift();
+        const next = this.unread[this.unreadHead];
         if (next !== undefined) {
+            this.unreadHead += 1;
+            if (this.unreadHead === this.unread.length) {
+                this.unread.length = 0;
+                this.unreadHead = 0;
+            } else if (this.unreadHead >= 32 && this.unreadHead * 2 >= this.unread.length) {
+                this.unread.splice(0, this.unreadHead);
+                this.unreadHead = 0;
+            }
             this.wanted = false;
             this.unreadBytes -= next.length;
             if (!this.over) {
-                this.carrier.send(KIND.window, this.id, uvarintBytes(next.length));
+                this.carrier.sendVarint(KIND.window, this.id, next.length);
             }
             this.push(next);
         } else if (this.inputEnded) {
@@ -355,9 +479,33 @@ export const serveForwarder = async (carrier: Duplex, version: string, { dial, h
         }
     });
     const shared: Carrier = {
-        send: (kind, stream, ...rest) => {
+        send: (kind, stream) => {
             if (carrier.writable) {
-                carrier.write(Buffer.concat([Buffer.from([kind]), uvarintBytes(stream), ...rest]));
+                const frame = Buffer.allocUnsafe(1 + uvarintLength(stream));
+                frame[0] = kind;
+                writeUvarint(frame, 1, stream);
+                carrier.write(frame);
+            }
+        },
+        sendVarint: (kind, stream, value) => {
+            if (carrier.writable) {
+                const frame = Buffer.allocUnsafe(1 + uvarintLength(stream) + uvarintLength(value));
+                frame[0] = kind;
+                const at = writeUvarint(frame, 1, stream);
+                writeUvarint(frame, at, value);
+                carrier.write(frame);
+            }
+        },
+        sendData: (stream, data) => {
+            if (carrier.writable) {
+                const header = Buffer.allocUnsafe(1 + uvarintLength(stream) + 2);
+                header[0] = KIND.data;
+                const at = writeUvarint(header, 1, stream);
+                header.writeUInt16BE(data.length, at);
+                carrier.cork();
+                carrier.write(header);
+                carrier.write(data);
+                carrier.uncork();
             }
         },
         ready: (next) => {
@@ -390,7 +538,7 @@ export const serveForwarder = async (carrier: Duplex, version: string, { dial, h
                 return;
             }
             silent += 1;
-            carrier.write(Buffer.from([KIND.heartbeat]));
+            carrier.write(HEARTBEAT_FRAME);
         },
     });
 
@@ -418,7 +566,7 @@ export const serveForwarder = async (carrier: Duplex, version: string, { dial, h
             const stream = new ForwardedStream(id, room, shared);
             // Its end is told to both sides where it happens; an error here is the port's, and no more than that.
             stream.on("error", () => undefined);
-            shared.send(KIND.accept, id, uvarintBytes(WINDOW));
+            shared.sendVarint(KIND.accept, id, WINDOW);
             if (streams.size >= MAX_STREAMS) {
                 stream.destroy();
                 return;
@@ -427,7 +575,7 @@ export const serveForwarder = async (carrier: Duplex, version: string, { dial, h
             stream.once("close", () => streams.delete(id));
             void open(stream);
         } else if (kind === KIND.data) {
-            const data = await inbound.bytes((await inbound.bytes(2)).readUInt16BE());
+            const data = await inbound.bytes(await inbound.u16());
             known(id)?.received(data);
         } else if (kind === KIND.window) {
             const by = await inbound.uvarint();
@@ -443,7 +591,7 @@ export const serveForwarder = async (carrier: Duplex, version: string, { dial, h
 
     try {
         for (;;) {
-            await message((await inbound.bytes(1)).readUInt8());
+            await message(inbound.available() >= 1 ? inbound.takeByte() : await inbound.byte());
         }
     } finally {
         heartbeat.dispose();

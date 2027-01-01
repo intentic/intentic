@@ -15,8 +15,19 @@ export type HearSwitch = "hearOutput" | "hearMic";
 // The card's own words, if the catalog lost them.
 const FALLBACK_LABELS = { hearOutput: "Hear what this computer plays", hearMic: "Hear its microphone" } as const satisfies Record<HearSwitch, string>;
 
+let switchLabels: Readonly<Record<HearSwitch, string>> | undefined;
+
 /** A hearing switch's label on the device card. */
-const switchLabel = (key: HearSwitch): string => coreFields("device").find((field) => field.key === key)?.label ?? FALLBACK_LABELS[key];
+const switchLabel = (key: HearSwitch): string => {
+    if (switchLabels === undefined) {
+        const fields = coreFields("device");
+        switchLabels = {
+            hearOutput: fields.find((field) => field.key === "hearOutput")?.label ?? FALLBACK_LABELS.hearOutput,
+            hearMic: fields.find((field) => field.key === "hearMic")?.label ?? FALLBACK_LABELS.hearMic,
+        };
+    }
+    return switchLabels[key];
+};
 
 /** The sentence a source whose switch is off says. */
 export const switchOffWords = (device: string, key: HearSwitch): string => `Turn on "${switchLabel(key)}" on ${device}'s card to let this sandbox hear it.`;

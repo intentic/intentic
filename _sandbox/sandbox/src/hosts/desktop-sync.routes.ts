@@ -10,7 +10,7 @@ import type { OrpcContext } from "../app-env.js";
 import { refusedWith } from "../http/refusal.js";
 import type { SyncMode } from "../peers/enrollment.js";
 import { defineRawRoutes } from "../http/raw-route-server.js";
-import { deviceReports, fileInstalls, recordDeviceReport, revokeFilesByName, revokeFilesByToken } from "./enrollment/file-access.js";
+import { deviceReportsFrom, fileInstallsFrom, recordDeviceReport, revokeFilesByName, revokeFilesByToken } from "./enrollment/file-access.js";
 import { enrollKey } from "./enrollment/install-doors.js";
 import { syncChangesRoute } from "./sync/sync-changes.js";
 
@@ -27,13 +27,14 @@ export const createDesktopSyncRoutes = (services: Services) => {
             // Any collaborator may read state; the bearer middleware already blocked a non-member.
             // `available` is always true, since every sandbox serving this can also carry sync. Per-device holder state
             // lives on /system/devices; `machines` is each device's self-report and may be empty.
-            const installs = await fileInstalls(services);
+            const records = (await services.hosts.records()).value;
+            const installs = fileInstallsFrom(records);
             return {
                 enrolled: installs.length > 0,
                 // Separate from `enrolled`: a ports-only mirror is an enrollment that holds none of this sandbox's files.
                 syncing: installs.some(({ sync }) => sync.mode === "sync"),
                 available: true,
-                machines: await deviceReports(services),
+                machines: deviceReportsFrom(records),
                 stateCopy: services.stateCopy.status(),
             };
         }),

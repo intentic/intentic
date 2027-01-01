@@ -90,12 +90,20 @@ export const frameReader = <Hello, Event, Media extends { readonly type: string 
         let helloSeen = false;
         try {
             for await (const chunk of body) {
+                if (chunk.length === 0) {
+                    continue;
+                }
                 held.push(chunk);
                 size += chunk.length;
                 if (size < need) {
                     continue;
                 }
-                const bytes = Buffer.concat(held);
+                const bytes =
+                    held.length === 1
+                        ? Buffer.isBuffer(held[0])
+                            ? held[0]
+                            : Buffer.from(held[0]!.buffer, held[0]!.byteOffset, held[0]!.byteLength)
+                        : Buffer.concat(held, size);
                 let at = 0;
                 need = HEADER_BYTES;
                 while (bytes.length - at >= need) {
@@ -120,9 +128,18 @@ export const frameReader = <Hello, Event, Media extends { readonly type: string 
                         return;
                     }
                 }
-                // A copy of the tail: a frame handed out keeps only its own bytes alive, never the ones still to come.
-                held = [Buffer.from(bytes.subarray(at))];
-                size = bytes.length - at;
+                // Copy the tail only when a frame was yielded from `bytes` and bytes remain: a frame handed out keeps
+                // only its own bytes alive, never the ones still to come.
+                if (at === bytes.length) {
+                    held = [];
+                    size = 0;
+                } else if (at === 0) {
+                    held = [bytes];
+                    size = bytes.length;
+                } else {
+                    held = [Buffer.from(bytes.subarray(at))];
+                    size = bytes.length - at;
+                }
             }
         } catch {
             // a socket that broke mid-body is a cut stream, which the end below says.

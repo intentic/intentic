@@ -221,13 +221,22 @@ const moveProcesses = async (services: Services, extension: InstalledExtension, 
     }
 };
 
+// Keyed by the cached extension list from cachedInstalledExtensions, so it rebuilds only when extensions change.
+const processIndexCache = new WeakMap<readonly InstalledExtension[], Map<string, { extensionId: string; processName: string }>>();
+
 // Maps a process's panel key to its extension id and process name; dashes make tmux names ambiguous to parse.
 export const extensionProcessIndex = async (services: ExtensionHost): Promise<Map<string, { extensionId: string; processName: string }>> => {
+    const installed = await cachedInstalledExtensions(services);
+    const cached = processIndexCache.get(installed);
+    if (cached !== undefined) {
+        return cached;
+    }
     const index = new Map<string, { extensionId: string; processName: string }>();
-    for (const extension of await cachedInstalledExtensions(services)) {
+    for (const extension of installed) {
         for (const process of processesOf(extension.manifest)) {
             index.set(extensionProcessKey(extension.id, process.name), { extensionId: extension.id, processName: process.name });
         }
     }
+    processIndexCache.set(installed, index);
     return index;
 };

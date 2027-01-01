@@ -21,11 +21,16 @@ type MirrorServices = Pick<Services, "config" | "deviceTunnels" | "scanPorts" | 
 // machinery (the daemon, sshd, an agent's browser, an extension's service) nor a tunnel to one of the owner's computers.
 // The family the computer named where something listens on it, else the other: agents from before the list said which
 // address a port is on ask for 127.0.0.1 whatever it is.
-const mirroredListener = async (services: MirrorServices, { host, port }: ForwardTarget): Promise<ListeningPort | undefined> => {
-    if (daemonListenerPorts(services.config).has(port) || services.deviceTunnels.ports().has(port)) {
+const mirroredListener = async (
+    services: MirrorServices,
+    reserved: ReadonlySet<number>,
+    { host, port }: ForwardTarget,
+): Promise<ListeningPort | undefined> => {
+    if (reserved.has(port) || services.deviceTunnels.ports().has(port)) {
         return undefined;
     }
-    const listening = unambiguousListeners(await services.scanPorts()).filter((row) => row.port === port);
+    const candidates = (await services.scanPorts()).filter((row) => row.port === port);
+    const listening = candidates.length === 0 ? [] : unambiguousListeners(candidates);
     if (listening.length === 0) {
         return undefined;
     }
@@ -57,7 +62,8 @@ const VERSION_LINE = /^([\d.]{1,32})\n/;
 
 const versionOf = (socket: Socket): Promise<string | undefined> =>
     new Promise((resolve) => {
-        let said = Buffer.alloc(0);
+        const buf = Buffer.allocUnsafe(33);
+        let length = 0;
         const settle = (version: string | undefined): void => {
             socket.off("readable", read);
             socket.off("close", closed);
@@ -66,9 +72,10 @@ const versionOf = (socket: Socket): Promise<string | undefined> =>
         const closed = (): void => settle(undefined);
         const read = (): void => {
             for (let byte = socket.read(1) as Buffer | null; byte !== null; byte = socket.read(1) as Buffer | null) {
-                said = Buffer.concat([said, byte]);
-                if (byte[0] === 0x0a || said.length > 32) {
-                    settle(VERSION_LINE.exec(said.toString("latin1"))?.[1]);
+                const value = byte[0] ?? 0;
+                buf[length++] = value;
+                if (value === 0x0a || length > 32) {
+                    settle(VERSION_LINE.exec(buf.toString("latin1", 0, length))?.[1]);
                     return;
                 }
             }
@@ -82,8 +89,9 @@ export const startMirrorDoor = async (
     path: string = MIRROR_SOCKET_PATH,
 ): Promise<{ readonly close: () => Promise<void> }> => {
     const open = new Set<Socket>();
+    const reserved = daemonListenerPorts(services.config);
     const dial = async (target: ForwardTarget): Promise<Socket | undefined> => {
-        const listener = await mirroredListener(services, target);
+        const listener = await mirroredListener(services, reserved, target);
         return listener === undefined ? undefined : dialled(listener.host, listener.port);
     };
     const server = createServer((socket) => {

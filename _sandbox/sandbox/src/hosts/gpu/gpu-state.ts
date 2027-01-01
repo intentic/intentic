@@ -125,9 +125,18 @@ export const keepGpuState = (
     pause: Pick<GpuPause, "reason" | "onSet">,
     warn: (message: string) => void,
 ): (() => void) => {
+    let lastText: string | undefined;
     const write = (): void => {
         void Promise.all([settings.get(), pause.reason()]).then(
-            ([current, pausedFor]) => writeGpuState({ ...current.gpu, ...opt("pausedFor", pausedFor) }, warn),
+            ([current, pausedFor]) => {
+                const next: GpuNow = { ...current.gpu, ...opt("pausedFor", pausedFor) };
+                const text = gpuStateText(next);
+                if (text === lastText) {
+                    return;
+                }
+                lastText = text;
+                return writeGpuState(next, warn);
+            },
             (error: Error) => warn(`gpu: settings could not be read for the GPU state: ${error.message}`),
         );
     };

@@ -68,7 +68,7 @@ export interface AudioChange {
 }
 
 export interface AudioBroker {
-    readonly sources: () => Promise<AudioSource[]>;
+    readonly sources: (options?: { readonly grantedOnly?: boolean }) => Promise<AudioSource[]>;
     readonly open: (ref: string, options?: AudioOpenOptions) => Promise<AudioReader>;
     readonly subscribe: (listener: (change: AudioChange) => void) => () => void;
     readonly streams: () => AudioStreamStatus[];
@@ -125,7 +125,7 @@ const notify = (state: BrokerState, ref: string): void => {
     }
 };
 
-const sources = async (state: BrokerState): Promise<AudioSource[]> => {
+const sources = async (state: BrokerState, options: { readonly grantedOnly?: boolean } = {}): Promise<AudioSource[]> => {
     const devices = [...new Set(await state.deps.devices())].filter((device) => REF_DEVICE.test(device)).toSorted();
     const live = {
         live: (ref: string) => ({ live: state.streams.get(ref)?.live() ?? false, readers: state.streams.get(ref)?.readers() ?? 0 }),
@@ -134,6 +134,17 @@ const sources = async (state: BrokerState): Promise<AudioSource[]> => {
     const listed = await Promise.all(
         devices.map(async (device) => {
             const refusal = state.deps.refusal(device);
+            if (options.grantedOnly === true) {
+                if (refusal !== undefined) {
+                    return [];
+                }
+                const hears = await state.deps.cardHears(device).catch(() => ({ hearOutput: false, hearMic: false }));
+                if (!hears.hearOutput && !hears.hearMic) {
+                    return [];
+                }
+                const said = await state.deps.listed(device).catch(() => undefined);
+                return deviceListing({ device, refusal, hears, listed: said }, live).filter((source) => source.granted);
+            }
             const [hears, said] = await Promise.all([
                 // cards that cannot be read hear nothing, and the listing says the switch is off
                 state.deps.cardHears(device).catch(() => ({ hearOutput: false, hearMic: false })),
@@ -213,7 +224,7 @@ const open = async (state: BrokerState, ref: string, options: AudioOpenOptions):
 export const createAudioBroker = (deps: AudioBrokerDeps): AudioBroker => {
     const state: BrokerState = { deps, now: deps.now ?? Date.now, wait: deps.wait ?? waitOrAbort, streams: new Map(), listeners: new Set(), pulseSource: undefined };
     return {
-        sources: () => sources(state),
+        sources: (options) => sources(state, options),
         open: (ref, options = {}) => open(state, ref, options),
         subscribe: (listener) => {
             state.listeners.add(listener);

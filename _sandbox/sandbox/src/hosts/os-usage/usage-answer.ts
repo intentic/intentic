@@ -169,12 +169,11 @@ const partLines = (steps: readonly IntenticOsUsageStep[], total: IntenticOsUsage
     const cpu = total.parts.reduce((all, part) => all + cpuOf(part), 0);
     const byCpu = total.parts.toSorted((left, right) => right.cpuMs - left.cpuMs);
     const top = byCpu.slice(0, PARTS_SHOWN);
-    const heavy = byCpu
-        .slice(PARTS_SHOWN)
-        .toSorted((left, right) => right.memory - left.memory)
-        .slice(0, MEMORY_PARTS_SHOWN);
+    const remaining = byCpu.slice(PARTS_SHOWN);
+    const heavy = remaining.toSorted((left, right) => right.memory - left.memory).slice(0, MEMORY_PARTS_SHOWN);
+    const heavySet = new Set(heavy);
     const shown = [...top, ...heavy];
-    const rest = byCpu.filter((part) => !shown.includes(part));
+    const rest = remaining.filter((part) => !heavySet.has(part));
     const estimate = estimateOf(steps);
     const graphics = shown.some((part) => (part.graphicsMs ?? 0) > 0);
     const rows = shown.map((part) => [
@@ -238,14 +237,12 @@ interface Versioned {
 }
 
 // Each version by the hour it was measured, so spans of different length can be held side by side.
-const versionLines = (steps: readonly Versioned[], own: string | undefined): string[] => {
+const versionLines = (steps: readonly Versioned[], overall: IntenticOsUsageStep, own: string | undefined): string[] => {
     const versions = [...Map.groupBy(steps, ({ version }) => version)].slice(-VERSIONS_SHOWN);
     if (versions.length < 2) {
         return [];
     }
-    const parts = (mergeSteps(steps.map(({ step }) => step))?.parts ?? [])
-        .toSorted((left, right) => right.cpuMs - left.cpuMs)
-        .slice(0, VERSION_PARTS_SHOWN);
+    const parts = overall.parts.toSorted((left, right) => right.cpuMs - left.cpuMs).slice(0, VERSION_PARTS_SHOWN);
     const rows = versions.flatMap(([version, all]) => {
         const its = all.map(({ step }) => step);
         const total = mergeSteps(its);
@@ -254,6 +251,7 @@ const versionLines = (steps: readonly Versioned[], own: string | undefined): str
         }
         const { machine } = total;
         const hours = Math.max(total.seconds, 1) / HOUR_S;
+        const cpuByPart = new Map(total.parts.map((usage) => [usage.part, usage.cpuMs] as const));
         return [
             [
                 version,
@@ -263,7 +261,7 @@ const versionLines = (steps: readonly Versioned[], own: string | undefined): str
                 sizeLabel(machine.memory),
                 machine.packageJoules === undefined ? "" : watts(machine.packageJoules, packageSeconds(its)),
                 machine.batteryJoules === undefined ? "" : watts(machine.batteryJoules, batterySeconds(its)),
-                ...parts.map(({ part }) => `${((total.parts.find((usage) => usage.part === part)?.cpuMs ?? 0) / 1000 / hours).toFixed(1)} s`),
+                ...parts.map(({ part }) => `${((cpuByPart.get(part) ?? 0) / 1000 / hours).toFixed(1)} s`),
             ],
         ];
     });
@@ -356,7 +354,7 @@ export const usageAnswer = (entries: readonly UsageEntry[], question: UsageQuest
         return undefined;
     }
     const versions = [...new Set(versioned.map(({ version }) => version))];
-    const sections = [programLines(programsOf(entries, question), question.own), versionLines(versioned, question.own), timeLines(steps, question)];
+    const sections = [programLines(programsOf(entries, question), question.own), versionLines(versioned, total, question.own), timeLines(steps, question)];
     return [
         spanLine(question, total, versions),
         "",
