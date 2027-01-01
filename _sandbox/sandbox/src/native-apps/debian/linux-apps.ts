@@ -2,6 +2,7 @@ import type { AppFixInput, AppFixStarted, AppInstallFile, AppJob, AppPlaceInfo, 
 import { SANDBOX_PLACE } from "@intentic/sandbox-contract/schemas/native-apps";
 import { quit } from "../quit.js";
 import type { AppSource, FixStarter } from "../source.js";
+import { type ArchiveLookup, installedFromArchive, noArchive } from "./archive/archive.js";
 import { type CatalogApp, linuxCatalog, listingOf, packageHere } from "./linux-catalog.js";
 import { createDock } from "./dock.js";
 import { fitFor } from "./fits.js";
@@ -48,10 +49,10 @@ export interface LinuxApps extends AppSource {
 
 const ACTIVE: ReadonlySet<AppJob["phase"]> = new Set(["queued", "download", "setup", "install", "waiting"]);
 
-export const createLinuxApps = (system: LinuxAppsSystem, catalog: readonly CatalogApp[] = linuxCatalog()): LinuxApps => {
+export const createLinuxApps = (system: LinuxAppsSystem, catalog: readonly CatalogApp[] = linuxCatalog(), archive: ArchiveLookup = noArchive): LinuxApps => {
     const sizes = createSizes(system, catalog, () => jobs.list().some((job) => ACTIVE.has(job.phase)));
     const jobs = createJobs({ apt: system.apt, command: system.command, download: system.download, publish: system.publish, hold: system.hold, ended: () => sizes.forget() });
-    const core: LinuxAppsCore = { system, catalog, jobs, dock: createDock(system, catalog) };
+    const core: LinuxAppsCore = { system, catalog, jobs, dock: createDock(system, catalog, () => archive.resident()), archive };
 
     return {
         id: SOURCE,
@@ -64,18 +65,29 @@ export const createLinuxApps = (system: LinuxAppsSystem, catalog: readonly Catal
             sizes.sweep();
             const here = places.some((place) => place.place === SANDBOX_PLACE);
             const machine = { gpu: system.gpu(), arch: system.arch };
+            const held = here ? await core.dock.read() : [];
+            // Only apps already installed, and only once a search has loaded the list. Never the whole archive.
+            const extra = installedFromArchive(
+                catalog,
+                held.map((app) => ({ listing: app.listing, version: app.app.version })),
+                machine,
+            );
             return {
-                listings: catalog.map(listingOf),
-                fits: here
-                    ? catalog.flatMap((listing) => {
-                          const name = packageHere(listing);
-                          return name === undefined ? [] : [fitFor(listing, machine, sizes.of(name))];
-                      })
-                    : [],
-                installed: here ? (await core.dock.read()).map((app) => app.app) : [],
+                listings: [...catalog.map(listingOf), ...extra.listings],
+                fits: [
+                    ...(here
+                        ? catalog.flatMap((listing) => {
+                              const name = packageHere(listing);
+                              return name === undefined ? [] : [fitFor(listing, machine, sizes.of(name))];
+                          })
+                        : []),
+                    ...extra.fits,
+                ],
+                installed: held.map((app) => app.app),
                 jobs: [...jobs.list()],
             };
         },
+        archive: (input) => archive.search(input),
         held: () => core.dock.read(),
         installNamed: (packageName, name, update) => installNamed(core, packageName, name, update),
         installUnpacked: (app) => installUnpacked(core, app),

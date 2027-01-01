@@ -4,6 +4,7 @@ import { AppRefusal, type FixStarter } from "../source.js";
 import type { AptRunner } from "./apt.js";
 import type { CatalogApp } from "./linux-catalog.js";
 import type { ReadApp } from "./installed.js";
+import { parseDep11, type ArchiveLookup } from "./archive/archive.js";
 import { createLinuxApps, type LinuxApps } from "./linux-apps.js";
 import type { KeptInstall, KeptInstalls } from "./kept-installs.js";
 import type { LinuxAppsSystem } from "./linux-system.js";
@@ -449,5 +450,69 @@ describe("createLinuxApps", () => {
         expect([...fake.declared].toSorted()).toEqual(["notes", "pidgin"]);
         expect(await source.follow(source.installNamed("discord", "discord").id, () => undefined)).toMatchObject({ listing: "discord", name: "Discord" });
         expect(() => apps(fakeSystem({ arch: "arm64" })).installNamed("discord", "Discord")).toThrow("built for Intel and AMD processors only");
+    });
+
+    const debianYaml = `---
+Type: desktop-application
+ID: xterm.desktop
+Package: xterm
+Name:
+  C: XTerm
+Summary:
+  C: Terminal emulator
+Categories:
+- System
+Launchable:
+  desktop-id:
+  - xterm.desktop
+---
+Type: desktop-application
+ID: org.gnome.gitg
+Package: gitg
+Name:
+  C: gitg
+Summary:
+  C: A GUI for git
+Categories:
+- Development
+Launchable:
+  desktop-id:
+  - org.gnome.gitg.desktop
+`;
+
+    test("state lists an installed Debian app and not the rest of the archive, without searching", async () => {
+        const { index } = parseDep11(debianYaml, []);
+        let searches = 0;
+        const archive: ArchiveLookup = {
+            resident: () => index.catalog,
+            search: async () => {
+                searches += 1;
+                return { hits: [] };
+            },
+            resolve: async (id) => index.catalog.find((app) => app.id === id),
+        };
+        const state = await createLinuxApps(fakeSystem().system, CATALOG, archive).state(SANDBOX);
+        expect(searches).toBe(0);
+        const ids = state.listings.map((listing) => listing.id);
+        expect(ids).toContain("xterm");
+        expect(ids).not.toContain("org.gnome.gitg");
+        expect(state.fits.find((fit) => fit.listing === "xterm")).toMatchObject({ verdict: "untested", how: "Debian package", archive: { version: "1.0" } });
+        expect(state.fits.find((fit) => fit.listing === "xterm")?.checked).toBeUndefined();
+    });
+
+    test("installs a Debian app the catalog does not list, through apt", async () => {
+        const { index } = parseDep11(debianYaml, []);
+        const archive: ArchiveLookup = {
+            resident: () => [],
+            search: async () => ({ hits: [] }),
+            resolve: async (id) => index.catalog.find((app) => app.id === id),
+        };
+        const fake = fakeSystem();
+        const source = createLinuxApps(fake.system, CATALOG, archive);
+        const job = await source.install(installInput("org.gnome.gitg"));
+        await source.idle();
+        expect((await source.state(SANDBOX)).jobs.find((each) => each.id === job.id)).toMatchObject({ phase: "done", key: "debian:gitg" });
+        expect(fake.calls).toContain("install -y --no-install-recommends gitg");
+        expect([...fake.declared]).toContain("gitg");
     });
 });

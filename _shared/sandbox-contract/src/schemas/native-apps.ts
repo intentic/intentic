@@ -159,8 +159,35 @@ export const AppFitSchema = z.object({
     // The source's pick where it offers this listing in this place more than once (a Linux build and a Windows build in
     // the sandbox): the row shows the recommended one and offers the rest in its picker.
     recommended: z.boolean().default(true),
+    // Set only for a package from Debian's own archive that nobody tried here. `version` is the one apt would install,
+    // or the one installed. No run, no pictures: `how` still says "Debian package" for a client that does not know this.
+    archive: z.object({ version: z.string().min(1).max(80).optional() }).optional(),
 });
 export type AppFit = z.infer<typeof AppFitSchema>;
+
+// A search of Debian's archive (GET /apps/archive). It is not part of GET /apps: that one is read again every moment
+// while an install runs, and the archive is thousands of apps.
+export const ArchiveQuerySchema = z.object({
+    // Words to find. Under two characters, the archive is not searched.
+    q: z.string().max(80).optional(),
+    // One app, for its page opened without a search. Wins over `q`.
+    id: AppListingIdSchema.optional(),
+    // The reader's language, `de` or `de-DE`. Names fall back to Debian's own wording.
+    lang: z
+        .string()
+        .regex(/^[a-z]{2}(?:-[A-Za-z]{2})?$/)
+        .optional(),
+});
+export type ArchiveQuery = z.infer<typeof ArchiveQuerySchema>;
+
+export const ArchiveHitSchema = z.object({
+    listing: AppListingSchema,
+    fit: AppFitSchema,
+});
+export const ArchiveAnswerSchema = z.object({
+    hits: z.array(ArchiveHitSchema).max(40),
+});
+export type ArchiveAnswer = z.infer<typeof ArchiveAnswerSchema>;
 
 // --- Installed apps ---
 

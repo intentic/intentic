@@ -1,6 +1,8 @@
 import type { ExtensionProblem } from "@intentic/sandbox-contract/protocol/raw/extension-problems";
 import { clipTitle, fnvDigest } from "@intentic/sandbox-contract/ids/conversation-ids";
 import type {
+    ArchiveAnswer,
+    ArchiveQuery,
     AppFit,
     AppFixInput,
     AppFixStarted,
@@ -80,6 +82,8 @@ export interface AppSource {
     lift?(input: AppLiftInput): Promise<AppLifted>;
     // An agent on a failure. The daemon's own sources describe it to `start`; an extension starts its own, as `presser`.
     fix?(input: AppFixInput, start: FixStarter, presser: PresserFor): Promise<AppFixStarted>;
+    // Debian's other apps (GET /apps/archive). Absent on every source but `debian`.
+    archive?(input: ArchiveQuery): Promise<ArchiveAnswer>;
 }
 
 // Why a press was refused, in the owner's words; the routes answer it with the kind's status.

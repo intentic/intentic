@@ -138,12 +138,12 @@ const sandboxOnly = (place: string): void => {
 };
 
 // The listing's package, Debian's or its maker's, or refused with why it does not install here.
-const packageOf = (core: LinuxAppsCore, input: AppInstall): { readonly listing: CatalogApp; readonly name: string } => {
+const packageOf = async (core: LinuxAppsCore, input: AppInstall): Promise<{ readonly listing: CatalogApp; readonly name: string }> => {
     sandboxOnly(input.place);
     if (input.build !== "linux") {
         throw new AppRefusal("invalid", "This sandbox installs Linux builds from this source; Windows builds come from the Windows apps source.");
     }
-    const listing = core.catalog.find((entry) => entry.id === input.listing);
+    const listing = core.catalog.find((entry) => entry.id === input.listing) ?? (await core.archive.resolve(input.listing));
     if (listing === undefined) {
         throw new AppRefusal("unknown", `The Linux catalog has no app called "${input.listing}".`);
     }
@@ -167,7 +167,7 @@ const packageOf = (core: LinuxAppsCore, input: AppInstall): { readonly listing: 
 
 /** Installs a listing's package; a second press while it is under way answers the same job. */
 export const install = async (core: LinuxAppsCore, input: AppInstall): Promise<AppJob> => {
-    const { listing, name } = packageOf(core, input);
+    const { listing, name } = await packageOf(core, input);
     const under = core.jobs
         .list()
         .find((job) => job.listing === listing.id && job.op === "install" && (job.phase === "queued" || job.phase === "download" || job.phase === "install"));

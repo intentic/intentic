@@ -1,4 +1,5 @@
 import type { AptRunner, CommandRunner, Downloader } from "./apt.js";
+import type { ArchiveLookup } from "./archive/archive.js";
 import type { CatalogApp } from "./linux-catalog.js";
 import type { Dock } from "./dock.js";
 import type { AppImagePlaces, ReadApp } from "./installed.js";
@@ -70,4 +71,6 @@ export interface LinuxAppsCore {
     readonly catalog: readonly CatalogApp[];
     readonly jobs: AppJobs;
     readonly dock: Dock;
+    // Debian's other apps. The poll reads `resident` only; a search or an install may load the list.
+    readonly archive: ArchiveLookup;
 }

@@ -17,7 +17,9 @@ import { resolveRealWithin } from "../../workspace/files/workspace-files-paths.j
 import { runApt, runCommand } from "../debian/apt.js";
 import { APPIMAGE_PLACES } from "../debian/appimage.js";
 import { createKeptInstalls } from "../debian/kept-installs.js";
+import { liveArchive } from "../debian/archive/archive-load.js";
 import { createLinuxApps, type LinuxApps } from "../debian/linux-apps.js";
+import { linuxCatalog } from "../debian/linux-catalog.js";
 import type { LinuxAppsSystem } from "../debian/linux-system.js";
 import { openOnDesktop, readOpenLog } from "../debian/open.js";
 import { debField, installedPackages, newerVersion, packageOwners, packagesSinceBirth, processTable, resolveProgram } from "../debian/system.js";
@@ -142,7 +144,7 @@ const sources = new WeakMap<Services, LinuxApps>();
 /** The `debian` source: this sandbox's own Linux apps, installed with apt and declared in its environment. One for the
  *  daemon, so what the Apps view presses and what a copy installs wait in the same line. */
 export const debianSourceOf = (services: Services): LinuxApps => {
-    const made = sources.get(services) ?? createLinuxApps(debianSystem(services));
+    const made = sources.get(services) ?? createLinuxApps(debianSystem(services), linuxCatalog(), liveArchive());
     sources.set(services, made);
     return made;
 };

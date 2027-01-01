@@ -64,7 +64,7 @@ const programPath = async (system: LinuxAppsSystem, argv: readonly string[]): Pr
     return program === undefined ? undefined : system.resolveProgram(program);
 };
 
-export const createDock = (system: LinuxAppsSystem, catalog: readonly CatalogApp[]): Dock => {
+export const createDock = (system: LinuxAppsSystem, catalog: readonly CatalogApp[], extras: () => readonly CatalogApp[] = () => []): Dock => {
     const launched = new Map<string, Map<number, LaunchPlace>>();
     const problems = new Map<string, string>();
     const desktopOnly = new Set<string>();
@@ -92,9 +92,10 @@ export const createDock = (system: LinuxAppsSystem, catalog: readonly CatalogApp
         ]);
         const programs = new Map(await Promise.all(apps.map(async (app) => [app.entry.id, await programPath(system, app.entry.argv)] as const)));
         const tests: RunningTest[] = [];
+        const more = extras();
         const held = installedApps({
             apps,
-            catalog,
+            catalog: more.length === 0 ? catalog : [...catalog, ...more],
             owners,
             packages,
             declared,

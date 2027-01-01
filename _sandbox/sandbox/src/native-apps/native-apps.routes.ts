@@ -128,6 +128,15 @@ export const createNativeAppsRoutes = (services: Services, apps: NativeApps = na
                 return source.lift === undefined ? {} : source.lift(input);
             }),
         ),
+        archive: i.archive.handler(({ input }) =>
+            answering(async () => {
+                const source = await apps.source("debian");
+                if (source.archive === undefined) {
+                    throw new AppRefusal("invalid", "This sandbox has no Debian app list.");
+                }
+                return source.archive(input);
+            }, false),
+        ),
         fix: i.fix.handler(({ input, context }) =>
             answering(async () => {
                 const job = "job" in input ? files.behind(input.job) : undefined;
