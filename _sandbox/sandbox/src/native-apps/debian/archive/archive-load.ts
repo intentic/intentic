@@ -4,8 +4,9 @@ import { chmod, mkdir, mkdtemp, readFile, readdir, readlink, rename, rm, writeFi
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { gunzipSync } from "node:zlib";
-import { download } from "@intentic/base/download";
-import type { ArchiveQuery } from "@intentic/sandbox-contract/schemas/native-apps";
+import { download, DownloadMismatch, DownloadRefused } from "@intentic/base/download";
+import { networkCodeOf } from "@intentic/base/errors";
+import type { ArchiveProblem, ArchiveQuery } from "@intentic/sandbox-contract/schemas/native-apps";
 import { AppRefusal } from "../../source.js";
 import { linuxCatalog } from "../linux-catalog.js";
 import {
@@ -107,13 +108,65 @@ const run = (command: string, args: readonly string[]): Promise<{ readonly code:
         });
     });
 
+/** Why a read of Debian's list stopped, so the Apps view can say which and what to do. */
+export class ListProblem extends Error {
+    constructor(readonly problem: ArchiveProblem) {
+        super(problem);
+        this.name = "ListProblem";
+    }
+}
+
+const OFFLINE_CODE = new Set(["ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED", "ECONNRESET", "ETIMEDOUT", "ENETUNREACH", "EHOSTUNREACH", "ECONNABORTED"]);
+const OFFLINE_TEXT = /fetch failed|getaddrinfo|network is unreachable|timed out/i;
+
+const saysOffline = (error: Error): boolean => {
+    const code = networkCodeOf(error);
+    if (code !== undefined && OFFLINE_CODE.has(code)) {
+        return true;
+    }
+    let at: Error | undefined = error;
+    for (let depth = 0; depth < 4 && at !== undefined; depth += 1) {
+        if (OFFLINE_TEXT.test(at.message)) {
+            return true;
+        }
+        at = at.cause instanceof Error ? at.cause : undefined;
+    }
+    return false;
+};
+
+const asError = (cause: unknown): Error => (cause instanceof Error ? cause : new Error(String(cause)));
+
+/** Which failure a thrown read is: the network, a signature that did not check out, or a list that could not be read. Pure. */
+export const archiveProblemOf = (cause: unknown): ArchiveProblem => {
+    const error = asError(cause);
+    if (error instanceof ListProblem) {
+        return error.problem;
+    }
+    if (error instanceof DownloadMismatch) {
+        return "signature";
+    }
+    if (error instanceof DownloadRefused && (error.status === 408 || error.status >= 500)) {
+        return "offline";
+    }
+    return saysOffline(error) ? "offline" : "unread";
+};
+
+const FAILURE = {
+    offline: "Debian's list didn't answer. Check this sandbox can reach the network, then try again.",
+    signature: "Debian's list failed its signature check, so it was not used. Try again later.",
+    unread: "Debian's list could not be read. Try again.",
+} satisfies Record<ArchiveProblem, string>;
+
+/** The sentence an install shows when the list could not be used. Pure. */
+export const archiveFailure = (problem: ArchiveProblem): string => FAILURE[problem];
+
 const verifyRelease = async (file: string, keyring: string): Promise<void> => {
     const home = await mkdtemp(join(tmpdir(), "intentic-dep11-"));
     await chmod(home, 0o700);
     try {
         const verified = await run("gpg", ["--batch", "--homedir", home, "--no-default-keyring", "--keyring", keyring, "--trust-model", "always", "--verify", file]);
         if (verified.code !== 0) {
-            throw new AppRefusal("failed", "Debian's app list could not be read.");
+            throw new ListProblem("signature");
         }
     } finally {
         await rm(home, { recursive: true, force: true });
@@ -206,7 +259,7 @@ const buildIndex = async (): Promise<ArchiveIndex> => {
     const codename = await readCodename();
     const mirror = debianMirror(await readSources(), codename);
     if (mirror === undefined || codename === "") {
-        throw new AppRefusal("failed", "Debian's app list could not be read.");
+        throw new ListProblem("unread");
     }
     const arch = ARCH[process.arch] ?? process.arch;
     const path = componentsPath(arch);
@@ -214,7 +267,7 @@ const buildIndex = async (): Promise<ArchiveIndex> => {
     await verifyRelease(releaseFile, await keyringOf(mirror.signedBy));
     const expected = releaseSha256(await readFile(releaseFile, "utf8"), path);
     if (expected === undefined) {
-        throw new AppRefusal("failed", "Debian's app list could not be read.");
+        throw new ListProblem("unread");
     }
     if (memory?.sha256 === expected.sha256) {
         return memory.index;
@@ -231,7 +284,7 @@ const buildIndex = async (): Promise<ArchiveIndex> => {
     const digest = createHash("sha256").update(bytes).digest("hex");
     if (digest !== expected.sha256 || bytes.length !== expected.size) {
         await rm(gzip, { force: true });
-        throw new AppRefusal("failed", "Debian's app list could not be read.");
+        throw new ListProblem("signature");
     }
     const { index } = parseDep11(gunzipSync(bytes).toString("utf8"), curatedRefs(linuxCatalog()));
     await rm(gzip, { force: true });
@@ -273,11 +326,18 @@ export const liveArchive = (): ArchiveLookup => ({
             if (error instanceof AppRefusal) {
                 throw error;
             }
-            throw new AppRefusal("failed", "Debian's app list could not be read.");
+            return { hits: [], problem: archiveProblemOf(error) };
         }
     },
     resolve: async (id) => {
-        const app = (await loadIndex()).byId.get(id);
-        return app === undefined ? undefined : catalogAppOf(app, undefined);
+        try {
+            const app = (await loadIndex()).byId.get(id);
+            return app === undefined ? undefined : catalogAppOf(app, undefined);
+        } catch (error) {
+            if (error instanceof AppRefusal) {
+                throw error;
+            }
+            throw new AppRefusal("failed", archiveFailure(archiveProblemOf(error)));
+        }
     },
 });

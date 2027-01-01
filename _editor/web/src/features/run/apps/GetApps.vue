@@ -1,7 +1,8 @@
 <!-- GET APPS, in the lanes' place: what the reader already has in another sandbox of theirs, to be copied with its sign-in
      (AppsElsewhere.vue), then every program a source offers, on shelves by kind, each tile answering for one place
      (the sandbox or a computer, picked under "For") how it would run there or why it cannot. A search that finds nothing
-     offers what is left: an agent to find and install it, or an installer from this computer. A source that could not
+     offers what is left: an agent to find and install it, or an installer from this computer. In the sandbox, a search
+     also lists Debian's other apps with a window, behind these shelves. A source that could not
      answer is one quiet line; the rest of the catalog stands. -->
 <script setup lang="ts">
 import { type AppCategory, type AppPlaceInfo, type AppsState, SANDBOX_PLACE } from "@intentic/sandbox-contract/schemas/native-apps";
@@ -20,8 +21,10 @@ import { useAppsElsewhere } from "./appsElsewhere";
 import AppTile from "./AppTile.vue";
 import { APPS_ROUTE } from "./appsRoute";
 import { blockWords, OS_GLYPHS } from "./appWords";
+import { archiveProblemKey, withHit } from "./debianArchive";
 import { acceptedFiles, lacksWindows, matcher, shelvesOf, tileAnswer } from "./nativeApps";
 import { APP_PRESSES, pressKey } from "./useNativeApps";
+import { DEBIAN_ARCHIVE } from "./useDebianArchive";
 
 const t = useT();
 
@@ -34,16 +37,30 @@ const { state, place } = defineProps<{
 
 const apps = inject(APPS_ROUTE)!;
 const presses = inject(APP_PRESSES)!;
+const debian = inject(DEBIAN_ARCHIVE)!;
 
 const search = computed({ get: () => apps.search.value, set: (words: string) => (apps.search.value = words) });
 const shelves = computed(() => (state === undefined ? [] : shelvesOf(state.listings, search.value)));
+const debianHits = computed(() => (place?.place === SANDBOX_PLACE ? debian.view.value.hits : []));
+const debianLine = computed(() => {
+    if (place?.place !== SANDBOX_PLACE) {
+        return undefined;
+    }
+    if (debian.view.value.pending) {
+        return t(`run.apps.debianListReading`);
+    }
+    const problem = debian.view.value.problem;
+    return problem === undefined ? undefined : t(archiveProblemKey(problem));
+});
 const there = useAppsElsewhere(computed(() => state));
 // A copy goes into the sandbox, so not while the tiles answer for a computer.
 const elsewhere = computed(() => {
     const says = matcher(search.value);
     return place?.place === SANDBOX_PLACE ? there.value.filter(({ app, from }) => says(app.name, from.name)) : [];
 });
-const nothingFound = computed(() => state !== undefined && shelves.value.length === 0 && elsewhere.value.length === 0 && search.value.trim() !== ``);
+const nothingFound = computed(
+    () => state !== undefined && shelves.value.length === 0 && elsewhere.value.length === 0 && debianHits.value.length === 0 && !debian.view.value.pending && search.value.trim() !== ``,
+);
 const failed = computed(() => (state?.sources ?? []).filter((source) => source.problem !== undefined));
 
 // Each shelf's name, by its own literal key.
@@ -117,6 +134,10 @@ const picked = (event: Event): void => {
             <Icon name="exclamation-triangle" class="text-warning" />
             <span>{{ t(`run.apps.sourceFailed`, { source: source.label, problem: source.problem ?? `` }) }}</span>
         </p>
+        <p v-if="debianLine !== undefined" class="flex items-baseline gap-1.5 text-xs text-muted">
+            <Icon v-if="debian.view.value.problem !== undefined" name="exclamation-triangle" class="text-warning" />
+            <span>{{ debianLine }}</span>
+        </p>
 
         <CatalogSkeleton v-if="state === undefined" />
         <AppsElsewhere v-if="elsewhere.length > 0" :apps="elsewhere" :searching="search.trim() !== ``" />
@@ -130,6 +151,19 @@ const picked = (event: Event): void => {
                     :answer="tileAnswer(state!, listing, place!)"
                     :place-os="place?.os ?? `linux`"
                     @click="apps.openApp(listing.id)"
+                />
+            </CatalogGrid>
+        </Section>
+
+        <Section v-if="state !== undefined && place !== undefined && debianHits.length > 0" :label="t(`run.apps.fromDebian`)">
+            <CatalogGrid>
+                <AppTile
+                    v-for="found in debianHits"
+                    :key="found.listing.id"
+                    :listing="found.listing"
+                    :answer="tileAnswer(withHit(state, found), found.listing, place)"
+                    :place-os="place.os"
+                    @click="apps.openApp(found.listing.id)"
                 />
             </CatalogGrid>
         </Section>

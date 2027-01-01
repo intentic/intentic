@@ -184,8 +184,14 @@ export const ArchiveHitSchema = z.object({
     listing: AppListingSchema,
     fit: AppFitSchema,
 });
+export type ArchiveHit = z.infer<typeof ArchiveHitSchema>;
+// Why Debian's list was not searched. Absent when `hits` is the answer, including a search that found nothing.
+export const ArchiveProblemSchema = z.enum(["offline", "signature", "unread"]);
+export type ArchiveProblem = z.infer<typeof ArchiveProblemSchema>;
 export const ArchiveAnswerSchema = z.object({
     hits: z.array(ArchiveHitSchema).max(40),
+    // `offline`: the network did not answer. `signature`: the signed list did not check out. `unread`: it could not be read.
+    problem: ArchiveProblemSchema.optional(),
 });
 export type ArchiveAnswer = z.infer<typeof ArchiveAnswerSchema>;
 

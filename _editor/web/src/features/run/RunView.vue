@@ -33,7 +33,7 @@ import {
     useRailMemory,
 } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { computed, provide, ref } from "vue";
+import { computed, provide, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import { projectScope, setProjectScope, withinScope } from "../../app/projectScope";
 import { here, page } from "../../lib/routes/links";
@@ -47,7 +47,9 @@ import AppPage from "./apps/AppPage.vue";
 import AppDock from "./apps/AppDock.vue";
 import { APPS_ROUTE, useAppsRoute } from "./apps/appsRoute";
 import { blockWords, placeName } from "./apps/appWords";
+import { archiveProblemKey, withHit } from "./apps/debianArchive";
 import GetApps from "./apps/GetApps.vue";
+import { DEBIAN_ARCHIVE, useDebianArchive } from "./apps/useDebianArchive";
 import { ICON_GRID } from "./apps/iconGrid";
 import { appPlaceOfLane, placesWithApps } from "./apps/nativeApps";
 import { APP_PRESSES, APPS_STATE, useAppPresses, useNativeApps } from "./apps/useNativeApps";
@@ -138,10 +140,53 @@ const placeAsked = computed(() => {
     const places = nativeApps.state.value?.places ?? [];
     return places.find((info) => info.place === apps.forPlace.value) ?? places[0];
 });
+// Debian's other apps: a search of its own, never mixed into the polled catalog. One app opened by its address is
+// looked up once the catalog has answered and does not already list it.
+const debian = useDebianArchive(
+    apps.search,
+    computed(() => placeAsked.value?.place),
+);
+provide(DEBIAN_ARCHIVE, debian);
 const listing = computed(() => {
     const now = screen.value;
-    return now.kind === `app` ? nativeApps.state.value?.listings.find((entry) => entry.id === now.listing) : undefined;
+    if (now.kind !== `app`) {
+        return undefined;
+    }
+    return nativeApps.state.value?.listings.find((entry) => entry.id === now.listing) ?? debian.hit(now.listing)?.listing;
 });
+const pageState = computed(() => {
+    const base = nativeApps.state.value;
+    if (base === undefined) {
+        return undefined;
+    }
+    const now = screen.value;
+    if (now.kind !== `app`) {
+        return base;
+    }
+    const extra = debian.hit(now.listing);
+    return extra === undefined ? base : withHit(base, extra);
+});
+const pageReading = computed(() => listing.value === undefined && debian.reading.value);
+const pageMissing = computed(() => {
+    const problem = debian.loadProblem.value;
+    return listing.value === undefined && problem !== undefined ? t(archiveProblemKey(problem)) : undefined;
+});
+watch(
+    () => {
+        const now = screen.value;
+        const state = nativeApps.state.value;
+        if (now.kind !== `app` || state === undefined || state.listings.some((entry) => entry.id === now.listing)) {
+            return undefined;
+        }
+        return now.listing;
+    },
+    (id) => {
+        if (id !== undefined) {
+            void debian.load(id);
+        }
+    },
+    { immediate: true },
+);
 const title = computed(() => {
     if (screen.value.kind === `lanes`) {
         return t(`run.view.title`);
@@ -295,7 +340,7 @@ const EXAMPLE = `{
 
         <template #detail>
             <GetApps v-if="screen.kind === `catalog`" :state="nativeApps.state.value" :place="placeAsked" />
-            <AppPage v-else-if="screen.kind === `app`" :state="nativeApps.state.value" :listing :wanted="placeAsked?.place" />
+            <AppPage v-else-if="screen.kind === `app`" :state="pageState" :listing :reading="pageReading" :missing="pageMissing" :wanted="placeAsked?.place" />
             <div v-else class="flex flex-col gap-8">
                 <Section v-if="!standing">
                     <template #label><span class="skeleton inline-block h-2 w-32 align-middle" /></template>

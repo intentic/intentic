@@ -67,7 +67,15 @@ const line = computed(() => {
     if (fit.value === undefined) {
         return listing.builds.includes(row.place.os) ? t(`run.apps.notOffered`) : t(`run.apps.noBuild`, { os: osName(row.place.os) });
     }
-    return blocked.value && fit.value.lift === undefined ? (fit.value.note ?? t(`run.apps.cantRunHere`)) : fit.value.how;
+    if (blocked.value && fit.value.lift === undefined) {
+        return fit.value.note ?? t(`run.apps.cantRunHere`);
+    }
+    // A package from Debian's own list: its version, and that nobody tried it here.
+    if (fit.value.archive !== undefined) {
+        const version = fit.value.archive.version;
+        return version === undefined ? t(`run.apps.debianUntriedPlain`) : t(`run.apps.debianUntried`, { version });
+    }
+    return fit.value.how;
 });
 
 // What the installer asks, where its source says: the step it waits on ("Choose Install in Steam's window"), or, on a

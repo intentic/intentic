@@ -27,6 +27,10 @@ const { state, listing, wanted } = defineProps<{
     listing: AppListing | undefined;
     /** The place Get apps was answering for. */
     wanted: AppPlace | undefined;
+    /** Debian's list is still being read for an id the catalog does not have. */
+    reading?: boolean;
+    /** Why that read failed, in place of "isn't in the catalog". */
+    missing?: string;
 }>();
 
 const rows = computed(() => (state === undefined || listing === undefined ? [] : placeRows(state, listing.id)));
@@ -73,12 +77,12 @@ const checkedOn = computed(() => {
 
 <template>
     <div class="flex flex-col gap-7">
-        <RowGroup v-if="state === undefined">
+        <RowGroup v-if="reading || state === undefined">
             <template #label><span class="skeleton inline-block h-2 w-24 align-middle" /></template>
             <SkeletonRows :rows="3" description control />
         </RowGroup>
 
-        <EmptyState v-else-if="listing === undefined" size="page" :title="t(`run.apps.notListed`)" />
+        <EmptyState v-else-if="listing === undefined" size="page" :title="missing ?? t(`run.apps.notListed`)" />
 
         <template v-else>
             <div class="flex items-center gap-4">

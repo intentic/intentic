@@ -1,8 +1,10 @@
 import { refuse } from "@intentic/contract-serve";
 import {
+    type AppCategory,
     type AppJob,
     type AppMark,
     type AppsState,
+    type ArchiveHit,
     deviceOfPlace,
     type InstalledApp,
     SANDBOX_PLACE,
@@ -261,23 +263,62 @@ const fresh = (patch: Pick<AppJob, `op` | `place` | `source` | `name` | `mark`> 
 
 const installedApp = (key: string): InstalledApp => installed.find((entry) => entry.key === key) ?? refuse(`No app ${key} is installed.`, 404);
 
+/* ---- Debian's other apps ------------------------------------------------------------------------------------------ */
+
+// Not in the catalog above. A search in the sandbox lists these behind the shelves: a Debian package, its version, and
+// that nobody tried it here. A letter on a colour, never a slug.
+const debianApp = (id: string, name: string, summary: string, category: AppCategory, color: string, version: string): ArchiveHit => ({
+    listing: {
+        id,
+        name,
+        summary,
+        category,
+        mark: { color },
+        builds: [`linux`],
+        packages: { debian: id },
+    },
+    fit: {
+        listing: id,
+        place: SANDBOX_PLACE,
+        source: `debian`,
+        build: `linux`,
+        how: `Debian package`,
+        verdict: `untested`,
+        facts: [],
+        shots: [],
+        recommended: true,
+        archive: { version },
+    },
+});
+
+const ARCHIVE: readonly ArchiveHit[] = [
+    debianApp(`geany`, `Geany`, `A small editor`, `tools`, `#4C6B22`, `2.0-1`),
+    debianApp(`darktable`, `Darktable`, `Photo editor`, `design`, `#1B1B1B`, `5.0.1-1`),
+    debianApp(`filezilla`, `FileZilla`, `File transfer`, `tools`, `#BF1E2E`, `3.67.0-1`),
+    debianApp(`hexchat`, `HexChat`, `IRC chat`, `chat`, `#2E3B4E`, `2.16.2-1`),
+];
+
+const archiveOf = (id: string | undefined): ArchiveHit | undefined => ARCHIVE.find((hit) => hit.listing.id === id);
+
 /* ---- The doors ---------------------------------------------------------------------------------------------------- */
 
 export const nativeAppsDoors = {
     state: (_ask, { url }) => (url.origin === LAPTOP_SANDBOX.origin ? laptopState() : state()),
     install: ({ listing, place, source }) => {
-        const fit = DEMO_FITS.find((candidate) => candidate.listing === listing && candidate.place === place && candidate.source === source);
+        const fromArchive = place === SANDBOX_PLACE && source === `debian` ? archiveOf(listing) : undefined;
+        const fit = DEMO_FITS.find((candidate) => candidate.listing === listing && candidate.place === place && candidate.source === source) ?? fromArchive?.fit;
         if (fit === undefined || fit.verdict === `blocked`) {
-            return refuse(`${listingOf(listing)?.name ?? listing} can't be installed there.`, 409);
+            return refuse(`${listingOf(listing)?.name ?? fromArchive?.listing.name ?? listing} can't be installed there.`, 409);
         }
+        const known = listingOf(listing);
         return begin(
             fresh({
                 op: `install`,
                 place,
                 source,
                 listing,
-                name: listingOf(listing)?.name ?? listing,
-                mark: markOf(listing),
+                name: known?.name ?? fromArchive?.listing.name ?? listing,
+                mark: known?.mark ?? fromArchive?.listing.mark ?? markOf(listing),
                 progress: { done: 0, total: fit.downloadBytes ?? 50 * MB },
             }),
         );
@@ -334,4 +375,25 @@ export const nativeAppsDoors = {
     lift: () => ({}),
     // The demo keeps no install log; the agent at work on the board stands in for the one a real fix would start.
     fix: () => ({ conversation: FEATURED_AGENT_ID }),
+    // Debian's other apps, behind the curated shelves. A failed read is the real daemon's to say; this list is local.
+    archive: ({ q, id }) => {
+        if (id !== undefined) {
+            const found = archiveOf(id);
+            return { hits: found === undefined ? [] : [found] };
+        }
+        const words = (q ?? ``)
+            .trim()
+            .toLocaleLowerCase()
+            .split(/\s+/u)
+            .filter((word) => word !== ``);
+        if (words.length === 0) {
+            return { hits: [] };
+        }
+        return {
+            hits: ARCHIVE.filter((hit) => {
+                const text = `${hit.listing.id} ${hit.listing.name} ${hit.listing.summary}`.toLocaleLowerCase();
+                return words.every((word) => text.includes(word));
+            }),
+        };
+    },
 } satisfies Doors<`nativeApps`>;

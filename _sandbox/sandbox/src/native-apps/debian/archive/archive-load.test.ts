@@ -1,4 +1,5 @@
-import { componentsPath, debianMirror, inReleaseName, releaseSha256 } from "./archive-load.js";
+import { DownloadMismatch, DownloadRefused } from "@intentic/base/download";
+import { archiveFailure, archiveProblemOf, componentsPath, debianMirror, inReleaseName, ListProblem, releaseSha256 } from "./archive-load.js";
 
 const SOURCES = `Types: deb
 URIs: http://deb.debian.org/debian
@@ -49,4 +50,16 @@ test("the checksum is the SHA256 of the gzip, not the MD5 and not the uncompress
         size: 8046370,
     });
     expect(releaseSha256(RELEASE, "main/missing")).toBeUndefined();
+});
+
+test("a failed read says whether the network or the signature stopped it", () => {
+    const refused = new TypeError("fetch failed", { cause: Object.assign(new Error("getaddrinfo ENOTFOUND"), { code: "ENOTFOUND" }) });
+    expect(archiveProblemOf(refused)).toBe("offline");
+    expect(archiveProblemOf(new DownloadRefused("http://deb.debian.org/debian", 503))).toBe("offline");
+    expect(archiveProblemOf(new DownloadMismatch(3, "aa", { sha256: "bb", size: 4 }))).toBe("signature");
+    expect(archiveProblemOf(new ListProblem("signature"))).toBe("signature");
+    expect(archiveProblemOf(new Error("ENOENT"))).toBe("unread");
+    expect(archiveFailure("offline")).toContain("network");
+    expect(archiveFailure("signature")).toContain("signature");
+    expect(archiveFailure("unread")).toContain("could not be read");
 });
