@@ -45,8 +45,6 @@ export interface WakeNames {
     readonly names: ComputedRef<readonly WakeName[] | undefined>;
     /** The name a conversation acting as this role answers to; undefined where any name reaches it. */
     readonly answersTo: (actsAs: string | undefined) => string | undefined;
-    /** The name the assistant on Home answers to; undefined where there is none to call. */
-    readonly assistant: ComputedRef<string | undefined>;
 }
 
 export const useWakeNames = (): WakeNames => {
@@ -66,5 +64,5 @@ export const useWakeNames = (): WakeNames => {
     });
     const answersTo = (actsAs: string | undefined): string | undefined =>
         homeOnly.value ? undefined : answeringRole(dataOf(roles.value) ?? [], actsAs)?.wakeWord;
-    return { names, answersTo, assistant: computed(() => answersTo(worn.value) ?? names.value?.[0]?.word) };
+    return { names, answersTo };
 };
