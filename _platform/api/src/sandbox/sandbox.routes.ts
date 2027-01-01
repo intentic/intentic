@@ -199,15 +199,22 @@ export const sandboxRoutes = {
             throw new ORPCError(`NOT_FOUND`, { message: `this platform has no reachability fabric configured` });
         }
         try {
-            const provisioned = await provisionHosted(context.prisma, context.config, context.logger, {
-                sandboxId: sandbox.id,
-                connectToken: input.token,
-                ownerEmail: user.email.toLowerCase(),
-                region: hostedRegionFor(context.config.hosted, context.headers),
-                tier: arrivalTier(admitted),
-                mode: arrivalMode(input),
-                project: input.project,
-            });
+            const provisioned = await provisionHosted(
+                context.prisma,
+                context.config,
+                context.logger,
+                {
+                    sandboxId: sandbox.id,
+                    connectToken: input.token,
+                    ownerEmail: user.email.toLowerCase(),
+                    region: hostedRegionFor(context.config.hosted, context.headers),
+                    tier: arrivalTier(admitted),
+                    mode: arrivalMode(input),
+                    project: input.project,
+                },
+                // Restocks the pool from the moment its machine is taken; fire-and-forget, never this caller's wait.
+                () => kickHostedPool(context.prisma, context.config, context.logger),
+            );
             // Written once the machine exists, so a refused build leaves no count behind; a lost write costs the
             // caps one row, never the owner a machine.
             await recordHostedProvision(context.prisma, { ...source, appName: provisioned.appName }).catch((error: unknown) =>
@@ -221,8 +228,6 @@ export const sandboxRoutes = {
             }
             context.logger.info({ sandboxId: sandbox.id }, `hosted provision: a concurrent provision won; answering with its machine`);
         }
-        // Restocks the pool now rather than waiting for the next tick; fire-and-forget, never this caller's wait.
-        kickHostedPool(context.prisma, context.config, context.logger);
         const fresh = await context.prisma.sandbox.findUniqueOrThrow({ where: { id: sandbox.id }, include: SUMMARISED });
         return toSummary(fresh, `owner`, context);
     }),

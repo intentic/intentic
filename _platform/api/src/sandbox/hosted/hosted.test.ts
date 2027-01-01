@@ -408,7 +408,7 @@ describe(`provisionHosted`, () => {
         on(`POST`, `/machines/${id}/start`, machine.start),
         on(`GET`, `/machines/${id}`, machine.read),
     ];
-    const stocked = (rows: unknown[], over: Record<string, ReturnType<typeof jest.fn>> = {}) => {
+    const stocked = (rows: unknown[], over: Record<string, ReturnType<typeof jest.fn>> = {}, onClaim?: () => void) => {
         const pool = {
             findMany: jest.fn().mockResolvedValue(rows),
             updateMany: jest.fn().mockResolvedValue({ count: 1 }),
@@ -417,8 +417,30 @@ describe(`provisionHosted`, () => {
         const created = jest.fn().mockResolvedValue({});
         const adopt = jest.fn().mockResolvedValue({});
         const prisma = fakePrisma({ hostedMachine: { create: created, ...over }, hostedPoolMachine: pool, sandbox: { update: adopt } });
-        return { pool, created, adopt, provision: () => provisionHosted(prisma as never, config(), logger, args) };
+        return { pool, created, adopt, provision: () => provisionHosted(prisma as never, config(), logger, args, onClaim) };
     };
+
+    // The next one is built from the moment this one is taken, not once its owner has it: that is some fifteen seconds sooner.
+    it(`says a warm machine is taken before it is handed over, and says nothing of a cold build`, async () => {
+        const calls = stubFetch([noOwnApp, ...warm(settlingMachine(`m7`), `m7`)]);
+        const taken = jest.fn(() => expect(calls.some((entry) => entry.url.endsWith(`/machines/m7`))).toBe(false));
+        await stocked([poolRow], {}, taken).provision();
+        expect(taken).toHaveBeenCalledTimes(1);
+
+        stubFetch([noOwnApp, ...coldBuild()]);
+        const built = jest.fn();
+        expect((await stocked([], {}, built).provision()).warm).toBe(false);
+        expect(built).not.toHaveBeenCalled();
+    });
+
+    // A host without the image downloads it while the machine reads `replacing`: a minute measured, past the half minute a
+    // settled machine is given, and the start that follows is still its own.
+    it(`waits out a download far longer than a settling machine is given`, async () => {
+        const machine = settlingMachine(`m7`, { replacingFor: 200 });
+        stubFetch([noOwnApp, ...warm(machine, `m7`)]);
+        expect((await stocked([poolRow]).provision()).warm).toBe(true);
+        expect(machine.started).toBe(true);
+    });
 
     it(`claims a warm machine when one is waiting: brands it, waits out the replacement, starts it, and opens the meter`, async () => {
         const machine = settlingMachine(`m7`, { replacingFor: 2 });

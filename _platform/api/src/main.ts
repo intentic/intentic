@@ -22,6 +22,7 @@ import { startHostedPlanChanges } from "./sandbox/hosted/plan/hosted-plan-change
 import { startHostedWakeAlarms } from "./sandbox/hosted/wake/hosted-wake-alarm.js";
 import { startSleepWatches } from "./sandbox/hosted/sleep-watch/sleep-watch-worker.js";
 import { startHostedProbation } from "./sandbox/hosted/hosted-probation.js";
+import { startHostedAsleepUpdates } from "./sandbox/hosted/hosted-asleep.js";
 import { checkHostedPlanPrices, hostedPlanEnabled } from "./sandbox/hosted/plan/hosted-plan.js";
 import { startHostedPool } from "./sandbox/hosted/hosted-pool.js";
 import { startSetupFailureMail } from "./sandbox/setup-failure-email.js";
@@ -147,6 +148,8 @@ const startJobs = (): (() => Promise<void>) => {
     startHostedHealth(prisma, config, logger);
     // Looks at every machine whose new image is on its day of probation and puts the earlier image back when it keeps failing (hosted-probation.ts).
     startHostedProbation(prisma, config, logger);
+    // Moves machines asleep for an hour onto today's image, where their owners let updates in by themselves (hosted-asleep.ts).
+    startHostedAsleepUpdates(prisma, config, logger);
     // Provisions a sandbox end to end and waits for its daemon, off unless HOSTED_CANARY_MINUTES is set.
     startHostedCanary(prisma, config, logger);
     // Mails the operators the problems no sandbox of theirs has read (admin/operator-problems.ts).

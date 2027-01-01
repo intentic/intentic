@@ -350,6 +350,22 @@ export const getMachine = async (token: string, app: string, machineId: string, 
     return { state: parsed.state, updatedAt: parsedDate(parsed.updated_at) };
 };
 
+// The longest Fly holds one wait open.
+const WAIT_SECONDS = 60;
+// Waits on Fly for a machine to stop, whatever it is doing now (still pulling its image included): true the moment it has,
+// false when it had not within a minute, which asks again.
+export const waitStopped = async (token: string, app: string, machineId: string): Promise<boolean> => {
+    const path = `/apps/${encodeURIComponent(app)}/machines/${encodeURIComponent(machineId)}/wait?state=stopped&timeout=${WAIT_SECONDS}`;
+    const response = await machinesFetch(path, { method: `GET`, token, deadlineMs: (WAIT_SECONDS + 15) * 1000 });
+    if (isFlyOk(response)) {
+        return true;
+    }
+    if (response.status === 408) {
+        return false;
+    }
+    throw machinesRefusal(response, `GET ${path}`);
+};
+
 // What a machine launches with: the image its config names and its environment, both absent when the answer carries no
 // config. Read by the wake, which re-applies a config whose tunnel environment is missing or stale (hosted.ts).
 const machineLaunchSchema = z.object({

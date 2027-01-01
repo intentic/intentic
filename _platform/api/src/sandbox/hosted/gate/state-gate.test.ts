@@ -5,6 +5,7 @@ import type { Config } from "../../../config.js";
 import { fakeGateRecord, fakeHostedAppLock, healthAnswer, machineAnswers, NO_HEALTH } from "../../../testing.js";
 import {
     HostedImageKept,
+    HostedImageSilent,
     HostedMachineBusy,
     type HostedSwitchOptions,
     pinnedImage,
@@ -82,7 +83,7 @@ const machineOf = (fly: FakeFly): FakeFlyMachine => {
     return machine;
 };
 const stateOf = (fly: FakeFly): string | undefined => fly.machines.get(`m1`)?.state;
-const planLine = (plan: Partial<typeof CLEAR_STATE_PLAN> | Record<string, boolean | object[]>): FakeFlyExecAnswer => ({
+const planLine = (plan: Partial<typeof CLEAR_STATE_PLAN> | Record<string, boolean | string | object[]>): FakeFlyExecAnswer => ({
     exit_code: 0,
     stdout: `${JSON.stringify({ ...CLEAR_STATE_PLAN, ...plan })}\n`,
     stderr: ``,
@@ -107,8 +108,10 @@ describe(`reading the planner's answer`, () => {
         [
             `a clear plan after other output`,
             { exitCode: 0, stdout: `npm notice\n${JSON.stringify(CLEAR_STATE_PLAN)}\n`, stderr: `` },
-            { kind: `clear`, version: `9.9.9` },
+            { kind: `clear`, version: `9.9.9`, unasked: undefined },
         ],
+        [`what it says of going in unasked`, { exitCode: 0, stdout: planLine({ unasked: `yes` }).stdout, stderr: `` }, { kind: `clear`, unasked: `yes` }],
+        [`a step back, which nobody having asked never takes`, { exitCode: 0, stdout: planLine({ unasked: `yes`, downgrade: true }).stdout, stderr: `` }, { kind: `clear`, unasked: `downgrade` }],
         [
             `a refusal`,
             { exitCode: 0, stdout: REFUSED.stdout ?? ``, stderr: `` },
@@ -552,5 +555,51 @@ describe(`going back`, () => {
         expect(machineOf(fly)).toMatchObject({ state: `started`, config: { image: NEW } });
         // Nothing was learned about either version: the way back and the trial stand as they were.
         expect(row).toMatchObject({ previousImage: OLD, unprovenImage: NEW });
+    });
+});
+
+// (2027-01-01) The update of a sleeping sandbox (hosted-asleep.ts): nobody pressed anything, so only a yes of the target's own
+// planner puts it in, and anything short of one leaves the machine exactly as it slept.
+describe(`a change nobody asked for`, () => {
+    const unasked = (options: Partial<HostedSwitchOptions> = {}) => kept({ start: false, unasked: true, busy: `refuse`, ...options });
+
+    it(`goes in on the target's yes and is left asleep, on trial, with the old version kept to go back to`, async () => {
+        const fly = seeded(`stopped`);
+        fly.commands.answer = () => planLine({ unasked: `yes` });
+        const { record, row } = fakeGateRecord();
+        await expect(unasked({ record })).resolves.toBe(`the change took`);
+        expect(configOf(fly)).toEqual(target());
+        expect(stateOf(fly)).toBe(`stopped`);
+        expect(row).toMatchObject({ unprovenImage: NEW, previousImage: OLD, probationSince: null });
+    });
+
+    it.each([
+        [`the owner turned updates off`, () => planLine({ unasked: `off` }), /sleeps: off/, false],
+        [`the version cannot say, being from before it was asked`, () => planLine({}), /does not say/, true],
+        [`there is no planner to ask`, () => ({ exit_code: 1, stdout: ``, stderr: `Error: Cannot find module '${STATE_PLANNER}'` }), /predates/, true],
+        [`its files would not convert`, () => REFUSED, /not a colour/, false],
+    ])(`stays as it slept when %s`, async (_, answer, why, silent) => {
+        const fly = seeded(`stopped`);
+        fly.commands.answer = answer;
+        const { record, updates } = fakeGateRecord();
+        const error: unknown = await change({ start: false, unasked: true, busy: `refuse`, record }).catch((thrown: unknown) => thrown);
+        expect(error).toMatchObject({ reason: `refused`, running: false, message: expect.stringMatching(why) });
+        // Said of the image, not of this machine: the sweep asks it of no other.
+        expect(error instanceof HostedImageSilent).toBe(silent);
+        expect(configOf(fly)).toEqual(OLD_CONFIG);
+        expect(stateOf(fly)).toBe(`stopped`);
+        expect(updates).toEqual([]);
+    });
+
+    it(`touches no machine that runs, and takes up the probe a dead gate left running`, async () => {
+        const fly = seeded(`started`);
+        await expect(unasked()).resolves.toBeInstanceOf(HostedMachineBusy);
+        expect(fly.called(`POST`, `/machines/m1`)).toEqual([]);
+
+        machineOf(fly).config = { image: NEW, env: { [STATE_PROBE_ENV]: OLD }, mounts: OLD_CONFIG.mounts };
+        fly.commands.answer = () => planLine({ unasked: `off` });
+        await expect(unasked()).resolves.toMatchObject({ reason: `refused`, running: false });
+        expect(configOf(fly)).toEqual({ ...target(), image: OLD });
+        expect(stateOf(fly)).toBe(`stopped`);
     });
 });

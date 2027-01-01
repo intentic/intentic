@@ -392,6 +392,7 @@ const claimPoolMachine = async (
     config: Config,
     logger: Logger,
     args: HostedProvisionArgs,
+    onClaim: () => void,
 ): Promise<HostedProvisioned | undefined> => {
     // Warm stock is built to the free rung's shape, so only a free-rung arrival can take one as it stands; anything
     // bigger is built to order rather than handed a machine that is not what it was sold as. A project is built to order
@@ -418,6 +419,7 @@ const claimPoolMachine = async (
         if (won.count === 0) {
             continue;
         }
+        onClaim();
         try {
             // The pool row remains claimed until the handoff or durable cleanup completes.
             return await withHostedApp(prisma, config, logger, args, row.appName, async () => {
@@ -629,6 +631,8 @@ export const provisionHosted = async (
     config: Config,
     logger: Logger,
     args: HostedProvisionArgs,
+    // Told the moment warm stock is taken, before its hand-over: its replacement starts then (hosted-pool.ts).
+    onClaim: () => void = () => undefined,
 ): Promise<HostedProvisioned> => {
     await assertHostedIdentity(prisma, args.sandboxId, args.connectToken);
     const { flyApiToken, flyOrg } = config.hosted;
@@ -645,7 +649,7 @@ export const provisionHosted = async (
             `the provider already has an app named for this sandbox (${appName}) holding a machine this platform did not make; it was left alone, and an operator has to say whose it is`,
         );
     }
-    const claimed = held.kind === `absent` ? await claimPoolMachine(prisma, config, logger, args) : undefined;
+    const claimed = held.kind === `absent` ? await claimPoolMachine(prisma, config, logger, args, onClaim) : undefined;
     if (claimed !== undefined) {
         return claimed;
     }
@@ -759,6 +763,27 @@ export const refreshHosted = async (
         facts: overlay.image === null ? STOCK_FACTS : undefined,
         logger,
     });
+};
+
+/* MOVES A SLEEPING STOCK MACHINE ONTO TODAY'S IMAGE AND LEAVES IT ASLEEP (2027-01-01, hosted-asleep.ts): on trial, so its
+ * next start is judged and goes back by itself. Nobody asked, so it goes in only on the target's own word that the owner
+ * lets it (the gate's `unasked`). `resume` takes up a look that was cut short: the machine may hold the gate's probe, and the
+ * gate puts the right config back even where there is no newer image. Answers whether there was one; throws as the gate does. */
+export const updateAsleepHosted = async (
+    config: Config,
+    args: HostedProvisionArgs,
+    hosted: StoredShape & { appName: string; machineId: string; volumeId: string; skippedDigest?: string | null },
+    { resume, logger, record }: { readonly resume: boolean; readonly logger: Logger; readonly record: HostedGateRecord },
+): Promise<"updated" | "current"> => {
+    const [stockImage, held] = await Promise.all([stockTargetOf(config, hosted, logger), runningImageOf(config, hosted)]);
+    const current = stockImage === held;
+    if (current && !resume) {
+        return `current`;
+    }
+    const placed: HostedProvisionArgs = { ...args, project: await hostedProjectOf(config, hosted) };
+    const compose = composerFor(config, placed, hosted);
+    await switchHostedImage(config, hosted, compose(stockImage, null), { start: false, unasked: true, busy: `refuse`, record, compose, facts: STOCK_FACTS, logger });
+    return current ? `current` : `updated`;
 };
 
 /* THE ROW KEEPS NO EARLIER IMAGE FOR THIS MACHINE: it has not changed image since the platform began keeping one, or

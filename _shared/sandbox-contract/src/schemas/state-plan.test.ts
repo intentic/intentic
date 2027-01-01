@@ -26,6 +26,7 @@ const clear: StatePlan = {
     converts: [
         { document: `${STATE_DIR}/config/settings.json`, change: "converts roleRouting from its old values", detail: '"suggest" became true' },
     ],
+    unasked: "yes",
     files: [`${STATE_DIR}/config/roles.json`],
 };
 

@@ -9,20 +9,22 @@ Take a new release without losing your files, and go back if it is worse.
 ## What an update never breaks
 
 - Your files, conversations and history stay, through updates and rollbacks.
-- A change that takes away something developers build on is listed on the card. That update never installs by itself. The [changelog](https://intentic.dev/changelog/) marks it too.
+- A change that takes away something developers build on is on the card and in the [changelog](https://intentic.dev/changelog/). With an added extension or a control token, it waits for you.
 - Stored files an update has to convert are copied aside first, and put back if the new version does not start.
 
 Screens and defaults you never set can change without a warning.
 
 ## With a tools change waiting
 
-An approved change to the sandbox's installed tools waits on the **Environment** card and goes in with the update, in one restart. A change you have not approved yet stays behind.
+An approved change to the installed tools waits on the **Environment** card and goes in with the update.
 
 ## Automatic updates
 
-With **Update automatically** on, a downloaded update installs when no agent is working and nobody is at the editor. A busy terminal, a scheduled run or an app open on your screen also makes it wait. So does a background command an agent waits for, for up to a day. **Not now** and **Not today** put it off.
+With **Update automatically** on, a downloaded update installs when no agent is working and nobody is at the editor. A busy terminal, a scheduled run, an open app or an agent's background command also holds it. **Not now** and **Not today** put it off.
 
 If your guardrails ask before **Restarting the sandbox**, every update waits for you.
+
+A cloud sandbox also updates while it sleeps, by the same rules and without using your hours. One with an added extension or a control token waits until it is awake.
 
 ## The page and the desktop app
 
@@ -41,5 +43,4 @@ ic sandbox rollback <slug> --to <version>
 
 - A new version that does not start, or keeps failing in its first 24 hours, is swapped back by itself.
 - With Docker Compose, run `docker compose pull && docker compose up -d`.
-- intentic updates the sandboxes it hosts.
 - After a rollback, the older version leaves alone any file it cannot read. Update again to read it.

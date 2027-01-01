@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { FREE_TIER } from "@intentic/constants";
 import type { PrismaClient } from "@intentic/prisma";
 import { sandboxIdFromToken } from "@intentic/sandbox-contract/tunnel-ids";
@@ -7,7 +8,7 @@ import type { Config } from "../../config.js";
 import { encryptSecret } from "../../crypto.js";
 import { JOB_HOSTED_POOL, runExclusive } from "../../jobs-lock.js";
 import { mintConnectToken } from "../mint-sandbox.js";
-import { createApp, createMachine, createVolume, deleteApp, flyWarmRole, FlyError, getMachine, isFlyCapacity } from "./fly/fly.js";
+import { createApp, createMachine, createVolume, deleteApp, flyWarmRole, FlyError, getMachine, isFlyCapacity, waitStopped } from "./fly/fly.js";
 import { withHostedAppLock } from "./hosted-app-lock.js";
 import { cleanupApp } from "./hosted-cleanup.js";
 import { hostedCapacity, noteProviderAtCapacity, providerWords } from "./hosted-capacity.js";
@@ -35,19 +36,28 @@ const BUILD_TIMEOUT_MS = 30 * 60 * 1000;
 // A `claimed` row this old crashed between winning the row and committing the hand-off.
 const CLAIM_TIMEOUT_MS = 15 * 60 * 1000;
 const TICK_MS = 5 * 60 * 1000;
-// How soon a pass follows one that left a machine building: its prewarm ends in a minute or two, and nobody can claim it
-// before a pass has seen that.
-const BUILDING_TICK_MS = 45 * 1000;
+// How soon a pass that found another one at work asks again: what it was asked for may be news to that one.
+const BUSY_RETRY_MS = 3_000;
+// The least between a look at a machine still building and the next, and the wait where Fly will not say.
+const LOOK_AGAIN_MS = 2_000;
+const UNSAID_MS = 15_000;
+
+// A machine as Fly is asked about it.
+export interface PoolMachineRef {
+    readonly appName: string;
+    readonly machineId: string;
+}
 
 // Builds one pool machine: app, volume, then a machine whose boot is the prewarm, stamped `building`. The reconcile
 // flips it `ready` once Fly reports the boot stopped; a failed build deletes the app.
-const buildPoolMachine = async (prisma: PrismaClient, config: Config, logger: Logger, region: string, image: string): Promise<void> => {
+const buildPoolMachine = async (prisma: PrismaClient, config: Config, logger: Logger, region: string, image: string): Promise<PoolMachineRef> => {
     const { flyApiToken, flyOrg } = config.hosted;
     // Stock is the free rung's shape and nothing else: a paid arrival is built to order (hosted.ts's claim guard).
     const { volumeGb, ...guest } = hostedShapeFor(config, FREE_TIER.id);
     // Identity first, since the app is named after it; same derivation as a built-to-order app's.
     const token = mintConnectToken();
     const appName = `${config.hosted.appPrefix}-${sandboxIdFromToken(token) ?? ``}`;
+    let built = ``;
     await withHostedAppLock(config, appName, true, async () => {
         await prisma.hostedCleanup.create({ data: { appName } });
         try {
@@ -66,6 +76,7 @@ const buildPoolMachine = async (prisma: PrismaClient, config: Config, logger: Lo
                 }),
                 prisma.hostedCleanup.deleteMany({ where: { appName } }),
             ]);
+            built = machineId;
             logger.info({ app: appName, region }, `hosted pool: building a warm machine`);
         } catch (error) {
             await cleanupApp(prisma, config, appName).catch((cleanupError: unknown) =>
@@ -74,6 +85,7 @@ const buildPoolMachine = async (prisma: PrismaClient, config: Config, logger: Lo
             throw error;
         }
     });
+    return { appName, machineId: built };
 };
 
 // Tears down row and app together, app first: a row with no app is harmless (read as gone next tick), while an app with
@@ -113,13 +125,13 @@ const refillStock = async (
     target: number,
     // The digest the pool is being stocked against, resolved once per tick by the caller.
     image: string,
-): Promise<number> => {
+): Promise<PoolMachineRef[]> => {
     const capacity = await hostedCapacity(prisma, config);
     let { headroom } = capacity;
     // At our own ceiling a replacement takes the room of the machine it replaces, which then goes first; a provider with
     // no machine to give would only cost the one that stands.
     let trades = capacity.reason !== `provider`;
-    let started = 0;
+    const started: PoolMachineRef[] = [];
     // Both regions hold their own stock (residency); one knob sizes both, deduped for a single-region setup.
     for (const region of new Set([config.hosted.region, config.hosted.regionEu].filter((entry) => entry !== ``))) {
         const stock = live.get(region) ?? [];
@@ -150,8 +162,8 @@ const refillStock = async (
             headroom -= 1;
             // A capacity refusal ends the whole tick: the allowance is the org's, so every region meets the same wall.
             const refusal = await buildPoolMachine(prisma, config, logger, region, image).then(
-                () => {
-                    started += 1;
+                (machine) => {
+                    started.push(machine);
                     return undefined;
                 },
                 (error: unknown) => {
@@ -177,8 +189,8 @@ const drifted = (held: string, stock: string): boolean =>
 const byRegion = <T extends { readonly region: string }>(rows: readonly T[]): Map<string, T[]> => Map.groupBy(rows, (row) => row.region);
 
 // One reconcile pass, sequential and per-row: the pool is small, Fly is rate-limited, and a half-succeeded tick
-// converges on the next one. Answers how many machines it left building.
-export const reconcileHostedPool = async (prisma: PrismaClient, config: Config, logger: Logger): Promise<number> => {
+// converges on the next one. Answers the machines it left building.
+export const reconcileHostedPool = async (prisma: PrismaClient, config: Config, logger: Logger): Promise<readonly PoolMachineRef[]> => {
     const all = await prisma.hostedPoolMachine.findMany({ orderBy: { createdAt: `asc` } });
     const now = Date.now();
     // Claimed rows come first: a fresh one is untouched; a stale one is dropped if adopted, destroyed whole if not.
@@ -205,7 +217,7 @@ export const reconcileHostedPool = async (prisma: PrismaClient, config: Config, 
                 logger.error({ err: error, app: row.appName }, `hosted pool: drain failed; retried next tick`),
             );
         }
-        return 0;
+        return [];
     }
     /* THE DIGEST THE TAG NAMES RIGHT NOW, which is what makes the drift check below a real one. It used. */
     const stockImage = await resolveHostedImage(config, logger);
@@ -259,29 +271,51 @@ export const reconcileHostedPool = async (prisma: PrismaClient, config: Config, 
         );
     }
     const started = await refillStock(prisma, config, logger, { live: byRegion(live), standIns: byRegion(standing) }, target, stockImage);
-    return started + live.length - ready.length;
+    return [...live.filter((row) => !ready.includes(row)), ...started];
 };
 
-// One locked, error-swallowed reconcile: the interval's tick, and the nudge a claim fires the moment it empties a slot,
-// so its replacement doesn't wait out the rest of the tick first. Fire-and-forget.
-// While a machine is building the next pass comes sooner than the interval's.
-// this process's one follow-up, however many passes asked for it
-let followUp: ReturnType<typeof setTimeout> | undefined;
+/* THE PASSES BETWEEN THE TICKS. A claim asks for one the moment it takes a machine, so the replacement is building while the
+ * taker's own is still handed over. (2027-01-01) That replacement then stood finished for three to four minutes until the
+ * next tick saw it: Fly's log of two had them stopped 50 and 109 seconds after they were begun, and claimable after 294 and
+ * 298. So Fly is asked to say when a building machine has stopped, and the pass that makes it claimable follows at once. */
+// The watch over what is building: one a process, each pass's replacing the last one's.
+let watch = 0;
+// A pass owed because another one was at work.
+let owed: ReturnType<typeof setTimeout> | undefined;
+
+const oneStopped = async (config: Config, building: readonly PoolMachineRef[]): Promise<void> => {
+    const stopped = building.map((machine) =>
+        // What Fly will not say, the pass after a pause reads for itself.
+        waitStopped(config.hosted.flyApiToken, machine.appName, machine.machineId).catch(() => delay(UNSAID_MS, undefined, { ref: false })),
+    );
+    await Promise.all([Promise.race(stopped), delay(LOOK_AGAIN_MS, undefined, { ref: false })]);
+};
+
+// One locked, error-swallowed reconcile: the interval's tick, a claim's, or the one a machine that finished building asks
+// for. Fire-and-forget.
 export const kickHostedPool = (prisma: PrismaClient, config: Config, logger: Logger): void => {
-    void runExclusive(config, JOB_HOSTED_POOL, async () => {
-        try {
-            const building = await reconcileHostedPool(prisma, config, logger);
-            if (building > 0 && followUp === undefined) {
-                followUp = setTimeout(() => {
-                    followUp = undefined;
-                    kickHostedPool(prisma, config, logger);
-                }, BUILDING_TICK_MS);
-                followUp.unref();
-            }
-        } catch (error) {
-            logger.error({ err: error }, `hosted pool reconcile failed`);
+    const again = (): void => kickHostedPool(prisma, config, logger);
+    const pass = async (): Promise<void> => {
+        let building: readonly PoolMachineRef[] | undefined;
+        await runExclusive(config, JOB_HOSTED_POOL, async () => {
+            building = await reconcileHostedPool(prisma, config, logger);
+        });
+        if (building === undefined) {
+            clearTimeout(owed);
+            owed = setTimeout(again, BUSY_RETRY_MS);
+            owed.unref();
+            return;
         }
-    }).catch((error: unknown) => logger.error({ err: error }, `hosted pool lock failed`));
+        watch += 1;
+        const mine = watch;
+        if (building.length > 0) {
+            await oneStopped(config, building);
+            if (mine === watch) {
+                again();
+            }
+        }
+    };
+    void pass().catch((error: unknown) => logger.error({ err: error }, `hosted pool reconcile failed`));
 };
 
 // Boot wiring (main.ts): reconciles now and every five minutes, one replica at a time, even with the pool off - that's

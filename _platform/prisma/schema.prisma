@@ -520,6 +520,11 @@ model HostedMachine {
      * rollback, an expired window or a machine with no `previousImage` to go back to clears both. */
     probationSince   DateTime?
     probationStrikes Int      @default(0)
+    /* THE UPDATE IT GETS WHILE IT SLEEPS (api hosted-asleep.ts, 2027-01-01): when the platform last looked at moving this
+     * machine onto today's image, whatever came of it, and whether that look is still open. Open with nobody at it is a
+     * look an API restart cut short, which leaves the machine on the gate's probe: the next pass takes it up first. */
+    asleepUpdateAt   DateTime?
+    asleepUpdateOpen Boolean   @default(false)
     createdAt DateTime @default(now())
     updatedAt DateTime @updatedAt
 

@@ -3,10 +3,21 @@ import { stubGlobal, unstubAllGlobals } from "@intentic/testing/bun";
 import type { Config } from "../../config.js";
 import { fakeHostedAppLock } from "../../testing.js";
 import { forgetProviderCapacity, noteProviderAtCapacity } from "./hosted-capacity.js";
-import { reconcileHostedPool } from "./hosted-pool.js";
+import { kickHostedPool, reconcileHostedPool } from "./hosted-pool.js";
 import { hostedInstanceId } from "./hosted.js";
 
 jest.doMock("./hosted-app-lock.js", () => ({ withHostedAppLock: fakeHostedAppLock }));
+// The pauses between two looks pass at once, and the pool's job lock is the test's to hold.
+jest.doMock("node:timers/promises", () => ({ setTimeout: async () => undefined }));
+let lockHeld = false;
+jest.doMock("../../jobs-lock.js", () => ({
+    JOB_HOSTED_POOL: 2,
+    runExclusive: async (_config: unknown, _key: number, fn: () => Promise<void>) => {
+        if (!lockHeld) {
+            await fn();
+        }
+    },
+}));
 
 // Pins the pool's promises: warm machines never boot the sandbox, stock converges on the target per region, a drifted
 // image is rebuilt, and switching the pool off empties it rather than stranding it behind the reaper.
@@ -113,6 +124,19 @@ const builderRoutes = [
 afterEach(() => {
     unstubAllGlobals();
 });
+
+// Lets every promise already under way run on.
+const settled = async (): Promise<void> => {
+    for (let turn = 0; turn < 200; turn += 1) {
+        await Promise.resolve();
+    }
+};
+const until = async (holds: () => boolean): Promise<void> => {
+    for (let turn = 0; turn < 50 && !holds(); turn += 1) {
+        await settled();
+    }
+    expect(holds()).toBe(true);
+};
 
 // One region, so a pass builds one machine at most; the pool's rows, what a read of its machine answers, and what follows.
 const ONE_REGION = config({ regionEu: `` });
@@ -245,10 +269,10 @@ describe(`reconcileHostedPool`, () => {
         });
     });
 
-    it(`answers how many machines are still building, which the next pass comes sooner for`, async () => {
-        expect((await pass([])).building).toBe(1);
-        expect((await pass([poolRow({ state: `building` })], { machine: () => json({ id: `m1`, state: `started` }) })).building).toBe(1);
-        expect((await pass([poolRow()], { machine: () => json({ id: `m1`, state: `stopped` }) })).building).toBe(0);
+    it(`answers the machines still building, which the next pass waits on`, async () => {
+        expect((await pass([])).building).toMatchObject([{ machineId: `m9` }]);
+        expect((await pass([poolRow({ state: `building` })], { machine: () => json({ id: `m1`, state: `started` }) })).building).toMatchObject([{ machineId: `m1` }]);
+        expect((await pass([poolRow()], { machine: () => json({ id: `m1`, state: `stopped` }) })).building).toEqual([]);
     });
 
     // The registry being unreachable this tick (the stock image resolves to the bare tag) is not a push: a machine pinned
@@ -309,5 +333,72 @@ describe(`reconcileHostedPool`, () => {
         expect(cleanupCreate).toHaveBeenCalledTimes(1);
         expect(calls.some((entry) => entry.method === `DELETE` && entry.url.includes(`/apps/`))).toBe(true);
         expect(cleanupDeleteMany).toHaveBeenCalledTimes(1);
+    });
+});
+
+/* 2027-01-01: a claimed machine's replacement was finished in one to two minutes and then stood unclaimable for three to four
+ * more, until the five-minute tick looked. */
+describe(`kickHostedPool`, () => {
+    // One region whose stock was just taken. Fly answers the wait on the machine being built when the test lets it.
+    const emptied = () => {
+        const rows: Record<string, unknown>[] = [];
+        const machine = { state: `created` };
+        const waits: ((answer: Response) => void)[] = [];
+        const ready = jest.fn();
+        const made = jest.fn();
+        stubGlobal(`fetch`, (url: URL | string, init?: RequestInit): Promise<Response> => {
+            const path = String(url);
+            if (path.includes(`/wait?`)) {
+                return new Promise((resolve) => waits.push(resolve));
+            }
+            const route = builderRoutes.find((candidate) => candidate.match(init?.method ?? `GET`, path));
+            return Promise.resolve(route === undefined ? json({ id: `m9`, ...machine }) : route.respond());
+        });
+        const prisma = fakePrisma({
+            hostedPoolMachine: {
+                findMany: jest.fn(async () => [...rows]),
+                create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+                    made();
+                    rows.push({ id: `p9`, createdAt: new Date(), updatedAt: new Date(), ...data });
+                }),
+                update: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+                    Object.assign(rows[0] ?? {}, data);
+                    ready();
+                }),
+            },
+        });
+        return { machine, waits, ready, made, kick: () => kickHostedPool(prisma, ONE_REGION, logger) };
+    };
+
+    it(`makes the replacement claimable as soon as Fly says it has stopped, asking again for one that takes over a minute`, async () => {
+        const { machine, waits, ready, kick } = emptied();
+        kick();
+        await until(() => waits.length === 1);
+        // Still pulling its image after Fly's longest wait.
+        waits[0]?.(json({ error: `deadline_exceeded` }, 408));
+        await until(() => waits.length === 2);
+        expect(ready).not.toHaveBeenCalled();
+        machine.state = `stopped`;
+        waits[1]?.(json({ ok: true }));
+        await until(() => ready.mock.calls.length === 1);
+        expect(waits).toHaveLength(2);
+    });
+
+    it(`is asked again when another pass was at work, which may not have seen the claim`, async () => {
+        jest.useFakeTimers();
+        try {
+            const { made, kick } = emptied();
+            lockHeld = true;
+            kick();
+            await settled();
+            lockHeld = false;
+            expect(made).not.toHaveBeenCalled();
+            jest.advanceTimersByTime(3_000);
+            await settled();
+            expect(made).toHaveBeenCalledTimes(1);
+        } finally {
+            lockHeld = false;
+            jest.useRealTimers();
+        }
     });
 });

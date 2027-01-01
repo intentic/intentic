@@ -21,6 +21,7 @@ export const hostedWakeSandbox = (id = "s1"): HostedWakeSandbox => ({
         wokeAt: null, idleWarnedAt: null, image: null, baseImage: null, baseDigest: null, environmentHash: null,
         buildingId: null, migratingId: null, strandedAt: null, strandedDetail: null, previousImage: null,
         previousEnvironmentHash: null, unprovenImage: null, skippedDigest: null, probationSince: null, probationStrikes: 0,
+        asleepUpdateAt: null, asleepUpdateOpen: false,
         createdAt: new Date(0), updatedAt: new Date(0),
     } satisfies HostedMachine,
 });

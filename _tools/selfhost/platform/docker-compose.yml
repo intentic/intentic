@@ -188,6 +188,7 @@ services:
             # The fleet watch (rows vs. what Fly actually has) and the provisioning canary (a throwaway sandbox
             # end to end). Both report through ADMIN_EMAILS; the canary needs an email nobody signs in as.
             HOSTED_HEALTH_MINUTES: ${HOSTED_HEALTH_MINUTES:-}
+            HOSTED_ASLEEP_UPDATE_MINUTES: ${HOSTED_ASLEEP_UPDATE_MINUTES:-}
             HOSTED_CANARY_MINUTES: ${HOSTED_CANARY_MINUTES:-}
             HOSTED_CANARY_EMAIL: ${HOSTED_CANARY_EMAIL:-}
             # Who this deployment is to Fly: every machine it makes is stamped with it, and its orphan sweep

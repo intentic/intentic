@@ -11,6 +11,7 @@ import { runWhenDue } from "../../job-run.js";
 import { JOB_HOSTED_CANARY, runExclusive } from "../../jobs-lock.js";
 import { HostedAtCapacity, hostedCapacity } from "./hosted-capacity.js";
 import { destroyHosted, hostedEnabled, provisionHosted } from "./hosted.js";
+import { kickHostedPool } from "./hosted-pool.js";
 import { migrateHosted } from "./migrate/hosted-migrate.js";
 import { type OperatorFault, problemsStanding } from "../../admin/operator-problems.js";
 
@@ -158,15 +159,21 @@ export const runHostedCanary = async (
     const { token, sandbox } = await mintSandbox(prisma, config, { name: canarySandboxName, ownerId });
     const startedAt = Date.now();
     try {
-        const { warm } = await provisionHosted(prisma, config, logger, {
-            sandboxId: sandbox.id,
-            connectToken: token,
-            ownerEmail: email,
-            // Default region: proves the lane; per-region proof is hosted-health.ts's job.
-            region: config.hosted.region,
-            // The free rung, because it is the path a new signup takes and the one this watch exists to prove.
-            tier: FREE_TIER.id,
-        });
+        const { warm } = await provisionHosted(
+            prisma,
+            config,
+            logger,
+            {
+                sandboxId: sandbox.id,
+                connectToken: token,
+                ownerEmail: email,
+                // Default region: proves the lane; per-region proof is hosted-health.ts's job.
+                region: config.hosted.region,
+                // The free rung, because it is the path a new signup takes and the one this watch exists to prove.
+                tier: FREE_TIER.id,
+            },
+            () => kickHostedPool(prisma, config, logger),
+        );
         const announced = await waitForAnnounce(prisma, sandbox.id, DEADLINE_MS, sleep);
         const announcedInMs = Date.now() - startedAt;
         if (!announced) {

@@ -5,6 +5,7 @@ import { decryptSecret } from "../crypto.js";
 import { requireOwnedSandbox, requireUser } from "../guards.js";
 import { isFlyGone, stopMachine } from "./hosted/fly/fly.js";
 import { type HostedProvisionArgs, provisionHosted, refreshHosted, slotsMessage } from "./hosted/hosted.js";
+import { kickHostedPool } from "./hosted/hosted-pool.js";
 import type { HostedImageKept } from "./hosted/gate/state-gate.js";
 import type { StoredShape } from "./hosted/hosted-shape.js";
 import { withHostedAppLock } from "./hosted/hosted-app-lock.js";
@@ -83,7 +84,7 @@ export const restartOrRebuild = async (
             `hosted restart: the machine is gone from the provider; building a replacement for this sandbox`,
         );
         await context.prisma.$transaction((tx) => dropHostedMachine(tx, { id: hosted.id, sandboxId: args.sandboxId, ownerId }));
-        await provisionHosted(context.prisma, context.config, context.logger, args);
+        await provisionHosted(context.prisma, context.config, context.logger, args, () => kickHostedPool(context.prisma, context.config, context.logger));
         return true;
     }
 };

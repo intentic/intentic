@@ -45,7 +45,7 @@ test("prints one plan line naming its format, conversion set and verdict, and wr
     const { workspace, history } = await volumes();
     const line = await plan(workspace, history);
     // The fields ic (_hosts/ic/src/sandbox/preflight.blood) and the update card read by name.
-    expect(Object.keys(line)).toEqual(["plan", "version", "engine", "digest", "ok", "downgrade", "failures", "steps", "converts", "files"]);
+    expect(Object.keys(line)).toEqual(["plan", "version", "engine", "digest", "ok", "downgrade", "failures", "steps", "converts", "unasked", "files"]);
     // The contract's schema for it, which ic's reader and the staged marker share, takes it whole and adds nothing.
     expect(StatePlanSchema.strict().safeParse(line).error?.issues).toBeUndefined();
     // The pre-flight plans with exactly the registry the daemon's boot step converges with. Fresh volumes need the marks
@@ -70,6 +70,7 @@ test("prints one plan line naming its format, conversion set and verdict, and wr
             { document: "safety-card-lines-to-owner-grants", change: "starts owner-grants.json with no line in it" },
         ],
         converts: [],
+        unasked: "yes",
         files: [
             join(history, accountOutboxDocument.path, ".moved-from-workspace"),
             join(history, heldWakesDocument.path, ".moved-from-workspace"),

@@ -34,6 +34,12 @@ export const StatePlanSchema = z.object({
         .array(PlanStepSchema)
         .optional()
         .describe("What the build's conversions change as its stores read these files, written by each store's next save. Absent from a build before it."),
+    unasked: z
+        .string()
+        .optional()
+        .describe(
+            "Whether the platform may put this build in while the sandbox sleeps, by what its owner said on its own disk: `yes`, or the word for what keeps it (`off`, `paused`, `skipped`, `guardrails`, `built-on`, `unread`). Absent from a build before it, which is not a yes.",
+        ),
     files: z.array(z.string()).describe("Every file the first boot writes, workspace-relative where it can be."),
 });
 export type StatePlan = z.infer<typeof StatePlanSchema>;

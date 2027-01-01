@@ -202,6 +202,8 @@ export const configSchema = z.object({
             // How often the lane is checked against Fly; read-only, logs when rows and provider disagree. 0 turns it
             // off.
             healthMinutes: z.coerce.number().int().nonnegative().default(15),
+            // How often sleeping machines are looked at for an update (hosted-asleep.ts); 0 leaves them as they fell asleep.
+            asleepUpdateMinutes: z.coerce.number().int().nonnegative().default(10),
             // Provisioning canary: end-to-end sandbox test on this interval; off by default, since a run spends a
             // machine.
             canaryMinutes: z.coerce.number().int().nonnegative().default(0),

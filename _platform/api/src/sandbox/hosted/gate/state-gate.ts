@@ -60,17 +60,24 @@ export class HostedImageKept extends Error {
     }
 }
 
+/* THE IMAGE CANNOT SAY WHETHER IT MAY GO IN UNASKED (`unasked` below), being from before it was asked: kept like the above,
+ * and true of this image on every machine, so whoever asked need not ask it on the next one. */
+export class HostedImageSilent extends HostedImageKept {}
+
 /* ANOTHER CHANGE HOLDS THIS MACHINE (a restart's gate, a rebuild's swap, a move, a cleanup), and the caller asked not
  * to wait for it. Nothing was touched; asking again once it is done is the whole remedy. */
 export class HostedMachineBusy extends Error {}
 
 type HostedPlanVerdict =
-    | { readonly kind: "clear"; readonly version: string }
+    // `unasked`: what the target says of being put in with nobody there to press (the contract's StatePlanSchema), kept to
+    // a newer version than the one that ran here last; undefined where it says nothing, as an image from before the field.
+    | { readonly kind: "clear"; readonly version: string; readonly unasked: string | undefined }
     | { readonly kind: "refused"; readonly version: string; readonly failures: readonly PlanFailure[] }
     // The planner ran and failed, or answered what is not a plan: refused, with the reason in the owner's words.
     | { readonly kind: "broken"; readonly reason: string }
-    // No plan to be had: the change goes ahead as it did before the gate.
-    | { readonly kind: "unknown"; readonly reason: string };
+    // No plan to be had: the change goes ahead as it did before the gate. `ofImage` when it is the image's planner that has
+    // none to give, and not this machine that could not be asked.
+    | { readonly kind: "unknown"; readonly reason: string; readonly ofImage?: true };
 
 // Read loosely, like ic: a refusal that lost a failure to a missing field would stop an update for a reason it cannot
 // show. A field of the wrong type is a field that is not there.
@@ -79,6 +86,8 @@ const PlanLineSchema = z.object({
     ok: z.boolean().optional().catch(undefined),
     version: z.string().optional().catch(undefined),
     failures: z.array(z.unknown()).optional().catch(undefined),
+    downgrade: z.boolean().optional().catch(undefined),
+    unasked: z.string().optional().catch(undefined),
 });
 
 const lastLine = (text: string): string | undefined =>
@@ -105,7 +114,7 @@ export const readPlanAnswer = (answer: FlyExecAnswer): HostedPlanVerdict => {
         // image lacks names that module instead (`Cannot find module '…/x.js' imported from …/state-plan.js`), and that
         // image is broken, not old (_hosts/ic/src/sandbox/target_probe.blood `predates`).
         if (answer.stderr.includes(`Cannot find module '${STATE_PLANNER}'`)) {
-            return { kind: `unknown`, reason: `the image predates the state-conversion engine` };
+            return { kind: `unknown`, reason: `the image predates the state-conversion engine`, ofImage: true };
         }
         const error = answer.stderr
             .split(`\n`)
@@ -127,13 +136,14 @@ export const readPlanAnswer = (answer: FlyExecAnswer): HostedPlanVerdict => {
         return { kind: `broken`, reason: `the planner's answer names no plan format` };
     }
     if (parsed.plan !== STATE_PLAN_FORMAT) {
-        return { kind: `unknown`, reason: `the planner answered plan format ${parsed.plan}, which this platform does not read` };
+        return { kind: `unknown`, reason: `the planner answered plan format ${parsed.plan}, which this platform does not read`, ofImage: true };
     }
     const version = parsed.version ?? `the new version`;
     if (parsed.ok === false) {
         return { kind: `refused`, version, failures: failuresOf(parsed.failures) };
     }
-    return parsed.ok === true ? { kind: `clear`, version } : { kind: `broken`, reason: `the planner's plan does not say whether it would succeed` };
+    const unasked = parsed.downgrade === true ? `downgrade` : parsed.unasked;
+    return parsed.ok === true ? { kind: `clear`, version, unasked } : { kind: `broken`, reason: `the planner's plan does not say whether it would succeed` };
 };
 
 /* HOW THE OWNER'S MESSAGES NAME A CHANGE: the version it moves to and the move itself. An update by default; the
@@ -257,6 +267,11 @@ export interface HostedSwitchOptions {
     // On a refusal, apply the target config on the image the machine already runs, rather than its whole previous
     // config: for a change whose config is worth having without its image (a restart's fresh grant, a wake's tunnel).
     readonly keepImage?: boolean;
+    /* NOBODY ASKED FOR THIS CHANGE (2027-01-01, the update of a sleeping sandbox, hosted-asleep.ts). The target goes in only
+     * on its planner's own `yes`, which is the owner's say read off the sandbox's disk; no answer is not one, where a person's
+     * change goes ahead without a plan. And only into a machine that sleeps: one that runs by the time the lock is held is
+     * somebody's, and answers HostedMachineBusy. */
+    readonly unasked?: boolean | undefined;
     // When another change holds this machine: wait for it (the default), or answer HostedMachineBusy at once.
     readonly busy?: "wait" | "refuse";
     // The machine's row (gate-row.ts): what it keeps is read and written, a failed rollback is stamped on it, and the
@@ -493,7 +508,20 @@ const keepHeld = async (config: Config, change: HostedChange, back: FlyMachineCo
     return true;
 };
 
+// Why a change nobody asked for does not go in, or undefined when it does, when somebody asked, or when the plan itself refuses.
+const unaskedRefusal = (verdict: HostedPlanVerdict, options: HostedSwitchOptions): { readonly why: string; readonly silent: boolean } | undefined => {
+    if (options.unasked !== true || verdict.kind === `refused` || verdict.kind === `broken` || (verdict.kind === `clear` && verdict.unasked === `yes`)) {
+        return undefined;
+    }
+    const answer = verdict.kind === `clear` ? verdict.unasked : verdict.reason;
+    return {
+        why: `not put in while the sandbox sleeps: ${answer ?? `the version does not say whether it may be`}`,
+        silent: answer === undefined || (verdict.kind === `unknown` && verdict.ofImage === true),
+    };
+};
+
 // Throws HostedImageKept for a plan that refuses or a planner that broke, after putting the machine back; logs "no plan".
+// A change nobody asked for is refused the same way on anything but the plan's own yes.
 const refuseUnlessClear = async (
     config: Config,
     change: HostedChange,
@@ -504,6 +532,11 @@ const refuseUnlessClear = async (
 ): Promise<void> => {
     const { verdict } = probed;
     const { logger } = options;
+    const unasked = unaskedRefusal(verdict, options);
+    if (unasked !== undefined) {
+        const running = await keepHeld(config, change, versions.held.config, versions, options);
+        throw new (unasked.silent ? HostedImageSilent : HostedImageKept)(unasked.why, `refused`, running);
+    }
     if (verdict.kind === `clear`) {
         return;
     }
@@ -561,6 +594,10 @@ const switchInPlace = async (config: Config, machine: HostedGateMachine, pinned:
 const gateAndSwitch = async (config: Config, machine: HostedGateMachine, asked: FlyMachineConfig, options: HostedSwitchOptions): Promise<void> => {
     const { flyApiToken } = config.hosted;
     const [current, kept] = await Promise.all([getMachineConfig(flyApiToken, machine.appName, machine.machineId), keptVersionsOf(options.record)]);
+    // A probe a dead gate left may still be running; the lock says no live one is.
+    if (options.unasked === true && current.state !== `stopped` && current.config.env[STATE_PROBE_ENV] === undefined) {
+        throw new HostedMachineBusy(`this sandbox is ${current.state}, not asleep`);
+    }
     const requested = onItsDisk(asked, current);
     const held = heldOf(current, requested, kept);
     const versions: Versions = { held, lastGood: lastGoodOf(held, kept, composedOnItsDisk(options.compose, current)) };

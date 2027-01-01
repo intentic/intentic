@@ -5,8 +5,9 @@
 The app at app.intentic.dev moves to each release's build as `:stable` does, and an open page checks its own build
 every 15 minutes and offers a reload. The sandbox's daemon moves only to a release: it takes a ready update by itself
 once nothing is going on (on the owner's machine once downloaded, hosted through the platform), unless the owner
-turned that off, the release is breaking, or the guardrails ask before a restart (Secure). Otherwise when the owner
-updates it. So a page newer than its sandbox is ordinary. As the sandbox connects it tells the page its version and
+turned that off, the release is breaking and something was built on the sandbox (an added extension, a control token), or
+the guardrails ask before a restart (Secure). Hosted, one asleep for an hour is moved in its sleep by the same rules,
+once a day. Otherwise when the owner updates it. So a page newer than its sandbox is ordinary. As the sandbox connects it tells the page its version and
 the shape of each route it has. A daemon older than the oldest the app supports gets one page saying so. Above that,
 the page hides what an older daemon lacks, and where a call still lands on a gap it says so:
 
@@ -51,6 +52,6 @@ while the gap matters, otherwise on Advanced):
   there. `ic sandbox update <slug>` on the machine does the same.
 
 Under Secure neither installs itself: the card says the guardrails hold it, and the owner's press takes it. A release
-with breaking notes always waits. The restart takes about half a minute. `/work` and conversations are kept, and
+with breaking notes waits where something was built on the sandbox. The restart takes about half a minute. `/work` and conversations are kept, and
 running turns resume while **Resume turns after a restart** is on. An agent never updates or restarts the daemon
 itself: it is the owner's press, and it would end the agent's own turn.

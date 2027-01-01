@@ -6,6 +6,7 @@ import { authRootOf } from "./state-paths.js";
 import { recordNewestRun } from "./store/newest-run.js";
 import { planState } from "./store/evolution/state-convergence.js";
 import { stateDocuments, stateSteps } from "./bootstrap/state-registry.js";
+import { unaskedUpdate } from "./bootstrap/unasked-update.js";
 import { version } from "./version.js";
 
 // The update pre-flight: run inside the TARGET image over read-only mounts of the running sandbox's volumes
@@ -13,6 +14,7 @@ import { version } from "./version.js";
 // would convert, and which conversions would fail, before the host swaps anything. One JSON line on stdout; the host's
 // readers (`ic`, _hosts/ic/src/sandbox/preflight.blood, and the hosted gate) refuse an update on `"ok": false`, and on
 // this script failing to answer at all: it runs the daemon's own modules, so an image that cannot load them is broken.
+// `unasked` is for the platform alone: whether it may put this image in while the sandbox sleeps.
 
 const { values } = parseArgs({
     options: {
@@ -48,6 +50,7 @@ const line: StatePlan = {
     failures: [...plan.failures],
     steps: [...plan.steps],
     converts: [...plan.converts],
+    unasked: await unaskedUpdate({ roots, version }),
     files: [...plan.writes.keys()].map((path) => (path.startsWith(join(workspace, "/")) ? path.slice(workspace.length + 1) : path)),
 };
 process.stdout.write(`${JSON.stringify(line)}\n`);

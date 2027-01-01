@@ -6,6 +6,11 @@ import { getMachine, startMachine } from "../fly/fly.js";
 // stopped. Wait for it to settle, then start, then confirm it ran.
 const SETTLE_ATTEMPTS = 60;
 const SETTLE_MS = 500;
+/* (2027-01-01) AN IMAGE THE MACHINE'S HOST DOES NOT HOLD YET IS PULLED WHILE THE MACHINE READS `replacing`, and that is the
+ * whole image: 62 seconds measured on a machine nine days behind, under one on a host that had it. Counted with the
+ * settling, it ran the half minute out, so an update's probe "never came up" and the version went in without its check of
+ * the sandbox's stored files. It has its own bound: five minutes. */
+const PULL_ATTEMPTS = 600;
 /* WHAT COUNTS AS RUNNING HERE, and why `created` does not.
  *
  * Replacing a stopped machine's config builds it a new VM record, and that record reads `created` for about a second
@@ -22,7 +27,8 @@ export const startAfterUpdate = async (
     assertActive?: () => Promise<void>,
 ): Promise<void> => {
     let lastError: unknown;
-    for (let attempt = 1; attempt <= SETTLE_ATTEMPTS; attempt += 1) {
+    const left = { settling: SETTLE_ATTEMPTS, pulling: PULL_ATTEMPTS };
+    while (left.settling > 0 && left.pulling > 0) {
         // settling is sequential by definition
         const machine = await getMachine(config.hosted.flyApiToken, hosted.appName, hosted.machineId).catch((error) => {
             lastError = error;
@@ -38,6 +44,7 @@ export const startAfterUpdate = async (
             return;
         }
         // Still replacing (or unreadable): starting now would only earn the 412 above.
+        left[machine?.state === `replacing` ? `pulling` : `settling`] -= 1;
         if (machine !== undefined && machine.state !== `replacing`) {
             // as above
             await startMachine(config.hosted.flyApiToken, hosted.appName, hosted.machineId).catch((error) => {

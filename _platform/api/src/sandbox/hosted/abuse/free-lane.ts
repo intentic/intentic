@@ -18,7 +18,11 @@ import { hostedSlotUse } from "../plan/hosted-plan.js";
  * accounts that had signed up by email alone, 5 ever had a sandbox running, against 94 of 117 with Google; eight were
  * Gmail addresses, and none of those got one: they had pressed "Start in your browser", typed the code, and met a form
  * with the cloud taken out of it. One inbox is one lane however its address is spelled (dots and +tags reach the same
- * mail), and it is the earliest account's: a later spelling links Google like anyone else. */
+ * mail), and it is the earliest account's: a later spelling links Google like anyone else.
+ * (2027-01-01) Asked again for other addresses, as one free machine per domain, and left as it is: a throwaway-inbox service
+ * answers for thousands of domains, so that limit hands out thousands of machines. Only a domain whose mail a paid office
+ * suite holds could be told from one, and of the 21 accounts that had signed in by code alone from elsewhere, two were on
+ * such a domain, both Google's, who can link it. */
 
 const GMAIL_ENDINGS = [`@gmail.com`, `@googlemail.com`] as const;
 
