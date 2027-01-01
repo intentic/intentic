@@ -17,8 +17,8 @@ import { type ComponentPublicInstance, computed, type CSSProperties, nextTick, o
 //
 // The fit is read off the drawn cards, never estimated: every card of Finished's window is rendered, all are shown and
 // measured, and the ones whose bottom falls past the lane's card box (less the tile board's "N earlier" row under them)
-// are taken out, in one frame before it paints, so nothing flickers. A card that was drawn until then fades as it goes, and
-// the routines under it slide to their new place (cutMotion.ts).
+// are taken out, in one frame before it paints, so nothing flickers. What was drawn until then is seen going: the cards'
+// foot travels over them, and the routines ride on it (cutEdge.ts).
 //
 // EVERY FRAME IS RIGHT, A DRAG'S INCLUDED. While a resize handle is dragged, the full read waits for the hand to rest or
 // let go, as most measuring does (resizeGesture.ts). Two things cannot wait for it. The corner arriving or leaving, and

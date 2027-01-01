@@ -1,25 +1,34 @@
 import { canAnimate, FOLD_MS, lessMotion, slideFrom, stopSlide } from "@intentic/ui/motion";
 import { fadeIn } from "./cardFade";
+import { UNPINNED } from "./cutEdge";
 
 // A CARD THE CORNER'S CUT TAKES OUT OR GIVES BACK IS SEEN GOING, AND WHAT STANDS UNDER IT CLOSES UP. The cut (cornerCut.ts)
 // lays the lane out anew in one frame, as every fold here does (motion/fold.ts): what moves then plays from where it was
 // drawn, on the fold's own duration and curve, so a routine's tray opening, the corner growing and a card giving way read
 // as one move. Until 2026-12-24 the card was gone in one frame and the routines stood a card higher in the next. Only what
-// a frame had drawn is played: a card that never fitted was never seen.
+// a frame had drawn is played: a card that never fitted was never seen. Where the cards' foot moves, it travels over the
+// cards it takes and gives back (cutEdge.ts); what is here is for the cut that leaves it standing.
 
 // What stands under the lane's own cards: Finished's routines, and a tile board's "N earlier" row.
 const BELOW = `[data-routines], [data-fit-tail]`;
 
 // The cards fading out where they stood, already out of the column.
 const going = new WeakMap<HTMLElement, Animation>();
-const UNPINNED = { position: ``, top: ``, left: ``, width: ``, pointerEvents: `` };
 
 export const isOut = (unit: HTMLElement): boolean => unit.style.display === `none` || going.has(unit);
 
-/** Takes a card out at once. */
-export const drop = (unit: HTMLElement): void => {
+/** How faint a card fading out has become. */
+export const faintness = (unit: HTMLElement): number | undefined => (going.has(unit) ? Number(getComputedStyle(unit).opacity) || 0 : undefined);
+
+/** Hands a card fading out to what moves it from here. */
+export const handOver = (unit: HTMLElement): void => {
     going.get(unit)?.cancel();
     going.delete(unit);
+};
+
+/** Takes a card out at once. */
+export const drop = (unit: HTMLElement): void => {
+    handOver(unit);
     Object.assign(unit.style, UNPINNED, { display: `none` });
 };
 
@@ -39,13 +48,11 @@ export const giveBack = (units: readonly HTMLElement[]): void => {
     }
 };
 
-/** Takes cards out of the column, those `drawn` until now (or still fading) fading where they stood. */
-export const takeOut = (units: readonly HTMLElement[], drawn: (unit: HTMLElement) => boolean): void => {
+/** Takes cards drawn until now (or still fading) out of the column, fading where they stood. */
+export const takeOut = (units: readonly HTMLElement[]): void => {
     // Every place read before any card leaves the column.
     const places = units.map((unit) =>
-        !lessMotion() && canAnimate(unit) && (going.has(unit) || drawn(unit))
-            ? { top: unit.offsetTop, left: unit.offsetLeft, width: unit.offsetWidth }
-            : undefined,
+        !lessMotion() && canAnimate(unit) ? { top: unit.offsetTop, left: unit.offsetLeft, width: unit.offsetWidth } : undefined,
     );
     for (const [at, unit] of units.entries()) {
         const place = places[at];

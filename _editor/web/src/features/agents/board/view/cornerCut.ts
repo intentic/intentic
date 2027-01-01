@@ -1,5 +1,6 @@
 import { FOLD_PICTURE, foldingBy, layoutTop } from "@intentic/ui/motion";
-import { belowIn, drop, giveBack, isOut, layBack, slideHome, takeOut, topsOf } from "./cutMotion";
+import { footDrawn, liftEdge, settleEdge, travelEdge } from "./cutEdge";
+import { belowIn, drop, faintness, giveBack, handOver, isOut, layBack, slideHome, takeOut, topsOf } from "./cutMotion";
 
 // WHICH OF FINISHED'S CARDS FIT ABOVE THE CORNER, AND WHEN THE CORNER GIVES WAY (cornerFit.ts, which holds the lane there).
 //
@@ -167,6 +168,7 @@ const tailOf = (box: HTMLElement, tailRow: boolean, folded: boolean): TailRow =>
 
 /** Shows every card the fit took out. */
 export const showCards = (box: HTMLElement): void => {
+    settleEdge(box);
     const wereOut = unitsIn(box).filter(isOut);
     wereOut.forEach(layBack);
     giveBack(wereOut);
@@ -183,16 +185,25 @@ export const cutCards = (box: HTMLElement, lines: LaneRoomLines, folded: boolean
     const units = unitsIn(box);
     const below = belowIn(box);
     const tops = topsOf(below, seen);
+    const foot = tops.size === 0 ? footDrawn(box, units, seen) : undefined;
+    const held = liftEdge(box);
+    const onTheWay = (unit: HTMLElement): boolean => faintness(unit) !== undefined || held?.crossing.has(unit) === true;
     const wereOut = new Set(units.filter(isOut));
     wereOut.forEach(layBack);
     const fit = fitLane(readLane(box, units), lines, tailOf(box, tailRow, folded));
     const kept = units.slice(0, fit.keep);
     const out = units.slice(fit.keep);
-    const back = kept.filter((unit) => wereOut.has(unit));
-    takeOut(out, (unit) => seen.has(unit) && !wereOut.has(unit));
-    giveBack(back);
-    if (back.length > 0 || out.some((unit) => !wereOut.has(unit))) {
-        slideHome(tops);
+    const going = out.filter((unit) => onTheWay(unit) || (seen.has(unit) && !wereOut.has(unit)));
+    const coming = kept.filter((unit) => wereOut.has(unit) || onTheWay(unit));
+    out.filter((unit) => !going.includes(unit)).forEach(drop);
+    if (travelEdge(box, { held, going, coming, faintness, last: kept.findLast((unit) => !coming.includes(unit)), tops, foot })) {
+        [...going, ...coming].forEach(handOver);
+    } else {
+        takeOut(going);
+        giveBack(coming);
+        if (coming.length > 0 || out.some((unit) => !wereOut.has(unit))) {
+            slideHome(tops);
+        }
     }
     return { ...fit, cut: out.length, seen: new Set([...kept, ...below]) };
 };
@@ -201,6 +212,7 @@ export const cutCards = (box: HTMLElement, lines: LaneRoomLines, folded: boolean
 // once the hand rests, which can show every card to measure it). It reads only the layout the frame draws anyway and
 // writes only when a card crosses, so the drag keeps its frames.
 export const trimCards = (box: HTMLElement, folded: boolean, tailRow: boolean): number => {
+    settleEdge(box);
     const units = unitsIn(box);
     const shown = units.filter((unit) => !isOut(unit));
     const line = boxFoot(box);

@@ -526,6 +526,26 @@
 .agents-board .lane-sheet:not(:has(> .sheet-row:not([style*="display: none"], [style*="position: absolute"], .lane-leave-active))) {
     margin-bottom: -1.5rem;
 }
+/* THE SHEET'S FOOT ON ITS WAY (cutEdge.ts): the last row that stays runs on down to it, in the corners and the drop it wears
+   above, and a row the foot covers or uncovers lies on that row's stone, without one of its own. With no row that stays, the
+   sheet is the stone itself. */
+.agents-board .lane-sheet > .sheet-row[data-crossing] {
+    background: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    border-end-start-radius: var(--sheet-corner);
+    border-end-end-radius: var(--sheet-corner);
+}
+.agents-board .lane-sheet > .sheet-row[data-crossing]::before {
+    content: none;
+}
+.agents-board .lane-sheet[data-bare] {
+    border-radius: var(--sheet-corner);
+    background: var(--sheet-glow), linear-gradient(90deg, var(--sheet-hi), var(--sheet-lo));
+    box-shadow: var(--sheet-ledge), var(--sheet-drop);
+    -webkit-backdrop-filter: var(--sheet-frost);
+    backdrop-filter: var(--sheet-frost);
+}
 .agents-board [data-lane] .lane-sheet .session-card {
     border-radius: calc(var(--sheet-corner) - 0.25rem);
 }
