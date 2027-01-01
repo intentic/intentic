@@ -795,11 +795,13 @@ defineExpose({ listen: toggleVoice });
                                         />
                                     </div>
 
-                                    <!-- How the turn is shaped, and the press that sends it — the group holding the right edge. In a narrow composer it
-                                         takes the room the model leaves and the settings' name is cut to fit; it wraps only once enlarged text
-                                         leaves less than its basis. -->
+                                    <!-- How the turn is shaped, and the press that sends it — the group holding the right edge. Its flex base is
+                                         the icon cluster, not the width of its names: flexbox wraps an item before it shrinks, so a base of the
+                                         full row sent the whole cluster to the next line while that line still had room (the caret that appears
+                                         as typing starts was enough). The settings name truncates to stay on the line, and the cluster wraps only
+                                         once enlarged text leaves less than that base. -->
                                     <div
-                                        class="ml-auto flex flex-wrap items-center justify-end gap-x-1 gap-y-1.5 @max-md:min-w-0 @max-md:flex-1 @max-md:basis-40 @max-md:flex-nowrap @max-md:gap-x-0.5"
+                                        class="ml-auto flex min-w-0 flex-1 basis-40 flex-nowrap items-center justify-end gap-x-1 gap-y-1.5 @max-md:gap-x-0.5"
                                     >
                                         <!-- What stands on the row by itself, set or not: no box of its own on a wide row, a strip that scrolls
                                              sideways in a narrow one. What is set away from its default is on the settings button (ComposerSettingsButton). -->
