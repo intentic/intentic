@@ -14,7 +14,7 @@ import { automationConfig } from "../harness/route-stores.testing.js";
 import { sha256Hex } from "@intentic/sandbox-contract/tunnel-ids";
 
 // Tier-2 e2e: boots the real sandbox image and drives its HTTP surface, checking what app.test.ts's in-memory version
-// can't (real fs, sshd, boot, docker build). SANDBOX_E2E_IMAGE is for local debugging only, never the nightly.
+// can't (real fs, sshd, boot, docker build). The nightly names the image it built of its own checkout (SANDBOX_E2E_IMAGE).
 const tier = e2eTier("sandbox daemon end-to-end (real container, loopback)", { enabledBy: "INTENTIC_E2E" });
 
 // Non-empty so syncSshHostname derives even in loopback; the zone itself is a reserved TLD.

@@ -91,7 +91,9 @@ jobs:
       # Cold setup allows 20 min and the overlay build 15 min. Bun can buffer a parallel worker's output
       # until its file finishes, so the default 10 min silence detector must allow those explicit budgets.
       SUITES_SILENCE_MS: "1800000"
-      # SANDBOX_E2E_IMAGE is deliberately UNSET — the image build step below says why.
+      # This checkout's image, built once below. Left unset, every sandbox the suites start builds it again first, a dozen
+      # times over, and a build that misses Docker's cache takes most of an hour. A name of its own, as perf-sandbox below.
+      SANDBOX_E2E_IMAGE: intentic-sandbox-e2e:nightly
       DISCORD_E2E_BOT_TOKEN: ${{ secrets.DISCORD_E2E_BOT_TOKEN }}
       DISCORD_E2E_SENDER_TOKEN: ${{ secrets.DISCORD_E2E_SENDER_TOKEN }}
       DISCORD_E2E_CHANNEL_ID: ${{ secrets.DISCORD_E2E_CHANNEL_ID }}
@@ -118,9 +120,9 @@ jobs:
           key: intentic-e2e-whisper
       - run: mkdir -p "$HOME/.cache" "$GITHUB_WORKSPACE/.cache/intentic-e2e" && ln -sfn "$GITHUB_WORKSPACE/.cache/intentic-e2e" "$HOME/.cache/intentic-e2e"
       # Build this checkout's sandbox before the suite: published latest can freeze behind failed main gates and describe older contracts.
-      # Build in a workflow step because cold browser layers can exceed beforeAll's budget; the harness then replays the same cached layers.
+      # Build in a workflow step because cold browser layers can exceed beforeAll's budget; the suites start what it built.
       # ci.yml's smoke-image.sh separately proves the published architecture images boot before moving tags.
-      - run: pnpm build:sandbox
+      - run: pnpm build:sandbox "$SANDBOX_E2E_IMAGE"
       # The published image one test builds an overlay on: gigabytes where a fleet machine has not kept its layers, and on a
       # slow line the pull alone outran that test's fifteen minutes (run 52499378690).
       - name: Pull the published sandbox image
@@ -129,7 +131,9 @@ jobs:
           set -euo pipefail
           . _tools/scripts/lib/image-pull.sh
           image_pull ghcr.io/intentic/sandbox:stable
-      - run: pnpm e2e
+      # Printed as it comes: turbo otherwise keeps a task's output until the task ends, and a run cut off says nothing of it.
+      - run: pnpm e2e --log-order=stream
+        timeout-minutes: 75
 
   # TODAY'S EDITOR AGAINST THE SANDBOX OWNERS RUN (_tools/e2e/compat), the same check checks.yml's `e2e-platform` runs before
   # the platform deploys. Here as well because `stable` moves on its own: a release, or `rollback-stable.sh`, changes what
