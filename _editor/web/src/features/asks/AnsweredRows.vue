@@ -44,6 +44,7 @@ const turn = (key: string, open: boolean): void => {
                             class="min-w-0 flex-1 underline-offset-2 group-hover/answered:underline"
                             :class="read === row.key ? `break-words` : `truncate`"
                             v-tooltip.top="row.ask.context"
+                            data-answered-title
                             >{{ row.ask.title }}</span
                         >
                         <span v-if="end(row) !== undefined" class="shrink-0 text-2xs leading-4 tabular-nums text-subtle">{{ end(row) }}</span>

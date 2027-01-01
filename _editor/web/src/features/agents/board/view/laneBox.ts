@@ -123,9 +123,8 @@ export const scrollBox = (scrolled: boolean): string =>
 export const barBleed = ({ reach, pad }: BarRoom): CSSProperties => ({ marginRight: `${-reach}px`, paddingRight: `${pad}px` });
 
 // WHETHER THE CARD BOX IS SCROLLED OFF ITS TOP, and how far what runs on past its ends dissolves: read on every scroll, and
-// again (`read`) whenever what it holds has been fitted anew.
-export const useBoxScroll = (box: Readonly<Ref<HTMLElement | undefined>>, scrolls: Readonly<Ref<boolean>>) => {
-    const scrolled = ref(false);
+// again (`read`) whenever what it holds has been fitted anew. Written to the host's own `scrolled` where its `scrolls` asks it.
+export const useBoxScroll = (box: Readonly<Ref<HTMLElement | undefined>>, scrolls: Readonly<Ref<boolean>>, scrolled = ref(false)) => {
     const read = (): void => {
         scrolled.value = (box.value?.scrollTop ?? 0) > 0;
         if (box.value !== undefined) {

@@ -173,13 +173,13 @@ interface LaneCutHost extends Pick<CornerFitHost, `hiddenFinished` | `tailRow`> 
     readonly box: Readonly<Ref<HTMLElement | undefined>>;
     readonly active: Readonly<Ref<boolean>>;
     readonly listing: Readonly<Ref<boolean>>;
-    readonly scrolls: Readonly<Ref<boolean>>;
+    readonly crowded: Readonly<Ref<boolean>>;
     // Told whether the lane holds more than the corner leaves it.
     readonly outgrown: Ref<boolean>;
     readonly lines: (cards: HTMLElement, folded: boolean, holds: string) => LaneRoomLines;
 }
 // THE CUT ITSELF, read again only when what it was read against has changed.
-const useLaneCut = ({ box, active, listing, scrolls, outgrown, lines: linesOf, hiddenFinished, tailRow }: LaneCutHost) => {
+const useLaneCut = ({ box, active, listing, crowded, outgrown, lines: linesOf, hiddenFinished, tailRow }: LaneCutHost) => {
     // How many of the drawn cards are hidden for want of room.
     const cut = ref(0);
     // What the last cut was read against; undefined once anything in the box may stand otherwise.
@@ -196,7 +196,7 @@ const useLaneCut = ({ box, active, listing, scrolls, outgrown, lines: linesOf, h
         cut.value = 0;
     };
     const fitCards = (cards: HTMLElement): void => {
-        const lines = linesOf(cards, scrolls.value, `${unitsIn(cards).length} ${hiddenFinished.value} ${cards.parentElement?.clientWidth}`);
+        const lines = linesOf(cards, crowded.value, `${unitsIn(cards).length} ${hiddenFinished.value} ${cards.parentElement?.clientWidth}`);
         // The corner folding under the lane resizes the box every frame, which moves no card unless the lane is cut to
         // what the folded corner leaves.
         const against = `${listing.value} ${lines.full} ${cramped ? lines.slim : ``} ${cards.clientWidth}`;
@@ -227,7 +227,7 @@ const useLaneCut = ({ box, active, listing, scrolls, outgrown, lines: linesOf, h
         }
     };
     const keepUp = (): void => {
-        if (box.value !== undefined && active.value && !scrolls.value) {
+        if (box.value !== undefined && active.value && !crowded.value) {
             changed();
             cut.value = trimCards(box.value, hiddenFinished.value > 0, tailRow());
         }
@@ -276,11 +276,16 @@ export const useCornerFit = ({ drawn, narrow, view, filtering, hiddenFinished, t
     const listing = computed(() => view.value.all || view.value.archive || filtering.value);
     // The lane holds more than the corner leaves it, cut or not: a tray unfolded, or a window too short (fitLane).
     const outgrown = ref(false);
-    const scrolls = computed(() => !narrow.value && (!active.value || listing.value || outgrown.value));
+    const crowded = computed(() => active.value && (listing.value || outgrown.value));
+    // A LANE OFF ITS TOP SCROLLS UNTIL IT IS BACK THERE, whatever room it has by then: what shuts in it lets it down as it goes.
+    // It stopped with the corner's first move until 2027-01-01, and a report scrolled to its end and shut dropped the cards and
+    // the routines over it by all it had been scrolled, in one frame.
+    const scrolled = ref(false);
+    const scrolls = computed(() => !narrow.value && (!active.value || crowded.value || scrolled.value));
     const room = ref<LaneRoom>(NO_ROOM);
-    const { scrolled, read: readScroll } = useBoxScroll(box, scrolls);
-    const corner = useCornerHeight({ box, height: () => room.value.height, beside, settled: () => schedule() });
-    const { cut, changed, cutNow, keepUp } = useLaneCut({ box, active, listing, scrolls, outgrown, lines: corner.lines, hiddenFinished, tailRow });
+    const { read: readScroll } = useBoxScroll(box, scrolls, scrolled);
+    const corner = useCornerHeight({ box, height: () => room.value.height, beside, settled: () => rested() });
+    const { cut, changed, cutNow, keepUp } = useLaneCut({ box, active, listing, crowded, outgrown, lines: corner.lines, hiddenFinished, tailRow });
     const fit = (): void => {
         cutNow();
         readScroll();
@@ -302,16 +307,23 @@ export const useCornerFit = ({ drawn, narrow, view, filtering, hiddenFinished, t
         fit();
     };
     const schedule = useWatchedBox(box, scroller, { read, keepUp, changed });
+    const rested = (): void => {
+        // What the lane keeps free at its foot can leave it short of its top with all its room back.
+        if (active.value && !crowded.value && scrolled.value) {
+            box.value?.scrollTo({ top: 0, behavior: lessMotion() ? `instant` : `smooth` });
+        }
+        schedule();
+    };
     // Drawn differently (the corner come or gone, the lane scrolling or cutting, its window or fold row changed): read
     // once that render and every render it sets off have been drawn, before the frame paints, whether or not a hand is on
     // a resize handle. Not straight after it: what stands in the corner can show its insides only in a render of its own
     // (Usage left's Await reveals them when it mounts), and a corner read empty left every card drawn for a frame.
     watch(
-        [active, scrolls, listing, hiddenFinished, tailRow],
-        ([standing, crowded], [stood, wasCrowded]) => {
+        [active, crowded, scrolls, listing, hiddenFinished, tailRow],
+        ([standing, crowds], [stood, crowdedThen]) => {
             if (standing !== stood) {
                 corner.forget();
-            } else if (crowded !== wasCrowded) {
+            } else if (crowds !== crowdedThen) {
                 corner.moved();
             }
             changed();
@@ -331,5 +343,5 @@ export const useCornerFit = ({ drawn, narrow, view, filtering, hiddenFinished, t
     const earlier = computed(() => hiddenFinished.value + cut.value);
     const tailed = computed(() => (view.value.all ? hiddenFinished.value > 0 || active.value : earlier.value > 0));
     // The corner gives the scrolling lane more room (Agents.vue folds Usage left to one row).
-    return { scroller, grid, active, attach, ...look, room, earlier, tailed, crowded: computed(() => active.value && scrolls.value) };
+    return { scroller, grid, active, attach, ...look, room, earlier, tailed, crowded };
 };

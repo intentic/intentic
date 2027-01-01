@@ -1,4 +1,4 @@
-import { FOLD_PICTURE, foldingBy, layoutTop } from "@intentic/ui/motion";
+import { FOLD_PICTURE, FOLDS_TO, foldingBy, layoutTop } from "@intentic/ui/motion";
 import { footDrawn, liftEdge, settleEdge, travelEdge } from "./cutEdge";
 import { belowIn, drop, faintness, giveBack, handOver, isOut, layBack, slideHome, takeOut, topsOf } from "./cutMotion";
 
@@ -18,8 +18,11 @@ import { belowIn, drop, faintness, giveBack, handOver, isOut, layBack, slideHome
 // block opens or shuts, for as much of it as it is on its way to, so the cards go or come back in that same move. What was
 // done on a person's yes stands under them as a second such block (laneGroups.ts `settled`), and the two are read as one.
 const FOOT = `[data-routines]`;
-// A line of that second block opened to its report (features/asks/AnsweredRows.vue): like a tray's rows, it cuts no card.
-const FOOT_OPEN = `[data-answered-open]`;
+// A line of that second block (features/asks/AnsweredRows.vue), and one open to its report or on its way there or back: like
+// a tray's rows, what it takes past its one row cuts no card.
+const LINE = `[data-answered-ask]`;
+const LINE_TURNED = `[data-answered-open], [${FOLDS_TO}]`;
+const LINE_TITLE = `[data-answered-title]`;
 // A card's tray (ChildRows), and the box in it that opens and shuts; the rest of a tray is drawn under any card.
 export const TRAY = `data-tray`;
 const TRAY_FOLD = `[data-tray-fold]`;
@@ -113,20 +116,53 @@ const traysIn = (root: HTMLElement): number =>
         return sum + (tray.childElementCount === 1 ? tray : fold).offsetHeight;
     }, 0);
 
-// The blocks at the lane's foot as the one they are cut for: where they start, how tall they stand, and how much of that is
-// trays, a line's open report, and folds on their way.
-const readFoot = (box: HTMLElement): { readonly top: number | undefined; readonly height: number; readonly trays: number; readonly folding: number; readonly traysFolding: number } => {
+// To the fraction of a pixel: what a line adds is taken off the block it stands in, and in whole pixels the two were half a
+// pixel apart open and shut, which at the edge of fitting took a card out for it.
+const exactly = (el: HTMLElement): number => el.getBoundingClientRect().height;
+
+// What the turned lines under `root` take past the one row each is when shut: of the layout now, and once they have come to
+// rest. Measured against that row, and not as a report and the rest of its title, which are no measure of a line on the way:
+// one shutting still holds a picture of the report it has let go of, and one opening a report that has since loaded to more
+// than it set off for. Counted as the report until 2027-01-01, a line shutting gave the lane all that room once over: cards
+// came back, the routines went down for them, and both returned.
+const linesIn = (root: HTMLElement): { readonly now: number; readonly rest: number } => {
+    let [now, rest] = [0, 0];
+    for (const line of root.querySelectorAll<HTMLElement>(`${LINE}:not([${FOLD_PICTURE}] *)`)) {
+        const press = line.querySelector<HTMLElement>(`[aria-expanded]`);
+        const title = line.querySelector<HTMLElement>(LINE_TITLE);
+        // The rows of its fold, as tall as they are whatever the fold shows of them yet.
+        const rows = press?.parentElement;
+        if (!press || !title || !rows || line.querySelector(LINE_TURNED) === null) {
+            continue;
+        }
+        const wraps = Math.max(1, Math.round(exactly(title) / Number.parseFloat(getComputedStyle(title).lineHeight)) || 1);
+        const shut = exactly(press) - (exactly(title) * (wraps - 1)) / wraps;
+        now += exactly(line) - shut;
+        rest += exactly(rows) - foldingBy(rows) - shut;
+    }
+    return { now, rest };
+};
+
+// The blocks at the lane's foot as the one they are cut for: where they start, how tall they come to rest with every tray and
+// line in them shut, and what those take past that once they have come to rest.
+const readFoot = (box: HTMLElement): { readonly top: number | undefined; readonly height: number; readonly opened: number } => {
     const blocks = [...box.querySelectorAll<HTMLElement>(FOOT)];
     const first = blocks[0];
     const last = blocks.at(-1);
+    if (first === undefined || last === undefined) {
+        return { top: undefined, height: 0, opened: 0 };
+    }
     const sum = (of: (block: HTMLElement) => number): number => blocks.reduce((total, block) => total + of(block), 0);
-    const reports = [...box.querySelectorAll<HTMLElement>(`${FOOT} ${FOOT_OPEN}`)].reduce((total, { offsetHeight }) => total + offsetHeight, 0);
+    const top = layoutTop(first);
+    const trays = sum(traysIn);
+    const lines = blocks.map(linesIn);
+    const linesNow = lines.reduce((total, { now }) => total + now, 0);
+    // What the blocks' own folds have yet to travel: what is in a tray or a line is in those already.
+    const folding = sum((block) => foldingBy(block, `:not(${IN_TRAY}, ${LINE} *)`));
     return {
-        top: first === undefined ? undefined : layoutTop(first),
-        height: first === undefined || last === undefined ? 0 : layoutTop(last) + last.offsetHeight - layoutTop(first),
-        trays: sum(traysIn) + reports,
-        folding: sum((block) => foldingBy(block)),
-        traysFolding: sum((block) => foldingBy(block, IN_TRAY)),
+        top,
+        height: layoutTop(last) + exactly(last) - top - trays - linesNow - folding,
+        opened: trays - sum((block) => foldingBy(block, IN_TRAY)) + lines.reduce((total, { rest }) => total + rest, 0),
     };
 };
 
@@ -150,10 +186,10 @@ const readLane = (box: HTMLElement, units: readonly HTMLElement[]): LaneReading 
         start: first === undefined ? footTop : layoutTop(first) - origin,
         feet,
         gap: foot.top === undefined || feet.length === 0 ? 0 : footTop - above - (feet.at(-1) ?? 0),
-        routines: foot.height - foot.trays - (foot.folding - foot.traysFolding),
+        routines: foot.height,
         // Where a list folding in one will come to rest, not where it passes.
         opened: units.map((unit, at) => traysIn(unit) - folds[at]!.tray),
-        routinesOpened: foot.trays - foot.traysFolding,
+        routinesOpened: foot.opened,
         spare: box.querySelector(`[${TRAY}]`) === null ? 0 : SHUT_TRAY_REM * rem,
     };
 };
