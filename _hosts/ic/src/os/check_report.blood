@@ -1,0 +1,111 @@
+/// The vocabulary is pinned by _shared/api-contract/src/ingress/pc-compat.test.ts.
+namespace ic.os.check
+
+const MAKERS: [str; 11] = ["ASUSTeK COMPUTER INC.|ASUS|ASUSTeK Computer Inc.", "Dell Inc.|Dell|Alienware", "LENOVO|Lenovo", "HP|Hewlett-Packard", "Framework", "Microsoft Corporation", "Acer", "Apple Inc.", "Micro-Star International Co. Ltd.|MSI", "System76", "Intel Corporation|Intel Client Systems"]
+const MODELS: [str; 11] = ["ROG Strix|ROG Zephyrus|ROG Flow|ASUS TUF Gaming|ASUS Zenbook|ZenBook|VivoBook|ASUS Vivobook|ASUS Laptop|ROG;@###@@ @###@ @###@@@ @####@@ @####@@@ @@###@@ @@###@@@ G## G##@ G##@#", "Latitude|Inspiron|Vostro|Precision|OptiPlex|XPS|Alienware;#### ### ## R# m##", "ThinkPad|ThinkBook|IdeaPad|Legion;@## @##s @### @###s @# @##v @##p @##t # ## ##@@@#", "HP EliteBook|HP ProBook|HP ZBook|HP Pavilion|HP Laptop|HP ENVY|HP Spectre|HP EliteDesk|HP ProDesk|OMEN by HP;### ###x ###r ## ##-@@#### ##-@@#xxx ##-@@###xx ##-@@####xx", "Laptop|Framework Laptop;##", "Surface Laptop|Surface Pro|Surface Book|Surface Go|Surface Laptop Studio;# ## #+", "Aspire|Swift|Predator|Nitro;@###-## @###-##@ @@###-## @@###-##@ # ###", "MacBookPro|MacBookAir|iMac|Macmini|MacPro;## #", "Modern|Katana|Stealth|Raider|Prestige|GF;## @##@@ @@##", "Lemur Pro|Oryx Pro|Galago Pro|Pangolin|Thelio;# ##", "NUC;##@@@# ##@@@#@ #@@@#"]
+const DRIVERS: [str; 127] = ["ahci", "amdgpu", "amdxhci", "apple-gmux", "ath10k_pci", "ath11k_pci", "ath12k_pci", "ath9k", "atl1c", "atl1e", "atlantic", "ax88179_178a", "battery", "bnx2", "brcmfmac", "brcmsmac", "btusb", "button", "cdc_acm", "cdc_ether", "cdc_mbim", "cdc_ncm", "cdc_wdm", "cdc_eem", "cdrom", "coretemp", "dell_laptop", "dw_dmac_pci", "dwc3", "e1000", "e1000e", "ehci-pci", "ehci_hcd", "elants_i2c", "evdi", "fan", "firewire_ohci", "forcedeth", "ftdi_sio", "hid-generic", "hid-multitouch", "hid-sony", "hid-playstation", "hid-steam", "hid-nintendo", "i2c_designware", "i2c_hid_acpi", "i2c_i801", "i801_smbus", "i915", "ideapad_acpi", "igb", "igc", "intel-hid", "intel-lpss", "intel-lpss-pci", "intel_pch_thermal", "intel_rapl_msr", "intel_vsec", "iosf_mbi", "ipheth", "iwlwifi", "ixgbe", "kvm_intel", "lpc_ich", "mei_me", "mt7921e", "mt7925e", "nouveau", "nvme", "nvidia", "nvidia-gpu", "nvidia_drm", "ohci-pci", "pcieport", "pinctrl_alderlake", "pinctrl_tigerlake", "processor", "psmouse", "qmi_wwan", "r8152", "r8169", "radeon", "rndis_host", "rtc_cmos", "rtl8192ce", "rtl8xxxu", "rtsx_pci", "rtsx_usb", "rtw88_8822ce", "rtw89_8852ae", "rtw89_8852be", "rtw89_8852ce", "serial", "serial8250", "sdhci-pci", "snd_hda_intel", "snd_hda_codec_generic", "snd_hda_codec_hdmi", "snd_hda_codec_realtek", "snd_hda_codec_cirrus", "snd_sof_pci_intel_tgl", "snd_sof_pci_intel_cnl", "snd-usb-audio", "snd_usb_audio", "sof-audio-pci-intel-tgl", "sof-audio-pci-intel-cnl", "thunderbolt", "thermal", "tpm_crb", "tpm_tis", "uas", "ucsi_acpi", "uhci_hcd", "usb-storage", "usbhid", "uvcvideo", "vfio-pci", "video", "virtio-pci", "vmd", "vmwgfx", "wacom", "xpad", "xhci_hcd", "xhci-pci", "xe"]
+const ACPI: [str; 27] = ["ACPI", "AMD", "AMDI", "ASUS", "ATK", "BCM", "DELL", "DLL", "ELAN", "ETD", "FTE", "GPI", "HPQ", "I2C", "INTC", "INT", "LEN", "LNX", "MSFT", "NVDA", "PNP", "QCOM", "QEMU", "SYNA", "SYN", "WAC", "WCOM"]
+const SUFFIXES: [str; 11] = ["", "####", "Gen #|Gen ##|Gen #i|Gen #a|Carbon Gen #|Carbon Gen ##", "G#|G##|## inch G# Notebook PC|## inch G## Notebook PC", "", "", "", "", "", "", ""]
+const QUESTIONS: [str; 7] = ["sound", "microphone", "camera", "bluetooth", "controller", "secondScreen", "wake"]
+
+const REPORT_URL: str = "https://api.intentic.dev/compat/pcs"
+
+/// The report a person may share, or null when this PC has no maker, model or version that can be carried.
+pub fn document(reply: base.CheckReply, answers: Vec<(str, str)>) -> std.json.Value {
+    if !recognised(reply.maker, reply.model) || !version_ok(reply.version) { return .Null }
+    let devices: Vec<std.json.Value> = []
+    for i in 0..reply.devices.len() {
+        if devices.len() >= 64 { break }
+        let d = reply.devices[i].clone()
+        if !bus_ok(d.bus) || !id_ok(d.bus, d.id) || !driver_ok(d.driver) { continue }
+        devices.push(ic.json.object([
+            ("bus", ic.json.str(d.bus)),
+            ("id", ic.json.str(d.id)),
+            ("driver", ic.json.str(d.driver)),
+        ]))
+    }
+    let fields: Vec<(str, std.json.Value)> = []
+    for id in QUESTIONS {
+        if !listed(reply.questions, id) { continue }
+        let .Some(value) = last_of(answers, id) else { continue }
+        if !answer_ok(value) { continue }
+        fields.push((id.clone(), ic.json.str(value)))
+    }
+    ic.json.object([
+        ("maker", ic.json.str(reply.maker)),
+        ("model", ic.json.str(reply.model)),
+        ("version", ic.json.str(reply.version)),
+        ("devices", ic.json.items(devices)),
+        ("answers", ic.json.object(move fields)),
+    ])
+}
+
+fn hex_n(text: str, n: u64) -> bool {
+    if text.len() != n { return false }
+    for i in 0..n {
+        let b = text.byte(i)
+        if !((b >= '0' && b <= '9') || (b >= 'a' && b <= 'f')) { return false }
+    }
+    true
+}
+
+fn fits(word: str, mask: str) -> bool {
+    if word.len() != mask.len() { return false }
+    for i in 0..word.len() {
+        let c = word.byte(i)
+        let m = mask.byte(i)
+        if m == '#' {
+            if c < '0' || c > '9' { return false }
+        } else if m == '@' {
+            if c < 'A' || c > 'Z' { return false }
+        } else if c != m { return false }
+    }
+    true
+}
+
+fn recognised(maker: str, model: str) -> bool {
+    if maker.len() > 40 || model.len() > 40 { return false }
+    for i in 0..MAKERS.len() {
+        if !listed(MAKERS[i].split("|"), maker) { continue }
+        let rule = MODELS[i].split(";")
+        if rule.len() != 2 { return false }
+        for name in rule[0].split("|") {
+            if !model.starts_with("$name ") { continue }
+            let tail = model[name.len() + 1..].clone()
+            let part = tail.split(" ")[0].clone()
+            if !rule[1].split(" ").any({ mask => fits(part, mask) }) { continue }
+            if tail.len() == part.len() { return true }
+            if i == 1 && (name != "XPS" || part.len() != 2) { continue }
+            for mask in SUFFIXES[i].split("|") {
+                if mask != "" && fits(tail[part.len() + 1..], mask) { return true }
+            }
+        }
+    }
+    false
+}
+
+fn version_ok(text: str) -> bool {
+    if text.len() > 15 || !text.starts_with("20") { return false }
+    let parts = text.split(".")
+    if parts.len() != 4 || parts[0].len() != 4 || parts[3].len() > 4 { return false }
+    for part in parts {
+        if part.is_empty() || !std.bytes.of_str(part).all({ b => std.text.is_ascii_digit(b) }) { return false }
+    }
+    !parts[1].starts_with("0") && !parts[2].starts_with("0") && (ic.util.number(parts[1]) ?? 99) <= 12 && (ic.util.number(parts[2]) ?? 99) <= 31
+}
+
+fn id_ok(bus: str, id: str) -> bool {
+    if bus == "acpi" {
+        if id.len() != 7 && id.len() != 8 { return false }
+        for prefix in ACPI {
+            if !id.starts_with(prefix) || id.len() != prefix.len() + 4 { continue }
+            let rest = id[prefix.len()..].clone()
+            return rest == rest.ascii_upper_str() && hex_n(rest.lower(), 4)
+        }
+        return false
+    }
+    let parts = id.split(":")
+    parts.len() == 2 && hex_n(parts[0], 4) && hex_n(parts[1], 4)
+}
+
+fn driver_ok(name: str) -> bool { name == "" || listed(DRIVERS, name) }

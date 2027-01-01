@@ -1,0 +1,25 @@
+#!/bin/sh
+# Invoked as the desktop user. The microphone's samples live only in the pipe.
+set -eu
+export PATH=/usr/lib/os/programs/bin:/usr/bin
+case "$1" in
+  sound)
+    # A quiet, single test tone, with a short fade at either end.
+    awk 'BEGIN { for (i=0;i<8000;i++) printf "%c", 128+20*sin(i*0.345575)*sin(i*0.000392699) }' |
+      pacat --playback --raw --rate=8000 --channels=1 --format=u8
+    ;;
+  microphone)
+    parec --raw --rate=8000 --channels=1 --format=s16le |
+      head -c 32000 | od -An -v -td2 |
+      awk '{ for(i=1;i<=NF;i++) { n++; if ($i>peak) peak=$i; if (-$i>peak) peak=-$i } }
+           END { if(n!=16000) exit 1; print int(peak*100/32768) }'
+    ;;
+  secondScreen)
+    swaynag -o "$2" -t warning -m "$3" >/dev/null 2>&1 &
+    pid=$!
+    trap 'kill "$pid" 2>/dev/null || true' EXIT
+    sleep 3
+    kill -0 "$pid"
+    ;;
+  *) exit 1 ;;
+esac

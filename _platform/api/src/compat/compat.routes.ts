@@ -1,14 +1,11 @@
-import {
-    COMPAT_REPORTS_EXTENSION,
-    COMPAT_REPORTS_PURPOSE,
-    type CompatSummary,
-} from "@intentic/api-contract/ingress";
+import { COMPAT_REPORTS_EXTENSION, COMPAT_REPORTS_PURPOSE, type CompatSummary } from "@intentic/api-contract/ingress";
 import type { PrismaClient } from "@intentic/prisma";
 import { type ExtensionSignPayload, extensionSignDomain, verifyExtensionPayload, verifyIdentity } from "@intentic/sandbox-contract/s2s";
 import { sha256Hex } from "@intentic/sandbox-contract/tunnel-ids";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import type { Logger } from "pino";
+import { pcCounts, pcSummaryOf } from "./pc.js";
 import { DAY_MS } from "../durations.js";
 import { ingressServer } from "../ingress.js";
 import { takeHourlyAllowance } from "../directory/hourly-allowance.js";
@@ -38,6 +35,7 @@ const EXPECTED_DOMAIN = extensionSignDomain(COMPAT_REPORTS_EXTENSION, COMPAT_REP
 export interface CompatDeps {
     readonly prisma: PrismaClient;
     readonly allowances?: CodeAllowances;
+    readonly ipOf?: (headers: Headers) => string | undefined;
     readonly now?: () => Date;
 }
 
@@ -89,19 +87,60 @@ export const compatSummaryOf = (rows: readonly CompatReportRow[], now: Date): Co
     return { generatedAt: now.toISOString(), entries: Object.fromEntries(tally) };
 };
 
-export const compatHttpRoutes = ({ prisma, allowances = prismaCodeAllowances(prisma), now = () => new Date() }: CompatDeps) => {
+// A read while a summary is computed shares the in-flight query. A failed query is never cached.
+const summaryCache = <T>(load: (since: Date, now: Date) => Promise<T>) => {
+    let cached: { at: Date; body: T } | undefined;
+    let computing: Promise<T> | undefined;
+    return async (at: Date): Promise<T> => {
+        if (cached && at.getTime() - cached.at.getTime() < COMPAT_SUMMARY_CACHE_MS) {
+            return cached.body;
+        }
+        computing ??= load(new Date(at.getTime() - COMPAT_SUMMARY_WINDOW_MS), at)
+            .then((body) => {
+                cached = { at, body };
+                return body;
+            })
+            .finally(() => {
+                computing = undefined;
+            });
+        return computing;
+    };
+};
+
+export const compatHttpRoutes = ({ prisma, ipOf, allowances = prismaCodeAllowances(prisma), now = () => new Date() }: CompatDeps) => {
     const app = new Hono<CompatEnv>();
     const ingress = ingressServer(app, `/compat`);
     const limit = bodyLimit({ maxSize: COMPAT_BODY_LIMIT_BYTES, onError: (c) => c.json({ error: `request body too large` }, 413) });
-    // The last computed summary and when; one per process, which is all the cache asks for. A read that comes while one
-    // is being computed waits for that one.
-    let cached: { readonly at: Date; readonly body: CompatSummary } | undefined;
-    let computing: Promise<CompatSummary> | undefined;
-    const compute = async (at: Date): Promise<CompatSummary> => {
-        const body = compatSummaryOf(await latestReports(prisma, new Date(at.getTime() - COMPAT_SUMMARY_WINDOW_MS)), at);
-        cached = { at, body };
-        return body;
-    };
+    const windows = summaryCache(async (since, at) => compatSummaryOf(await latestReports(prisma, since), at));
+    const pcs = summaryCache(async (since, at) => pcSummaryOf(await pcCounts(prisma, since), at));
+
+    // The PC can be checked before its owner even has a sandbox. Its report cannot carry the
+    // name or address in a sandbox identity document. Count submissions, never unique PCs.
+    ingress(
+        `pcReport`,
+        async (c, kit) => {
+            const report = await kit.body();
+            if (report === undefined) {
+                return kit.refuse(400, `invalid PC report`);
+            }
+            const at = now();
+            // The trusted edge's address goes only into the short-lived rate counter, hashed.
+            // With no trusted edge, share one bucket. Never accept a caller's forwarding header.
+            const bucket = sha256Hex(`pc-compat:${ipOf?.(c.req.raw.headers) ?? "unknown"}`);
+            const allowance = await takeHourlyAllowance(allowances, `pc-compat:${bucket}`, COMPAT_REPORTS_PER_HOUR, at);
+            if (!allowance.allowed) {
+                return kit.refuse(429, `too many PC reports this hour`);
+            }
+            await prisma.pcCompatReport.create({ data: { ...report, createdAt: at }, select: { id: true } });
+            return kit.answer({ ok: true });
+        },
+        bodyLimit({ maxSize: 16 * 1024, onError: (c) => c.json({ error: "request body too large" }, 413) }),
+    );
+    ingress(`pcSummary`, async (c, kit) => {
+        const summary = await pcs(now());
+        c.header(`cache-control`, `public, max-age=${COMPAT_SUMMARY_CACHE_MS / 1000}`);
+        return kit.answer(summary);
+    });
 
     ingress(
         `compatReport`,
@@ -123,7 +162,15 @@ export const compatHttpRoutes = ({ prisma, allowances = prismaCodeAllowances(pri
             }
             // SAFETY: the schema parsed `payload` as CompatReportPayloadSchema's output, a JSON value by construction;
             // verifyExtensionPayload canonicalizes whatever it is handed, which is what the signature covers.
-            if (!verifyExtensionPayload(COMPAT_REPORTS_EXTENSION, COMPAT_REPORTS_PURPOSE, payload as ExtensionSignPayload, signed.sig, signed.document.keys)) {
+            if (
+                !verifyExtensionPayload(
+                    COMPAT_REPORTS_EXTENSION,
+                    COMPAT_REPORTS_PURPOSE,
+                    payload as ExtensionSignPayload,
+                    signed.sig,
+                    signed.document.keys,
+                )
+            ) {
                 return kit.refuse(401, `the payload signature does not verify`);
             }
             // What every kept row is keyed by: a hash, so the fingerprint itself is never stored either.
@@ -131,7 +178,10 @@ export const compatHttpRoutes = ({ prisma, allowances = prismaCodeAllowances(pri
             const at = now();
             const allowance = await takeHourlyAllowance(allowances, `compat-report:${sandboxHash}`, COMPAT_REPORTS_PER_HOUR, at);
             if (!allowance.allowed) {
-                return kit.refuse(429, `this sandbox has reported compat results ${COMPAT_REPORTS_PER_HOUR} times in the last hour; try again after ${allowance.retryAt.toISOString()}`);
+                return kit.refuse(
+                    429,
+                    `this sandbox has reported compat results ${COMPAT_REPORTS_PER_HOUR} times in the last hour; try again after ${allowance.retryAt.toISOString()}`,
+                );
             }
             await prisma.compatReport.createMany({
                 data: payload.records.map((record) => ({
@@ -153,10 +203,7 @@ export const compatHttpRoutes = ({ prisma, allowances = prismaCodeAllowances(pri
     );
 
     ingress(`compatSummary`, async (c, kit) => {
-        const at = now();
-        const fresh = cached !== undefined && at.getTime() - cached.at.getTime() < COMPAT_SUMMARY_CACHE_MS ? cached.body : undefined;
-        const recompute = (): Promise<CompatSummary> => (computing ??= compute(at).finally(() => (computing = undefined)));
-        const summary = fresh ?? (await recompute());
+        const summary = await windows(now());
         c.header(`cache-control`, `public, max-age=${COMPAT_SUMMARY_CACHE_MS / 1000}`);
         return kit.answer(summary);
     });

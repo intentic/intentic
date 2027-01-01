@@ -48,8 +48,8 @@ test "os verbs parse as their callers spell them" {
         assert misread([
             ("status --json", .Status { json: true }),
             ("status", .Status { json: false }),
-            ("check", .Check { json: false, answers: [] }),
-            ("check --json --answer sound=yes --answer wake=skip", .Check { json: true, answers: ["sound=yes", "wake=skip"] }),
+            ("check", .Check { probe: .None, json: false, answers: [] }),
+            ("check --json --answer sound=yes --answer wake=skip", .Check { probe: .None, json: true, answers: ["sound=yes", "wake=skip"] }),
             ("bar", .Bar),
             ("hands", .Hands),
             ("lock status --json", .Lock(.Status { json: true })),
@@ -86,6 +86,8 @@ test "os verbs parse as their callers spell them" {
             // A PIN never rides on the command line, where `ps` shows it to everyone on the machine.
             "os lock set-pin 1234",
             "os lock check 1234",
+            "os check --answer sound=yes",
+            "os check --probe camera",
             "os update --json",
             "os update --check --apply",
             "os update --check --scheduled",

@@ -33,6 +33,7 @@ pub shareable extern service Native {
     fn camera_minor(at: i32, name: [u8]) -> i64 = "ico_camera_minor";
     fn cgroup_number(path: [u8]) -> i64 fails { std.os.Errno } = "ico_cgroup_number";
     fn guard_recording(cgroup: [u8], minors: [u32], groups: [u64]) -> i32 fails { std.os.Errno } = "ico_guard_recording";
+    fn preview(mut out: [u8]) -> i32 = "ico_preview";
     fn wire_read(path: [u8], address: u32, registers: [u8], mut out: [u8]) -> i32 fails { std.os.Errno } = "ico_wire_read";
     fn pin(pid: i32) -> i32 fails { std.os.Errno } = "ico_pin";
     fn pinned_runs(pin: i32) -> i32 = "ico_pinned_runs";
@@ -167,6 +168,8 @@ pub shareable service Kernel {
     /// whatever file it opens one through, but for the camera lent to the child of that cgroup it is in. It stays and takes
     /// an earlier one's place as [[guard_inputs]] does.
     fn guard_recording(cgroup: str, lent: [Lent]) -> Option<str>;
+    /// A single local camera preview, or nothing if no device supplied a frame.
+    fn preview() -> Option<Vec<u8>>;
     /// What the registers `registers` of the device `address` say on the I2C bus at `bus`, a file such as `/dev/i2c-7`: the
     /// wires on which a screen says what it is and what it makes of the signal. `.None` when any of them cannot be read.
     fn wire(bus: str, address: u32, registers: [u8]) -> Option<Vec<u8>>;
@@ -276,6 +279,11 @@ pub layer Kernel.Live: Kernel needs { Native, std.os.Libc, std.sys.Fs } {
         if !(std.os.target() is .Linux) { return .Some(worded(std.os.ENOSYS)) }
         let guarded = try Native.guard_inputs(std.bytes.of_str(cgroup), keep)
         if guarded is .Err(e) { .Some(worded(e.code)) } else { .None }
+    }
+
+    fn preview() -> Option<Vec<u8>> {
+        let pixels: Vec<u8> = [0 for _ in 0..1536]
+        if Native.preview(mut pixels[..]) == 1 { .Some(pixels) } else { .None }
     }
 
     fn wire(bus: str, address: u32, registers: [u8]) -> Option<Vec<u8>> {

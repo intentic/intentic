@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { CompatSummarySchema } from "@intentic/api-contract/ingress";
+import { CompatSummarySchema, PcSummarySchema } from "@intentic/api-contract/ingress";
 import { FREE_TIER } from "@intentic/constants";
 import { PrismaClient } from "@intentic/prisma";
 import { e2eTier } from "@intentic/testing/e2e";
@@ -104,6 +104,27 @@ describe.skipIf(!tier.runs)(tier.title, () => {
         expect(CompatSummarySchema.parse(await served.json())).toEqual(all);
     });
 
+    it(`counts a PC report once, ignores skipped answers, and keeps the summary and retention windows separate`, async () => {
+        const now = new Date();
+        const machine = { maker: "ASUS", model: "ROG Strix G731GV" };
+        const report = { ...machine, version: "2026.12.31.1319", devices: [] };
+        await prisma.pcCompatReport.createMany({
+            data: [
+                { ...report, createdAt: now, answers: {} },
+                { ...report, createdAt: daysAgo(1), answers: { sound: "yes", camera: "skip", wake: "no" } },
+                { ...report, createdAt: daysAgo(179), answers: { sound: "no" } },
+                { ...report, createdAt: daysAgo(181), answers: { camera: "yes" } },
+                { ...report, createdAt: daysAgo(366), answers: { camera: "no" } },
+            ],
+        });
+        const response = await compatHttpRoutes({ prisma, now: () => now }).request("/pcs/summary");
+        expect(PcSummarySchema.parse(await response.json()).models).toEqual([
+            { ...machine, lastReported: now.toISOString(), reports: 3, results: { sound: { yes: 1, no: 1 }, wake: { yes: 0, no: 1 } } },
+        ]);
+        await runRetention(prisma);
+        expect(await prisma.pcCompatReport.count()).toBe(4);
+    });
+
     it(`mails a setup failure of the last day once, found by when its code ran out`, async () => {
         await prisma.user.create({ data: { id: `setter`, email: `setter@example.test`, name: `setter`, emailVerified: true } });
         const ago = (minutes: number): Date => new Date(Date.now() - minutes * MINUTE_MS);
@@ -132,7 +153,9 @@ describe.skipIf(!tier.runs)(tier.title, () => {
         const config = configSchema.parse({ database: { url: `postgres://x` }, betterAuth: { secret: `s` }, webOrigin: `https://app.test` });
         const logger = pino({ level: `silent` });
         expect(await mailUnwatchedSetupFailures(prisma, config, logger)).toEqual({ mailed: 1 });
-        expect(await prisma.sandbox.findMany({ where: { setupFailureEmailedAt: { not: null } }, select: { name: true } })).toEqual([{ name: `failed` }]);
+        expect(await prisma.sandbox.findMany({ where: { setupFailureEmailedAt: { not: null } }, select: { name: true } })).toEqual([
+            { name: `failed` },
+        ]);
         expect(await mailUnwatchedSetupFailures(prisma, config, logger)).toEqual({ mailed: 0 });
     });
 

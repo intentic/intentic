@@ -19,6 +19,7 @@
     },
     "dependencies": {
         "@astrojs/sitemap": "catalog:",
+        "@intentic/api-contract": "workspace:*",
         "@intentic/astro-integrations": "workspace:*",
         "@intentic/constants": "workspace:*",
         "@intentic/entry-css": "workspace:*",

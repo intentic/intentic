@@ -52,7 +52,7 @@ export const runRetention = async (
     // TrialUsage (retired with the free trial, 2026-12-21) and RepairUsage count UTC days (`YYYY-MM-DD`), so their
     // cutoff is the ledger cutoff's UTC day.
     const utcDayCutoff = ledgerCutoff.toISOString().slice(0, 10);
-    const [sessions, verifications, handoffs, , , ooms, , , provisions, , directoryListings, compatReports] = await Promise.all([
+    const [sessions, verifications, handoffs, , , ooms, , , provisions, , directoryListings, compatReports, pcReports] = await Promise.all([
         prisma.session.deleteMany({ where: { expiresAt: { lt: now } } }),
         prisma.verification.deleteMany({ where: { expiresAt: { lt: now } } }),
         prisma.desktopHandoff.deleteMany({ where: { expiresAt: { lt: now } } }),
@@ -69,6 +69,7 @@ export const runRetention = async (
         sweepLapsedListings(prisma, now),
         // Compat reports older than a year; the summary counts only the last 180 days (compat/compat.routes.ts).
         prisma.compatReport.deleteMany({ where: { createdAt: { lt: new Date(now.getTime() - COMPAT_REPORT_MAX_AGE_MS) } } }),
+        prisma.pcCompatReport.deleteMany({ where: { createdAt: { lt: new Date(now.getTime() - COMPAT_REPORT_MAX_AGE_MS) } } }),
         // The operators' problems that closed months ago (admin/operator-problems.ts).
         sweepProblems(prisma, now),
     ]);
@@ -88,7 +89,7 @@ export const runRetention = async (
         ooms: ooms.count,
         provisions: provisions.count,
         directoryListings: directoryListings.count,
-        compatReports: compatReports.count,
+        compatReports: compatReports.count + pcReports.count,
     };
 };
 

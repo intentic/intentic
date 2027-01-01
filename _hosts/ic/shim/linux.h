@@ -6,6 +6,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
+// A 64 by 24 camera preview for the owner.
+int32_t ico_preview(uint8_t *out, size_t len);
+
 // Files. A folder is held open while something is done in it, so nobody can put a link in its place meanwhile.
 
 // The folder at `path`, links followed.

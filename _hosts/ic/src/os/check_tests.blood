@@ -79,17 +79,89 @@ test "a person is shown the report before it could be sent, and it is not sent" 
         ic.fake.file("/usr/lib/os/locales/en.json", "{\"name\":\"English\",\"console\":{\"check\":{\"title\":\"This PC\",\"maker\":\"Maker\",\"model\":\"Model\",\"version\":\"Version\",\"graphics\":\"Graphics\",\"sound\":\"Sound\",\"network\":\"Network\",\"tpm\":\"Security chip\",\"present\":\"Present\",\"absent\":\"Absent\",\"secureBoot\":\"Secure Boot\",\"on\":\"On\",\"off\":\"Off\",\"noFirmware\":\"No firmware setting\",\"sleep\":\"Sleep\",\"canSleep\":\"This PC can sleep\",\"cannotSleep\":\"This PC cannot sleep\",\"slept\":\"Slept {count} times.\",\"notRecorded\":\"Not recorded.\",\"crashes\":\"Crashes kept: {count}\",\"driver\":\"Driver {name}\",\"noDriver\":\"No driver\",\"both\":\"Playback and a microphone\",\"playback\":\"Playback\",\"capture\":\"Microphone\",\"none\":\"None\",\"hear\":\"Do you hear this?\",\"microphone\":\"Did the microphone hear you?\",\"camera\":\"Does the camera show a picture?\",\"bluetooth\":\"Did the Bluetooth device connect?\",\"controller\":\"Does a controller button register?\",\"secondScreen\":\"Is there a picture on the second screen?\",\"wake\":\"Did it wake from sleep?\",\"ask\":\"{question} {yes}, {no} or {skip}:\",\"yes\":\"yes\",\"no\":\"no\",\"skip\":\"skip\",\"notSent\":\"This was not sent.\",\"noShare\":\"This PC has no maker, model or version a report can carry.\"}}}")
         ic.fake.file("/run/os/language", "en")
         provide { ic.tty.Person.Scripted } {
+            bounded.Script.on("/usr/lib/os/check sound", bounded.said(""))
+            ic.tty.Answers.types("yes")
             ic.tty.Answers.types("yes")
             ic.tty.Answers.types("s")
             run(false, [])?
             let out = std.sys.Stdio.Capture.stdout_text()?
             let share = ""
-            for line in out.lines() { if line.contains("\"maker\"") { share = line.clone() } }
+            for line in ic.tty.Answers.shown().lines() { if line.contains("\"maker\"") { share = line.clone() } }
             assert share.contains("10de:1f11") && share.contains("\"sound\":\"yes\"") && share.contains("\"wake\":\"skip\"")
             assert !share.contains("Friendly")
             assert out.contains("This was not sent.")
             assert out.contains("Friendly Name")
             assert ic.os.base.Replies.heard() == [("owner", "\"Check\"")]
+        }
+    }
+}
+
+test "no hardware means no probe and a failed probe never asks for an answer" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.os.base.Replies.answers("\"Check\"", base.reply_text(.Check(laptop())))
+        run(true, [], .Some("camera"))?
+        assert ic.fake.json(std.sys.Stdio.Capture.stdout_text()?) == ic.fake.json("{\"detail\":null}")
+        assert bounded.Script.lines().is_empty()
+        bounded.Script.on("/usr/lib/os/check sound", bounded.refused(1, "missing"))
+        provide { ic.tty.Person.Scripted } {
+            ic.tty.Answers.types("yes")
+            ic.tty.Answers.types("no")
+            let got = asked([], ["sound"], ic.os.language.words())
+            assert got.is_empty()
+        }
+    }
+}
+
+test "controller and microphone return only a local observation" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let words = ic.os.language.words()
+        ic.os.base.Replies.answers("\"CheckButton\"", "{\"Button\":{\"pressed\":true}}")
+        assert attempt("controller", words) is .Some(_)
+        bounded.Script.on("/usr/lib/os/check microphone", bounded.said("45\n"))
+        assert attempt("microphone", words) is .Some(_)
+        assert attempt("camera", words) is .None
+    }
+}
+
+test "the PC report uses public model shapes, buses and known drivers only" {
+    assert recognised("Framework", "Laptop 13")
+    assert recognised("LENOVO", "ThinkPad T14s Gen 4")
+    assert recognised("Dell Inc.", "Latitude 5420")
+    assert recognised("Dell Inc.", "XPS 15 9520")
+    assert !recognised("Dell Inc.", "Latitude 5420 1234")
+    assert !recognised("ASUS", "ROG Strix G731GV 1234")
+    assert id_ok("acpi", "PNP0C0A") && !id_ok("acpi", "OFFICEPC") && !id_ok("acpi", "INé01AF")
+    for value in ["K1N0CV00P", "office-pc2", "mywifi", "Sarah WiFi", "192.168.0.1", "aa:bb:cc:dd:ee:ff", "person@host.io", "my.txt", "all good", "ROG Strix G731GV SN012345"] {
+        let poison = laptop()
+        poison.model = value.clone()
+        assert document(poison, []).is_null()
+        assert !driver_ok(value) && !answer_ok(value) && !id_ok("acpi", value)
+    }
+}
+
+test "typing the share word sends exactly the preview once and no repeated choice survives" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.os.base.Replies.answers("\"Check\"", base.reply_text(.Check(laptop())))
+        ic.fake.file("/usr/lib/os/locales/en.json", "{\"console\":{\"check\":{\"send\":\"share\",\"confirm\":\"Type {send} to send\"}}}")
+        fetch.Http.Stub.on(.Post, REPORT_URL, fetch.Canned { status: 200 })
+        provide { ic.tty.Person.Scripted } {
+            bounded.Script.on("/usr/lib/os/check sound", bounded.said(""))
+            ic.tty.Answers.types("yes")
+            ic.tty.Answers.types("yes")
+            ic.tty.Answers.types("skip")
+            ic.tty.Answers.types("share")
+            run(false, [])?
+            let seen = fetch.Http.Stub.seen()
+            assert seen.len() == 1
+            let body = std.text.from_utf8_lossy(seen[0].body)
+            assert ic.tty.Answers.shown().contains("$body\nType share to send")
+            assert body == share_of(laptop(), [("sound", "yes"), ("wake", "skip")])
+            ic.tty.Answers.types("skip")
+            ic.tty.Answers.types("no")
+            ic.tty.Answers.types("yes")
+            run(false, [])?
+            run(true, [])?
+            assert fetch.Http.Stub.seen().len() == 1
         }
     }
 }

@@ -1,0 +1,150 @@
+---
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import Nav from "../../components/Nav.astro";
+import Footer from "../../components/Footer.astro";
+import PageHero from "../../components/content/PageHero.astro";
+import Glyph from "../../components/kit/Glyph.astro";
+import { pcWords } from "../../lib/os/pc-words";
+
+const words = pcWords.en;
+---
+
+<BaseLayout title={words.heading} description={words.lede}>
+    <Nav />
+    <main id="pcs" class="flex-1">
+        <PageHero eyebrow="Intentic OS" eyebrowHref="/os/" heading={words.heading} sub={words.lede}>
+            <div class="mt-10 sm:mt-14" aria-live="polite">
+                <div id="pc-status" class="flex items-start gap-5">
+                    <Glyph name="desktop" size="lg" lit />
+                    <div class="min-w-0">
+                        <h2 class="text-xl font-medium" id="pc-message">{words.loading}</h2>
+                        <p id="pc-empty" class="mt-2 text-muted" hidden>{words.missing}</p>
+                        <button id="pc-retry" type="button" class="btn btn-secondary mt-4" hidden>{words.retry}</button>
+                        <noscript><a href="/os/pcs/summary.json">JSON</a></noscript>
+                    </div>
+                </div>
+                <div id="pc-results"></div>
+                <p id="pc-note" class="mt-6 text-muted" hidden>{words.note}</p>
+            </div>
+            <section class="mt-12 border-t border-line pt-8" aria-labelledby="pc-start">
+                <h2 id="pc-start" class="text-xl font-medium">{words.start}</h2>
+                <p class="mt-3"><span id="pc-path">{words.path}</span> <code class="whitespace-nowrap text-link">ic os check</code>.</p>
+                <p id="pc-privacy" class="mt-1 text-muted">{words.privacy}</p>
+            </section>
+        </PageHero>
+        <template id="pc-model">
+            <article class="pc-model">
+                <header class="flex flex-wrap items-end justify-between gap-3">
+                    <div>
+                        <p class="text-muted" data-maker></p>
+                        <h2 class="text-2xl font-medium" data-model></h2>
+                    </div>
+                    <div class="flex flex-wrap gap-x-6 gap-y-1 text-muted">
+                        <p data-count></p>
+                        <p><span data-latest></span> <time></time></p>
+                    </div>
+                </header>
+                <dl class="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4"></dl>
+            </article>
+        </template>
+    </main>
+    <Footer />
+</BaseLayout>
+
+<script>
+    import { PC_QUESTIONS, PcSummarySchema, type PcSummary } from "@intentic/api-contract/pc-compat";
+    import { pcLanguage, pcWords } from "../../lib/os/pc-words";
+
+    const language = pcLanguage(navigator.languages);
+    const words = pcWords[language];
+    const main = document.querySelector<HTMLElement>("#pcs")!;
+    const part = (selector: string) => main.querySelector<HTMLElement>(selector)!;
+    main.lang = language;
+    document.title = part("h1").textContent = words.heading;
+    part(".kit-head-lede").textContent = words.lede;
+    part("#pc-empty").textContent = words.missing;
+    part("#pc-start").textContent = words.start;
+    part("#pc-path").textContent = words.path;
+    part("#pc-privacy").textContent = words.privacy;
+    part("#pc-note").textContent = words.note;
+    const retry = part("#pc-retry");
+    retry.textContent = words.retry;
+    const date = new Intl.DateTimeFormat(language, { dateStyle: "medium", timeZone: "UTC" });
+    const template = main.querySelector<HTMLTemplateElement>("#pc-model")!;
+    function modelRow(model: PcSummary["models"][number]) {
+        const row = template.content.cloneNode(true) as DocumentFragment;
+        row.querySelector("[data-maker]")!.textContent = model.maker;
+        row.querySelector("[data-model]")!.textContent = model.model;
+        row.querySelector("[data-count]")!.textContent = `${words.reports} · ${model.reports}`;
+        row.querySelector("[data-latest]")!.textContent = words.latest;
+        const time = row.querySelector("time")!;
+        time.dateTime = model.lastReported;
+        time.textContent = date.format(new Date(model.lastReported));
+        const tests = row.querySelector("dl")!;
+        for (const key of PC_QUESTIONS) {
+            const item = document.createElement("div");
+            const label = document.createElement("dt");
+            label.className = "font-medium";
+            label.textContent = words.tests[key];
+            const result = document.createElement("dd");
+            result.className = "mt-1 text-muted";
+            const votes = model.results[key];
+            if (votes && votes.yes + votes.no > 0) {
+                for (const value of ["yes", "no"] as const) {
+                    const count = document.createElement("span");
+                    count.className = votes[value] === 0 ? "" : value === "yes" ? "text-success" : "text-danger";
+                    count.textContent = `${words[value]} ${votes[value]}`;
+                    if (value === "no") {
+                        result.append(" · ");
+                    }
+                    result.append(count);
+                }
+            } else {
+                result.textContent = words.unknown;
+            }
+            item.append(label, result);
+            tests.append(item);
+        }
+        return row;
+    }
+    async function load() {
+        const status = part("#pc-message");
+        status.textContent = words.loading;
+        retry.hidden = true;
+        try {
+            const response = await fetch("/os/pcs/summary.json", { credentials: "omit", signal: AbortSignal.timeout(10000) });
+            if (!response.ok) {
+                throw new Error(words.error);
+            }
+            const { models } = PcSummarySchema.parse(await response.json());
+            if (!models.length) {
+                status.textContent = words.empty;
+                part("#pc-empty").hidden = false;
+                return;
+            }
+            part("#pc-results").replaceChildren(...models.map(modelRow));
+            part("#pc-status").hidden = true;
+            part("#pc-note").hidden = false;
+        } catch {
+            status.textContent = words.error;
+            retry.hidden = false;
+        }
+    }
+    retry.addEventListener("click", load);
+    void load();
+</script>
+
+<style>
+    #pcs [hidden] {
+        display: none;
+    }
+    #pc-status, .pc-model {
+        background: var(--color-card);
+        padding: clamp(1.25rem, 3vw, 2rem);
+        border-radius: var(--radius-lg);
+        overflow-wrap: anywhere;
+    }
+    .pc-model + .pc-model {
+        margin-top: 1.5rem;
+    }
+</style>

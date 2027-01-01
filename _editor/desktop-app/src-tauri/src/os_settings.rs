@@ -29,6 +29,7 @@ pub mod bluetooth;
 pub mod brightness;
 pub mod games;
 pub mod language;
+pub mod pc;
 mod looking;
 pub mod printers;
 pub mod scanners;

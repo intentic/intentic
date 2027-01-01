@@ -3852,6 +3852,9 @@ importers:
       '@astrojs/sitemap':
         specifier: 'catalog:'
         version: 3.7.8
+      '@intentic/api-contract':
+        specifier: workspace:*
+        version: link:../../_shared/api-contract
       '@intentic/astro-integrations':
         specifier: workspace:*
         version: link:../astro-integrations

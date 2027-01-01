@@ -372,6 +372,7 @@ priv fn answer(r: Request, peer: u64) -> Reply needs { Kernel, std.sys.Env } {
         .Telemetry { since, until, steps } => used_between(since, until, steps)
         .CaptureNow => { save_file(ASKED_NOW, "", 0o600) catch { std.os.Errno { code } => return Reply.Refused { why: errno_text(code) } }; Reply.Done }
         .Check => Reply.Check(check_now())
+        .CheckButton => check_button()
         .Capture { at } => match capture_text(at) { .Some(text) => Reply.Captured { text }, .None => Reply.Refused { why: "there is no capture of that moment" } }
     }
 }

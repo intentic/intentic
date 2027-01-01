@@ -62,6 +62,7 @@ import { projectsHttpRoutes } from "./projects/projects.routes.js";
 import { callsHttpRoutes } from "./calls/calls.routes.js";
 import { directoryHttpRoutes } from "./directory/directory.routes.js";
 import { poolSignalsHttpRoutes } from "./pool-signals/pool-signals.routes.js";
+import { clientIp } from "./client-ip.js";
 import { compatHttpRoutes } from "./compat/compat.routes.js";
 import { googleConnectHttpRoutes } from "./google-connect/google-connect.routes.js";
 import { repairRoutes } from "./repair/repair.routes.js";
@@ -541,8 +542,8 @@ export const createApp = (config: Config, prisma: PrismaClient, logger: Logger, 
     app.route(`/directory`, directoryHttpRoutes({ prisma, platform: config.api.url }));
     app.route(`/pool-signals`, poolSignalsHttpRoutes({ prisma }));
     app.route(`/calls`, callsHttpRoutes({ prisma, calls: config.calls }));
-    // Signed compat reports (no session, no connect token: the body's identity document and signature are the credential).
-    app.route(`/compat`, compatHttpRoutes({ prisma }));
+    // Windows reports carry a sandbox signature. PC reports carry no identity and use the trusted edge for rate limiting.
+    app.route(`/compat`, compatHttpRoutes({ prisma, ipOf: (headers) => clientIp(headers, config) }));
 
     // The provisioning door: an account-scoped API token rather than a session; rows and claims only, never a hosted machine.
     app.route(`/fleet`, fleetHttpRoutes({ config, prisma }));

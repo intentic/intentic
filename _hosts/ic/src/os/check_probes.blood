@@ -1,0 +1,64 @@
+/// A test is a separate, explicit action. Neither inventory nor making a report opens a device.
+namespace ic.os.check
+
+const TESTER: str = "/usr/lib/os/check"
+
+fn attempt(id: str, words: base.Phrases) -> Option<str> needs { ic.Device } {
+    match id {
+        "sound" => {
+            let _ = (try ic.os.tool.capture_in_session(TESTER, ["sound"], std.time.seconds(6))).ok()?
+            .Some("")
+        },
+        "microphone" => {
+            let raw = (try ic.os.tool.capture_in_session(TESTER, ["microphone"], std.time.seconds(6))).ok()?
+            let level = ic.util.number(raw.trim())?
+            if level > 100 { return .None }
+            .Some(words.filled("console.check.level", [("count", "$level")]))
+        },
+        "camera" => {
+            let pixels = ic.os.kernel.Kernel.preview()?
+            let levels = " .:-=+*#%@"
+            let picture = ""
+            for i in 0..pixels.len() {
+                let at = pixels[i].to_u64() * levels.len() / 256
+                picture.push(levels[at..at + 1])
+                if i % 64 == 63 { picture.push("\n") }
+            }
+            .Some(picture)
+        },
+        "controller" => {
+            let result = (try ic.os.base.ask(.CheckButton, std.time.seconds(7))).ok()?
+            let hit = ic.json.flag(result, "/Button/pressed")?
+            .Some(if hit { words.text("console.check.hit") } else { words.text("console.check.miss") })
+        },
+        "bluetooth" => {
+            let linked = ic.os.bluetooth.check_link()?
+            .Some(if linked { words.text("console.check.linked") } else { words.text("console.check.unlinked") })
+        },
+        "secondScreen" => {
+            let socket = ic.os.sway.socket()?
+            let all = (try ic.os.sway.get(socket, "get_outputs")).ok()?
+            let active = [o.clone() for o in ic.json.list(all, "") if ic.json.flag(o, "/active") == .Some(true)]
+            if active.len() < 2 { return .None }
+            let name = ic.json.text(active[1], "/name")?
+            if !ic.os.display.is_output_name(name) { return .None }
+            let _ = (try ic.os.tool.capture_in_session(TESTER, ["secondScreen", name, words.text("console.check.title")], std.time.seconds(6))).ok()?
+            .Some("")
+        },
+        // Only offered after the system has actually returned from sleep.
+        "wake" => .Some(""),
+        _ => .None,
+    }
+}
+
+fn instruction(id: str, words: base.Phrases) -> str {
+    match id {
+        "sound" => words.text("console.check.play"),
+        "microphone" => words.text("console.check.speak"),
+        "camera" => words.text("console.check.picture"),
+        "controller" => words.text("console.check.press"),
+        "bluetooth" => words.text("console.check.connect"),
+        "secondScreen" => words.text("console.check.display"),
+        _ => "",
+    }
+}

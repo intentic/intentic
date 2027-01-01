@@ -41,6 +41,7 @@ import {
 } from "../device/intenticOs/systemCard";
 import { ownTerminal, ownTerminalSet, systemSettingsLeads } from "../osSettings";
 import BrowserBackup from "./BrowserBackup.vue";
+import PcCheck from "./PcCheck.vue";
 
 // THE SYSTEM: the version this computer runs, its boot's health, and one step with it (look for an update, download the
 // one found, restart into the one that waits), whichever comes next. While a change runs, its lines; after, how it ended.
@@ -296,6 +297,8 @@ onMounted(() => void readTerminal());
                 </template>
             </Row>
         </RowGroup>
+
+        <PcCheck />
 
         <BrowserBackup />
 

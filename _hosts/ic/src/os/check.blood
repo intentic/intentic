@@ -1,60 +1,40 @@
-/// `ic os check`: what this PC can say of itself, and the questions only a person can answer where the hardware is here.
-///
-/// The report is printed in full. Nothing in this file sends it. A share carries the maker, the model, the version, the
-/// device ids and the answers, and only those.
+/// Interactive tests and the local inventory. Only an explicit answer at the controlling
+/// terminal can send a report. JSON mode always stays local.
 namespace ic.os.check
 
-/// The questions, in the order a person is asked them.
-const QUESTIONS: [str; 7] = ["sound", "microphone", "camera", "bluetooth", "controller", "secondScreen", "wake"]
-
-/// `ic os check [--json] [--answer key=yes|no|skip]`. Asks where a person is there and a question was not answered on
-/// the command line. Prints the report and does not send it.
-pub fn run(json: bool, given: Vec<str>) needs { ic.Device } fails { ic.Fail } {
+pub fn run(json: bool, given: Vec<str>, probe: Option<str> = .None) needs { ic.Device } fails { ic.Fail } {
     if json { ic.ui.Screen.human_to_stderr() }
     let reply = ic.os.base.check()?
     let words = ic.os.language.words()
-    let chosen = answers_of(given, reply.questions)
-    if !json { chosen = asked(move chosen, reply.questions.clone(), words) }
+    if probe is .Some(id) {
+        let detail: Option<str> = if listed(reply.questions, id) { attempt(id, words) } else { .None }
+        return ic.os.emit_json(ic.json.object([("detail", if detail is .Some(seen) { ic.json.str(seen) } else { .Null })]))
+    }
+    if !json { show(reply, words) }
+    let chosen = if json { answers_of(given, reply.questions) } else { asked([], reply.questions.clone(), words) }
     let share = document(reply.clone(), chosen)
     if json { return ic.os.emit_json(report(reply, share)) }
-    show(reply, words)
     if share.is_null() {
         ic.ui.Screen.line(words.text("console.check.noShare"))
     } else {
-        ic.ui.Screen.line(jsonx.encode(share))
+        let body = jsonx.encode(share)
+        if ic.tty.Person.present() {
+            let send = words.text("console.check.send")
+            let confirm = words.filled("console.check.confirm", [("send", send.clone())])
+            // ask reads an answer only if writing the entire preview and question succeeded.
+            if ic.tty.Person.ask("$body\n$confirm") is .Some(typed) && send != "" && typed.trim() == send {
+                let request = fetch.json(REPORT_URL, body)
+                request.redirects = 0
+                let sent = try ic.web.ask(move request, ic.web.LIMIT)
+                if sent is .Ok(response) && response.head.is_success() {
+                    ic.ui.Screen.line(words.text("console.check.sent"))
+                    return
+                }
+                fail ic.Fail { said: words.text("console.check.failed") }
+            }
+        } else { ic.ui.Screen.line(body) }
         ic.ui.Screen.line(words.text("console.check.notSent"))
     }
-}
-
-/// The report a person may share, or null when this PC has no maker, model or version that can be carried.
-pub fn document(reply: base.CheckReply, answers: Vec<(str, str)>) -> std.json.Value {
-    if !shareable(reply.maker) || !shareable(reply.model) || !version_ok(reply.version) { return .Null }
-    let devices: Vec<std.json.Value> = []
-    for i in 0..reply.devices.len() {
-        if devices.len() >= 64 { break }
-        let d = reply.devices[i].clone()
-        if !bus_ok(d.bus) || !id_ok(d.bus, d.id) || !driver_ok(d.driver) { continue }
-        devices.push(ic.json.object([
-            ("bus", ic.json.str(d.bus)),
-            ("id", ic.json.str(d.id)),
-            ("driver", ic.json.str(d.driver)),
-        ]))
-    }
-    let fields: Vec<(str, std.json.Value)> = []
-    for id in QUESTIONS {
-        if !listed(reply.questions, id) { continue }
-        let .Some(value) = last_of(answers, id) else { continue }
-        if !answer_ok(value) { continue }
-        fields.push((id.clone(), ic.json.str(value)))
-    }
-    ic.json.object([
-        ("v", ic.json.num(1)),
-        ("maker", ic.json.str(reply.maker)),
-        ("model", ic.json.str(reply.model)),
-        ("version", ic.json.str(reply.version)),
-        ("devices", ic.json.items(devices)),
-        ("answers", ic.json.object(move fields)),
-    ])
 }
 
 /// `key=yes`, `key=no` or `key=skip`, for a question this PC asks. A later one replaces an earlier one. Anything else,
@@ -86,6 +66,9 @@ fn report(reply: base.CheckReply, share: std.json.Value) -> std.json.Value {
 
 fn told(reply: base.CheckReply) -> std.json.Value {
     ic.json.object([
+        ("devices", local_devices(reply.devices)),
+        ("lastSleep", ic.json.num(reply.lastSleep)),
+        ("lastWake", ic.json.num(reply.lastWake)),
         ("graphics", local_devices(reply.graphics)),
         ("sound", ic.json.str(reply.sound)),
         ("network", local_devices(reply.network)),
@@ -112,11 +95,17 @@ fn local_devices(all: Vec<base.CheckDevice>) -> std.json.Value {
     ic.json.items(out)
 }
 
-fn asked(move chosen: Vec<(str, str)>, questions: Vec<str>, words: base.Phrases) -> Vec<(str, str)> needs { ic.tty.Person } {
+fn asked(move chosen: Vec<(str, str)>, questions: Vec<str>, words: base.Phrases) -> Vec<(str, str)> needs { ic.Device } {
     if !ic.tty.Person.present() { return chosen }
     for i in 0..questions.len() {
         let id = questions[i].clone()
         if last_of(chosen, id) is .Some(_) { continue }
+        if id != "wake" {
+            let start = words.filled("console.check.start", [("action", instruction(id, words)), ("yes", words.text("console.check.yes"))])
+            if heard(ic.tty.Person.ask(start) ?? "", words) != .Some("yes") { chosen.push((id.clone(), "skip")); continue }
+        }
+        let .Some(detail) = attempt(id, words) else { ic.ui.Screen.line(words.text("console.check.unavailable")); continue }
+        if detail != "" { ic.tty.Person.say(detail) }
         chosen.push((id.clone(), ask_one(id, words)))
     }
     chosen
@@ -168,8 +157,9 @@ fn show(reply: base.CheckReply, words: base.Phrases) needs { ic.ui.Screen } {
         (words.text("console.check.tpm"), if reply.tpm { words.text("console.check.present") } else { words.text("console.check.absent") }),
         (words.text("console.check.secureBoot"), boot_word(reply.secureBoot, words)),
         (words.text("console.check.sleep"), sleep_line(reply, words)),
-        (words.text("console.check.crashes"), words.filled("console.check.crashes", [("count", "${reply.crashes}")])),
+        (words.text("console.check.crashes"), "${reply.crashes}"),
     ])
+    for d in reply.devices { ic.ui.Screen.line(joined([d.clone()], words)) }
 }
 
 fn joined(all: Vec<base.CheckDevice>, words: base.Phrases) -> str {
@@ -203,7 +193,10 @@ fn boot_word(word: str, words: base.Phrases) -> str {
 fn sleep_line(reply: base.CheckReply, words: base.Phrases) -> str {
     let can = if reply.sleepCan { words.text("console.check.canSleep") } else { words.text("console.check.cannotSleep") }
     let times = words.filled("console.check.slept", [("count", "${reply.slept}")])
-    "$can. $times ${words.text("console.check.notRecorded")}"
+    let sleep = if reply.lastSleep > 0 { ic.util.utc_minute(reply.lastSleep * 1000) } else { words.text("console.check.notRecorded") }
+    let wake = if reply.lastWake > 0 { ic.util.utc_minute(reply.lastWake * 1000) } else { words.text("console.check.notRecorded") }
+    let last = words.filled("console.check.last", [("sleep", sleep), ("wake", wake), ("count", "${reply.sleepFailed}")])
+    "$can. $times $last"
 }
 
 fn last_of(all: Vec<(str, str)>, key: str) -> Option<str> {
@@ -220,80 +213,3 @@ fn listed(all: [str], key: str) -> bool {
 fn answer_ok(value: str) -> bool { value == "yes" || value == "no" || value == "skip" }
 
 fn bus_ok(bus: str) -> bool { bus == "pci" || bus == "usb" || bus == "hda" || bus == "acpi" }
-
-/// A maker or a model: letters, no address, no station name, no free text.
-fn shareable(name: str) -> bool {
-    if name == "" || name.len() > 40 || mac_words(name) || computer_name(name) { return false }
-    if name.contains(".") && !name.contains(" ") { return false }
-    let letter = false
-    for i in 0..name.len() {
-        let b = name.byte(i)
-        let mark = (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z')
-        let ok = mark || (b >= '0' && b <= '9') || b == ' ' || b == '.' || b == '-' || b == '+'
-        if !ok { return false }
-        if mark { letter = true }
-    }
-    letter
-}
-
-/// `office-pc` is a computer's name. A model that is one word and has a digit, or any name with a space, is not.
-fn computer_name(name: str) -> bool {
-    if name.contains(" ") || !name.contains("-") { return false }
-    for i in 0..name.len() { if name.byte(i) >= '0' && name.byte(i) <= '9' { return false } }
-    true
-}
-
-fn mac_words(name: str) -> bool {
-    let words = name.split(" ")
-    if words.len() != 6 { return false }
-    for word in words { if !hex_n(word, 2) { return false } }
-    true
-}
-
-fn version_ok(text: str) -> bool {
-    let parts = text.split(".")
-    if parts.len() != 4 { return false }
-    for part in parts {
-        if part.len() == 0 { return false }
-        for i in 0..part.len() { if part.byte(i) < '0' || part.byte(i) > '9' { return false } }
-    }
-    true
-}
-
-fn id_ok(bus: str, id: str) -> bool {
-    if bus == "acpi" { return acpi_ok(id) }
-    let parts = id.split(":")
-    parts.len() == 2 && hex_n(parts[0].clone(), 4) && hex_n(parts[1].clone(), 4)
-}
-
-fn acpi_ok(id: str) -> bool {
-    if id.len() < 4 || id.len() > 8 { return false }
-    let b0 = id.byte(0)
-    if b0 < 'A' || b0 > 'Z' { return false }
-    for i in 1..id.len() {
-        let b = id.byte(i)
-        if !((b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9')) { return false }
-    }
-    true
-}
-
-fn driver_ok(name: str) -> bool {
-    if name == "" { return true }
-    if name.len() > 64 { return false }
-    let b0 = name.byte(0)
-    if !((b0 >= 'a' && b0 <= 'z') || (b0 >= '0' && b0 <= '9') || b0 == '_') { return false }
-    for i in 1..name.len() {
-        let b = name.byte(i)
-        if !((b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '_' || b == '-') { return false }
-    }
-    true
-}
-
-fn hex_n(text: str, n: u64) -> bool {
-    if text.len() != n { return false }
-    for i in 0..n {
-        let b = text.byte(i)
-        if !((b >= '0' && b <= '9') || (b >= 'a' && b <= 'f')) { return false }
-    }
-    true
-}

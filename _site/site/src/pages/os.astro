@@ -170,6 +170,7 @@ for (const item of [...osUpkeep, ...osNeeds]) {
             </div>
             <p class="os-install-go">
                 <a href={start.href} class="btn btn-primary">{start.label}</a>
+                <a href="/os/pcs/" class="btn btn-secondary" id="pc-reports">See PC reports</a>
                 <a href={docsHref("intentic-os")} class="btn btn-secondary">Read every step</a>
             </p>
         </Band>
@@ -192,6 +193,15 @@ for (const item of [...osUpkeep, ...osNeeds]) {
     </main>
     <Footer />
 </BaseLayout>
+
+<script>
+    import { pcLanguage, pcWords } from "../lib/os/pc-words";
+    const reports = document.getElementById("pc-reports");
+    if (reports) {
+        reports.lang = pcLanguage(navigator.languages);
+        reports.textContent = pcWords[pcLanguage(navigator.languages)].link;
+    }
+</script>
 
 <style>
     .os-start {

@@ -5,6 +5,7 @@ import liveJson from "./content/live.json";
 import { type LiveContent, type LiveSwitch, parseLiveContent } from "./src/lib/live";
 import { cacheControlFor } from "./src/lib/worker/cache-policy";
 import { createLiveContentResolver } from "./src/lib/worker/live-resolver";
+import { pcSummaryResponse } from "./src/lib/worker/pc-summary";
 import { serveOsRelease } from "./src/lib/worker/os-releases";
 import { packedHeaders, packedPage, standsAsBuilt } from "./src/lib/worker/packed-page";
 import { serveReleaseInstaller } from "./src/lib/worker/release-installer";
@@ -356,6 +357,10 @@ async function route(request: Request, url: URL, env: WorkerEnv): Promise<Respon
     const releaseInstaller = await serveReleaseInstaller(request, url);
     if (releaseInstaller !== undefined) {
         return releaseInstaller;
+    }
+
+    if (url.pathname === "/os/pcs/summary.json") {
+        return pcSummaryResponse(request.method);
     }
 
     const osRelease = await serveOsRelease(request, url);

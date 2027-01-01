@@ -35,7 +35,7 @@ fn os(verb: ic.commands.Os) needs { ic.Device } fails { ic.Fail } {
             .Settle => ic.os.own_sandbox.settle()?,
         },
         .Status { json } => ic.os.status.run(json)?,
-        .Check { json, answers } => ic.os.check.run(json, answers)?,
+        .Check { json, answers, probe } => ic.os.check.run(json, answers, probe)?,
         .Update { check, json, apply, scheduled, .. } =>
             ic.os.update.run(ic.os.update.Args { check, json, apply, scheduled })?,
         .Rollback { apply, .. } => ic.os.update.rollback(apply)?,

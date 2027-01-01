@@ -30,6 +30,18 @@
                 "default": "./dist/ingress/index.js"
             }
         },
+        "./pc-compat": {
+            "types": "./dist/ingress/pc-compat.d.ts",
+            "import": {
+                "@intentic/src": "./src/ingress/pc-compat.ts",
+                "types": "./dist/ingress/pc-compat.d.ts",
+                "default": "./dist/ingress/pc-compat.js"
+            },
+            "require": {
+                "types": "./dist/ingress/pc-compat.d.ts",
+                "default": "./dist/ingress/pc-compat.js"
+            }
+        },
         "./share-host": {
             "types": "./dist/share-host/index.d.ts",
             "import": {

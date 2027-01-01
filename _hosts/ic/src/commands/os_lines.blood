@@ -42,17 +42,17 @@ priv fn os_spec() -> ic.cli.Spec {
         ]),
         ic.cli.command("check", """
             What this PC can say of itself, and the questions only a person can answer where this PC has the hardware.
-            Prints the report. It is not sent
+            Shows the report. Only typing the confirmation at the terminal sends it. --json never sends
             """, [
             ic.cli.flag("json", """
                 One line of JSON (maker, model, version, what the machine told, the questions and the report); every
                 human line goes to stderr. The report is null when this PC has no maker, model or version a report can
                 carry
                 """),
+            ic.cli.option("probe", "Run one local test from the list in --json").only_with("json"),
             ic.cli.option("answer", """
-                One answer, as sound=yes, microphone=no or wake=skip. Repeat it for each question. A question left out
-                is asked when somebody is at the terminal, and skipped when nobody is
-                """).repeated(),
+                Include an answer in the local JSON preview, as sound=yes, microphone=no or wake=skip. Repeat for each question
+                """).repeated().only_with("json"),
         ]),
         ic.cli.command("update", """
             Download the newest OS image of this machine's channel and stage it for the next boot; nothing restarts

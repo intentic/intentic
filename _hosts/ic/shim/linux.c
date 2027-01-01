@@ -10,6 +10,7 @@
 #include <linux/i2c-dev.h>
 #include <linux/i2c.h>
 #include <linux/netlink.h>
+#include <linux/videodev2.h>
 #include <poll.h>
 #include <pthread.h>
 #include <signal.h>
@@ -835,6 +836,71 @@ int32_t ico_read_at(int32_t fd, uint64_t from, uint8_t *out, size_t out_len) {
   return 0;
 }
 
+// Take one YUYV frame, keeping only a 64 by 24 view in memory. All geometry and
+// buffer lengths come from the driver. No compressed input or padding is interpreted.
+static int preview(int fd, uint8_t *out) {
+  struct v4l2_format f = {.type = V4L2_BUF_TYPE_VIDEO_CAPTURE};
+  f.fmt.pix = (struct v4l2_pix_format){.width = 320, .height = 240, .pixelformat = V4L2_PIX_FMT_YUYV};
+  if (ioctl(fd, VIDIOC_S_FMT, &f) < 0 || f.type != V4L2_BUF_TYPE_VIDEO_CAPTURE) return 0;
+  const struct v4l2_pix_format p = f.fmt.pix;
+  if (p.pixelformat != V4L2_PIX_FMT_YUYV || p.width < 64 || p.width > 4096 ||
+      p.height < 24 || p.height > 4096 || p.bytesperline < 2 * p.width || p.bytesperline > 16384) return 0;
+  // The driver can allocate more buffers than requested and return any one first.
+  enum { most = 8 };
+  struct v4l2_requestbuffers r = {.type = f.type, .count = 4, .memory = V4L2_MEMORY_MMAP};
+  if (ioctl(fd, VIDIOC_REQBUFS, &r) < 0 || !r.count || r.count > most) return 0;
+  uint8_t *frames[most];
+  size_t sizes[most];
+  unsigned mapped = 0;
+  int ok = 0;
+  for (unsigned i = 0; i < r.count; ++i) {
+    struct v4l2_buffer b = {.type = f.type, .memory = V4L2_MEMORY_MMAP, .index = i};
+    if (ioctl(fd, VIDIOC_QUERYBUF, &b) < 0 || b.index != i ||
+        b.length < p.height * p.bytesperline || b.length > 32 * 1024 * 1024) goto done;
+    sizes[i] = b.length;
+    frames[i] = mmap(NULL, sizes[i], PROT_READ | PROT_WRITE, MAP_SHARED, fd, b.m.offset);
+    if (frames[i] == MAP_FAILED) goto done;
+    ++mapped;
+    if (ioctl(fd, VIDIOC_QBUF, &b) < 0) goto done;
+  }
+  struct v4l2_buffer b = {.type = f.type, .memory = V4L2_MEMORY_MMAP};
+  struct pollfd wait = {.fd = fd, .events = POLLIN};
+  if (ioctl(fd, VIDIOC_STREAMON, &f.type) == 0) {
+    if (poll(&wait, 1, 2000) > 0 && ioctl(fd, VIDIOC_DQBUF, &b) == 0 && b.index < mapped &&
+        !(b.flags & V4L2_BUF_FLAG_ERROR) && b.bytesused <= sizes[b.index] && b.bytesused >= p.height * p.bytesperline) {
+      const uint8_t *data = frames[b.index];
+      for (unsigned y = 0; y < 24; ++y)
+        for (unsigned x = 0; x < 64; ++x)
+          out[y * 64 + x] = data[y * p.height / 24 * p.bytesperline + 2 * (x * p.width / 64)];
+      ok = 1;
+    }
+    ioctl(fd, VIDIOC_STREAMOFF, &f.type);
+  }
+done:
+  for (unsigned i = 0; i < mapped; ++i) munmap(frames[i], sizes[i]);
+  return ok;
+}
+
+int32_t ico_preview(uint8_t *out, size_t len) {
+  if (len != 64 * 24 || geteuid() != 1000) return 0;
+  char path[80], name[64];
+  for (int i = 0; i < 64; ++i) {
+    snprintf(path, sizeof path, "/sys/class/video4linux/video%d/name", i);
+    int meta = open(path, O_RDONLY | O_CLOEXEC);
+    if (meta < 0) continue;
+    ssize_t n = read(meta, name, sizeof name);
+    close(meta);
+    if (n <= 0 || (n >= 15 && !memcmp(name, "Intentic camera", 15))) continue;
+    snprintf(path, sizeof path, "/dev/video%d", i);
+    int fd = open(path, O_RDWR | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+    if (fd < 0) continue;
+    int ok = preview(fd, out);
+    close(fd);
+    if (ok) return 1;
+  }
+  return 0;
+}
+
 int32_t ico_wire_read(const uint8_t *path, size_t path_len, uint32_t address, const uint8_t *registers, size_t count, uint8_t *out, size_t out_len) {
   struct name known;
   if (named(&known, path, path_len) < 0) return -1;
@@ -906,6 +972,7 @@ int32_t ico_make_camera_file(int32_t at, const uint8_t *name, size_t name_len, u
 int64_t ico_camera_minor(int32_t at, const uint8_t *name, size_t name_len) NOT_HERE
 int64_t ico_cgroup_number(const uint8_t *path, size_t path_len) NOT_HERE
 int32_t ico_guard_recording(const uint8_t *cgroup, size_t cgroup_len, const uint32_t *minors, size_t count, const uint64_t *groups, size_t groups_len) NOT_HERE
+int32_t ico_preview(uint8_t *out, size_t len) NOT_HERE
 int32_t ico_wire_read(const uint8_t *path, size_t path_len, uint32_t address, const uint8_t *registers, size_t count, uint8_t *out, size_t out_len) NOT_HERE
 int32_t ico_pin(int32_t pid) NOT_HERE
 int32_t ico_pinned_runs(int32_t pin) NOT_HERE

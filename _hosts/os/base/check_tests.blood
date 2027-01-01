@@ -26,6 +26,8 @@ priv fn rog() -> CheckFacts {
         secureBoot: "on",
         sleepCan: true,
         slept: 4,
+        lastSleep: 100,
+        lastWake: 200,
         crashes: 1,
     }
 }
@@ -104,4 +106,18 @@ priv fn byte_hex(n: u64) -> str {
     let hi = n / 16
     let lo = n % 16
     "${digits[hi..hi + 1]}${digits[lo..lo + 1]}00"
+}
+
+test "a supported sleep alone is not a wake, and a composite USB device can lack one driver" {
+    let reply = check_reply(CheckFacts { sleepCan: true, lastSleep: 100, usb: [
+        UsbSeen { vendor: "cafe", product: "abcd", driver: "usbhid", name: "escape\x1b[31m" },
+        UsbSeen { vendor: "cafe", product: "abcd", driver: "", name: "fake\rprompt" },
+    ] })
+    assert reply.questions.is_empty()
+    assert reply.devices.len() == 2 && reply.devices[0].name == "" && reply.devices[1].name == ""
+}
+
+test "the controller counts a fresh press only" {
+    assert !button_in([0,0,0,0,1,0,129,0, 0,0,0,0,1,0,2,0, 0,0,0,0,1,0,1])
+    assert button_in([0,0,0,0,1,0,1,0])
 }

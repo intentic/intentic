@@ -503,3 +503,19 @@ pub fn reconnect() needs { ic.Device } fails { ic.Fail } {
         }
     }
 }
+
+/// Check a live paired link. Only attempt a connection when the choice is unambiguous.
+/// No device names or addresses leave this function.
+pub fn check_link() -> Option<bool> needs { ic.Device } {
+    let paths = ic.os.Paths.here()
+    if !switch_now(paths).on { return .None }
+    let b = (try reach(paths)).ok()?
+    defer b.close()
+    let radio = (try objects(mut b)).ok()?
+    let known = [d.clone() for d in radio.devices if d.paired]
+    if known.any({ d => d.connected }) { return .Some(true) }
+    if known.len() != 1 || !radio.powered { return .None }
+    let _ = try b.ask(call(known[0], "Connect"), REACH_LIMIT)
+    let after = (try objects(mut b)).ok()?
+    .Some(after.devices.any({ d => d.paired && d.connected }))
+}

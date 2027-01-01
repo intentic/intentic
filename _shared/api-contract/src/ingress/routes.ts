@@ -87,6 +87,7 @@ import {
     ListedWithdrawBodySchema,
 } from "./directory-schemas.js";
 import { PoolSignalBodySchema, PoolSignalKeySchema, PoolSignalsBodySchema, PoolSignalsSchema } from "./pool-signal-schemas.js";
+import { PcReportSchema, PcSummarySchema } from "./pc-compat.js";
 import { CompatReportBodySchema, CompatSummarySchema } from "./compat-schemas.js";
 import { OperatorProblemsSchema } from "./operator-schemas.js";
 import { SandboxUsageSchema } from "./usage-schemas.js";
@@ -533,6 +534,8 @@ export const PLATFORM_INGRESS = {
         output: IngressOkSchema,
     },
     compatSummary: { method: "GET", path: "/compat/summary", auth: "none", body: "none", answer: "json", output: CompatSummarySchema },
+    pcReport: { method: "POST", path: "/compat/pcs", auth: "none", body: "json", answer: "json", input: PcReportSchema, output: IngressOkSchema },
+    pcSummary: { method: "GET", path: "/compat/pcs/summary", auth: "none", body: "none", answer: "json", output: PcSummarySchema },
 
     // Connect Google: an access token for a card signed in through the platform's own OAuth client.
     googleAccessToken: {

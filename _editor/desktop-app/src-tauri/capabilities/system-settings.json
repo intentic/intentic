@@ -60,6 +60,8 @@
         "allow-os-screen-status",
         "allow-os-screen-allow",
         "allow-os-screen-device",
+        "allow-os-pc-check",
+        "allow-os-pc-share",
         "allow-os-network-status",
         "allow-os-wifi-list",
         "allow-os-wifi-connect",

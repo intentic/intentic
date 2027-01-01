@@ -223,6 +223,7 @@ pub layer Kernel.Scripted: Kernel, Script needs { std.sys.Fs } {
         .None
     }
 
+    fn preview() -> Option<Vec<u8>> { .None }
     fn wire(bus: str, address: u32, registers: [u8]) -> Option<Vec<u8>> {
         book.with_mutex { b =>
             let read: Vec<u8> = []

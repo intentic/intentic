@@ -41,14 +41,22 @@ pub fn suspend(until: u64) -> Reply needs { Kernel } {
     let told = older_sleeps() catch { std.os.Errno { code } => return Reply.Refused { why: "the graphics card cannot sleep now: ${errno_text(code)}" } }
     // The clock that stands still in a sleep, and the one that does not.
     let (awake, all) = (clock_ns(1), clock_ns(7))
+    let began = clock_ns(0) / 1_000_000_000
     let slept = try put_text(SLEEP_STATE, "mem")
+    let ended = clock_ns(0) / 1_000_000_000
     let passed = (clock_ns(7) - all) / 1_000_000
-    let asleep = passed - (clock_ns(1) - awake) / 1_000_000
+    let running = (clock_ns(1) - awake) / 1_000_000
+    let asleep = if passed > running { passed - running } else { 0u64 }
     older_wakes(told)
     let _ = try put_text(ALARM, "0")
     // Some firmware wakes a laptop's screen at a light of its own.
     restore_brightness()
     if slept is .Err(e) { return Reply.Refused { why: "the hardware did not go to sleep: ${errno_text(e.code)}" } }
+    // Keep the last completed sleep across a refused attempt. Never pair two different sleeps.
+    let _ = try unlink("/run/os/last-wake")
+    if (try save_file("/run/os/last-sleep", "$began", 0o600)).is_ok() {
+        let _ = try save_file("/run/os/last-wake", "$ended", 0o600)
+    }
     let by = woke_by(seconds, passed)
     say("power", "awake after ${asleep / 1000} s, by the $by")
     Reply.Woke { by, sleptMs: asleep }

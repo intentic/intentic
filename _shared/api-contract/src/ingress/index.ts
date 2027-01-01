@@ -10,6 +10,7 @@ export * from "./pool-signal-schemas.js";
 export * from "./wake-schemas.js";
 export * from "./sleep-watch-schemas.js";
 export * from "./compat-schemas.js";
+export * from "./pc-compat.js";
 export * from "./share-schemas.js";
 export * from "./usage-schemas.js";
 export * from "./configuration-schemas.js";

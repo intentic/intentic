@@ -1627,6 +1627,20 @@ model CompatReport {
     @@map("compat_report")
 }
 
+// A single explicit PC report. No account, machine identifier or sandbox identity.
+model PcCompatReport {
+    id        Int      @id @default(autoincrement())
+    maker     String
+    model     String
+    version   String
+    devices   Json
+    answers   Json
+    createdAt DateTime @default(now())
+
+    @@index([createdAt])
+    @@map("pc_compat_report")
+}
+
 // (2026-12-14) A SHARED LINK: a copy of a file, a folder or a conversation that a sandbox encrypted (ishare/1,
 // sandbox-contract crypto/ishare.ts) and handed over so the link opens while the sandbox is off (api share/). The id is
 // the sandbox's, since every key is bound to it; the key is in the link's fragment, which no browser sends, so nothing
