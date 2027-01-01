@@ -287,8 +287,9 @@ describe(`useChat provider reconciliation`, () => {
             return procedure === `translator.accounts` ? Promise.resolve(subscriptions) : undefined;
         });
 
-        await chat.connectTranslator(`gemini`);
+        await chat.connectTranslator(`gemini`, undefined, `user@example.com`);
         expect(chat.translatorConnectFlow.value?.state).toBe(`gemini-attempt-1`);
+        expect(chat.translatorConnectFlow.value?.url).toBe(`https://accounts.google.com/o/oauth2/v2/auth?login_hint=user%40example.com`);
 
         expect(await chat.completeTranslator(`http://localhost:8317/?code=4/0AX4&state=gemini-attempt-1`)).toBe(true);
 

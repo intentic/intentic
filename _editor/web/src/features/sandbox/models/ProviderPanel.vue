@@ -110,7 +110,7 @@ const {
 // The page owns every sign-in, so there is one at a time; this panel only says which kind it wants and, for a provider
 // sold under several plans, which plan.
 const emit = defineEmits<{
-    connect: [request: { via: `native` | `routed`; variant?: string }];
+    connect: [request: { via: `native` | `routed`; variant?: string; loginHint?: string }];
     cancel: [];
     retry: [];
     dismiss: [];
@@ -247,8 +247,10 @@ interface AccountView {
     // The provider's page for its owner, and how far that is; only a subscription is ever asked for one.
     readonly verify?: { readonly url: string; readonly open: () => void } | undefined;
     readonly verification?: VerificationPhase | undefined;
-    // Signing in again replaces this credential in place; only the native sign-in can.
+    // Signing in again replaces this credential in place; a verified routed account needs that fresh OAuth grant too.
     readonly reconnect: boolean;
+    // Google uses this to reauthenticate the account whose Verify link was pressed, not the browser's default account.
+    readonly loginHint?: string | undefined;
     // The loop door a native row signs in through, which its Reconnect asks for again.
     readonly variant?: string | undefined;
     readonly busy: string;
@@ -348,6 +350,7 @@ const routedView = (held: KeyedProvider, { account, headroom, exhausted, state }
     const { name, label } = account;
     const url = routedChanges.value ? verifyUrl(state) : undefined;
     const verification = verificationOf(name);
+    const reconnect = verification !== undefined && mayStart.value.routed;
     return {
         key: `${provider}:${name}`,
         title: label,
@@ -359,7 +362,7 @@ const routedView = (held: KeyedProvider, { account, headroom, exhausted, state }
             account: { id: name, label },
             signedOut: false,
             verification,
-            presses: { verify: url !== undefined, reconnect: false },
+            presses: { verify: url !== undefined, reconnect },
         }),
         state,
         headroom,
@@ -368,7 +371,8 @@ const routedView = (held: KeyedProvider, { account, headroom, exhausted, state }
         rename: undefined,
         verify: url === undefined ? undefined : { url, open: () => verifications.value.opened({ provider: held, name }) },
         verification,
-        reconnect: false,
+        reconnect,
+        loginHint: label,
         busy: translatorKey(provider, name),
         disconnect: routedChanges.value ? () => void disconnectTranslator(held, name) : undefined,
     };
@@ -475,8 +479,14 @@ const keyAdded = (endpoint: AgentProvider, label: string): void => {
 const emptyLine = computed(() => t(`connect.providerPanel.emptyFullAccess`));
 
 // A loop door's way names its own variant; the default native way names the estate, where the provider sells several.
-const ask = (via: `native` | `routed`, variant?: string): void =>
-    emit(`connect`, variant !== undefined ? { via, variant } : via === `native` && offersEstates.value ? { via, variant: estate.value } : { via });
+const ask = (via: `native` | `routed`, variant?: string, loginHint?: string): void => {
+    const request: { via: `native` | `routed`; variant?: string; loginHint?: string } =
+        variant !== undefined ? { via, variant } : via === `native` && offersEstates.value ? { via, variant: estate.value } : { via };
+    if (loginHint !== undefined) {
+        request.loginHint = loginHint;
+    }
+    emit(`connect`, request);
+};
 const otherName = computed(() => (otherLive === undefined ? `` : (providerSpec(otherLive)?.accountLabel ?? otherLive)));
 </script>
 
@@ -581,19 +591,20 @@ const otherName = computed(() => (otherLive === undefined ? `` : (providerSpec(o
             :activity="row.activity"
             :rename="row.rename"
             :headroom="row.headroom"
+            :controls="row.verify && row.reconnect ? `under` : undefined"
             :exhausted="row.exhausted"
         >
             <template v-if="row.status?.why" #why><AccountWhyCard :provider="provider" :why="row.status.why" /></template>
             <template #control>
-                <!-- The fix is the account owner's, on the provider's page: the one action this row wants. -->
+                <!-- The row's fix: provider verification and, when needed, a fresh sign-in. -->
                 <VerifyPress v-if="row.verify" :url="row.verify.url" :phase="row.verification" @open="row.verify.open()" />
                 <Button
+                    v-if="row.reconnect && !signingInHere"
                     tier="accent"
-                    v-else-if="row.reconnect && !signingInHere"
                     :label="t(`ui.action.reconnect`)"
                     size="small"
                     :disabled="busy"
-                    @click="ask(row.via, row.variant)"
+                    @click="ask(row.via, row.variant, row.loginHint)"
                 />
                 <RowMore v-if="row.save || row.disconnect" :items="moreOf(row)" :name="row.title" :busy="disconnecting.has(row.busy)" />
             </template>
