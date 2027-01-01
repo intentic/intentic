@@ -96,8 +96,8 @@ export const usageRounds = (deps: UsageReportsDeps): (() => Promise<number>) => 
         return fresh;
     };
 
-    const call = async (link: Link, init: RequestInit): Promise<unknown> => {
-        const { base } = await resolveDaemonBase(link.sandboxUrl, link.token, deps.fetch);
+    const call = async (link: Link, init: RequestInit, resolvedBase?: string): Promise<unknown> => {
+        const base = resolvedBase ?? (await resolveDaemonBase(link.sandboxUrl, link.token, deps.fetch)).base;
         const response = await deps.fetch(hostOsUsageUrl(base), {
             ...init,
             headers: { authorization: `Bearer ${link.token}`, "content-type": "application/json" },
@@ -111,10 +111,18 @@ export const usageRounds = (deps: UsageReportsDeps): (() => Promise<number>) => 
 
     // The system's figures, or undefined where it has none to give. Said once in this process: on an ic or a system from
     // before them that is how it stays, and the next ask is a while away.
-    const readOrNot = async (ask: IntenticOsUsageAsk): Promise<IntenticOsUsage | undefined> => {
+    const readOrNot = async (
+        ask: IntenticOsUsageAsk,
+        roundReads: Map<string, IntenticOsUsage | undefined>,
+    ): Promise<IntenticOsUsage | undefined> => {
+        const key = `${ask.since}:${ask.until ?? ""}:${ask.steps ?? ""}`;
+        if (roundReads.has(key)) {
+            return roundReads.get(key);
+        }
         try {
             const usage = await deps.read(ask);
             unreadable = 0;
+            roundReads.set(key, usage);
             return usage;
         } catch (error) {
             unreadable += 1;
@@ -124,35 +132,50 @@ export const usageRounds = (deps: UsageReportsDeps): (() => Promise<number>) => 
                     `what uses this computer could not be read, so no sandbox gets it (${errorMessage(error).split("\n")[0]}); asking again now and then.`,
                 );
             }
+            roundReads.set(key, undefined);
             return undefined;
         }
     };
 
     // One ask's worth for one sandbox; whether there is more to catch up on, or that nothing leaves this computer.
-    const handOver = async (link: Link, destination: Destination): Promise<"behind" | "done" | "stays"> => {
+    const handOver = async (
+        link: Link,
+        destination: Destination,
+        roundReads: Map<string, IntenticOsUsage | undefined>,
+    ): Promise<"behind" | "done" | "stays"> => {
         const newest = floorStep(deps.now() - SETTLED_MS);
         const oldest = ceilStep(deps.now() - OS_USAGE_LOOKBACK_MS);
-        destination.until ??= OsUsageHeldSchema.parse(await call(link, { method: "GET" })).until ?? oldest;
+        let base: string | undefined;
+        if (destination.until === undefined) {
+            base = (await resolveDaemonBase(link.sandboxUrl, link.token, deps.fetch)).base;
+            destination.until = OsUsageHeldSchema.parse(await call(link, { method: "GET" }, base)).until ?? oldest;
+        }
         const since = Math.max(oldest, ceilStep(destination.until));
         const steps = Math.min(INTENTIC_OS_USAGE_MOST_STEPS, (newest - since) / OS_USAGE_STEP_MS);
         if (steps < 1) {
             return "done";
         }
         const until = since + steps * OS_USAGE_STEP_MS;
-        const usage = await readOrNot({ since, until, steps });
+        const usage = await readOrNot({ since, until, steps }, roundReads);
         const report = OsUsageReportSchema.safeParse(usage);
         if (!report.success) {
             return "stays";
         }
         // The time the computer was off is no news; asleep is.
         const counted = report.data.steps.filter((step) => step.at >= since && (step.seconds > 0 || step.asleepSeconds > 0));
-        destination.until = counted.length === 0 ? until : await post(link, destination, { ...report.data, steps: counted }, until);
+        destination.until = counted.length === 0 ? until : await post(link, destination, { ...report.data, steps: counted }, until, base);
         return destination.until === until && until < newest ? "behind" : "done";
     };
 
     // How far to go on from: the end of what was asked once it is taken, else where the sandbox says it is.
-    const post = async (link: Link, destination: Destination, report: OsUsageReport, until: number): Promise<number | undefined> => {
-        const taken = OsUsageTakenSchema.parse(await call(link, { method: "POST", body: JSON.stringify(report) }));
+    const post = async (
+        link: Link,
+        destination: Destination,
+        report: OsUsageReport,
+        until: number,
+        resolvedBase?: string,
+    ): Promise<number | undefined> => {
+        const taken = OsUsageTakenSchema.parse(await call(link, { method: "POST", body: JSON.stringify(report) }, resolvedBase));
         if (!destination.told) {
             destination.told = true;
             deps.log(`${link.sandboxUrl}: gets what uses this computer, since its setting \`telemetry\` is \`send\`.`);
@@ -178,10 +201,12 @@ export const usageRounds = (deps: UsageReportsDeps): (() => Promise<number>) => 
         if (links.length === 0) {
             return EVERY_MS;
         }
+        // Share identical `ic os telemetry show` window reads across all sandboxes in this round.
+        const roundReads = new Map<string, IntenticOsUsage | undefined>();
         // Before a sandbox is asked anything, whether anything may leave.
         if (links.some((link) => destinationOf(link).until === undefined)) {
             const newest = floorStep(deps.now() - SETTLED_MS);
-            const usage = await readOrNot({ since: newest - OS_USAGE_STEP_MS, until: newest, steps: 1 });
+            const usage = await readOrNot({ since: newest - OS_USAGE_STEP_MS, until: newest, steps: 1 }, roundReads);
             if (usage?.telemetry !== "send") {
                 return unreadable === 1 ? EVERY_MS : SELDOM_MS;
             }
@@ -191,7 +216,7 @@ export const usageRounds = (deps: UsageReportsDeps): (() => Promise<number>) => 
             const destination = destinationOf(link);
             try {
                 // one sandbox at a time, as every round of this agent
-                const outcome = await handOver(link, destination);
+                const outcome = await handOver(link, destination, roundReads);
                 destination.failing = false;
                 if (outcome === "stays") {
                     // What a sandbox has is asked again when something may leave again.

@@ -9,11 +9,11 @@ import { adoptFolder } from "./project/adopt.js";
 import { clearAdoptFolder, isProjectPairing, type Pairing, pairingKey, pairingRemoteDir, projectDirection } from "./config.js";
 import { dockerEndpointAnswers, liveIdentity, mutagenForwardUrl, mutagenUrl, pairingEndpoint, type SandboxEndpoint } from "./endpoint.js";
 import { labelValue, sessionOwner } from "./environment.js";
-import { runProcess, runProcessSync, type SyncExecResult } from "./exec.js";
+import { runProcess } from "./exec.js";
 import { mutagenEnv } from "./mutagen-env.js";
 import { allowNote, deniedByThePc } from "../release/security-hint.js";
 import { projectShell, realProjectRunner, sandboxCopy } from "./project/project-remote.js";
-import { reportRepoIgnoreProblems } from "./ignores/repo-ignores.js";
+import { readRepoIgnores, reportRepoIgnoreProblemsFrom } from "./ignores/repo-ignores.js";
 import {
     type BridgeClones,
     buildOutputBlockers,
@@ -149,10 +149,13 @@ const oursIn = (listed: string, prefix: string, owner: string): string[] =>
 // carried no identifier.
 export const terminateTargetsIn = (listed: string, names: readonly string[], prefix: string, owner: string): string[] => {
     const wanted = new Set(names);
-    return listedSessions(listed)
-        .filter((session) => wanted.has(session.name) && isOurs(session, prefix, owner))
-        .map((session) => session.identifier ?? session.name)
-        .filter((target, index, all) => all.indexOf(target) === index);
+    return [
+        ...new Set(
+            listedSessions(listed)
+                .filter((session) => wanted.has(session.name) && isOurs(session, prefix, owner))
+                .map((session) => session.identifier ?? session.name),
+        ),
+    ];
 };
 
 // Parses the sandbox id off a forward name by its trailing digit port, immune to dashes in the id.
@@ -238,53 +241,70 @@ export const startsDaemonFor = (stderr: string, watcher: boolean, now: number, l
 
 // Starts this agent's Mutagen daemon, or finds it running: `daemon start` returns at once when one holds the data
 // directory. The only call that starts one (mutagen-env.ts): setup, the watcher's start, and the recovery below.
-export const startMutagenDaemon = (mutagen: string): boolean =>
-    runProcessSync(mutagen, ["daemon", "start"], { timeoutMs: MUTAGEN_CALL_TIMEOUT_MS, quiet: true }).status === 0;
+export const startMutagenDaemon = async (mutagen: string): Promise<boolean> =>
+    (await runProcess(mutagen, ["daemon", "start"], { timeoutMs: MUTAGEN_CALL_TIMEOUT_MS })).status === 0;
 
-const recoverDaemon = (mutagen: string, stderr: string): boolean => {
+// Coalesce concurrent daemon recoveries so two overlapping async callers (watcher + oRPC report) don't double-restart.
+let recovering: Promise<boolean> | undefined;
+
+const recoverDaemon = async (mutagen: string, stderr: string): Promise<boolean> => {
+    if (recovering !== undefined) {
+        return await recovering;
+    }
     const now = Date.now();
     if (startsDaemonFor(stderr, daemonLog !== undefined, now, daemonStartedAt)) {
         daemonStartedAt = now;
-        const started = startMutagenDaemon(mutagen);
-        daemonLog?.(`the Mutagen daemon was not running; ${started ? "started it again" : "could not start it, and will try again shortly"}.`);
-        return started;
+        recovering = startMutagenDaemon(mutagen)
+            .then((started) => {
+                daemonLog?.(`the Mutagen daemon was not running; ${started ? "started it again" : "could not start it, and will try again shortly"}.`);
+                return started;
+            })
+            .finally(() => {
+                recovering = undefined;
+            });
+        return await recovering;
     }
     if (!restartsDaemonFor(stderr, now, daemonRestartedAt)) {
         return false;
     }
     daemonRestartedAt = now;
-    // `daemon stop` connects without the version check, so it reaches a daemon of any version.
-    runProcessSync(mutagen, ["daemon", "stop"], { timeoutMs: MUTAGEN_CALL_TIMEOUT_MS, quiet: true });
-    const started = startMutagenDaemon(mutagen);
-    daemonLog?.(
-        `the Mutagen daemon running here is another version than this agent's (${mutagen}); ${started ? "restarted it with this agent's copy" : "could not restart it"}. Its sessions are kept on disk and come back with it.`,
-    );
-    return started;
+    recovering = (async () => {
+        // `daemon stop` connects without the version check, so it reaches a daemon of any version.
+        await runProcess(mutagen, ["daemon", "stop"], { timeoutMs: MUTAGEN_CALL_TIMEOUT_MS });
+        const started = await startMutagenDaemon(mutagen);
+        daemonLog?.(
+            `the Mutagen daemon running here is another version than this agent's (${mutagen}); ${started ? "restarted it with this agent's copy" : "could not restart it"}. Its sessions are kept on disk and come back with it.`,
+        );
+        return started;
+    })().finally(() => {
+        recovering = undefined;
+    });
+    return await recovering;
 };
 
-// One blocking Mutagen listing: stdout when it answered, undefined when it did not. A version mismatch restarts the
-// daemon (above) and asks once more.
-const listCall = (mutagen: string, args: readonly string[]): string | undefined => {
-    const run = (): SyncExecResult => runProcessSync(mutagen, args, { timeoutMs: MUTAGEN_CALL_TIMEOUT_MS });
-    const first = run();
+// One async Mutagen listing: stdout when it answered, undefined when it did not. A version mismatch restarts the
+// daemon (above) and asks once more. Async so the resident event loop serving SSH tunnels and WS links never stalls.
+const listCall = async (mutagen: string, args: readonly string[]): Promise<string | undefined> => {
+    const run = async () => await runProcess(mutagen, args, { timeoutMs: MUTAGEN_CALL_TIMEOUT_MS });
+    const first = await run();
     if (first.status === 0) {
         return first.stdout;
     }
-    if (!recoverDaemon(mutagen, first.stderr)) {
+    if (!(await recoverDaemon(mutagen, first.stderr))) {
         return undefined;
     }
-    const again = run();
+    const again = await run();
     return again.status === 0 ? again.stdout : undefined;
 };
 
 // Raw name listing for one session kind, undefined when the daemon did not answer: never read as "nothing there".
-const listSessionNames = (mutagen: string, kind: "forward" | "sync"): string | undefined =>
-    listCall(mutagen, [kind, "list", "--template", LIST_TEMPLATE]);
+export const listSessionNames = async (mutagen: string, kind: "forward" | "sync"): Promise<string | undefined> =>
+    await listCall(mutagen, [kind, "list", "--template", LIST_TEMPLATE]);
 
 // Every forward session in the daemon that is ours, all of them, or just one sandbox's; undefined when Mutagen did not
 // answer.
-export const ourForwardSessions = (mutagen: string, sandboxId?: string): string[] | undefined => {
-    const listed = listSessionNames(mutagen, "forward");
+export const ourForwardSessions = async (mutagen: string, sandboxId?: string): Promise<string[] | undefined> => {
+    const listed = await listSessionNames(mutagen, "forward");
     return listed === undefined ? undefined : parseForwardNames(listed, sessionOwner(), sandboxId);
 };
 
@@ -297,9 +317,9 @@ export const parseForwardPorts = (listed: string, sandboxId: string, owner: stri
     });
 
 // Undefined when Mutagen did not answer, which the stranded sweep reads as "nothing known", never as "nothing held".
-export const forwardedPorts = (mutagen: string, sandboxId: string): number[] | undefined => {
-    const listed = listSessionNames(mutagen, "forward");
-    return listed === undefined ? undefined : parseForwardPorts(listed, sandboxId, sessionOwner());
+export const forwardedPorts = async (mutagen: string, sandboxId: string, listed?: string): Promise<number[] | undefined> => {
+    const raw = listed ?? (await listSessionNames(mutagen, "forward"));
+    return raw === undefined ? undefined : parseForwardPorts(raw, sandboxId, sessionOwner());
 };
 
 // Binds the same local port and pipes it to the sandbox's recorded loopback address; `host` matters because a
@@ -363,13 +383,18 @@ export const syncMode = (pairing: Pick<Pairing, "project" | "direction">): "two-
 
 // The workspace session for a pairing: name and alias namespace on the sandbox id; the remote side is /work, or the
 // project folder a project pairing syncs (config.ts), and each kind gets its own ignore list (ssh.ts).
-export const sessionSpec = (pairing: Pairing & { readonly localDir: string }, symlinks: SymlinkMode, owner?: string): SyncSessionSpec => ({
+export const sessionSpec = (
+    pairing: Pairing & { readonly localDir: string },
+    symlinks: SymlinkMode,
+    owner?: string,
+    repoPatterns?: readonly string[],
+): SyncSessionSpec => ({
     name: sessionName(pairingKey(pairing)),
     localDir: pairing.localDir,
     remote: pairingEndpoint(pairing),
     remoteDir: pairingRemoteDir(pairing),
     mode: syncMode(pairing),
-    ignores: ignoresFor(pairing),
+    ignores: ignoresFor(pairing, repoPatterns),
     from: "local",
     symlinks,
     pollSeconds: sandboxPollSeconds(pairing),
@@ -533,27 +558,40 @@ export interface LiveSession {
 // on one pair of roots flag each other's writes as conflicts and neither ever converges: measured on a dogfooding
 // machine as 2 identical sessions, 108 conflicts, and nothing propagating in either direction while a status of
 // "Watching for changes" claimed all was well. Reading `[0]` hid the second one from every check below.
-const readSessions = (mutagen: string, name: string): LiveSession[] | undefined => listSessions(mutagen, [name]);
+const readSessions = async (mutagen: string, name: string, listing?: PassListing): Promise<LiveSession[] | undefined> => {
+    const all = listing === undefined ? await listSessions(mutagen, [name]) : await listing.read();
+    return all === undefined ? undefined : listing === undefined ? all : all.filter((session) => session.name === name);
+};
 
 // Every session the daemon holds, in ONE `sync list`: what a report reads, rather than a process per session. Spawning
 // is what that read costs on Windows, and the report runs every 15 seconds over every pairing, the paused and the long
 // gone included: a dogfooding PC with 10 pairings spawned 80 Mutagen processes a minute for it. A daemon that does not
 // answer is undefined, which the report reads as Mutagen not consulted, never as a daemon holding nothing.
-export const readAllSessions = (mutagen: string): LiveSession[] | undefined => listSessions(mutagen, []);
+export const readAllSessions = async (mutagen: string): Promise<LiveSession[] | undefined> => await listSessions(mutagen, []);
 
-// ONE LISTING A PASS (2026-11-24). The holds check and the report each read every session, and on a reporting pass that
-// was two `sync list` calls a few hundred milliseconds apart, each a daemon round trip that serializes every session's
-// state. A pass reads it once here and hands it to both; whoever changes what it says (a pause, a resume) drops it, so
-// the next reader asks again rather than report the state from before. A listing that did not answer is not kept.
+// ONE LISTING A PASS (2026-11-24). The holds check, heals, orphan sweeps and the report each read every session; a pass
+// reads it once here and hands it to all of them, and whoever changes what it says (a pause, a resume, a create, a
+// terminate) drops it so the next reader asks again. A listing that did not answer is not kept.
 export interface PassListing {
-    readonly read: () => LiveSession[] | undefined;
+    readonly read: () => Promise<LiveSession[] | undefined>;
     readonly invalidate: () => void;
 }
 
-export const passListing = (list: () => LiveSession[] | undefined): PassListing => {
-    let held: LiveSession[] | undefined;
+export const passListing = (list: () => Promise<LiveSession[] | undefined> | LiveSession[] | undefined): PassListing => {
+    let held: Promise<LiveSession[] | undefined> | undefined;
     return {
-        read: () => (held ??= list()),
+        read: async () => {
+            if (held !== undefined) {
+                return await held;
+            }
+            const pending = Promise.resolve(list());
+            held = pending;
+            const answer = await pending;
+            if (answer === undefined && held === pending) {
+                held = undefined;
+            }
+            return answer;
+        },
         invalidate: () => {
             held = undefined;
         },
@@ -563,8 +601,8 @@ export const passListing = (list: () => LiveSession[] | undefined): PassListing 
 // `sync list <name>` exits non-zero both for a name it holds no session under and for a daemon that did not answer.
 // Asking by name would make those one answer, so a name is looked up in the whole listing instead: a name it lacks is
 // an empty list, a failed listing is undefined.
-const listSessions = (mutagen: string, names: readonly string[]): LiveSession[] | undefined => {
-    const listed = listCall(mutagen, ["sync", "list", "--template", "{{json .}}"]);
+const listSessions = async (mutagen: string, names: readonly string[]): Promise<LiveSession[] | undefined> => {
+    const listed = await listCall(mutagen, ["sync", "list", "--template", "{{json .}}"]);
     if (listed === undefined) {
         return undefined;
     }
@@ -691,8 +729,8 @@ export const sessionCycled = (session: Pick<LiveSession, "paused" | "successfulC
 
 // Undefined for no session of that name, "unanswered" when Mutagen did not say: a heal skips both, a replacement waiting
 // to settle must not read the second as "nothing standing".
-const readSessionConflicts = (mutagen: string, name: string): SessionConflicts | "unanswered" | undefined => {
-    const sessions = readSessions(mutagen, name);
+const readSessionConflicts = async (mutagen: string, name: string, listing?: PassListing): Promise<SessionConflicts | "unanswered" | undefined> => {
+    const sessions = await readSessions(mutagen, name, listing);
     if (sessions === undefined) {
         return "unanswered";
     }
@@ -757,18 +795,31 @@ export const sessionStateOf = (session: LiveSession | undefined): SessionState =
 // fails the whole call, so callers ask this first and name the rest themselves.
 // Undefined when Mutagen did not answer: a caller that read that as "none" would create a second session over a folder,
 // or resume nothing it paused.
-export const existingSyncSessions = (mutagen: string, names: readonly string[]): string[] | undefined => {
-    const listed = listSessionNames(mutagen, "sync");
+export const existingSyncSessions = async (mutagen: string, names: readonly string[], listing?: PassListing): Promise<string[] | undefined> => {
+    const owner = sessionOwner();
+    if (listing !== undefined) {
+        const all = await listing.read();
+        if (all === undefined) {
+            return undefined;
+        }
+        const held = new Set(
+            all
+                .filter((session) => session.name !== undefined && session.name.startsWith(SESSION_PREFIX) && ownershipOf(session.labels, owner) !== "theirs")
+                .map((session) => session.name!),
+        );
+        return names.filter((name) => held.has(name));
+    }
+    const listed = await listSessionNames(mutagen, "sync");
     if (listed === undefined) {
         return undefined;
     }
-    const held = new Set(oursIn(listed, SESSION_PREFIX, sessionOwner()));
+    const held = new Set(oursIn(listed, SESSION_PREFIX, owner));
     return names.filter((name) => held.has(name));
 };
 
 // Pauses these sessions in one call: answers whether Mutagen took it. What to pause is holds.ts's to say.
-export const pauseSessions = (mutagen: string, names: readonly string[]): boolean =>
-    names.length === 0 || runProcessSync(mutagen, ["sync", "pause", ...names], { timeoutMs: MUTAGEN_CALL_TIMEOUT_MS, quiet: true }).status === 0;
+export const pauseSessions = async (mutagen: string, names: readonly string[]): Promise<boolean> =>
+    names.length === 0 || (await runProcess(mutagen, ["sync", "pause", ...names], { timeoutMs: MUTAGEN_CALL_TIMEOUT_MS })).status === 0;
 
 // A RESUME IS ONE CALL PER SESSION, AWAITED, AND READ BACK (2026-10-19, README "File sync holds still"). One call over
 // several stops at the first session that cannot connect (just after a swap, the usual case), a blocking one starves the
@@ -779,7 +830,7 @@ export const resumeSessions = async (mutagen: string, names: readonly string[]):
         // one session per call, so one that cannot connect does not stop the next one's resume
         await runProcess(mutagen, ["sync", "resume", name], { timeoutMs: MUTAGEN_CALL_TIMEOUT_MS });
     }
-    const after = names.length === 0 ? [] : listSessions(mutagen, names);
+    const after = names.length === 0 ? [] : await listSessions(mutagen, names);
     return after !== undefined && !after.some((session) => session.paused === true);
 };
 
@@ -877,12 +928,14 @@ export const ensureSyncSession = async (
     log: Log,
     held: boolean,
     relabels: RelabelBudget,
+    listing?: PassListing,
 ): Promise<boolean> => {
     if (pairing.mode !== "sync" || pairing.localDir === undefined) {
         return true; // a mirror-only enrollment has no file sync at all: just port forwards
     }
     const placed = { ...pairing, localDir: pairing.localDir };
-    if (pairing.adoptFolder === true && !(await adoptBeforeFirstSession(mutagen, placed, log))) {
+    const repoIgnores = readRepoIgnores(placed.localDir, isProjectPairing(pairing));
+    if (pairing.adoptFolder === true && !(await adoptBeforeFirstSession(mutagen, placed, log, repoIgnores.patterns, listing))) {
         return false;
     }
     const symlinks = await deviceSymlinks();
@@ -891,18 +944,24 @@ export const ensureSyncSession = async (
             `${pairingKey(pairing)}: this device cannot create symbolic links (${symlinks.refusal}), so its file sync leaves them out instead of failing on each one every cycle. On Windows, turning on Developer Mode lets the next start of this agent carry them.`,
         );
     }
-    reportRepoIgnoreProblems(pairingKey(pairing), placed.localDir, isProjectPairing(pairing), log);
-    const spec = sessionSpec(placed, symlinks.mode, sessionOwner());
-    return await convergeSession(mutagen, spec, { log, answers: transportAnswers(pairing), relabels, held, clones: bridgeClones(pairing) });
+    reportRepoIgnoreProblemsFrom(pairingKey(pairing), repoIgnores.problems, log);
+    const spec = sessionSpec(placed, symlinks.mode, sessionOwner(), repoIgnores.patterns);
+    return await convergeSession(mutagen, spec, { log, answers: transportAnswers(pairing), relabels, held, clones: bridgeClones(pairing), listing });
 };
 
 // A folder that already held files when it was set up (config.ts `adoptFolder`) is made to agree with the sandbox's copy
 // before its first session (adopt.ts). A session that already exists has compared the two itself, so only the flag
 // goes. False keeps the pairing pending: no session is made over a folder that could not be compared, and the next pass
 // tries again.
-const adoptBeforeFirstSession = async (mutagen: string, pairing: Pairing & { readonly localDir: string }, log: Log): Promise<boolean> => {
+const adoptBeforeFirstSession = async (
+    mutagen: string,
+    pairing: Pairing & { readonly localDir: string },
+    log: Log,
+    repoPatterns?: readonly string[],
+    listing?: PassListing,
+): Promise<boolean> => {
     const key = pairingKey(pairing);
-    const existing = existingSyncSessions(mutagen, [sessionName(key)]);
+    const existing = await existingSyncSessions(mutagen, [sessionName(key)], listing);
     if (existing === undefined) {
         return false;
     }
@@ -915,7 +974,7 @@ const adoptBeforeFirstSession = async (mutagen: string, pairing: Pairing & { rea
                     projectShell(pairingEndpoint(pairing), mutagenSshPath()),
                     pairingRemoteDir(pairing),
                 ),
-                ignores: ignoresFor(pairing),
+                ignores: ignoresFor(pairing, repoPatterns),
                 log: (line) => log(`${key}: ${line}`),
             });
         } catch (error) {
@@ -937,16 +996,17 @@ export const surplusSessions = (sessions: readonly LiveSession[]): string[] =>
 // One synchronizer per name before anything else is decided. After a terminate the list is read again rather than assumed: if
 // it did not take, the duplicates are still there, and convergePlan replaces them all from a settled state as
 // it did before. Undefined when Mutagen did not answer.
-const retireSurplus = (mutagen: string, name: string, sessions: LiveSession[], log: Log): LiveSession[] | undefined => {
+const retireSurplus = async (mutagen: string, name: string, sessions: LiveSession[], log: Log, listing?: PassListing): Promise<LiveSession[] | undefined> => {
     const surplus = surplusSessions(sessions);
     if (surplus.length === 0) {
         return sessions;
     }
-    runProcessSync(mutagen, ["sync", "terminate", ...surplus], { timeoutMs: MUTAGEN_CALL_TIMEOUT_MS, quiet: true });
+    listing?.invalidate();
+    await runProcess(mutagen, ["sync", "terminate", ...surplus], { timeoutMs: MUTAGEN_CALL_TIMEOUT_MS });
     log(
         `${name}: ${sessions.length} sync sessions shared this name and flagged each other's writes as conflicts; kept the oldest and terminated the rest.`,
     );
-    return readSessions(mutagen, name);
+    return await readSessions(mutagen, name);
 };
 
 // What to do with what `sync list <name>` answered. Kept pure and beside `sessionMatchesSpec` so the one case that
@@ -1007,7 +1067,7 @@ const readyForReplacement = async (
         return true;
     }
     await flushSession(mutagen, spec.name);
-    const held = readSessionConflicts(mutagen, spec.name);
+    const held = await readSessionConflicts(mutagen, spec.name);
     // A listing that did not answer says nothing about what stands: the replacement waits for one that does.
     if (held === "unanswered") {
         return false;
@@ -1088,6 +1148,7 @@ export const convergeSession = async (
         relabels,
         held,
         clones,
+        listing,
     }: {
         readonly log: Log;
         readonly answers: () => Promise<boolean>;
@@ -1095,9 +1156,10 @@ export const convergeSession = async (
         readonly held: boolean;
         // The git bridge's clones in this folder, which a replacement waiting to settle may retire (ignores/residue.ts).
         readonly clones?: BridgeClones | undefined;
+        readonly listing?: PassListing | undefined;
     },
 ): Promise<boolean> => {
-    const listed = readSessions(mutagen, spec.name);
+    const listed = await readSessions(mutagen, spec.name, listing);
     if (listed === undefined) {
         log(`${spec.name}: Mutagen did not answer a listing, so this session is left as it is this pass. Retrying later.`);
         return false;
@@ -1111,7 +1173,7 @@ export const convergeSession = async (
         );
         return false;
     }
-    const sessions = retireSurplus(mutagen, spec.name, listed, log);
+    const sessions = await retireSurplus(mutagen, spec.name, listed, log, listing);
     if (sessions === undefined) {
         return false;
     }
@@ -1150,9 +1212,11 @@ export const convergeSession = async (
                 ? `${spec.name}: made before this agent labelled its sessions, and Mutagen cannot label a session that exists: recreating it with this machine's ownership labels, as ${spec.mode}. Both sides are rescanned; nothing that already matches is copied.`
                 : `${spec.name}: the running sync session does not match this build's rules (its ignores, its folder, which way it syncs, or what it does with symbolic links): recreating it so they apply, as ${spec.mode}. This starts the comparison from scratch.`,
         );
+        listing?.invalidate();
         await runProcess(mutagen, ["sync", "terminate", ...terminationTargets(sessions, spec.name)], { timeoutMs: MUTAGEN_CALL_TIMEOUT_MS });
     }
     // Made paused while the pairing is held, so a session made or replaced never runs for a moment it should not.
+    listing?.invalidate();
     await runMutagenAsync(mutagen, mutagenCreateArgs(spec, held), log);
     return true;
 };
@@ -1167,7 +1231,13 @@ const SWEEP_TIMEOUT_MS = 60_000;
 // watcher doing this unprompted, not a fallback for uncertainty — uncertainty is handled by refusing to remove, inside
 // `clearConflictResidue`. `asked` is somebody pressing the button or typing the command, which the switch does not
 // govern: turning off a standing habit is not withholding consent for the thing itself.
-export const healDerivedConflicts = async (mutagen: string, pairing: Pairing, log: Log, asked = false): Promise<ResidueOutcome> => {
+export const healDerivedConflicts = async (
+    mutagen: string,
+    pairing: Pairing,
+    log: Log,
+    asked = false,
+    listing?: PassListing,
+): Promise<ResidueOutcome> => {
     const idle = { removed: [], standing: 0 } as const;
     // A copy-first project never has anything removed here on the sandbox's say-so; its deletions are not carried back
     // at all, so none is ever held up by build output on this device.
@@ -1177,16 +1247,25 @@ export const healDerivedConflicts = async (mutagen: string, pairing: Pairing, lo
     if (!asked && pairing.autoHealOff === true) {
         return idle;
     }
-    const held = readSessionConflicts(mutagen, sessionName(pairingKey(pairing)));
+    const held = await readSessionConflicts(mutagen, sessionName(pairingKey(pairing)), listing);
     if (held === undefined || held === "unanswered" || held.conflicts.length === 0) {
         return idle;
     }
     const outcome = await clearConflictResidue({ root: pairing.localDir, conflicts: held.conflicts, ignores: held.ignores, log, clones: bridgeClones(pairing) });
     if (outcome.removed.length > 0) {
+        listing?.invalidate();
         await flushSession(mutagen, sessionName(pairingKey(pairing)));
     }
     return outcome;
 };
+
+// Format LiveSession[] into the LIST_TEMPLATE lines that parseOrphanSyncNames / terminateTargetsIn read, so an orphan
+// sweep can reuse a pass's already-fetched sync listing with zero extra Mutagen spawns.
+const formatListedLines = (sessions: readonly LiveSession[]): string =>
+    sessions
+        .filter((session) => session.name !== undefined)
+        .map((session) => `${session.name}\t${session.identifier ?? ""}\t${session.labels?.[OWNER_LABEL] ?? ""}`)
+        .join("\n");
 
 // Sweeps file-sync and forward sessions no pairing claims any more, so an unpaired sandbox stops being dialled
 // and releases its ports, and a state copy nobody asked for ends (wantedSessionNames). Must never fire merely because
@@ -1195,8 +1274,20 @@ export const healDerivedConflicts = async (mutagen: string, pairing: Pairing, lo
 // listing is not an empty one. (2026-10-05) Run every few passes rather than only at the watcher's start, setup and a
 // revocation, so a leftover from any other path (a pairing edited away, a crash between two writes) is gone within a
 // minute instead of at the next restart.
-export const retireOrphanSessions = (mutagen: string, pairings: readonly Pairing[], log: Log, owner: string = sessionOwner()): void => {
-    const listedSync = listSessionNames(mutagen, "sync");
+export const retireOrphanSessions = async (
+    mutagen: string,
+    pairings: readonly Pairing[],
+    log: Log,
+    owner: string = sessionOwner(),
+    {
+        syncListing,
+        forwardListing,
+    }: { readonly syncListing?: PassListing | undefined; readonly forwardListing?: (() => Promise<string | undefined>) | undefined } = {},
+): Promise<void> => {
+    const listedSync =
+        syncListing !== undefined
+            ? await syncListing.read().then((all) => (all === undefined ? undefined : formatListedLines(all)))
+            : await listSessionNames(mutagen, "sync");
     const sessions =
         listedSync === undefined
             ? []
@@ -1208,9 +1299,9 @@ export const retireOrphanSessions = (mutagen: string, pairings: readonly Pairing
     const stateNames = new Set(pairings.map((pairing) => stateSessionName(pairingKey(pairing))));
     const copies = sessions.filter((name) => stateNames.has(name)).length;
     if (listedSync !== undefined && sessions.length > 0) {
-        runProcessSync(mutagen, ["sync", "terminate", ...terminateTargetsIn(listedSync, sessions, SESSION_PREFIX, owner)], {
+        syncListing?.invalidate();
+        await runProcess(mutagen, ["sync", "terminate", ...terminateTargetsIn(listedSync, sessions, SESSION_PREFIX, owner)], {
             timeoutMs: MUTAGEN_CALL_TIMEOUT_MS,
-            quiet: true,
         });
         if (copies > 0) {
             log(`stopped copying the own state of ${plural(copies, "sandbox")}, which nobody has turned on there; what was copied before stays in its folder.`);
@@ -1219,7 +1310,7 @@ export const retireOrphanSessions = (mutagen: string, pairings: readonly Pairing
             log(`retired ${plural(sessions.length - copies, "file-sync session")} belonging to sandboxes this machine no longer pairs.`);
         }
     }
-    const listedForwards = listSessionNames(mutagen, "forward");
+    const listedForwards = forwardListing !== undefined ? await forwardListing() : await listSessionNames(mutagen, "forward");
     const forwards =
         listedForwards === undefined
             ? []
@@ -1229,9 +1320,8 @@ export const retireOrphanSessions = (mutagen: string, pairings: readonly Pairing
                   owner,
               );
     if (listedForwards !== undefined && forwards.length > 0) {
-        runProcessSync(mutagen, ["forward", "terminate", ...terminateTargetsIn(listedForwards, forwards, FORWARD_PREFIX, owner)], {
+        await runProcess(mutagen, ["forward", "terminate", ...terminateTargetsIn(listedForwards, forwards, FORWARD_PREFIX, owner)], {
             timeoutMs: MUTAGEN_CALL_TIMEOUT_MS,
-            quiet: true,
         });
         log(`released ${plural(forwards.length, "port forward")} left holding localhost for sandboxes this machine no longer pairs.`);
     }

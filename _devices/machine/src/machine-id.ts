@@ -33,22 +33,34 @@ const write = (path: string, id: string): void => {
     writeFileAtomicSync(path, `${id}\n`, 0o644);
 };
 
+// Cached for this process's own machine-id path once settled, so report/hostFacts calls do not synchronously read and
+// Zod-parse the file every 15 seconds. Keyed on the handed-down env value so a test or env update still wins.
+let cachedId: { readonly handed: string | undefined; readonly value: string } | undefined;
+
 // This machine's id. Synchronous on purpose: the Windows side spawns its distros' agents from a synchronous seam, and
 // a file this small is cheaper than the promise around it. A handed-down id wins over a stored one and replaces it, so a
 // distro that ran standalone before its Windows side supervised it joins the PC from then on.
 export const machineId = (env: NodeJS.ProcessEnv = process.env, path: string = machineIdPath): string => {
     const handed = valid(env[MACHINE_ID_ENV]);
+    if (path === machineIdPath && env === process.env && cachedId !== undefined && cachedId.handed === handed) {
+        return cachedId.value;
+    }
     const stored = read(path);
+    let resolved: string;
     if (handed !== undefined) {
         if (handed !== stored) {
             write(path, handed);
         }
-        return handed;
+        resolved = handed;
+    } else if (stored !== undefined) {
+        resolved = stored;
+    } else {
+        const minted = `m-${randomUUID()}`;
+        write(path, minted);
+        resolved = minted;
     }
-    if (stored !== undefined) {
-        return stored;
+    if (path === machineIdPath && env === process.env) {
+        cachedId = { handed, value: resolved };
     }
-    const minted = `m-${randomUUID()}`;
-    write(path, minted);
-    return minted;
+    return resolved;
 };

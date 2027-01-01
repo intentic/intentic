@@ -134,8 +134,7 @@ export const readRepoIgnores = (localDir: string, project: boolean): RepoIgnores
 // on every pass of the watcher.
 const reported = new Map<string, string>();
 
-export const reportRepoIgnoreProblems = (key: string, localDir: string, project: boolean, log: (line: string) => void): void => {
-    const { problems } = readRepoIgnores(localDir, project);
+export const reportRepoIgnoreProblemsFrom = (key: string, problems: readonly string[], log: (line: string) => void): void => {
     const said = problems.join("\n");
     if (reported.get(key) === said) {
         return;
@@ -144,4 +143,9 @@ export const reportRepoIgnoreProblems = (key: string, localDir: string, project:
     for (const problem of problems) {
         log(`${key}: ${problem}`);
     }
+};
+
+export const reportRepoIgnoreProblems = (key: string, localDir: string, project: boolean, log: (line: string) => void): void => {
+    const { problems } = readRepoIgnores(localDir, project);
+    reportRepoIgnoreProblemsFrom(key, problems, log);
 };

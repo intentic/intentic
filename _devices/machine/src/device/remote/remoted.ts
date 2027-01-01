@@ -4,7 +4,7 @@ import type { Log } from "@intentic/local-agent";
 import { nextBackoff } from "../egress/follower.js";
 import { z } from "zod";
 import { commonProtocol, type ConnectRemoted, type ControlConnection, type ControlMessage } from "./remoted-control.js";
-import { parseStatusLine, type RemotedStatus } from "./remoted-files.js";
+import { parseStatusLine, type RemotedStatus, StatusSchema } from "./remoted-files.js";
 
 /* intentic-remoted AS THE AGENT KEEPS IT (2026-11-20; adoption 2026-11-24). Started while some link holds an uplink,
    stopped once none does. A remoted that speaks the control protocol (remoted-control.ts) is started detached, with
@@ -65,7 +65,7 @@ export interface RemotedControlSeams {
     readonly connect: ConnectRemoted;
     readonly detach: DetachRemoted;
     // The control protocols the binary at a path speaks; undefined for one from before them.
-    readonly protocolsOf: (binary: string) => readonly number[] | undefined;
+    readonly protocolsOf: (binary: string) => readonly number[] | undefined | Promise<readonly number[] | undefined>;
     // The build this agent starts; an adopted remoted of another is replaced once nothing is open on it. Undefined: any.
     readonly build: string | undefined;
     // Whether this agent's remoted may outlive it: not an agent's before anyone signed in.
@@ -239,22 +239,26 @@ const adoptedExit = async (closed: Promise<void>, own: DetachedRemoted | undefin
 
 // What an adopted remoted says: status lines, its log, and why it let go of this agent.
 const heard = (sv: Supervisor, child: RemotedChild, said: LastLine, message: ControlMessage): void => {
-    const log = LogMessageSchema.safeParse(message).data;
-    if (log !== undefined) {
-        if (log.line.trim() !== "") {
+    if (message.type === "log") {
+        const log = LogMessageSchema.safeParse(message).data;
+        if (log !== undefined && log.line.trim() !== "") {
             said.lastLine = log.line;
             sv.seams.log(`remoted: ${log.line}`);
         }
         return;
     }
-    const notice = NoticeSchema.safeParse(message).data;
-    if (notice !== undefined) {
-        sv.seams.log(`remoted: ${notice.type === "replaced" ? "another agent adopted it" : `it refused adoption (${notice.reason ?? "no reason given"})`}`);
+    if (message.type === "replaced" || message.type === "refused") {
+        const notice = NoticeSchema.safeParse(message).data;
+        if (notice !== undefined) {
+            sv.seams.log(`remoted: ${notice.type === "replaced" ? "another agent adopted it" : `it refused adoption (${notice.reason ?? "no reason given"})`}`);
+        }
         return;
     }
-    const status = parseStatusLine(JSON.stringify(message));
-    if (status !== undefined && sv.speaking === child) {
-        publish(sv, status);
+    if (message.type === "status" && sv.speaking === child) {
+        const status = StatusSchema.safeParse(message).data;
+        if (status !== undefined) {
+            publish(sv, status);
+        }
     }
 };
 
@@ -366,7 +370,7 @@ const reach = async (sv: Supervisor, path: string): Promise<Reached> => {
             return { child: adopted, stale };
         }
     }
-    const protocols = control.protocolsOf(path);
+    const protocols = await control.protocolsOf(path);
     if (protocols !== undefined && commonProtocol(protocols) !== undefined) {
         return { child: await startDetached(sv, path, control), stale: false };
     }

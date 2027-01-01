@@ -8,6 +8,8 @@ import { z } from "zod";
 import { diskAnswer } from "../../sandbox-rounds/host-reserve/host-reserve-plan.js";
 import { runIcRead } from "../ic-serve/ic-read.js";
 import { sharedReading } from "../listing/ic-readings.js";
+import type { EngineSystemInfo } from "../stacks/docker-engine.js";
+import { machineEngine } from "../stacks/stacks.js";
 
 /* THE DOCKER ENGINE'S ROOM, as `host.describe` reports it (describe.ts): its memory and CPUs (`engine`), the disk it keeps
    its data on (`disk`, 2026-12-09) and the GPUs it can hand a container (`gpus`, 2026-12-09), for a reshape asked in
@@ -52,9 +54,7 @@ export interface EngineInfo {
     readonly kernel: string;
 }
 
-/** `docker info --format '{{json .}}'` read; undefined where it named no memory or no CPUs (no engine answered). Pure. */
-export const parseEngineInfo = (output: string): EngineInfo | undefined => {
-    const info = parseJsonWith(output.trim(), DockerInfoSchema);
+const engineInfoFrom = (info: EngineSystemInfo | undefined): EngineInfo | undefined => {
     const memoryBytes = info?.MemTotal ?? 0;
     const cpus = info?.NCPU ?? 0;
     if (info === undefined || memoryBytes <= 0 || cpus <= 0) {
@@ -70,6 +70,9 @@ export const parseEngineInfo = (output: string): EngineInfo | undefined => {
         kernel: info.KernelVersion ?? "",
     };
 };
+
+/** `docker info --format '{{json .}}'` read; undefined where it named no memory or no CPUs (no engine answered). Pure. */
+export const parseEngineInfo = (output: string): EngineInfo | undefined => engineInfoFrom(parseJsonWith(output.trim(), DockerInfoSchema));
 
 /** Whether the engine says it can hand a container an NVIDIA GPU with `--gpus`. Pure. */
 export const engineHandsGpus = (info: EngineInfo): boolean =>
@@ -92,6 +95,12 @@ const READ_TIMEOUT_MS = 5_000;
 const IC_DISK_TIMEOUT_MS = 30_000;
 
 const readEngineInfo = async (): Promise<EngineInfo | undefined> => {
+    // Prefer the engine's socket directly (docker-engine.ts) to avoid spawning the docker CLI; fall back to the CLI for
+    // TCP/ssh endpoints or whenever the socket did not answer.
+    const direct = engineInfoFrom(await machineEngine.info());
+    if (direct !== undefined) {
+        return direct;
+    }
     const ran = await runBounded("docker", ["info", "--format", "{{json .}}"], { timeoutMs: READ_TIMEOUT_MS });
     return ran.exitCode === 0 ? parseEngineInfo(ran.stdout.text) : undefined;
 };
@@ -107,9 +116,19 @@ export const engineFacts = async (): Promise<DeviceFacts["engine"]> => {
 // a process gone between the listing and this read, or one not ours to read, is not a dockerd.
 const isDockerd = async (pid: string): Promise<boolean> => (await readFile(`/proc/${pid}/comm`, "utf8").catch(() => "")).trim() === "dockerd";
 
+// Fast check of standard dockerd pidfiles before scanning /proc: on a host with hundreds of processes this resolves
+// dockerd in two small file reads instead of reading every /proc/<pid>/comm.
+const DOCKERD_PIDFILES = ["/run/docker.pid", "/var/run/docker.pid"] as const;
+
 // Whether the engine runs in this environment's own process table, so its data root is a folder here: a Linux host, or
 // a WSL distro with its own dockerd. A distro whose docker reaches Docker Desktop's or the intentic engine's sees none.
 const dockerdHere = async (): Promise<boolean> => {
+    for (const pidfile of DOCKERD_PIDFILES) {
+        const pid = (await readFile(pidfile, "utf8").catch(() => "")).trim();
+        if (/^\d+$/.test(pid) && (await isDockerd(pid))) {
+            return true;
+        }
+    }
     // no /proc to read (not Linux) is no dockerd here, so no disk is said, never a wrong one.
     const pids = (await readdir("/proc").catch((): string[] => [])).filter((entry) => /^\d+$/.test(entry));
     for (let at = 0; at < pids.length; at += 64) {

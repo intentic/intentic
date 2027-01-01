@@ -1,4 +1,6 @@
+import { stat } from "node:fs/promises";
 import { CUA_DRIVER_MAC_APP, CUA_DRIVER_VERSION, findCuaDriver } from "@intentic/desktop-automation";
+import { undefinedIfMissing } from "@intentic/base/errors";
 import { runProcess } from "../sync/exec.js";
 import { versionOf } from "./cua-driver-install.js";
 
@@ -31,10 +33,30 @@ const cuaDriverLines = (found: CuaDriverFound | undefined, platform: NodeJS.Plat
     ];
 };
 
-// What desktop-automation would run here, and what it answers.
-const readCuaDriver = async (): Promise<CuaDriverFound | undefined> => {
-    const path = findCuaDriver(process.env);
-    return path === undefined ? undefined : { path, version: await versionOf({ run: async (command, args) => await runProcess(command, args, { timeoutMs: 10_000 }) }, path) };
+// Cached per binary signature `(path, size, mtimeMs)` so repeated `describe` calls don't spawn `cua-driver --version`.
+let cachedVersion: { readonly signature: string; readonly version: Promise<string | undefined> } | undefined;
+
+const readCuaVersion = async (path: string): Promise<string | undefined> => {
+    const info = await stat(path).catch(undefinedIfMissing);
+    const signature = info === undefined ? undefined : `${path}:${info.size}:${info.mtimeMs}`;
+    if (signature !== undefined && cachedVersion?.signature === signature) {
+        return await cachedVersion.version;
+    }
+    const version = versionOf({ run: async (command, args) => await runProcess(command, args, { timeoutMs: 10_000 }) }, path);
+    if (signature !== undefined) {
+        cachedVersion = { signature, version };
+    }
+    return await version;
 };
 
-export const describeCuaDriver = async (): Promise<string[]> => cuaDriverLines(await readCuaDriver(), process.platform);
+// What desktop-automation would run here, and what it answers.
+const readCuaDriver = async (): Promise<CuaDriverFound | undefined> => {
+    if (process.platform === "win32") {
+        return undefined;
+    }
+    const path = findCuaDriver(process.env);
+    return path === undefined ? undefined : { path, version: await readCuaVersion(path) };
+};
+
+export const describeCuaDriver = async (): Promise<string[]> =>
+    process.platform === "win32" ? [] : cuaDriverLines(await readCuaDriver(), process.platform);

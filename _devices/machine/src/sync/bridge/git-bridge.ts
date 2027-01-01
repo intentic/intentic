@@ -227,9 +227,16 @@ export const strandedTemps = (
     });
 };
 
-// Clears what `strandedTemps` names, answering the bytes freed.
-const clearStranded = async (packs: PackFs, packDir: string, before: ReadonlySet<string>, now: number): Promise<number> => {
-    const first = await packs.temps(packDir);
+// Clears what `strandedTemps` names, answering the bytes freed. Accepts an optional pre-read `first` list to avoid
+// listing and statting `packDir` twice back-to-back in `sweepLeftovers`.
+const clearStranded = async (
+    packs: PackFs,
+    packDir: string,
+    before: ReadonlySet<string>,
+    now: number,
+    prelisted?: readonly PackTemp[],
+): Promise<number> => {
+    const first = prelisted ?? (await packs.temps(packDir));
     if (!first.some((temp) => !before.has(temp.name) || now - temp.modifiedAt >= STALE_TEMP_MS)) {
         return 0;
     }
@@ -293,9 +300,9 @@ export interface AdvertisedTip {
 export interface LocalMemo {
     // A file's identity (kind, inode, size, mtime), or "-" when it is not there.
     readonly stamp: (path: string) => string;
-    // Per clone dir: the stamps and advertised tip at which a pass last found nothing to do (level with the sandbox, or
-    // diverged from it), and when.
-    readonly settled: Map<string, { readonly key: string; readonly at: number }>;
+    // Per clone dir: the stamps and advertised tip at which a pass last found nothing to do (level with the sandbox,
+    // diverged from it, or waiting out a hold until `heldUntil`), and when.
+    readonly settled: Map<string, { readonly key: string; readonly at: number; readonly heldUntil?: number | undefined }>;
 }
 
 // A verdict older than this is read again whatever the stamps say: the bound on what a filesystem whose stamps do not
@@ -396,7 +403,8 @@ const sweepLeftovers = async (seams: Pick<FetchSeams, "exec" | "packs" | "now" |
     if (packDir === undefined) {
         return;
     }
-    const freed = await clearStranded(packs, packDir, new Set((await packs.temps(packDir)).map((temp) => temp.name)), at);
+    const current = await packs.temps(packDir);
+    const freed = await clearStranded(packs, packDir, new Set(current.map((temp) => temp.name)), at, current);
     if (freed > 0) {
         log(`  ${repo}: removed ${gigabytes(freed)} of half-received git packs an earlier fetch left behind`);
     }
@@ -537,13 +545,6 @@ const installFetched = async (exec: BridgeExec, dir: string, repo: string, branc
     return undefined;
 };
 
-// A clone settled at this key within LEVEL_KEPT_MS (level, or kept off by local work): nothing in it moved and the
-// sandbox says the same tip.
-const keptLevel = (local: LocalMemo | undefined, dir: string, key: string | undefined, now: number): boolean => {
-    const kept = key === undefined ? undefined : local?.settled.get(dir);
-    return kept !== undefined && kept.key === key && now - kept.at < LEVEL_KEPT_MS;
-};
-
 // The sandbox's branch and tip over SSH: the one round trip a quiet repo paid for before the advertisement, and still
 // does against a sandbox without it. Answers branch, tip, and reachability together.
 const askRemote = async (exec: BridgeExec, dir: string): Promise<AdvertisedTip | undefined> => {
@@ -574,10 +575,19 @@ export const bridgeRepo = async (
     const { advertised, local } = options;
     // Stamped before anything is read or written: a change landing after this leaves a key that no longer matches.
     const key = advertised === undefined || local === undefined ? undefined : levelKey(local, dir, advertised);
-    if (keptLevel(local, dir, key, now())) {
-        await sweepLeftovers({ exec, packs, now, log }, dir, repo);
-        await memory.record(repo, undefined);
-        return; // level with what the sandbox says, and nothing in the clone moved since that was read
+    const settledNow = now();
+    const memoEntry = key === undefined ? undefined : local?.settled.get(dir);
+    if (memoEntry !== undefined && memoEntry.key === key && settledNow - memoEntry.at < LEVEL_KEPT_MS) {
+        if (memoEntry.heldUntil !== undefined) {
+            // Still waiting out a hold and neither the clone's ref files nor the advertised tip moved: skip 5 git spawns.
+            if (settledNow < memoEntry.heldUntil) {
+                return;
+            }
+        } else {
+            await sweepLeftovers({ exec, packs, now, log }, dir, repo);
+            await memory.record(repo, undefined);
+            return; // level with what the sandbox says, and nothing in the clone moved since that was read
+        }
     }
     local?.settled.delete(dir);
     if (!(await prepareClone(exec, alias, dir, repo, log))) {
@@ -589,13 +599,19 @@ export const bridgeRepo = async (
         return; // unreachable, or an unborn HEAD in the sandbox: nothing to bridge yet
     }
     const { branch, tip: remoteTip } = remote;
-    // Local and free; read before the fetch so the quiet case can be decided without one.
-    const head = (await exec.run("git", ["rev-parse", "-q", "--verify", "HEAD"], dir))?.trim();
-    const localBranch = (await exec.run("git", ["symbolic-ref", "--short", "-q", "HEAD"], dir))?.trim();
+    // Local and free; read before the fetch so the quiet case can be decided without one. Run the 3 read-only ref checks
+    // concurrently instead of sequentially.
+    const bridged = `refs/intentic/bridged/${branch}`;
+    const [headRaw, localBranchRaw, installedRaw] = await Promise.all([
+        exec.run("git", ["rev-parse", "-q", "--verify", "HEAD"], dir),
+        exec.run("git", ["symbolic-ref", "--short", "-q", "HEAD"], dir),
+        exec.run("git", ["rev-parse", "-q", "--verify", bridged], dir),
+    ]);
+    const head = headRaw?.trim();
+    const localBranch = localBranchRaw?.trim();
     // Records what the bridge itself installed into this branch, not the remote-tracking ref: a fetch advances that
     // regardless of whether HEAD followed. The ref moves only when HEAD moves.
-    const bridged = `refs/intentic/bridged/${branch}`;
-    const installed = (await exec.run("git", ["rev-parse", "-q", "--verify", bridged], dir))?.trim();
+    const installed = installedRaw?.trim();
     if (head === remoteTip && localBranch === branch) {
         // Level with the sandbox: nothing to do, but converge the marker here too — a repo that never falls behind
         // never
@@ -611,6 +627,9 @@ export const bridgeRepo = async (
     }
     const hold = memory.held(repo);
     if (holdWaiting(hold, now())) {
+        if (key !== undefined && hold !== undefined) {
+            local?.settled.set(dir, { key, at: now(), heldUntil: hold.retryAt });
+        }
         return; // said when it was held, and in the report since: not again every pass
     }
     // The advertised tip already fetched (a clone whose local work keeps it from following): nothing to ask the sandbox.

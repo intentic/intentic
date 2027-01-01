@@ -35,9 +35,9 @@ export const cleanTurbo = async (run: JanitorRun): Promise<void> => {
         return;
     }
     const cap = run.config.turboCapGb;
+    // Measure once, then carry `after` into the next iteration instead of walking turbo twice back-to-back.
+    let size = await measure(run, turbo);
     for (const days of [3, 1]) {
-        // each sweep is measured against what the last left
-        const size = await measure(run, turbo);
         if (size <= cap * GIB) {
             break;
         }
@@ -50,6 +50,7 @@ export const cleanTurbo = async (run: JanitorRun): Promise<void> => {
         const after = await measure(run, turbo);
         run.record.freedBytes += size - after;
         run.record.say(`turbo: deleted entries older than ${days}d, ${gb(size)} -> ${gb(after)} GB`);
+        size = after;
     }
 };
 

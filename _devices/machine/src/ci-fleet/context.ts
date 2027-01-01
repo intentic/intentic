@@ -54,22 +54,39 @@ const serialized = (): (<T>(work: () => Promise<T>) => Promise<T>) => {
     };
 };
 
+// How often heartbeat-only `status.json` changes (where only `slots.at` moved) are persisted to disk; in-memory
+// `status.read()` always holds the latest value immediately.
+const STATUS_HEARTBEAT_FLUSH_MS = 5 * 60_000;
+
+const statusSignature = (status: FleetStatus): string =>
+    JSON.stringify({
+        ...status,
+        slots: status.slots === undefined ? undefined : { ...status.slots, at: undefined },
+    });
+
 export const createFleetContext = async (config: FleetConfig, sys: FleetSys, log: Log, version: string): Promise<FleetContext> => {
     await mkdir(config.stateDir, { recursive: true, mode: 0o755 });
     const kept = await readTextIfExists(statusPath(config.stateDir));
     const before = kept === undefined ? undefined : parseJsonWith(kept, FleetStatusSchema);
     let status: FleetStatus = { ...before, caches: before?.caches ?? [], version, startedAt: new Date(sys.now()).toISOString() };
+    let lastWrittenSig: string | undefined;
+    let lastWrittenAt = Number.NEGATIVE_INFINITY;
     const inTurn = serialized();
     const statusTurn = serialized();
     let busy = 0;
     // Who waits for the last hold to be released.
     const waiting: (() => void)[] = [];
+    // This service is the sole writer of holds.json (fleet-holds.ts); cache in memory so the 3-second drainLook loop
+    // does not read and Zod-parse holds.json from disk 28,800 times a day.
+    let cachedHolds: Holds | undefined;
     const holds = {
-        read: async () => await readHolds(config.stateDir),
+        read: async () => (cachedHolds ??= await readHolds(config.stateDir)),
         change: async (change: (holds: Holds) => Holds) =>
             await inTurn(async () => {
-                const next = change(await readHolds(config.stateDir));
+                const current = cachedHolds ?? (await readHolds(config.stateDir));
+                const next = change(current);
                 await writeHolds(config.stateDir, next);
+                cachedHolds = next;
                 return next;
             }),
     };
@@ -84,7 +101,14 @@ export const createFleetContext = async (config: FleetConfig, sys: FleetSys, log
             update: async (part) =>
                 await statusTurn(async () => {
                     status = { ...status, ...part };
+                    const sig = statusSignature(status);
+                    const now = sys.now();
+                    if (sig === lastWrittenSig && now - lastWrittenAt < STATUS_HEARTBEAT_FLUSH_MS) {
+                        return;
+                    }
                     await writeFileAtomic(statusPath(config.stateDir), `${JSON.stringify(status, undefined, 2)}\n`, 0o644);
+                    lastWrittenSig = sig;
+                    lastWrittenAt = now;
                 }),
         },
         busy: {

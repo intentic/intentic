@@ -68,7 +68,7 @@ const retireOwnMutagen = async (mutagen: string | undefined, say: Narration): Pr
         return;
     }
     await teardownAllForwards(mutagen, say.note);
-    retireOrphanSessions(mutagen, [], say.note);
+    await retireOrphanSessions(mutagen, [], say.note);
     await runProcess(mutagen, ["daemon", "stop"], { timeoutMs: MUTAGEN_CALL_TIMEOUT_MS });
     say.note("Removed the ssh-config include, and stopped this agent's Mutagen daemon. The synced folders keep their files.");
 };
@@ -92,7 +92,7 @@ export const uninstallPairings = async (
         // No Mutagen call starts the daemon by itself any more (mutagen-env.ts), and one that is down (the agent stopped,
         // a PC just signed in) would answer every terminate below with a failure, leaving the sessions registered to come
         // back with the next start. Started here; stopped again below once nothing is left to sync.
-        startMutagenDaemon(mutagen);
+        await startMutagenDaemon(mutagen);
     }
     const remaining = state.pairings.filter((held) => !dropped.some((pairing) => pairingKey(pairing) === pairingKey(held)));
     // One enrollment per sandbox, revoked once none of its pairings stays.

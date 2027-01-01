@@ -241,10 +241,11 @@ const afterSignIn = async (place: AskpassPlace, file: string): Promise<boolean> 
 
 /** Whether this user's ssh, sudo and git are pointed at intentic-askpass. */
 export const askpassStatus = async (place: AskpassPlace = herePlace()): Promise<AskpassState> => {
+    const hasBinary = existsSync(place.path);
     const variables = place.platform === "win32" ? await readWindows() : await readEnvironmentFile(environmentFile(place.home));
-    const installed = existsSync(place.path) && installedFrom(variables, place.path);
+    const installed = hasBinary && installedFrom(variables, place.path);
     const state: AskpassState = installed && place.platform !== "win32" && (await afterSignIn(place, environmentFile(place.home))) ? { installed, variables, nextSignIn: true } : { installed, variables };
-    return existsSync(place.path) ? { ...state, path: place.path } : state;
+    return hasBinary ? { ...state, path: place.path } : state;
 };
 
 /** Points this user's ssh, sudo and git at intentic-askpass. */

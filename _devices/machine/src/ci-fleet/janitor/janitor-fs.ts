@@ -1,6 +1,7 @@
 import type { Stats } from "node:fs";
 import { lstat, mkdir, readdir, realpath, rename, rm, rmdir, stat, statfs, unlink } from "node:fs/promises";
 import { basename, join } from "node:path";
+import { mapPool } from "@intentic/base/async";
 import { errorMessage, undefinedIfMissing } from "@intentic/base/errors";
 
 /* WHAT THE JANITOR AND THE HOST PRUNE ASK OF THE DISK, with node:fs on real paths (so a test points them at a temp folder)
@@ -147,23 +148,34 @@ export const newestSeconds = async (root: string, maxDepth: number): Promise<num
 };
 
 /** Deletes the files named, then every empty folder under `root` deepest first (`find -mindepth 1 -type d -empty -delete`). */
-/** Deletes the files named (`find … -delete`). */
+const UNLINK_CONCURRENCY = 64;
+
+/** Deletes the files named (`find … -delete`) with bounded concurrency. */
 export const deleteFiles = async (files: readonly string[]): Promise<void> => {
-    for (const path of files) {
-        // one unlink at a time: a runner's logs are hundreds of files, not a load worth spreading
+    await mapPool(files, UNLINK_CONCURRENCY, async (path) => {
         await unlink(path).catch(undefinedIfMissing);
-    }
+    });
 };
 
 export const deleteFilesAndEmptyDirs = async (root: string, files: readonly string[]): Promise<void> => {
     await deleteFiles(files);
+    // Collect subdirectories using readdir({ withFileTypes: true }) so remaining files are never lstat'd.
     const dirs: { path: string; depth: number }[] = [];
-    await walk(root, (path, stats, depth) => {
-        if (depth > 0 && stats.isDirectory()) {
-            dirs.push({ path, depth });
+    const queue: { path: string; depth: number }[] = [{ path: root, depth: 0 }];
+    while (queue.length > 0) {
+        const next = queue.shift();
+        if (next === undefined) {
+            break;
         }
-        return undefined;
-    });
+        const entries = (await readdir(next.path, { withFileTypes: true }).catch(undefinedIfMissing)) ?? [];
+        for (const entry of entries) {
+            if (entry.isDirectory()) {
+                const child = { path: join(next.path, entry.name), depth: next.depth + 1 };
+                dirs.push(child);
+                queue.push(child);
+            }
+        }
+    }
     for (const dir of dirs.toSorted((a, b) => b.depth - a.depth)) {
         // ENOTEMPTY is the answer for a folder that still holds something, so any failure leaves it
         await rmdir(dir.path).catch((_error: Error): undefined => undefined);
@@ -210,12 +222,13 @@ export const emptyTrash = async (trash: Trash): Promise<void> => {
 
 export type Removal = { readonly removed: true; readonly bytes: number } | { readonly removed: false; readonly bytes: 0; readonly problem?: string };
 
-/** Removes `path` through the trash (or, in a dry run, only measures it); a path not there removes nothing. */
-export const removeTree = async (trash: Trash, path: string, now: number): Promise<Removal> => {
+/** Removes `path` through the trash (or, in a dry run, only measures it); a path not there removes nothing.
+ *  Pass `knownBytes` when the caller already walked `path` to avoid a duplicate full-tree `bytesOf()` walk. */
+export const removeTree = async (trash: Trash, path: string, now: number, knownBytes?: number): Promise<Removal> => {
     if ((await lstatOf(path)) === undefined) {
         return { removed: false, bytes: 0 };
     }
-    const bytes = await bytesOf(path);
+    const bytes = knownBytes ?? (await bytesOf(path));
     if (trash.dryRun) {
         return { removed: true, bytes };
     }

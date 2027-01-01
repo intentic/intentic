@@ -5,6 +5,7 @@ import type { Item } from "@intentic/local-agent";
 import type { KeyringState } from "@intentic/sandbox-contract/schemas/keyring";
 import { INTENTIC_OS_RELEASE_PATH } from "@intentic/sandbox-contract/schemas/intentic-os";
 import { localZone, wallClockIn } from "@intentic/sandbox-contract/time/zone";
+import { askpassPath } from "../release.js";
 import { askpassStatus } from "./askpass.js";
 import { keyringInstalled, keyringState, raiseRunningKeyring, serviceDown, serviceHere } from "./service.js";
 
@@ -58,6 +59,10 @@ export interface AskpassAnswer {
 }
 
 export const readAskpassAnswer = async (): Promise<AskpassAnswer> => {
+    // Without the binary on disk, askpass cannot be installed; skip reading Windows HKCU\Environment via PowerShell.
+    if (!existsSync(askpassPath)) {
+        return { installed: false };
+    }
     const status = await askpassStatus();
     return status.path === undefined ? { installed: status.installed } : { installed: status.installed, path: status.path };
 };

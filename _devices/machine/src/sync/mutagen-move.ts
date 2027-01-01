@@ -92,9 +92,9 @@ export interface MoveSeams {
     // A Mutagen call over this agent's own directory.
     readonly own: (args: readonly string[]) => boolean;
     // Starts this agent's own daemon, or finds it running.
-    readonly startOwn: () => boolean;
+    readonly startOwn: () => boolean | Promise<boolean>;
     // Which of these names this agent's own daemon holds; undefined when it did not answer.
-    readonly ownSessions: (names: readonly string[]) => readonly string[] | undefined;
+    readonly ownSessions: (names: readonly string[]) => readonly string[] | undefined | Promise<readonly string[] | undefined>;
     // Copies one session's state into this agent's own directory: true once it is there whole.
     readonly carry: (identifier: string) => Promise<boolean>;
     // Which sessions were paused BEFORE this move touched anything: these names, written down the first time a move
@@ -163,13 +163,13 @@ const carrySessions = async (seams: MoveSeams, plan: MovePlan): Promise<MovingSe
     // Paused first, so nothing changes under the copy and the old daemon never syncs beside the new one. A pause refused
     // carries nothing: those sessions are only ended and made again.
     const still = running.length === 0 || seams.shared(["sync", "pause", ...running.map((session) => session.target)]).ok;
-    if (!still || plan.sync.length === 0 || !seams.startOwn()) {
+    if (!still || plan.sync.length === 0 || !(await seams.startOwn())) {
         return [];
     }
     // A name this agent's daemon already holds (made by a run whose move had not gone through) is not carried beside it;
     // nor is any while it could not be asked.
     const names = plan.sync.map((session) => session.name);
-    const held = new Set(seams.ownSessions(names) ?? names);
+    const held = new Set((await seams.ownSessions(names)) ?? names);
     const carried: MovingSession[] = [];
     for (const session of plan.sync.filter((candidate) => !held.has(candidate.name))) {
         // one session's files at a time

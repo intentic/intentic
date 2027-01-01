@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { chmod, lstat, mkdir, open, readdir, readFile, rm, rmdir, stat } from "node:fs/promises";
+import { lstat, mkdir, open, readdir, readFile, rm, rmdir, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { pipeline } from "node:stream/promises";
+import { mapPool } from "@intentic/base/async";
 import { errnoCode, undefinedIfMissing } from "@intentic/base/errors";
 import { renameOver, writeFileAtomic } from "@intentic/base/fs";
 import { parseJsonWith } from "@intentic/base/json";
@@ -12,8 +12,15 @@ import { type FileStamp, isPortablePath, type Listed } from "./project-files.js"
 // THIS DEVICE'S SIDE of a copy-first project: its listing, the record that keeps listing it cheap, and the only writes
 // `bring-back` and `restore` make into the owner's folder, each of which refuses to follow a link out of it.
 
+// Files up to 256 KiB are hashed via a single `readFile` call instead of opening a Node ReadStream + async iterator.
+const SMALL_HASH_BYTES = 256 * 1024;
+const WALK_CONCURRENCY = 8;
+
 // sha256 for the listings; sha1 only to compare with Mutagen's own digests (project-remote.ts ReportedConflict).
-export const hashFile = async (path: string, algorithm: "sha256" | "sha1" = "sha256"): Promise<string> => {
+export const hashFile = async (path: string, algorithm: "sha256" | "sha1" = "sha256", knownSize?: number): Promise<string> => {
+    if (knownSize !== undefined && knownSize <= SMALL_HASH_BYTES) {
+        return createHash(algorithm).update(await readFile(path)).digest("hex");
+    }
     const digest = createHash(algorithm);
     for await (const chunk of createReadStream(path)) {
         digest.update(chunk);
@@ -129,7 +136,7 @@ export const walkLocal = async (walk: LocalWalk): Promise<LocalListing> => {
             return held.hash;
         }
         return walk.wantsHash(path, info.size)
-            ? await hashFile(join(walk.root, path)).then(
+            ? await hashFile(join(walk.root, path), "sha256", info.size).then(
                   (hash) => hash,
                   () => null,
               )
@@ -152,21 +159,28 @@ export const walkLocal = async (walk: LocalWalk): Promise<LocalListing> => {
     };
     const visit = async (relative: string): Promise<void> => {
         const entries = (await readdir(join(walk.root, relative), { withFileTypes: true }).catch(undefinedIfMissing)) ?? [];
+        const dirs: string[] = [];
+        const files: { readonly path: string; readonly isFile: boolean }[] = [];
         for (const entry of entries) {
             const path = relative === "" ? entry.name : `${relative}/${entry.name}`;
             if (!isPortablePath(path) || walk.ignored(path)) {
                 continue;
             }
             if (entry.isDirectory()) {
-                // depth-first, one directory at a time
-                await visit(path);
-                continue;
+                dirs.push(path);
+            } else {
+                files.push({ path, isFile: entry.isFile() });
             }
-            // one file at a time keeps a large folder's walk bounded
-            const listed = await entryOf(path, entry.isFile());
+        }
+        // Bounded concurrency keeps file descriptors and memory bounded while keeping libuv's fs workers busy.
+        await mapPool(files, WALK_CONCURRENCY, async ({ path, isFile }) => {
+            const listed = await entryOf(path, isFile);
             if (listed !== undefined) {
                 listing.set(path, listed);
             }
+        });
+        for (const dir of dirs) {
+            await visit(dir);
         }
     };
     await visit("");
@@ -207,7 +221,7 @@ export interface LocalFile extends FileStamp {
 export const localFile = async (root: string, path: string): Promise<LocalFile | undefined> => {
     const target = await localTarget(root, path);
     const info = await lstat(target).catch(undefinedIfMissing);
-    return info === undefined ? undefined : { size: info.size, hash: await hashFile(target), mode: info.mode & 0o7777 };
+    return info === undefined ? undefined : { size: info.size, hash: await hashFile(target, "sha256", info.size), mode: info.mode & 0o7777 };
 };
 
 // The permission bits a written file gets: exactly those a file had (a backup put back, a file replaced), or a new
@@ -224,18 +238,31 @@ export const installFile = async (root: string, path: string, source: string, mo
     installs += 1;
     const temporary = join(dirname(target), `.${basename(target)}.intentic-${process.pid}-${installs}.tmp`);
     try {
-        const handle = await open(temporary, "wx", "exact" in mode || !mode.executable ? 0o666 : 0o777);
+        const [srcHandle, handle] = await Promise.all([
+            open(source, "r"),
+            open(temporary, "wx", "exact" in mode || !mode.executable ? 0o666 : 0o777),
+        ]);
         try {
-            await pipeline(createReadStream(source), handle.createWriteStream());
+            const copyBuf = Buffer.allocUnsafe(SMALL_HASH_BYTES);
+            for (;;) {
+                const { bytesRead } = await srcHandle.read(copyBuf, 0, copyBuf.length, null);
+                if (bytesRead === 0) {
+                    break;
+                }
+                let offset = 0;
+                while (offset < bytesRead) {
+                    const { bytesWritten } = await handle.write(copyBuf, offset, bytesRead - offset);
+                    offset += bytesWritten;
+                }
+            }
+            if ("exact" in mode) {
+                await handle.chmod(mode.exact);
+            }
+            // Its bytes on the disk before the rename puts its name there, so a crash never leaves an empty file in its place.
+            await handle.sync();
         } finally {
-            // the write stream closes the handle itself once it has finished; a second close is that.
-            await handle.close().catch(() => undefined);
+            await Promise.all([srcHandle.close().catch(() => undefined), handle.close().catch(() => undefined)]);
         }
-        if ("exact" in mode) {
-            await chmod(temporary, mode.exact);
-        }
-        // Its bytes on the disk before the rename puts its name there, so a crash never leaves an empty file in its place.
-        await realDurability.file(temporary);
         await localTarget(root, path);
         // Waits out Windows' brief refusal while an editor or indexer holds the target open.
         await renameOver(temporary, target);

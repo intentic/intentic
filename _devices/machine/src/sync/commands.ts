@@ -38,7 +38,7 @@ import { enrollKey } from "./setup/enroll-key.js";
 import { canonicalFolder, folderRefusal, overlappingPairing } from "./folders.js";
 import { retireMirroredPort, retirePairingMirror } from "./mirror.js";
 import { projectCommands } from "./project/project-commands.js";
-import { existingSyncSessions, healDerivedConflicts, readAllSessions, retireOrphanSessions, sessionName, startMutagenDaemon } from "./mutagen.js";
+import { existingSyncSessions, healDerivedConflicts, passListing, readAllSessions, retireOrphanSessions, sessionName, startMutagenDaemon } from "./mutagen.js";
 import { adoptOwnerPauses, HOLD_WORDS, holdSessions, syncHeld, syncHolds } from "./holds.js";
 import { ensureMutagen, mutagenProblem } from "./binary/mutagen-binary.js";
 import { logSince, notStartedReason, prepareFailureIn, setupEnding } from "./setup/setup-verdict.js";
@@ -395,7 +395,7 @@ const runSetup = async (ui: Ui, out: Log, flags: SetupFlags): Promise<void> => {
     const later: Footnote[] = [];
     // The daemon holds both sync and forward sessions, so this covers mirror-only too. The resident agent starts it
     // as its watcher starts as well; started here, the wait below can read it as soon as the watcher makes a session.
-    startMutagenDaemon(mutagen);
+    await startMutagenDaemon(mutagen);
     await ensureResident(out);
     await completeSetup(out);
     await proveTransport(out, ui.warn, sandboxId, container);
@@ -405,7 +405,7 @@ const runSetup = async (ui: Ui, out: Log, flags: SetupFlags): Promise<void> => {
     // only so the lines below can say it began. Every other pairing's session keeps running; only sessions no pairing
     // claims are swept.
     const notStarted = await syncStartFailure(mutagen, pairing, logFrom, later);
-    retireOrphanSessions(mutagen, pairings, out);
+    await retireOrphanSessions(mutagen, pairings, out);
     // No bridge pass of this command's own: the watcher's next pass, seconds away, starts one, and a first fetch of a big
     // repository can run for hours (git-bridge.ts), which would hold this command open as long, and two fetches into
     // one clone at once would only race.
@@ -501,7 +501,7 @@ const SESSION_READY_MS = 90_000;
 // Whether the agent has created this pairing's workspace session within `withinMs`. Blocking `sync list` is fine
 // here: this is the one-shot CLI, which serves no transport (exec.ts).
 const syncSessionAppears = async (mutagen: string, key: string, withinMs: number): Promise<boolean> =>
-    await pollUntil(() => (existingSyncSessions(mutagen, [sessionName(key)]) ?? []).length > 0, { intervalMs: 1_000, timeoutMs: withinMs });
+    await pollUntil(async () => ((await existingSyncSessions(mutagen, [sessionName(key)])) ?? []).length > 0, { intervalMs: 1_000, timeoutMs: withinMs });
 
 // Said when that wait runs out. An agent older than this one prepares only the pairings it started with, and it is
 // still running here only if setup's own update failed. Otherwise the sandbox is just answering slowly.
@@ -585,7 +585,7 @@ const fileSyncSwitch = (brief: string, verb: "pause" | "resume") =>
             }
             ui.act(`${verb === "pause" ? "Pausing" : "Resuming"} file sync`);
             const mutagen = await ensureMutagen();
-            const live = readAllSessions(mutagen);
+            const live = await readAllSessions(mutagen);
             if (live === undefined) {
                 throw new Error(explain(`File sync was not ${verb}d.`, "Mutagen did not answer when asked which sessions it holds.", "run the same command again in a moment."));
             }
@@ -597,7 +597,7 @@ const fileSyncSwitch = (brief: string, verb: "pause" | "resume") =>
                 await setOwnerPaused(key, verb === "pause" ? now : undefined);
             }
             const after = (await readState()).pairings;
-            const behind = await holdSessions(mutagen, after, ui.note, now);
+            const behind = await holdSessions(mutagen, after, ui.note, now, passListing(() => live));
             if ([...keys].some((key) => behind.has(key))) {
                 throw new Error(explain(`File sync was not ${verb}d.`, `Mutagen did not take the ${verb} of every session.`, "run the same command again in a moment."));
             }
@@ -730,11 +730,12 @@ const clean = buildCommand<SandboxFlags>({
         }
         ui.act("Clearing build output the sandbox's deletions are waiting on");
         const mutagen = await ensureMutagen();
+        const listing = passListing(() => readAllSessions(mutagen));
         let removed = 0;
         let standing = 0;
         for (const pairing of syncing) {
             // one pairing at a time, so a log line names one sandbox
-            const outcome = await healDerivedConflicts(mutagen, pairing, ui.note, true);
+            const outcome = await healDerivedConflicts(mutagen, pairing, ui.note, true, listing);
             removed += outcome.removed.length;
             standing += outcome.standing;
         }

@@ -138,17 +138,24 @@ export interface NativeHostState {
 
 export const nativeHostStatus = async (place: NativeHostPlace = herePlace()): Promise<NativeHostState> => {
     const browsers = installedBrowsers(place);
-    const ready: string[] = [];
-    for (const browser of browsers) {
-        if (place.platform === "win32") {
-            const read = await reg(["query", `${browser.windowsKey}\\${KEYRING_NATIVE_HOST}`, "/ve"]);
-            if (read.ok && read.out.includes(manifestFile(place)) && existsSync(manifestFile(place))) {
-                ready.push(browser.name);
-            }
-        } else if (existsSync(linuxManifest(place, browser))) {
-            ready.push(browser.name);
+    if (place.platform === "win32") {
+        const manifest = manifestFile(place);
+        // Without the manifest file on disk, no browser can be ready — skip spawning reg.exe altogether.
+        if (!existsSync(manifest)) {
+            return { browsers: browsers.map((browser) => browser.name), ready: [] };
         }
+        const checked = await Promise.all(
+            browsers.map(async (browser) => {
+                const read = await reg(["query", `${browser.windowsKey}\\${KEYRING_NATIVE_HOST}`, "/ve"]);
+                return read.ok && read.out.includes(manifest) ? browser.name : undefined;
+            }),
+        );
+        return {
+            browsers: browsers.map((browser) => browser.name),
+            ready: checked.filter((name): name is string => name !== undefined),
+        };
     }
+    const ready = browsers.filter((browser) => existsSync(linuxManifest(place, browser))).map((browser) => browser.name);
     return { browsers: browsers.map((browser) => browser.name), ready };
 };
 
@@ -166,32 +173,40 @@ export const installNativeHost = async (place: NativeHostPlace = herePlace()): P
     await writeFile(launcher, launcherText(place.platform, place.keyring), { mode: 0o755 });
     const manifest = `${JSON.stringify(nativeHostManifest(launcher), null, 2)}\n`;
     if (place.platform === "win32") {
-        await writeFile(manifestFile(place), manifest);
-        for (const browser of browsers) {
-            const added = await reg(["add", `${browser.windowsKey}\\${KEYRING_NATIVE_HOST}`, "/ve", "/t", "REG_SZ", "/d", manifestFile(place), "/f"]);
-            if (!added.ok) {
-                throw new KeyringCliError("failed", `Windows would not register Passwords for ${browser.name}.`);
-            }
+        const manifestPath = manifestFile(place);
+        await writeFile(manifestPath, manifest);
+        const results = await Promise.all(
+            browsers.map(async (browser) => ({
+                browser,
+                added: await reg(["add", `${browser.windowsKey}\\${KEYRING_NATIVE_HOST}`, "/ve", "/t", "REG_SZ", "/d", manifestPath, "/f"]),
+            })),
+        );
+        const failed = results.find(({ added }) => !added.ok);
+        if (failed !== undefined) {
+            throw new KeyringCliError("failed", `Windows would not register Passwords for ${failed.browser.name}.`);
         }
     } else {
-        for (const browser of browsers) {
-            const file = linuxManifest(place, browser);
-            await mkdir(join(file, ".."), { recursive: true });
-            await writeFile(file, manifest, { mode: 0o644 });
-        }
+        await Promise.all(
+            browsers.map(async (browser) => {
+                const file = linuxManifest(place, browser);
+                await mkdir(join(file, ".."), { recursive: true });
+                await writeFile(file, manifest, { mode: 0o644 });
+            }),
+        );
     }
     return await nativeHostStatus(place);
 };
 
 export const uninstallNativeHost = async (place: NativeHostPlace = herePlace()): Promise<NativeHostState> => {
-    for (const browser of BROWSERS) {
-        if (place.platform === "win32") {
-            await reg(["delete", `${browser.windowsKey}\\${KEYRING_NATIVE_HOST}`, "/f"]);
-        } else {
-            await rm(linuxManifest(place, browser), { force: true });
-        }
-    }
-    await rm(manifestFile(place), { force: true });
-    await rm(launcherFile(place), { force: true });
+    await Promise.all(
+        BROWSERS.map(async (browser) => {
+            if (place.platform === "win32") {
+                await reg(["delete", `${browser.windowsKey}\\${KEYRING_NATIVE_HOST}`, "/f"]);
+            } else {
+                await rm(linuxManifest(place, browser), { force: true });
+            }
+        }),
+    );
+    await Promise.all([rm(manifestFile(place), { force: true }), rm(launcherFile(place), { force: true })]);
     return { browsers: installedBrowsers(place).map((browser) => browser.name), ready: [] };
 };

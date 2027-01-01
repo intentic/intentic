@@ -1,4 +1,5 @@
 import net from "node:net";
+import { mapPool } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
 import { plural } from "@intentic/base/format";
 import type { Log } from "@intentic/local-agent";
@@ -21,7 +22,7 @@ import {
     updateState,
 } from "./config.js";
 import { pairingEndpoint } from "./endpoint.js";
-import { runProcess, runProcessSync } from "./exec.js";
+import { runProcess } from "./exec.js";
 import { candidateBases, createDaemonBases, type DaemonBases, type Dialed, dialedPairings } from "../daemon-base.js";
 import { answeredGone, goneStep, SandboxGoneError } from "./gone.js";
 import { checkContainers, checkKeptHere, type FateSeams, sandboxAnswered, sandboxSaidGone } from "./gone-watch.js";
@@ -39,6 +40,7 @@ import {
     forwardedPorts,
     forwardSessionName,
     healDerivedConflicts,
+    listSessionNames,
     MUTAGEN_CALL_TIMEOUT_MS,
     mutagenForwardArgs,
     ourForwardSessions,
@@ -59,7 +61,7 @@ import { ensureMutagen, repairAgentBundle } from "./binary/mutagen-binary.js";
 import { moveOffSharedMutagen } from "./mutagen-move.js";
 import { quieted } from "./repeats.js";
 import { asleepSandboxes, noteSleeps } from "./asleep.js";
-import { sleepUnlessWoken } from "./wake.js";
+import { createWatcherWaker } from "./wake.js";
 import { type ChangeFollow, createChangeFollow } from "./changes/change-follow.js";
 import { deviceReport, scopedReport } from "./report.js";
 import { pairingSshConfig, writeManagedSshConfig } from "./ssh.js";
@@ -167,21 +169,23 @@ const localPortFree = (port: number): Promise<boolean> =>
 
 // The side-effecting operations reconcile drives, injectable so the reconcile logic unit-tests without Mutagen.
 export interface ForwardExecutor {
-    readonly terminate: (port: number) => void;
+    readonly terminate: (port: number) => void | Promise<void>;
     // Must stay async: dialing the sandbox here rides the transport this process itself serves (exec.ts).
     readonly create: (summary: PortSummary) => Promise<void>;
     readonly isLocalPortFree: (port: number) => Promise<boolean>;
 }
 
 // The real executor: forward sessions are named per sandbox+port, so reconcile can target them without listing
-// and one pairing's teardown can't reach another's. `terminate` stays blocking, a local call to the daemon.
-const mutagenExecutor = (mutagen: string, pairing: Pairing, log: Log): ForwardExecutor => ({
-    terminate: (port) =>
-        void runProcessSync(mutagen, ["forward", "terminate", forwardSessionName(pairing.sandboxId, port)], {
+// and one pairing's teardown can't reach another's.
+const mutagenExecutor = (mutagen: string, pairing: Pairing, log: Log, onMutated?: () => void): ForwardExecutor => ({
+    terminate: async (port) => {
+        onMutated?.();
+        await runProcess(mutagen, ["forward", "terminate", forwardSessionName(pairing.sandboxId, port)], {
             timeoutMs: MUTAGEN_CALL_TIMEOUT_MS,
-            quiet: true,
-        }),
-    create: async (summary) =>
+        });
+    },
+    create: async (summary) => {
+        onMutated?.();
         await runMutagenAsync(
             mutagen,
             mutagenForwardArgs({
@@ -192,7 +196,8 @@ const mutagenExecutor = (mutagen: string, pairing: Pairing, log: Log): ForwardEx
                 labels: sessionLabels(pairing.sandboxId, "forward"),
             }),
             log,
-        ),
+        );
+    },
     isLocalPortFree: localPortFree,
 });
 
@@ -216,30 +221,30 @@ export interface LocalHolds {
 
 // The teardown half, split out so each half stays readable: every live forward this pass drops, and the reason it
 // says out loud. Ignored leads, since the owner's standing answer outranks whatever else became true of the number.
-const retireForwards = (
+const retireForwards = async (
     executor: ForwardExecutor,
     current: readonly MirroredPort[],
     desiredByPort: ReadonlyMap<number, PortSummary>,
     ignored: ReadonlySet<number>,
     docker: PublishedPorts | undefined,
     log: Log,
-): void => {
+): Promise<void> => {
     for (const mirrored of current) {
         const match = desiredByPort.get(mirrored.port);
         const publishers = docker?.get(mirrored.port);
         if (ignored.has(mirrored.port)) {
-            executor.terminate(mirrored.port);
+            await executor.terminate(mirrored.port);
             log(`  localhost:${mirrored.port}: stopped (this device is set not to mirror that port)`);
         } else if (publishers !== undefined) {
             // What a forward taken while Docker restarted leaves behind: the container's own publish failed, Docker never
             // retries it, and whatever dials the port reaches the sandbox instead.
-            executor.terminate(mirrored.port);
+            await executor.terminate(mirrored.port);
             log(`  localhost:${mirrored.port}: stopped (a Docker container on this machine publishes that port: ${publishers})`);
         } else if (match === undefined) {
-            executor.terminate(mirrored.port);
+            await executor.terminate(mirrored.port);
             log(`  localhost:${mirrored.port}: stopped (no longer listening in the sandbox)`);
         } else if (match.host !== mirrored.host) {
-            executor.terminate(mirrored.port); // family moved: the fresh session below dials the new address
+            await executor.terminate(mirrored.port); // family moved: the fresh session below dials the new address
         }
     }
 };
@@ -283,7 +288,7 @@ export const reconcileForwards = async (
     log: Log,
 ): Promise<MirroredPort[]> => {
     const desiredByPort = new Map(desired.map((port) => [port.port, port]));
-    retireForwards(executor, current, desiredByPort, ignored, holds.docker, log);
+    await retireForwards(executor, current, desiredByPort, ignored, holds.docker, log);
     const currentByPort = new Map(current.map((mirrored) => [mirrored.port, mirrored]));
     const next: MirroredPort[] = [];
     for (const summary of desired) {
@@ -355,12 +360,28 @@ export const strandedForwards = (held: readonly number[], mirrored: readonly Mir
 };
 
 // The sweep itself. Only ever called with a `mirrored` list a successful reconcile just produced: against a stale
-// record this would tear down live forwards.
-const sweepStrandedForwards = (mutagen: string, sandboxId: string, mirrored: readonly MirroredPort[], log: Log): void => {
+// record this would tear down live forwards. Uses a pass-shared forward listing and batches terminations in one call.
+const sweepStrandedForwards = async (
+    mutagen: string,
+    sandboxId: string,
+    mirrored: readonly MirroredPort[],
+    log: Log,
+    forwardListing: PassForwardListing,
+): Promise<void> => {
     // A listing that did not answer is not "nothing held": nothing is swept on it.
-    const held = forwardedPorts(mutagen, sandboxId);
-    for (const port of held === undefined ? [] : strandedForwards(held, mirrored)) {
-        runProcessSync(mutagen, ["forward", "terminate", forwardSessionName(sandboxId, port)], { timeoutMs: MUTAGEN_CALL_TIMEOUT_MS, quiet: true });
+    const listed = await forwardListing.read();
+    const held = listed === undefined ? undefined : await forwardedPorts(mutagen, sandboxId, listed);
+    const stranded = held === undefined ? [] : strandedForwards(held, mirrored);
+    if (stranded.length === 0) {
+        return;
+    }
+    forwardListing.invalidate();
+    await runProcess(
+        mutagen,
+        ["forward", "terminate", ...stranded.map((port) => forwardSessionName(sandboxId, port))],
+        { timeoutMs: MUTAGEN_CALL_TIMEOUT_MS },
+    );
+    for (const port of stranded) {
         log(`  localhost:${port}: stopped (this device was still holding a forward for it)`);
     }
 };
@@ -469,6 +490,32 @@ const holdsFor = async (memory: HolderMemory, pairing: Pairing): Promise<LocalHo
     return { docker: await memory.dockerPorts(), wasBusy: busyLastPass(pairing), freeSince, now: Date.now() };
 };
 
+interface PassForwardListing {
+    readonly read: () => Promise<string | undefined>;
+    readonly invalidate: () => void;
+}
+
+const passForwardListing = (mutagen: string): PassForwardListing => {
+    let held: Promise<string | undefined> | undefined;
+    return {
+        read: async () => {
+            if (held !== undefined) {
+                return await held;
+            }
+            const pending = listSessionNames(mutagen, "forward");
+            held = pending;
+            const answer = await pending;
+            if (answer === undefined && held === pending) {
+                held = undefined;
+            }
+            return answer;
+        },
+        invalidate: () => {
+            held = undefined;
+        },
+    };
+};
+
 // One pairing's pass: reconciles its port forwards and returns what it ended up mirroring, so the caller can mark
 // those ports claimed for pairings after it, with what the sandbox advertised for the git bridge. A SyncAuthError
 // propagates for the caller to count.
@@ -476,12 +523,18 @@ const servePairing = async (
     context: PassContext,
     pairing: Pairing,
     base: string,
+    prefetched?: Promise<WorkspaceListing>,
 ): Promise<{ readonly mirrored: readonly MirroredPort[]; readonly bridgeHeads: readonly BridgeHead[] | undefined }> => {
-    const { mutagen, claimedBy, holding, holders, say: log } = context;
+    const { mutagen, claimedBy, holding, holders, forwardListing, say: log } = context;
     const baseline = pairing.mirroredPorts ?? [];
     // Ports are polled even with mirroring off: the read doubles as the pairing's liveness probe and the only way a
     // revoked enrollment is noticed. The switch only changes what's done with the answer.
-    const { ports, bridgeHeads } = pairing.syncToken === undefined ? { ports: [], bridgeHeads: undefined } : await fetchWorkspaceListing(base, pairing.syncToken);
+    const { ports, bridgeHeads } =
+        pairing.syncToken === undefined
+            ? { ports: [], bridgeHeads: undefined }
+            : prefetched !== undefined
+              ? await prefetched
+              : await fetchWorkspaceListing(base, pairing.syncToken);
     if (pairing.mirrorOff === true) {
         await retireSwitchedOff(mutagen, pairing, log);
         return { mirrored: [], bridgeHeads };
@@ -489,8 +542,23 @@ const servePairing = async (
     const ignored = new Set(pairing.ignoredPorts ?? []);
     const included = new Set(pairing.includedPorts ?? []);
     const wanted = ports.filter((port) => mirrorable(port) && (mirrorsByDefault(port) || included.has(port.port)));
+    // Skip querying Docker published ports when there are neither existing forwards nor wanted ports to check.
+    if (baseline.length === 0 && wanted.length === 0) {
+        if ((pairing.skippedPorts ?? []).length > 0) {
+            await savePorts(pairingKey(pairing), [], []);
+        }
+        return { mirrored: [], bridgeHeads };
+    }
     const holds = await holdsFor(holders, pairing);
-    const next = await reconcileForwards(mutagenExecutor(mutagen, pairing, log), baseline, wanted, claimedBy, ignored, holds, log);
+    const next = await reconcileForwards(
+        mutagenExecutor(mutagen, pairing, log, forwardListing.invalidate),
+        baseline,
+        wanted,
+        claimedBy,
+        ignored,
+        holds,
+        log,
+    );
     // Named off every sibling's forwards, not only those of the pairings this tick has passed (`recordedForwards`).
     const skipped = skippedPortsOf(wanted, next, othersHolding(holding, pairing.sandboxId), ignored);
     // Either set changing triggers a write, even a port flipping mirrored-to-contended without changing set size.
@@ -519,6 +587,8 @@ const sendReport = async (base: string, pairing: Pick<Pairing, "sandboxId" | "sy
 // Reports each sandbox's folders/ports/liveness to that sandbox, scoped per sandbox so none leaks to another.
 // Best-effort telemetry: failures are logged (quietly, repeats.ts) and dropped; a definitive 404 retires reporting for
 // that sandbox, and the edge's "no such sandbox" marks it gone (`gone`).
+const REPORT_CONCURRENCY = 8;
+
 const postReports = async (
     dialed: readonly Dialed<Pairing>[],
     mutagen: string,
@@ -532,16 +602,14 @@ const postReports = async (
         return;
     }
     const report = await deviceReport(mutagen, listing.read);
-    for (const { pairing, base } of reportable) {
+    await mapPool(reportable, REPORT_CONCURRENCY, async ({ pairing, base }) => {
         try {
-            // one sandbox at a time, like every other pass in this agent
             const response = await sendReport(base, pairing, report);
             // 404 means a daemon predating machine reports; that never heals, so stop asking and say so once.
             if (response.status === 404) {
                 unsupported.add(pairing.sandboxId);
                 log(`  ${pairing.sandboxId}: this sandbox is running a daemon without machine reports, its Devices view will stay empty.`);
             } else if (answeredGone(response)) {
-                // ditto
                 await sandboxSaidGone(fate, pairing.sandboxId, "edge");
             } else if (!response.ok) {
                 log(`  ${pairing.sandboxId}: report not taken (${response.status})`);
@@ -549,7 +617,7 @@ const postReports = async (
         } catch (error) {
             log(`  ${pairing.sandboxId}: report skipped: ${errorMessage(error)}`);
         }
-    }
+    });
 };
 
 // Isolates one fallible step: a rejection here costs only this step, not the whole agent, and is always logged.
@@ -595,7 +663,7 @@ const absorbRejectedPoll = async (
     // The orphan sweep terminates its file sync and forwards. Its ssh-config block is left in place (an unreached alias is
     // inert) until the next setup or uninstall regenerates the fragment.
     await removePairing(pairingKey(pairing));
-    retireOrphanSessions(mutagen, (await readState()).pairings, log);
+    await retireOrphanSessions(mutagen, (await readState()).pairings, log);
     return true;
 };
 
@@ -732,11 +800,11 @@ const absorbPairingFailure = async (
 
 // The heal as ONE STEP of a pass, cadence included: the agent below is a list of things done to a pairing, and how often
 // this one runs is this step's business rather than another branch in it.
-const healPairing = async (mutagen: string, pairing: Pairing, tick: number, log: Log): Promise<void> => {
+const healPairing = async (mutagen: string, pairing: Pairing, tick: number, listing: PassListing, log: Log): Promise<void> => {
     if (tick % HEAL_EVERY_TICKS !== 0) {
         return;
     }
-    await guard(log, `${pairingKey(pairing)}: clearing derived residue`, async () => void (await healDerivedConflicts(mutagen, pairing, log)));
+    await guard(log, `${pairingKey(pairing)}: clearing derived residue`, async () => void (await healDerivedConflicts(mutagen, pairing, log, false, listing)));
 };
 
 // Which setup of a pairing this is. Every `setup` mints a fresh sync token, so a pairing set up again (another folder,
@@ -756,10 +824,17 @@ export const markPrepared = (prepared: Set<string>, pairing: Pairing): void => v
 
 // One pairing's sessions brought to this build's rules. Whatever did not get there (a create that failed, or a
 // replacement put off until the sandbox answers or its conflicts settle) is pending, and retried on the cadence below.
-const prepareSession = async (mutagen: string, pairing: Pairing, pending: Set<string>, relabels: RelabelBudget, say: Log): Promise<boolean> => {
+const prepareSession = async (
+    mutagen: string,
+    pairing: Pairing,
+    pending: Set<string>,
+    relabels: RelabelBudget,
+    say: Log,
+    listing?: PassListing,
+): Promise<boolean> => {
     let converged = false;
     await guard(say, `${pairingKey(pairing)}: preparing its file sync`, async () => {
-        converged = await ensureSyncSession(mutagen, pairing, say, syncHeld(pairing, Date.now()), relabels);
+        converged = await ensureSyncSession(mutagen, pairing, say, syncHeld(pairing, Date.now()), relabels, listing);
     });
     if (converged) {
         pending.delete(pairingKey(pairing));
@@ -777,10 +852,11 @@ const prepareSession = async (mutagen: string, pairing: Pairing, pending: Set<st
 // (2026-10-05) So is a pairing whose sandbox is gone, or whose container is away (config.ts `containerAway`): nothing
 // is made or replaced for a sandbox that is not there. A listing that did not
 // answer counts as sessions held, the side that makes nothing.
-const dormant = (mutagen: string, pairing: Pairing): boolean =>
+const dormant = async (mutagen: string, pairing: Pairing, listing?: PassListing): Promise<boolean> =>
     pairing.goneSince !== undefined ||
     pairing.containerAway !== undefined ||
-    (syncHolds(pairing, Date.now()).includes("unreachable") && (existingSyncSessions(mutagen, syncSessionNames(pairing)) ?? [undefined]).length > 0);
+    (syncHolds(pairing, Date.now()).includes("unreachable") &&
+        ((await existingSyncSessions(mutagen, syncSessionNames(pairing), listing)) ?? [undefined]).length > 0);
 
 // Every pairing this watcher has not prepared yet. At startup that is all of them, which is where an upgraded agent's
 // inherited sessions pick up the new rules, since Mutagen bakes them in at creation. After that it is each pairing a
@@ -798,8 +874,12 @@ const prepareSessions = async (
     pending: Set<string>,
     passes: Pick<PassContext, "fate" | "relabels" | "tracking">,
     say: Log,
+    listing?: PassListing,
 ): Promise<void> => {
     const unprepared = unpreparedSetups(pairings, prepared);
+    if (unprepared.length === 0) {
+        return;
+    }
     const docker = unprepared.filter((pairing) => pairingTransport(pairing) === "docker");
     if (docker.length > 0) {
         await guard(
@@ -810,11 +890,11 @@ const prepareSessions = async (
     }
     for (const pairing of unprepared) {
         markPrepared(prepared, pairing);
-        if (dormant(mutagen, pairing)) {
+        if (await dormant(mutagen, pairing, listing)) {
             pending.add(pairingKey(pairing));
             continue;
         }
-        await prepareSession(mutagen, pairing, pending, passes.relabels, say);
+        await prepareSession(mutagen, pairing, pending, passes.relabels, say, listing);
     }
 };
 
@@ -834,12 +914,16 @@ const retryPendingSessions = async (
     tick: number,
     relabels: RelabelBudget,
     say: Log,
+    listing?: PassListing,
 ): Promise<void> => {
     if (sessionsPending.size === 0 || tick % SESSION_RETRY_EVERY_TICKS !== 0) {
         return;
     }
-    for (const pairing of pairings.filter((held) => sessionsPending.has(pairingKey(held)) && !dormant(mutagen, held))) {
-        if (await prepareSession(mutagen, pairing, sessionsPending, relabels, say)) {
+    for (const pairing of pairings) {
+        if (!sessionsPending.has(pairingKey(pairing)) || (await dormant(mutagen, pairing, listing))) {
+            continue;
+        }
+        if (await prepareSession(mutagen, pairing, sessionsPending, relabels, say, listing)) {
             say(`  ${pairingKey(pairing)}: file sync is running on this build's rules`);
         }
     }
@@ -923,6 +1007,8 @@ interface PassContext {
     // How a sandbox's fate is acted on (gone-watch.ts), and how many legacy sessions this pass may relabel.
     readonly fate: FateSeams;
     readonly relabels: RelabelBudget;
+    readonly syncListing: PassListing;
+    readonly forwardListing: PassForwardListing;
     // Says this watcher is still moving, for its own stall check (`watchGeneration`).
     readonly progress: (step: string) => void;
     readonly say: Log;
@@ -931,15 +1017,15 @@ interface PassContext {
 // One pairing's whole pass: poll and reconcile its ports, sweep what it strands, heal, bridge. Lifted out of the agent
 // so the agent stays a list of what a tick does, rather than one function in which every branch is one pairing's
 // business.
-const runPairingPass = async (context: PassContext, pairing: Pairing, base: string): Promise<void> => {
-    const { mutagen, tick, claimedBy, holding, tracking, bases, swapHeld, fate, say } = context;
+const runPairingPass = async (context: PassContext, pairing: Pairing, base: string, prefetched?: Promise<WorkspaceListing>): Promise<void> => {
+    const { mutagen, tick, claimedBy, holding, tracking, bases, swapHeld, fate, syncListing, forwardListing, say } = context;
     const { rejectedPolls, unreachable } = tracking;
     const swapping = swapHeld.has(pairing.sandboxId);
     const short = context.diskHeld.has(pairingKey(pairing));
     let heldThisPass = false;
     let advertised: readonly BridgeHead[] | undefined;
     try {
-        const { mirrored, bridgeHeads } = await servePairing(context, pairing, base);
+        const { mirrored, bridgeHeads } = await servePairing(context, pairing, base, prefetched);
         advertised = bridgeHeads;
         if (bridgeHeads === undefined) {
             tracking.advertises.delete(pairing.sandboxId); // an older sandbox, or one rolled back to before the field
@@ -965,7 +1051,7 @@ const runPairingPass = async (context: PassContext, pairing: Pairing, base: stri
         // Only on a pass that reconciled, and with the list that pass produced: against a stale record this would
         // take down live forwards rather than stranded ones.
         if (tick % STRANDED_SWEEP_EVERY_TICKS === 0) {
-            sweepStrandedForwards(mutagen, pairing.sandboxId, mirrored, say);
+            await sweepStrandedForwards(mutagen, pairing.sandboxId, mirrored, say, forwardListing);
         }
     } catch (error) {
         // Reports that this pass's resolved base failed, which daemon-base.ts can't detect itself; matters only for a
@@ -988,7 +1074,7 @@ const runPairingPass = async (context: PassContext, pairing: Pairing, base: stri
     }
     // Before the bridge, and guarded like it: a conflict standing here blocks the very deletions the bridge's
     // fast-forward has already recorded in the local index, so the two disagree until this clears.
-    await healPairing(mutagen, pairing, tick, say);
+    await healPairing(mutagen, pairing, tick, syncListing, say);
     // The bridge has its own catch inside: it rides ssh, while the ports read above rides https (which 502s through
     // Cloudflare often enough), so one must not cost the other a whole pass.
     startBridge(tracking, pairing, tick, say, advertised);
@@ -1036,25 +1122,44 @@ const restAsleep = async (context: PassContext, pairings: readonly Pairing[]): P
     }
 };
 
-// Every pairing's pass for one tick, one sandbox at a time.
+// Every pairing's pass for one tick: HTTP `/ports` reads are prefetched concurrently so one slow/unreachable remote
+// sandbox does not stall all later pairings, while port reconciliation runs strictly in pairing order so first-paired
+// still wins every contested port.
 const runPasses = async (context: PassContext, dialed: readonly Dialed<Pairing>[], live: () => boolean): Promise<void> => {
-    for (const { pairing, base } of dialed) {
+    const due: Dialed<Pairing>[] = [];
+    for (const item of dialed) {
         if (!live()) {
             return;
         }
         // A sandbox said to be gone is asked again only hourly, and retired past the trash window.
-        // one sandbox at a time, as every pass here
-        const gone = await passGone(context, pairing);
+        const gone = await passGone(context, item.pairing);
         if (gone === "skip") {
             continue;
         }
         // A pairing that has been failing for a while is not polled every tick (pollBackoffMs). The record is kept
         // rather than cleared, so the hour that auto-pauses file sync still runs on wall-clock while it waits.
-        if (gone === "pass" && !pollDue(context.tracking.unreachable.get(pairing.sandboxId), Date.now())) {
+        if (gone === "pass" && !pollDue(context.tracking.unreachable.get(item.pairing.sandboxId), Date.now())) {
             continue;
         }
-        // One sandbox at a time keeps tunnel state ordered.
-        await runPairingPass(context, pairing, base);
+        due.push(item);
+    }
+    const prefetched = new Map<string, Promise<WorkspaceListing>>();
+    if (due.length > 1) {
+        for (const { pairing, base } of due) {
+            if (pairing.syncToken !== undefined) {
+                const promise = fetchWorkspaceListing(base, pairing.syncToken);
+                // Prevent unhandled rejection if an earlier pairing aborts or stops the pass before this one awaits it.
+                promise.catch(() => undefined);
+                prefetched.set(pairingKey(pairing), promise);
+            }
+        }
+    }
+    for (const { pairing, base } of due) {
+        if (!live()) {
+            return;
+        }
+        // One sandbox at a time keeps port priority and tunnel state ordered.
+        await runPairingPass(context, pairing, base, prefetched.get(pairingKey(pairing)));
         context.progress(`${pairingKey(pairing)}'s pass`);
     }
 };
@@ -1079,21 +1184,32 @@ const reachedLocally = (dialed: readonly Dialed<Pairing>[]): ReadonlySet<string>
 // The standing sweeps of one pass, each on its own cadence and each against the state as it stands after the pass:
 // Mutagen sessions no pairing claims, the containers docker pairings reach, and this machine's ic.
 const standingSweeps = async (
-    context: Pick<PassContext, "mutagen" | "tick" | "tracking" | "fate" | "say">,
+    context: Pick<PassContext, "mutagen" | "tick" | "tracking" | "fate" | "syncListing" | "forwardListing" | "say">,
     dialed: readonly Dialed<Pairing>[],
 ): Promise<void> => {
-    const { mutagen, tick, tracking, fate, say } = context;
-    if (tick > 0 && tick % ORPHAN_SWEEP_EVERY_TICKS === 0) {
-        await guard(say, "retiring orphaned sessions", async () => retireOrphanSessions(mutagen, (await readState()).pairings, say));
+    const { mutagen, tick, tracking, fate, syncListing, forwardListing, say } = context;
+    const doOrphans = tick > 0 && tick % ORPHAN_SWEEP_EVERY_TICKS === 0;
+    const doContainers = tick % CONTAINER_CHECK_EVERY_TICKS === 0;
+    const doKeptHere = tick % KEPT_HERE_CHECK_EVERY_TICKS === 0;
+    if (!doOrphans && !doContainers && !doKeptHere) {
+        return;
     }
-    if (tick % CONTAINER_CHECK_EVERY_TICKS === 0) {
+    const pairings = (await readState()).pairings;
+    if (doOrphans) {
+        await guard(
+            say,
+            "retiring orphaned sessions",
+            async () => await retireOrphanSessions(mutagen, pairings, say, undefined, { syncListing, forwardListing: forwardListing.read }),
+        );
+    }
+    if (doContainers) {
         await guard(
             say,
             "asking after the containers docker pairings reach",
-            async () => await checkContainers(fate, (await readState()).pairings, answeringOf(tracking)),
+            async () => await checkContainers(fate, pairings, answeringOf(tracking)),
         );
     }
-    if (tick % KEPT_HERE_CHECK_EVERY_TICKS === 0) {
+    if (doKeptHere) {
         await guard(
             say,
             "asking this machine's ic which sandboxes it keeps",
@@ -1202,16 +1318,21 @@ const watchLoop = async (log: Log, generation: Generation): Promise<void> => {
     if (watch === undefined) {
         return;
     }
-    // allow(product-polling): a sandbox's daemon pushes no change to its ports (GET /ports is the only way to learn of
-    // a new dev server); POLL_MS apart, backed off per pairing while unreachable (pollBackoffMs), skipped while asleep,
-    // and ended early by `wakeWatcher`; file changes already come pushed (sync-changes.ts)
-    for (let tick = 0; watch.live(); tick += 1) {
-        // the tick loop itself, serial by definition
-        if ((await watchTick(watch, tick)) === "stop") {
-            return;
+    const waker = createWatcherWaker();
+    try {
+        // allow(product-polling): a sandbox's daemon pushes no change to its ports (GET /ports is the only way to learn of
+        // a new dev server); POLL_MS apart, backed off per pairing while unreachable (pollBackoffMs), skipped while asleep,
+        // and ended early by `wakeWatcher`; file changes already come pushed (sync-changes.ts)
+        for (let tick = 0; watch.live(); tick += 1) {
+            // the tick loop itself, serial by definition
+            if ((await watchTick(watch, tick)) === "stop") {
+                return;
+            }
+            // ditto
+            await waker.sleepUnlessWoken(POLL_MS, generation.signal);
         }
-        // ditto
-        await sleepUnlessWoken(POLL_MS, generation.signal);
+    } finally {
+        waker.close();
     }
 };
 
@@ -1233,15 +1354,15 @@ const startWatch = async (log: Log, generation: Generation): Promise<Watch | und
     const initial = await readState();
     if (initial.pairings.length === 0) {
         // What the retired pairings left running still goes when nothing else is paired: the sweep below never runs then.
-        if (retired > 0 && startMutagenDaemon(mutagen)) {
-            await guard(say, "retiring orphaned sessions", () => retireOrphanSessions(mutagen, [], say));
+        if (retired > 0 && (await startMutagenDaemon(mutagen))) {
+            await guard(say, "retiring orphaned sessions", async () => await retireOrphanSessions(mutagen, [], say));
         }
         log("no sandboxes are paired: nothing to mirror. Set it up from Devices in a sandbox.");
         return undefined;
     }
     // The one place a sign-in, a reboot or a crash of the daemon is answered from: no other call starts it
     // (mutagen-env.ts), and a listing that finds it down later in this run starts it again (mutagen.ts recoverDaemon).
-    if (!startMutagenDaemon(mutagen)) {
+    if (!(await startMutagenDaemon(mutagen))) {
         say("Mutagen's daemon did not start; trying again as the watcher asks after its sessions.");
     }
     // This process puts the sandbox's sshd on loopback (tunnel.ts) before any session needs it; reconciled again
@@ -1298,6 +1419,7 @@ const startWatch = async (log: Log, generation: Generation): Promise<Watch | und
         asleep: new Set(),
         held: { agreed: undefined },
     };
+    const startListing = passListing(() => readAllSessions(mutagen));
     await prepareSessions(
         mutagen,
         initial.pairings,
@@ -1305,8 +1427,9 @@ const startWatch = async (log: Log, generation: Generation): Promise<Watch | und
         tracking.sessionsPending,
         { fate, relabels: relabelBudget(1), tracking },
         say,
+        startListing,
     );
-    await guard(say, "retiring orphaned sessions", () => retireOrphanSessions(mutagen, initial.pairings, say));
+    await guard(say, "retiring orphaned sessions", async () => await retireOrphanSessions(mutagen, initial.pairings, say, undefined, { syncListing: startListing }));
     log(`sync started; polling ${plural(initial.pairings.length, "paired sandbox")} every ${POLL_MS / 1000}s`);
     return watch;
 };
@@ -1315,9 +1438,8 @@ const startWatch = async (log: Log, generation: Generation): Promise<Watch | und
 // report reads it, both off one `sync list` unless the holds changed what it says (mutagen.ts PassListing). The report
 // runs after the pairings: servePairing just persisted this tick's ports, and the report re-reads that state, so
 // reporting last reports this tick, not the previous one.
-const holdThenReport = async (watch: Watch, dialed: readonly Dialed<Pairing>[], tick: number): Promise<void> => {
+const holdThenReport = async (watch: Watch, dialed: readonly Dialed<Pairing>[], tick: number, listing: PassListing): Promise<void> => {
     const { mutagen, say } = watch;
-    const listing = passListing(() => readAllSessions(mutagen));
     const due = tick % REPORT_EVERY_TICKS === 0;
     await guard(say, "holding file sync still where something holds it", async () => await holdWhenMoved(mutagen, (await readState()).pairings, say, watch.held, { due, listing }));
     watch.progress("holding file sync");
@@ -1372,11 +1494,56 @@ const watchTick = async (watch: Watch, tick: number): Promise<"next" | "stop"> =
     // its listener up first, and a moved base gets rebound here too.
     await guard(say, "reconciling the sync transports", async () => await watch.tunnels.reconcile(tunnelTargets(dialed)));
     progress("the sync transports");
-    // (2026-11-20, intentic#49) Mutagen's agent bundle, fetched again when it went missing (security software, a
-    // cleanup), so sessions can be made again within a pass or two rather than failing until the agent next starts.
-    // Not awaited: 97 MB on a slow uplink could outlast WATCHER_STALL_MS, and a pass that waited would be abandoned.
-    // ensureMutagen runs one install at a time, so a pass that finds it still missing joins the fetch under way.
-    void guard(say, "restoring Mutagen's agent bundle", async () => await repairAgentBundle(mutagen));
+    // Check Mutagen's agent bundle once a minute (and on startup) instead of running sync existsSync on every 5s tick.
+    if (tick % ORPHAN_SWEEP_EVERY_TICKS === 0) {
+        void guard(say, "restoring Mutagen's agent bundle", async () => await repairAgentBundle(mutagen));
+        // Prune tracking entries for sandboxes that are no longer paired.
+        const activeIds = new Set(state.pairings.map((pairing) => pairing.sandboxId));
+        const activeKeys = new Set(state.pairings.map(pairingKey));
+        for (const id of tracking.unreachable.keys()) {
+            if (!activeIds.has(id)) {
+                tracking.unreachable.delete(id);
+            }
+        }
+        for (const id of tracking.rejectedPolls.keys()) {
+            if (!activeIds.has(id)) {
+                tracking.rejectedPolls.delete(id);
+            }
+        }
+        for (const id of tracking.repos.keys()) {
+            if (!activeIds.has(id)) {
+                tracking.repos.delete(id);
+            }
+        }
+        for (const id of tracking.swaps.answeredAt.keys()) {
+            if (!activeIds.has(id)) {
+                tracking.swaps.answeredAt.delete(id);
+            }
+        }
+        for (const id of tracking.advertises) {
+            if (!activeIds.has(id)) {
+                tracking.advertises.delete(id);
+            }
+        }
+        for (const id of watch.reportUnsupported) {
+            if (!activeIds.has(id)) {
+                watch.reportUnsupported.delete(id);
+            }
+        }
+        for (const id of watch.holders.freeSince.keys()) {
+            if (!activeIds.has(id)) {
+                watch.holders.freeSince.delete(id);
+            }
+        }
+        for (const key of tracking.sessionsPending) {
+            if (!activeKeys.has(key)) {
+                tracking.sessionsPending.delete(key);
+            }
+        }
+    }
+    // One lazy Mutagen sync listing and one lazy forward listing shared across every step of this tick.
+    const syncListing = passListing(() => readAllSessions(mutagen));
+    const forwardListing = passForwardListing(mutagen);
     // One legacy session relabelled per pass at most (mutagen.ts RelabelBudget).
     const relabels = relabelBudget(1);
     // After the transport reconcile above, which is what a new pairing's sessions ride, and what a session that
@@ -1388,8 +1555,9 @@ const watchTick = async (watch: Watch, tick: number): Promise<"next" | "stop"> =
         tracking.sessionsPending,
         { fate, relabels, tracking },
         say,
+        syncListing,
     );
-    await retryPendingSessions(mutagen, state.pairings, tracking.sessionsPending, tick, relabels, say);
+    await retryPendingSessions(mutagen, state.pairings, tracking.sessionsPending, tick, relabels, say, syncListing);
     progress("preparing file sync");
     if (!watch.live()) {
         return "stop";
@@ -1417,6 +1585,8 @@ const watchTick = async (watch: Watch, tick: number): Promise<"next" | "stop"> =
         holders: watch.holders,
         fate,
         relabels,
+        syncListing,
+        forwardListing,
         progress,
         say,
     };
@@ -1425,7 +1595,7 @@ const watchTick = async (watch: Watch, tick: number): Promise<"next" | "stop"> =
     if (!watch.live()) {
         return "stop";
     }
-    await holdThenReport(watch, dialed, tick);
+    await holdThenReport(watch, dialed, tick, syncListing);
     await standingSweeps(context, dialed);
     progress("the end of a pass");
     return "next";
@@ -1440,7 +1610,7 @@ export const retirePairingMirror = async (mutagen: string, sandboxId?: string): 
         (await readState()).pairings
             .filter((held) => sandboxId === undefined || held.sandboxId === sandboxId)
             .flatMap((held) => (held.mirroredPorts ?? []).map((port) => forwardSessionName(held.sandboxId, port.port)));
-    const names = ourForwardSessions(mutagen, sandboxId) ?? (await recorded());
+    const names = (await ourForwardSessions(mutagen, sandboxId)) ?? (await recorded());
     if (names.length > 0) {
         await runProcess(mutagen, ["forward", "terminate", ...names], { timeoutMs: MUTAGEN_CALL_TIMEOUT_MS });
     }

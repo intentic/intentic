@@ -67,13 +67,12 @@ const gigabytes = (bytes: number): string => `${(bytes / GIB).toFixed(1)} GB`;
 
 // Measures one pairing's drive and keeps the fact; answers whether it is held for the drive after this pass.
 const guardOne = async (
-    read: (dir: string) => Promise<DiskReading | undefined>,
+    reading: DiskReading | undefined,
     pairing: Pairing & { readonly localDir: string },
     say: Log,
     record: (key: string, reading: LowDiskReading | undefined) => Promise<void>,
 ): Promise<boolean> => {
     const key = pairingKey(pairing);
-    const reading = await read(pairing.localDir);
     const step = lowDiskStep(reading, pairing.lowDisk !== undefined);
     if (step === "pause" && reading !== undefined) {
         await record(key, { since: Date.now(), ...reading });
@@ -98,10 +97,11 @@ export const guardDisks = async (
     read: (dir: string) => Promise<DiskReading | undefined> = readDisk,
     record: (key: string, reading: LowDiskReading | undefined) => Promise<void> = setLowDisk,
 ): Promise<ReadonlySet<string>> => {
+    const targets = pairings.filter(writesToDisk);
+    const readings = await Promise.all(targets.map(async (pairing) => await read(pairing.localDir)));
     const held = new Set<string>();
-    for (const pairing of pairings.filter(writesToDisk)) {
-        // one statfs each, in order, as every pass here
-        if (await guardOne(read, pairing, say, record)) {
+    for (const [index, pairing] of targets.entries()) {
+        if (await guardOne(readings[index], pairing, say, record)) {
             held.add(pairingKey(pairing));
         }
     }

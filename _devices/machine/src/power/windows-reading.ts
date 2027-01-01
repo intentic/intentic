@@ -89,11 +89,13 @@ export const idleSeconds = (value: number): number => (value <= 0 || value >= 0x
 const GUID = /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/i;
 
 // The C# the script loads: the system's power capabilities as their raw 76 bytes (SYSTEM_POWER_CAPABILITIES; the
-// offsets are read in capabilitiesFrom) and a plan's name as Windows stores it.
+// offsets are read in capabilitiesFrom), a plan's name as Windows stores it, and the active display path count
+// (GetDisplayConfigBufferSizes, used by WINDOWS_REACH_READ so reachability never runs a second uncached Add-Type).
 const NATIVE = `using System; using System.Runtime.InteropServices;
 public static class IntenticPower {
   [DllImport("powrprof.dll")] static extern uint CallNtPowerInformation(int level, IntPtr input, int inputLength, byte[] output, int outputLength);
   [DllImport("powrprof.dll")] static extern uint PowerReadFriendlyName(IntPtr root, ref Guid scheme, IntPtr subgroup, IntPtr setting, byte[] buffer, ref uint size);
+  [DllImport("user32.dll")] public static extern int GetDisplayConfigBufferSizes(uint flags, out uint paths, out uint modes);
   public static byte[] Capabilities() { byte[] b = new byte[76]; return CallNtPowerInformation(4, IntPtr.Zero, 0, b, b.Length) == 0 ? b : null; }
   public static string Name(string scheme) { Guid g = new Guid(scheme); byte[] b = new byte[2048]; uint size = (uint)b.Length; if (PowerReadFriendlyName(IntPtr.Zero, ref g, IntPtr.Zero, IntPtr.Zero, b, ref size) != 0) return null; return System.Text.Encoding.Unicode.GetString(b, 0, (int)Math.Min(size, (uint)b.Length)).TrimEnd('\\0'); }
 }`;
@@ -230,12 +232,19 @@ export const capabilitiesFrom = (base64: string | null): PowerCapabilities => {
 // The script's answer as a reading: every plan with each of its four settings (null where absent). Pure.
 export const windowsReadingFrom = (answer: WindowsAnswer, at: number): WindowsPowerReading => {
     const capabilities = capabilitiesFrom(answer.capabilities);
+    const queryByPlanSetting = new Map<string, Query>();
+    for (const entry of answer.queries) {
+        const key = `${entry.plan.toLowerCase()}\0${entry.setting.toLowerCase()}`;
+        if (!queryByPlanSetting.has(key)) {
+            queryByPlanSetting.set(key, entry);
+        }
+    }
+    const pairOf = (guid: string, setting: string): IndexPair | null => {
+        const query = queryByPlanSetting.get(`${guid}\0${setting}`);
+        return query === undefined ? null : indexPairFrom(query, setting);
+    };
     const plans = planListFrom(answer.list).map((plan): PlanReading => {
-        const pair = (key: PowerSettingKey): IndexPair | null => {
-            const { setting } = POWER_SETTINGS[key];
-            const query = answer.queries.find((entry) => entry.plan.toLowerCase() === plan.guid && entry.setting.toLowerCase() === setting);
-            return query === undefined ? null : indexPairFrom(query, setting);
-        };
+        const pair = (key: PowerSettingKey): IndexPair | null => pairOf(plan.guid, POWER_SETTINGS[key].setting);
         return {
             guid: plan.guid,
             name: answer.names?.[plan.guid] ?? plan.name,
@@ -247,13 +256,13 @@ export const windowsReadingFrom = (answer: WindowsAnswer, at: number): WindowsPo
     const pausedUntil = answer.pauseUntil === null ? Number.NaN : Date.parse(answer.pauseUntil);
     const reach = answer.reach == null ? undefined : {
         settings: answer.reach,
-        plans: plans.map(({ guid, name, active }) => {
-            const pair = (setting: string): IndexPair | null => {
-                const query = answer.queries.find((entry) => entry.plan.toLowerCase() === guid && entry.setting.toLowerCase() === setting);
-                return query === undefined ? null : indexPairFrom(query, setting);
-            };
-            return { guid, name, active, consoleLock: pair(CONSOLE_LOCK.setting), videoIdle: pair(VIDEO_IDLE.setting) };
-        }),
+        plans: plans.map(({ guid, name, active }) => ({
+            guid,
+            name,
+            active,
+            consoleLock: pairOf(guid, CONSOLE_LOCK.setting),
+            videoIdle: pairOf(guid, VIDEO_IDLE.setting),
+        })),
     };
     return {
         at,

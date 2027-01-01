@@ -1,11 +1,13 @@
-import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { connect, type Socket } from "node:net";
 import { join, posix } from "node:path";
 import { pollUntil } from "@intentic/base/async";
+import { undefinedIfMissing } from "@intentic/base/errors";
 import { parseJsonWith } from "@intentic/base/json";
 import { readTextIfExists } from "@intentic/base/fs";
+import { runBounded } from "@intentic/base/process";
 import { isProcessAlive } from "@intentic/local-agent";
 import { z } from "zod";
 import { baseDir } from "../../config.js";
@@ -167,17 +169,26 @@ export const connectRemoted = async (endpoint: string, timeoutMs: number = HELLO
     });
 
 const PROBE_TIMEOUT_MS = 5_000;
+const ProtocolsSchema = z.looseObject({ accepts: z.array(z.int()) });
+let cachedProtocols: { readonly signature: string; readonly protocols: Promise<readonly number[] | undefined> } | undefined;
 
 /**
  * The control protocols the remoted binary at `path` speaks, from `intentic-remoted control-protocol`; undefined for a
  * remoted from before the control endpoint, which has no such word (it exits 2), and for one that does not answer.
  */
-export const controlProtocolsOf = (path: string): readonly number[] | undefined => {
-    const result = spawnSync(path, ["control-protocol"], { encoding: "utf8", timeout: PROBE_TIMEOUT_MS, windowsHide: true });
-    if (result.error !== undefined || result.status !== 0) {
-        return undefined;
+export const controlProtocolsOf = async (path: string): Promise<readonly number[] | undefined> => {
+    const info = await stat(path).catch(undefinedIfMissing);
+    const signature = info === undefined ? undefined : `${path}:${info.size}:${info.mtimeMs}`;
+    if (signature !== undefined && cachedProtocols !== undefined && cachedProtocols.signature === signature) {
+        return await cachedProtocols.protocols;
     }
-    return parseJsonWith(result.stdout.trim(), z.looseObject({ accepts: z.array(z.int()) }))?.accepts;
+    const probe = runBounded(path, ["control-protocol"], { timeoutMs: PROBE_TIMEOUT_MS }).then((result) =>
+        result.spawnError !== undefined || result.exitCode !== 0 ? undefined : parseJsonWith(result.stdout.text.trim(), ProtocolsSchema)?.accepts,
+    );
+    if (signature !== undefined) {
+        cachedProtocols = { signature, protocols: probe };
+    }
+    return await probe;
 };
 
 const STOP_WAIT_MS = 5_000;

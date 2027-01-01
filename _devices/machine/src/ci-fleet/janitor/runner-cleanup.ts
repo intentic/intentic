@@ -33,13 +33,9 @@ const MOUNTED = ["_github_home", "_github_workflow"];
 // (`_github_home`) whole but its `.docker`, which names the intentic-cache builder publish-images.sh reuses.
 // `_github_workflow` holds only the event payload, a few KB the runner rewrites itself.
 const tempEntries = async (temp: string, now: number): Promise<string[]> => {
-    const entries: string[] = [];
-    for (const name of await namesIn(temp)) {
-        const stats = MOUNTED.includes(name) ? undefined : await lstatOf(join(temp, name));
-        if (stats !== undefined && now - stats.mtimeMs > TEMP_SETTLE_MS) {
-            entries.push(join(temp, name));
-        }
-    }
+    const names = (await namesIn(temp)).filter((name) => !MOUNTED.includes(name));
+    const stats = await Promise.all(names.map(async (name) => ({ path: join(temp, name), stats: await lstatOf(join(temp, name)) })));
+    const entries = stats.filter((entry) => entry.stats !== undefined && now - entry.stats.mtimeMs > TEMP_SETTLE_MS).map((entry) => entry.path);
     const home = join(temp, "_github_home");
     if (await isDir(home)) {
         entries.push(
@@ -174,8 +170,9 @@ const cleanStore = async (run: JanitorRun, dir: string, work: string): Promise<v
         return;
     }
     const cap = run.config.workspaceStoreCapGb;
-    if ((await bytesOf(store)) > cap * GIB && !(await runnerBusy(run, dir))) {
-        await remove(run, store, `over the ${cap} GB cap for a per-runner pnpm store`);
+    const size = await bytesOf(store);
+    if (size > cap * GIB && !(await runnerBusy(run, dir))) {
+        await remove(run, store, `over the ${cap} GB cap for a per-runner pnpm store`, size);
     }
 };
 

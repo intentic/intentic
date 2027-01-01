@@ -1,5 +1,6 @@
 import { hostname, platform } from "node:os";
 import { readTextIfExists } from "@intentic/base/fs";
+import { cachedAsync } from "@intentic/base/held";
 import { livePidRecord } from "@intentic/local-agent";
 import type { DeviceAgent, DeviceCopy, DevicePairing, DevicePort, DeviceReport } from "@intentic/sandbox-contract/schemas/devices";
 import { runPidPath } from "../config.js";
@@ -211,13 +212,17 @@ export const buildReport = (
 
 // The report for this machine right now, the one entry point every carrier uses.
 // `listed` is the pass's own listing when the watcher has one (mutagen.ts PassListing), so a report costs no second read.
-export const deviceReport = async (mutagen: string | undefined, listed?: () => LiveSession[] | undefined): Promise<DeviceReport> => {
-    const [state, wsl] = await Promise.all([readState(), wslEnvironment()]);
+export const deviceReport = async (
+    mutagen: string | undefined,
+    listed?: () => Promise<LiveSession[] | undefined> | LiveSession[] | undefined,
+    preloadedState?: SyncState,
+): Promise<DeviceReport> => {
+    const [state, wsl] = await Promise.all([preloadedState === undefined ? readState() : Promise.resolve(preloadedState), wslEnvironment()]);
     const agent = await agentState(installedBuild(), state.pairings.length > 0);
     // Read only when some pairing syncs files: a machine that only mirrors ports has no session to ask about.
     const syncing = mutagen !== undefined && state.pairings.some((pairing) => pairing.mode === "sync");
     // A daemon that did not answer leaves every session status out, as Mutagen not consulted does: never "no session".
-    const live = syncing ? (listed ?? (() => readAllSessions(mutagen)))() : undefined;
+    const live = syncing ? await (listed ?? (() => readAllSessions(mutagen)))() : undefined;
     const sessions = live === undefined ? undefined : sessionsByName(live);
     return buildReport(state, sessions, agent, Date.now(), wsl, machineId());
 };
@@ -231,7 +236,18 @@ export const scopedReport = (report: DeviceReport, sandboxId: string): DeviceRep
 });
 
 // Mutagen only where a pairing needs it: resolving it downloads it when absent, which a machine syncing nothing never should.
-export const pairedMutagen = async (): Promise<string | undefined> => ((await readState()).pairings.length > 0 ? await ensureMutagen() : undefined);
+export const pairedMutagen = async (preloadedState?: SyncState): Promise<string | undefined> =>
+    ((preloadedState ?? (await readState())).pairings.length > 0 ? await ensureMutagen() : undefined);
+
+// Coalesce concurrent / back-to-back oRPC `report` pulls across K linked sandboxes into a single Mutagen listing and
+// state read while keeping answers fresh within a few seconds.
+const MACHINE_REPORT_TTL_MS = 3_000;
+const cachedMachineReport = cachedAsync<"", DeviceReport>({ ttlMs: MACHINE_REPORT_TTL_MS, maxEntries: 1 });
 
 // The report the device connection's `report` call answers with.
-export const machineReport = async (): Promise<DeviceReport> => await deviceReport(await pairedMutagen());
+export const machineReport = async (): Promise<DeviceReport> =>
+    await cachedMachineReport.get("", async () => {
+        const state = await readState();
+        const mutagen = await pairedMutagen(state);
+        return await deviceReport(mutagen, undefined, state);
+    });

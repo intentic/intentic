@@ -33,10 +33,10 @@ import {
     type ChromiumProfile,
     chromiumProfiles,
     chromiumStoreId,
+    createMissingCounter,
     exportFolders,
     exportLogins,
     findExportFile,
-    missingFrom,
     openBrowser,
     readChromiumLogins,
     takeExportFile,
@@ -248,14 +248,14 @@ const activity = verb("What Passwords did, newest first: for one entry or all", 
 const needs = verb("Agents' requests waiting for an answer", "The requests were not read.", Empty, async () => await ask({ op: "needs" }));
 
 const answerNeed = verb("Answer an agent's request (asks you)", "The request was not answered.", z.object({ id: z.string(), answer: KeyringNeedAnswerSchema, name: KeyringSecretNameSchema.optional(), value: value.optional() }).strict(), async (request) => {
-    const waiting = await ask({ op: "needs" });
+    const [waiting, key] = await Promise.all([ask({ op: "needs" }), request.value !== undefined ? inboxKey() : Promise.resolve(undefined)]);
     const asked: Extract<KeyringRequest, { op: "answer-need" }> = { op: "answer-need", id: request.id, answer: request.answer };
     if (request.name !== undefined) {
         asked.name = request.name;
     }
-    if (request.value !== undefined) {
+    if (request.value !== undefined && key !== undefined) {
         const at = Date.now();
-        asked.sealed = sealedCapture(await inboxKey(), request.value, at);
+        asked.sealed = sealedCapture(key, request.value, at);
         asked.at = at;
     }
     const result = await ask(asked);
@@ -446,17 +446,20 @@ const vaultCandidates = async (): Promise<CaptureCandidate[] | undefined> => {
 const stores = verb("Browsers here holding saved passwords: each profile, how many, and how many Passwords lacks", "The browsers were not looked at.", Empty, async () => {
     // a Firefox that cannot be listed is left out; its import says why when asked
     const [profiles, entries, firefox] = await Promise.all([chromiumProfiles(), vaultCandidates(), findFirefoxProfiles().catch(() => [])]);
-    const found: StoreInfo[] = [];
-    for (const profile of profiles) {
-        const logins = await readChromiumLogins(profile.path);
-        if (logins?.length === 0) {
-            continue;
-        }
-        const { name, exportPage, exportSteps } = profile.browser;
-        // An unknown count is left undefined, which the JSON line leaves out.
-        const missing = logins === undefined || entries === undefined ? undefined : missingFrom(logins, entries);
-        found.push({ kind: "chromium", id: chromiumStoreId(profile), browser: name, profile: profile.name, default: profile.default, exportPage, exportSteps, logins: logins?.length, missing });
-    }
+    const countMissing = entries === undefined ? undefined : createMissingCounter(entries);
+    const chromium = await Promise.all(
+        profiles.map(async (profile): Promise<StoreInfo | undefined> => {
+            const logins = await readChromiumLogins(profile.path);
+            if (logins?.length === 0) {
+                return undefined;
+            }
+            const { name, exportPage, exportSteps } = profile.browser;
+            // An unknown count is left undefined, which the JSON line leaves out.
+            const missing = logins === undefined || countMissing === undefined ? undefined : countMissing(logins);
+            return { kind: "chromium", id: chromiumStoreId(profile), browser: name, profile: profile.name, default: profile.default, exportPage, exportSteps, logins: logins?.length, missing };
+        }),
+    );
+    const found: StoreInfo[] = chromium.filter((store): store is StoreInfo => store !== undefined);
     for (const profile of firefox) {
         found.push({ kind: "firefox", id: profile.path, browser: FIREFOX, profile: profile.name, default: profile.default, logins: profile.logins, primaryPassword: profile.primaryPassword });
     }
@@ -526,8 +529,7 @@ const importExport = verb("Import a browser's password export from Downloads, de
 });
 
 const sources = verb("Where Passwords remembers from: each source's switch and whether it is set up here", "The sources were not read.", Empty, async () => {
-    const state = await ask({ op: "state" });
-    const read = await ask({ op: "settings" });
+    const [state, read] = await Promise.all([ask({ op: "state" }), ask({ op: "settings" })]);
     const remember = state.ok ? state.state.remember : undefined;
     const phones = read.ok ? (read.phones?.length ?? 0) : 0;
     return { ok: true as const, sources: await sourceStates(remember ?? { browser: false, terminal: false, apps: false, phone: false, sandbox: false }, phones) };
@@ -536,8 +538,7 @@ const sources = verb("Where Passwords remembers from: each source's switch and w
 const setupSource = verb("Set a source up on this computer: terminal (ssh, sudo, git) or browser", "The source was not set up.", z.object({ source: z.enum(SOURCES) }).strict(), async ({ source }) => {
     switch (source) {
         case "terminal": {
-            await installAskpass();
-            await installGitHelper();
+            await Promise.all([installAskpass(), installGitHelper()]);
             return { ok: true as const, source };
         }
         case "browser": {

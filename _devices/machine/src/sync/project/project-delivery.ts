@@ -307,9 +307,24 @@ const sameFileHere = async (root: string, first: string, second: string): Promis
 const withoutCaseRenames = async (root: string, items: readonly Decoded[]): Promise<{ readonly items: readonly Decoded[]; readonly renamed: ReadonlyMap<string, Decoded> }> => {
     const renamed = new Map<string, Decoded>();
     const dropped = new Set<Decoded>();
-    for (const gone of items.filter((item) => item.next === null)) {
-        const spelling = gone.file.path.toLowerCase();
-        const kept = items.find((item) => item.next !== null && item.file.path !== gone.file.path && item.file.path.toLowerCase() === spelling && !renamed.has(item.file.path));
+    const keptByLower = new Map<string, Decoded[]>();
+    for (const item of items) {
+        if (item.next !== null) {
+            const lower = item.file.path.toLowerCase();
+            const bucket = keptByLower.get(lower);
+            if (bucket === undefined) {
+                keptByLower.set(lower, [item]);
+            } else {
+                bucket.push(item);
+            }
+        }
+    }
+    for (const gone of items) {
+        if (gone.next !== null) {
+            continue;
+        }
+        const candidates = keptByLower.get(gone.file.path.toLowerCase());
+        const kept = candidates?.find((item) => item.file.path !== gone.file.path && !renamed.has(item.file.path));
         // rarely more than one, and each is two lstats
         if (kept !== undefined && (await sameFileHere(root, gone.file.path, kept.file.path))) {
             renamed.set(kept.file.path, gone);

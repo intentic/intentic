@@ -197,6 +197,11 @@ export const createStateCopies = ({ pairing: pairingOf, note, copy, say, now }: 
         },
         pass: () => {
             for (const [sandboxId, standing] of standings) {
+                // Prune entries for unpaired sandboxes once idle so dead entries don't allocate Promises every 5 s.
+                if (pairingOf(sandboxId) === undefined && !standing.copying && standing.writing === undefined) {
+                    standings.delete(sandboxId);
+                    continue;
+                }
                 // Read afresh, the pairing is the word again: a setup that replaced it asks to be told anew.
                 if (standing.writing === undefined) {
                     standing.wanted = undefined;

@@ -143,8 +143,16 @@ const loosen = async (
 // The decision, over its seams. A refusal is audited and thrown as the sentence the card shows.
 export const setEgressWith = async (ask: SetEgressAsk, seams: SetEgressSeams, onLine: (line: string) => void): Promise<string> => {
     try {
-        const sandbox = await seams.sandbox(ask.slug);
-        const current = await seams.status(ask.slug);
+        // Overlap listing the sandbox and reading its current egress policy; keep sandbox-lookup error precedence.
+        const [sandboxResult, statusResult] = await Promise.allSettled([seams.sandbox(ask.slug), seams.status(ask.slug)]);
+        if (sandboxResult.status === "rejected") {
+            throw sandboxResult.reason;
+        }
+        if (statusResult.status === "rejected") {
+            throw statusResult.reason;
+        }
+        const sandbox = sandboxResult.value;
+        const current = statusResult.value;
         return egressOnlyTightens(current.policy, ask.policy)
             ? await tighten(ask, sandbox, seams, onLine)
             : await loosen(ask, sandbox, current, seams, onLine);

@@ -264,6 +264,10 @@ export const keyringPid = async (): Promise<number | undefined> => await livePid
 
 /** The running keyring raised to normal priority where its logon task started it below (priority.ts); whether it was. */
 export const raiseRunningKeyring = async (): Promise<boolean> => {
+    // Only Windows logon tasks start below normal priority; skip reading the pidfile and probing the PID elsewhere.
+    if (process.platform !== "win32") {
+        return false;
+    }
     const pid = await keyringPid();
     return pid !== undefined && atNormalPriority(pid);
 };
@@ -409,7 +413,9 @@ export const upgradeKeyring = async (version: string, log: Log, step: StepReport
         throw new KeyringCliError("no-keyring", "The keyring is not running, and only a running keyring can ask you about an upgrade: `intentic-machine keyring setup` starts it.");
     }
     // A service installed but silent is what an upgrade repairs: its install runs again, from the new program.
-    const repairing = serviceDown(before) && (await serviceHere());
+    let cachedServiceHere: boolean | undefined;
+    const hasService = async (): Promise<boolean> => (cachedServiceHere ??= await serviceHere());
+    const repairing = serviceDown(before) && (await hasService());
     const from = before.ok ? before.state.version : "unknown";
     if (from === version && version !== DEV_VERSION && !repairing) {
         return { ok: true, upgraded: false, from, to: version };
@@ -425,7 +431,7 @@ export const upgradeKeyring = async (version: string, log: Log, step: StepReport
         log("Asking the keyring, which asks you, before anything is replaced…");
         const consent = await askKeyring({ address: keyringPaths().address }, { op: "consent-upgrade", version });
         if (!consent.ok) {
-            if (nobodyToAsk(consent) && (await serviceHere())) {
+            if (nobodyToAsk(consent) && (await hasService())) {
                 // No proven session helper (its sign-in proof turned down or never seen): the keyring cannot ask, and
                 // waiting for it would keep the fix for that from ever landing. The administrator's yes below stands.
                 log("The keyring has nobody at this computer to ask, so the administrator's yes stands for its own.");
@@ -444,7 +450,7 @@ export const upgradeKeyring = async (version: string, log: Log, step: StepReport
     await linkAskpass();
     // The service runs its own copy, which only an administrator replaces: the new program installs itself there. A
     // computer still on the per-user keyring from before moves to the service now, its vault with it.
-    log((await serviceHere()) ? "Asking for an administrator's yes to put the new keyring in place for Passwords' service…" : "Asking for an administrator's yes, once, to move Passwords under its protected service…");
+    log((await hasService()) ? "Asking for an administrator's yes to put the new keyring in place for Passwords' service…" : "Asking for an administrator's yes, once, to move Passwords under its protected service…");
     await runElevated(["service", "install"]);
     step("start");
     let started: KeyringStateAnswer;

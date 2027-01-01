@@ -225,7 +225,11 @@ const keepGuard = async (context: FleetContext, env: GuardEnv): Promise<void> =>
 // What the guard killed since the last look, one journal line each. A CI job's is named, since its job then fails with
 // exit 137 and reads as a failure of its code.
 const relayKills = async (context: FleetContext, state: GuardState): Promise<void> => {
-    const kills = guardKills(await docker(context, "the memory guard's log", ["logs", "--since", "30m", GUARD_NAME])).filter((kill) => kill.at > state.relayedTo);
+    // Only scan logs since the last relayed kill (with a small 5 s overlap for 1 s timestamp granularity) rather than
+    // re-reading 30 minutes of logs every minute.
+    const relayedMs = Date.parse(state.relayedTo);
+    const since = Number.isFinite(relayedMs) ? String(Math.max(0, Math.floor(relayedMs / 1000) - 5)) : "30m";
+    const kills = guardKills(await docker(context, "the memory guard's log", ["logs", "--since", since, GUARD_NAME])).filter((kill) => kill.at > state.relayedTo);
     for (const kill of kills) {
         const job = state.jobs.get(kill.container);
         const what = job === undefined ? `container ${kill.container.slice(0, 12)}, not a CI job,` : `the CI job ${job} (${kill.container.slice(0, 12)}; it fails with exit 137, not from its code),`;
@@ -235,6 +239,8 @@ const relayKills = async (context: FleetContext, state: GuardState): Promise<voi
 };
 
 // The CI jobs' containers running now, for the next look's kills. Docker not answering keeps the last list.
+// A running job container's runner and job name do not change during its lifetime, so skip discover() + docker
+// container inspect whenever all running job container IDs are already known.
 const noteJobs = async (context: FleetContext, state: GuardState): Promise<void> => {
     const listed = await context.sys.run("docker", RUNNING_LS_ARGS, { timeoutMs: DOCKER_MS });
     const ids = listed.status === 0 ? jobContainerIds(listed.stdout) : undefined;
@@ -245,11 +251,35 @@ const noteJobs = async (context: FleetContext, state: GuardState): Promise<void>
         state.jobs = new Map();
         return;
     }
-    const { runners } = await context.discover();
-    const inspected = await context.sys.run("docker", ["container", "inspect", "--format", INSPECT_FORMAT, ...ids], { timeoutMs: DOCKER_MS });
+    const idSet = new Set(ids);
+    const unknown = ids.filter((id) => !state.jobs.has(id));
+    if (unknown.length === 0) {
+        // Drop exited containers and keep known running ones with zero discover/inspect cost.
+        const kept = new Map<string, string>();
+        for (const [id, label] of state.jobs) {
+            if (idSet.has(id)) {
+                kept.set(id, label);
+            }
+        }
+        state.jobs = kept;
+        return;
+    }
+    const [{ runners }, inspected] = await Promise.all([
+        context.discover(),
+        context.sys.run("docker", ["container", "inspect", "--format", INSPECT_FORMAT, ...unknown], { timeoutMs: DOCKER_MS }),
+    ]);
     if (inspected.status === 0) {
+        const next = new Map<string, string>();
+        for (const [id, label] of state.jobs) {
+            if (idSet.has(id)) {
+                next.set(id, label);
+            }
+        }
         const jobOf = new Map(runners.map((runner) => [runner.name, runner.job]));
-        state.jobs = new Map(jobContainersOf(inspected.stdout, runners).map((container) => [container.id, `${jobOf.get(container.runner) ?? "(unnamed)"} on ${container.runner}`]));
+        for (const container of jobContainersOf(inspected.stdout, runners)) {
+            next.set(container.id, `${jobOf.get(container.runner) ?? "(unnamed)"} on ${container.runner}`);
+        }
+        state.jobs = next;
     }
 };
 

@@ -90,7 +90,16 @@ const InspectSchema = z
         }),
     );
 
-const InfoSchema = z.object({ DockerRootDir: z.string() });
+const InfoSchema = z.object({
+    DockerRootDir: z.string().optional(),
+    MemTotal: z.number().optional(),
+    NCPU: z.number().optional(),
+    OperatingSystem: z.string().optional(),
+    KernelVersion: z.string().optional(),
+    Runtimes: z.record(z.string(), z.unknown()).optional(),
+    DiscoveredDevices: z.array(z.object({ Source: z.string().optional(), ID: z.string().optional() })).nullable().optional(),
+});
+export type EngineSystemInfo = z.infer<typeof InfoSchema>;
 
 const CONTAINERS_PATH = `/containers/json?all=1&filters=${encodeURIComponent(JSON.stringify({ label: ["com.docker.compose.project"] }))}`;
 // By name, since a healthcheck is an `exec_create`, an `exec_start` and an `exec_die` each time it runs, and changes
@@ -107,6 +116,7 @@ export interface DockerEngine {
     readonly containers: () => Promise<readonly EngineContainer[] | undefined>;
     // One gone since it was listed is left out.
     readonly inspected: (ids: readonly string[]) => Promise<readonly EngineInspect[] | undefined>;
+    readonly info: () => Promise<EngineSystemInfo | undefined>;
     readonly rootDir: () => Promise<string | undefined>;
     readonly close: () => void;
 }
@@ -255,9 +265,13 @@ export const createDockerEngine = ({ changed, socket = engineSocket, now = Date.
                 }
                 return read;
             }),
+        info: async () => {
+            const read = await asking(async (at) => await get(at, "/info", InfoSchema));
+            return read === undefined || read === "gone" ? undefined : read;
+        },
         rootDir: async () => {
             const info = await asking(async (at) => await get(at, "/info", InfoSchema));
-            return info === undefined || info === "gone" || info.DockerRootDir === "" ? undefined : info.DockerRootDir;
+            return info === undefined || info === "gone" || info.DockerRootDir === undefined || info.DockerRootDir === "" ? undefined : info.DockerRootDir;
         },
         close: unwatch,
     };

@@ -182,7 +182,7 @@ describe("the orphan sweep", () => {
         const mutagen = await fakeMutagen({ sync: `intentic-${GONE} intentic-${GONE}-state intentic-${KEPT} intentic-${KEPT}-state` });
         const said: string[] = [];
 
-        retireOrphanSessions(mutagen.path, (await readState()).pairings, (line) => said.push(line));
+        await retireOrphanSessions(mutagen.path, (await readState()).pairings, (line) => said.push(line));
 
         expect(await mutagen.terminated()).toEqual([`intentic-${GONE}-state`]);
         expect(said).toEqual([expect.stringContaining("what was copied before stays in its folder")]);

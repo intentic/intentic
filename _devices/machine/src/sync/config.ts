@@ -300,10 +300,7 @@ export interface SyncState {
     readonly pairings: readonly Pairing[];
 }
 
-// The state as written. A missing file is an EMPTY pairing list, not an error: every caller has a real answer
-// for "nothing has ever been paired here". A file that EXISTS and won't parse is a genuine fault and propagates.
-export const readState = async (): Promise<SyncState> => {
-    const raw = await readFile(configPath, "utf8").catch(undefinedIfMissing);
+const parseState = (raw: string | undefined): SyncState => {
     if (raw === undefined) {
         return { pairings: [] };
     }
@@ -313,6 +310,10 @@ export const readState = async (): Promise<SyncState> => {
     // agent wrote it, as it always has been.
     return { pairings: (kept as (Pairing & Markers)[]).map(fromMarkers) };
 };
+
+// The state as written. A missing file is an EMPTY pairing list, not an error: every caller has a real answer
+// for "nothing has ever been paired here". A file that EXISTS and won't parse is a genuine fault and propagates.
+export const readState = async (): Promise<SyncState> => parseState(await readFile(configPath, "utf8").catch(undefinedIfMissing));
 
 /* (2026-10-21) FOLDERS NO LONGER ATTACH TO ONE SANDBOX PER COMPUTER. Each folder gets a sandbox of its own, so the two
    kinds of pairing that design wrote are retired wherever a file still holds them: the folderless "projects host"
@@ -421,11 +422,18 @@ const fromMarkers = (raw: Pairing & Markers): Pairing => {
 // (mirror.ts `startBridge`), and two read-modify-writes interleaved there would let one drop the other's change.
 let writing: Promise<unknown> = Promise.resolve();
 
+const readRawState = async (): Promise<string | undefined> => await readFile(configPath, "utf8").catch(undefinedIfMissing);
+
 export const updateState = async (mutate: (state: SyncState) => SyncState): Promise<void> => {
     const run = writing.then(async () => {
-        const next = mutate(await readState());
+        const raw = await readRawState();
+        const next = mutate(parseState(raw));
         assertPairings(next.pairings);
-        await writeSecretFile(configPath, baseDir, JSON.stringify(next, undefined, 2));
+        const serialized = JSON.stringify(next, undefined, 2);
+        if (raw === serialized) {
+            return;
+        }
+        await writeSecretFile(configPath, baseDir, serialized);
     });
     // the caller below awaits `run` and gets its error; the queue only needs to move on.
     writing = run.catch(() => undefined);
@@ -514,12 +522,14 @@ export const setBridgeHold = async (key: string, repo: string, hold: BridgeHold 
     });
 
 // Holds for repos the sandbox no longer lists: a repo deleted there has nothing left to wait for.
-export const pruneBridgeHolds = async (key: string, repos: readonly string[]): Promise<void> =>
+export const pruneBridgeHolds = async (key: string, repos: readonly string[]): Promise<void> => {
+    const present = new Set(repos);
     await updatePairing(key, (held) => {
         const { bridgeHolds = [], ...rest } = held;
-        const next = bridgeHolds.filter((entry) => repos.includes(entry.repo));
+        const next = bridgeHolds.filter((entry) => present.has(entry.repo));
         return next.length === 0 ? rest : { ...rest, bridgeHolds: next };
     });
+};
 
 // Whether the sandbox pushes its changes. Answers whether the record moved: the pairing's session is then no longer what
 // this build would make.

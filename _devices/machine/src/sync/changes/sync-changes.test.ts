@@ -196,28 +196,28 @@ describe("what a change flushes", () => {
 });
 
 describe("passListing", () => {
-    it("reads once for every reader of a pass, and again once dropped", () => {
+    it("reads once for every reader of a pass, and again once dropped", async () => {
         let reads = 0;
         const listing = passListing((): LiveSession[] => {
             reads += 1;
             return [];
         });
-        listing.read();
-        listing.read();
+        await listing.read();
+        await listing.read();
         expect(reads).toBe(1);
         listing.invalidate();
-        listing.read();
+        await listing.read();
         expect(reads).toBe(2);
     });
 
-    it("keeps no listing that did not answer", () => {
+    it("keeps no listing that did not answer", async () => {
         let reads = 0;
         const listing = passListing(() => {
             reads += 1;
             return undefined;
         });
-        listing.read();
-        listing.read();
+        await listing.read();
+        await listing.read();
         expect(reads).toBe(2);
     });
 });

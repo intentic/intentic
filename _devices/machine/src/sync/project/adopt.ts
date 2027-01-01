@@ -1,5 +1,6 @@
 import { copyFile, mkdir, readdir, rename, rmdir, stat, unlink } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { mapPool } from "@intentic/base/async";
 import { errnoCode, undefinedIfMissing } from "@intentic/base/errors";
 import { plural } from "@intentic/base/format";
 import { ignoreExpressions, ignoreMatcher, type Listed, type Listing } from "./project-files.js";
@@ -73,17 +74,20 @@ export const adoptFolder = async ({ localDir, sandbox, ignores, log, now = new D
     const theirs = await sandbox.list(ignoreExpressions(ignores));
     // Only a file whose size matches the sandbox's is read: a different size already says it differs.
     const here = new Map<string, Listed>();
+    const toHash: { readonly path: string; readonly size: number }[] = [];
     for (const [path, mine] of sized.listing) {
         const counterpart = theirs.get(path);
         if (mine !== "other" && counterpart !== undefined && counterpart !== "other" && counterpart.size === mine.size) {
-            // one file at a time keeps a large folder's read bounded
-            // A file gone since the listing reads as differing; one that cannot be read stops the comparison.
-            const hash = await hashFile(join(localDir, path)).catch(undefinedIfMissing);
-            here.set(path, hash === undefined ? "other" : { size: mine.size, hash });
+            toHash.push({ path, size: mine.size });
             continue;
         }
         here.set(path, mine);
     }
+    await mapPool(toHash, 8, async ({ path, size }) => {
+        // A file gone since the listing reads as differing; one that cannot be read stops the comparison.
+        const hash = await hashFile(join(localDir, path), "sha256", size).catch(undefinedIfMissing);
+        here.set(path, hash === undefined ? "other" : { size, hash });
+    });
     const moving = setAsidePaths(here, theirs);
     if (moving.length === 0) {
         log(`${localDir} already matches the sandbox's copy wherever both have a file.`);

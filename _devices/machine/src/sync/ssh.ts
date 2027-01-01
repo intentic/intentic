@@ -43,12 +43,12 @@ export const PROJECT_IGNORES: readonly string[] = IGNORES.filter((pattern) => !W
 // The ignore list a pairing's workspace session is created with: the built-in one, then what the repositories in its
 // folder ask to leave out (repo-ignores.ts), read from this device's copy on every call so an edit reaches the session
 // at the watcher's next pass. A pairing with no folder yet has only the built-in list.
-export const ignoresFor = (pairing: Pick<Pairing, "project" | "localDir">): readonly string[] => {
+export const ignoresFor = (pairing: Pick<Pairing, "project" | "localDir">, repoPatterns?: readonly string[]): readonly string[] => {
     const builtIn = isProjectPairing(pairing) ? PROJECT_IGNORES : IGNORES;
     if (pairing.localDir === undefined) {
         return builtIn;
     }
-    const repos = readRepoIgnores(pairing.localDir, isProjectPairing(pairing)).patterns;
+    const repos = repoPatterns ?? readRepoIgnores(pairing.localDir, isProjectPairing(pairing)).patterns;
     return repos.length === 0 ? builtIn : [...builtIn, ...repos];
 };
 

@@ -1,6 +1,6 @@
 import { appendFile, mkdir, rename, stat } from "node:fs/promises";
 import { serialLock } from "@intentic/base/async";
-import { errorMessage } from "@intentic/base/errors";
+import { errnoCode, errorMessage } from "@intentic/base/errors";
 import { LOG_ROTATE_BYTES } from "@intentic/local-agent";
 import { baseDir } from "../config.js";
 import { auditPath } from "./config.js";
@@ -16,6 +16,12 @@ import { auditPath } from "./config.js";
 export const AUDIT_ROLL_BYTES = LOG_ROTATE_BYTES;
 
 const inTurn = serialLock();
+// Avoid calling mkdir + stat before every single audit append: track the directory once and track approximate size so
+// we only stat on startup, after a roll, or when approaching the limit (or every STAT_EVERY appends for external writers).
+const STAT_EVERY = 128;
+let dirReady = false;
+let estimatedSize: number | undefined;
+let writesSinceStat = 0;
 
 // Whether it rolled. A record that is not there is not too big.
 const rollNow = async (path: string, limit: number): Promise<boolean> => {
@@ -24,10 +30,17 @@ const rollNow = async (path: string, limit: number): Promise<boolean> => {
         (file) => file.size,
         () => 0,
     );
+    if (path === auditPath) {
+        estimatedSize = size;
+        writesSinceStat = 0;
+    }
     if (size < limit) {
         return false;
     }
     await rename(path, `${path}.1`);
+    if (path === auditPath) {
+        estimatedSize = 0;
+    }
     return true;
 };
 
@@ -36,10 +49,28 @@ export const rollAudit = async (path: string = auditPath, limit: number = AUDIT_
 export const audit = async (entry: { tool: string; ok: boolean; detail: string }): Promise<void> => {
     try {
         await inTurn(async () => {
-            await mkdir(baseDir, { recursive: true, mode: 0o700 });
-            // a record that cannot be rolled is still written to; the size bound waits for the next line
-            await rollNow(auditPath, AUDIT_ROLL_BYTES).catch(() => false);
-            await appendFile(auditPath, `${JSON.stringify({ at: new Date().toISOString(), ...entry })}\n`, { encoding: "utf8", mode: 0o600 });
+            if (!dirReady) {
+                await mkdir(baseDir, { recursive: true, mode: 0o700 });
+                dirReady = true;
+            }
+            const line = `${JSON.stringify({ at: new Date().toISOString(), ...entry })}\n`;
+            const lineBytes = Buffer.byteLength(line, "utf8");
+            if (estimatedSize === undefined || estimatedSize + lineBytes >= AUDIT_ROLL_BYTES || writesSinceStat >= STAT_EVERY) {
+                // a record that cannot be rolled is still written to; the size bound waits for the next line
+                await rollNow(auditPath, AUDIT_ROLL_BYTES).catch(() => false);
+            }
+            try {
+                await appendFile(auditPath, line, { encoding: "utf8", mode: 0o600 });
+            } catch (error) {
+                if (errnoCode(error) === "ENOENT") {
+                    await mkdir(baseDir, { recursive: true, mode: 0o700 });
+                    await appendFile(auditPath, line, { encoding: "utf8", mode: 0o600 });
+                } else {
+                    throw error;
+                }
+            }
+            estimatedSize = (estimatedSize ?? 0) + lineBytes;
+            writesSinceStat += 1;
         });
     } catch (error) {
         // A failed write must not block the call it records, but the gap in the record lands in the agent's log.

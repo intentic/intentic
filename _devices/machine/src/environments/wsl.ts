@@ -54,21 +54,38 @@ const WSLPATH_TIMEOUT_MS = 2_000;
 const wslRoot = async (): Promise<string | undefined> =>
     (await execBounded("wslpath", ["-w", "/"], { timeoutMs: WSLPATH_TIMEOUT_MS }).catch(() => undefined))?.stdout;
 
-// One reading per report. Two small reads on Linux, nothing anywhere else since neither path exists there, and the
-// one spawn only where the kernel has already said WSL — a native Linux box never pays for it.
-export const wslEnvironment = async (): Promise<{ readonly distro: string } | undefined> => {
-    const [procVersion, osRelease] = await Promise.all([readTextIfExists("/proc/version"), readTextIfExists("/etc/os-release")]);
-    const root = WSL_KERNEL.test(procVersion ?? "") ? await wslRoot() : undefined;
-    return wslFrom(procVersion, process.env["WSL_DISTRO_NAME"], osRelease, root);
+interface WslFacts {
+    readonly environment: { readonly distro: string } | undefined;
+    readonly registered: string | undefined;
+}
+
+// Whether this process runs inside a WSL distro and its registration name never change while it lives: read once and
+// shared across hostFacts, deviceReport, siblings and thisSide instead of spawning `wslpath -w /` on every report.
+let cachedWsl: { readonly envDistro: string | undefined; readonly reading: Promise<WslFacts> } | undefined;
+const readWslFacts = (): Promise<WslFacts> => {
+    const envDistro = process.env["WSL_DISTRO_NAME"];
+    if (cachedWsl !== undefined && cachedWsl.envDistro === envDistro) {
+        return cachedWsl.reading;
+    }
+    const reading = (async (): Promise<WslFacts> => {
+        const [procVersion, osRelease] = await Promise.all([readTextIfExists("/proc/version"), readTextIfExists("/etc/os-release")]);
+        const isWsl = WSL_KERNEL.test(procVersion ?? "");
+        const root = isWsl ? await wslRoot() : undefined;
+        return {
+            environment: wslFrom(procVersion, envDistro, osRelease, root),
+            registered: isWsl ? registeredNameFrom(envDistro, root) : undefined,
+        };
+    })();
+    cachedWsl = { envDistro, reading };
+    return reading;
 };
 
+// Cached per process: two small reads on Linux, nothing anywhere else since neither path exists there, and the one
+// spawn only where the kernel has already said WSL — a native Linux box never pays for it.
+export const wslEnvironment = async (): Promise<{ readonly distro: string } | undefined> => (await readWslFacts()).environment;
+
 // This distro's registration name, or undefined outside WSL or where WSL will not say it: a guess would be refused by wsl.exe.
-export const registeredDistro = async (): Promise<string | undefined> => {
-    if (!WSL_KERNEL.test((await readTextIfExists("/proc/version")) ?? "")) {
-        return undefined;
-    }
-    return registeredNameFrom(process.env["WSL_DISTRO_NAME"], await wslRoot());
-};
+export const registeredDistro = async (): Promise<string | undefined> => (await readWslFacts()).registered;
 
 // The user's distros `wsl -l -q` lists, one per line; older wsl.exe prints UTF-16 regardless, which decodes with every other byte NUL.
 export const distrosFrom = (stdout: string): string[] =>

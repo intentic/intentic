@@ -262,9 +262,9 @@ describe("a pass", () => {
         const memory = { agreed: undefined };
         const seen = { lists: 0, answers: true };
         const pass = async (due = false): Promise<void> => {
-            const listing = passListing(() => {
+            const listing = passListing(async () => {
                 seen.lists += 1;
-                return seen.answers ? readAllSessions(path) : undefined;
+                return seen.answers ? await readAllSessions(path) : undefined;
             });
             await holdWhenMoved(path, await pairings(), quiet, memory, { due, listing });
         };

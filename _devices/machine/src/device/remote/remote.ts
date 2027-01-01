@@ -207,23 +207,32 @@ const watchPeople = (seams: RemoteSeams, log: Log) => {
 const resolveAgain = async (state: RemoteState): Promise<void> => {
     const now = state.seams.now();
     const stale = staleUplinks(state.process.status(), state.resolvedAt, now);
+    if (stale.length === 0) {
+        return;
+    }
     for (const { id } of stale) {
         state.resolvedAt.set(id, now);
-        // one sandbox at a time, each a /health probe bounded at 1.5 s
-        const { base } = await state.seams.resolveBase(id);
-        // each rewrite waits for the change before it
-        const moved = await state.serial(async () => {
-            let changed = false;
-            await writeConfig(state, (before) => {
-                const uplink = before.uplinks.find((entry) => entry.id === id);
-                changed = uplink !== undefined && uplink.url !== base;
-                return uplink === undefined || !changed ? before : withUplink(before, { ...uplink, url: base });
-            });
-            return changed;
+    }
+    // Resolve stale uplinks in parallel (each /health probe is bounded at 1.5 s), then apply all moved addresses in one
+    // remoted.json rewrite instead of N sequential probes + N reloads.
+    const resolved = await Promise.all(stale.map(async ({ id }) => ({ id, base: (await state.seams.resolveBase(id)).base })));
+    const moved = await state.serial(async () => {
+        const changes: { readonly id: string; readonly base: string }[] = [];
+        await writeConfig(state, (before) => {
+            let next = before;
+            for (const { id, base } of resolved) {
+                const uplink = next.uplinks.find((entry) => entry.id === id);
+                if (uplink !== undefined && uplink.url !== base) {
+                    next = withUplink(next, { ...uplink, url: base });
+                    changes.push({ id, base });
+                }
+            }
+            return next;
         });
-        if (moved) {
-            state.log(`remoted: ${hostOf(id)} answers at ${base} now`);
-        }
+        return changes;
+    });
+    for (const { id, base } of moved) {
+        state.log(`remoted: ${hostOf(id)} answers at ${base} now`);
     }
 };
 
@@ -374,15 +383,30 @@ const keepLinks = async (state: RemoteState, links: readonly HostLink[]): Promis
         await state.serial(async () => await resume(state, links));
         return;
     }
+    if (state.held.size === 0) {
+        // Fast path on every 5-second resident tick when no uplink is held: avoid acquiring state.serial unless a
+        // stray remoted process actually needs stopping (a remoteStart download holding state.serial must not stall
+        // the resident heartbeat tick).
+        if (state.process.running()) {
+            await state.serial(async () => await settleRemoted(state));
+        }
+        return;
+    }
     const linked = new Set(links.map((link) => link.sandboxUrl));
-    const gone = new Set([...state.held].filter((id) => !linked.has(id)));
+    const gone = new Set<string>();
+    for (const id of state.held) {
+        if (!linked.has(id)) {
+            gone.add(id);
+        }
+    }
     if (gone.size === 0) {
-        // A remoted started again after an exit (or by another hand) while no uplink is left is stopped here too.
-        await state.serial(async () => await settleRemoted(state));
         return;
     }
     await state.serial(async () => {
         await writeConfig(state, (config) => withoutUplinks(config, gone));
+        for (const id of gone) {
+            state.resolvedAt.delete(id);
+        }
         await settleRemoted(state);
     });
     state.log(`remoted: dropped the uplinks of ${[...gone].map(hostOf).join(", ")}, no longer linked`);

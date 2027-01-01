@@ -83,7 +83,7 @@ export const holdSessions = async (
     now: number = Date.now(),
     listing: PassListing = passListing(() => readAllSessions(mutagen)),
 ): Promise<ReadonlySet<string>> => {
-    const live = listing.read();
+    const live = await listing.read();
     if (live === undefined) {
         return new Set();
     }
@@ -97,7 +97,7 @@ export const holdSessions = async (
         // What the pass read no longer says what Mutagen holds, so a reader after this one asks again.
         listing.invalidate();
         // one pairing's sessions at a time, as every Mutagen call here; a resume is one call per session, read back
-        const took = held ? pauseSessions(mutagen, names) : await resumeSessions(mutagen, names);
+        const took = held ? await pauseSessions(mutagen, names) : await resumeSessions(mutagen, names);
         if (!took) {
             behind.add(pairingKey(pairing));
             say(`  ${pairingKey(pairing)}: Mutagen did not take the ${held ? "pause" : "resume"} of its file sync; trying again next pass.`);
@@ -132,7 +132,7 @@ export const holdWhenMoved = async (
     // Not agreed until this pass says so: a listing that did not answer, a session that did not take, or a throw is asked
     // about again by the next one.
     memory.agreed = undefined;
-    if (listing.read() !== undefined && (await holdSessions(mutagen, pairings, say, now, listing)).size === 0) {
+    if ((await listing.read()) !== undefined && (await holdSessions(mutagen, pairings, say, now, listing)).size === 0) {
         memory.agreed = standing;
     }
 };

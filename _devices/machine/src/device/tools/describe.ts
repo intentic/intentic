@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { arch, hostname, platform, release, type } from "node:os";
 import { execBounded } from "@intentic/base/process";
 import { homeDir } from "@intentic/local-agent";
@@ -40,7 +41,7 @@ import { listDistros, WINDOWS_SIDE, wslEnvironment } from "../../environments/ws
 import { errorMessage } from "@intentic/base/errors";
 import { dailyBackupsOn, readMachineConfig } from "../../environments/machine.js";
 import { machineId } from "../../machine-id.js";
-import { deviceFeatures, icOutOfDate, icOverrides, type InstalledIc, installedIc } from "./ic-binary.js";
+import { deviceFeatures, icOutOfDate, icOverrides, installedIc } from "./ic-binary.js";
 import { sharedReading } from "./listing/ic-readings.js";
 import { previousExit, thisRun } from "../../resident/last-exit.js";
 import { MACHINE_VERSION } from "../../version.js";
@@ -65,6 +66,21 @@ import { engineDisk, engineFacts, engineGpus, engineRoomLines, FACTS_HELD_MS } f
 // (which restarts the agent), a resized engine or a distro added: the OS name is kept for the process, a caption Windows
 // did not give is asked again, and the engine (engine/engine-facts.ts) and the distros are kept FACTS_HELD_MS.
 
+const parsePrettyName = (osRelease: string): string => {
+    const line = osRelease.split(/\r?\n/).find((entry) => entry.startsWith("PRETTY_NAME="));
+    if (line === undefined) {
+        return "";
+    }
+    const raw = line.slice("PRETTY_NAME=".length).trim();
+    if (raw.startsWith('"') && raw.endsWith('"') && raw.length >= 2) {
+        return raw.slice(1, -1).replace(/\\(["$`\\])/g, "$1");
+    }
+    if (raw.startsWith("'") && raw.endsWith("'") && raw.length >= 2) {
+        return raw.slice(1, -1);
+    }
+    return raw;
+};
+
 const readOsName = async (): Promise<{ readonly name: string; readonly sure: boolean }> => {
     if (platform() === "win32") {
         const { stdout } = await execBounded(
@@ -77,22 +93,30 @@ const readOsName = async (): Promise<{ readonly name: string; readonly sure: boo
         const caption = stdout.trim();
         return caption === "" ? { name: `Windows (${release()})`, sure: false } : { name: `${caption} (build ${release()})`, sure: true };
     }
-    // /etc/os-release is the one file every modern distribution has, and PRETTY_NAME is the line humans use.
-    const { stdout } = await execBounded("sh", ["-c", '. /etc/os-release 2>/dev/null && printf %s "$PRETTY_NAME"'], { timeoutMs: 10_000 }).catch(() => ({ stdout: "" }));
-    const pretty = stdout.trim();
+    // /etc/os-release is the one file every modern distribution has, and PRETTY_NAME is the line humans use. Read
+    // directly in-process instead of spawning a shell.
+    const osRelease = await readFile("/etc/os-release", "utf8").catch(() => "");
+    const pretty = parsePrettyName(osRelease).trim();
     return { name: pretty === "" ? `${type()} ${release()}` : `${pretty} (kernel ${release()})`, sure: pretty !== "" };
 };
 
 let osNamed: string | undefined;
+let osNameInFlight: Promise<string> | undefined;
 const osName = async (): Promise<string> => {
     if (osNamed !== undefined) {
         return osNamed;
     }
-    const { name, sure } = await readOsName();
-    if (sure) {
-        osNamed = name;
-    }
-    return name;
+    osNameInFlight ??= readOsName()
+        .then(({ name, sure }) => {
+            if (sure) {
+                osNamed = name;
+            }
+            return name;
+        })
+        .finally(() => {
+            osNameInFlight = undefined;
+        });
+    return await osNameInFlight;
 };
 
 // Windows only: the distros `run_command`'s `in: "wsl:<name>"` can reach; absent, never guessed, where the listing fails.
@@ -169,24 +193,41 @@ export const hostFacts = async (scopes: DeviceScopes, log: (message: string) => 
         (links) => new Set(links.map((link) => link.sandboxUrl)),
         () => undefined,
     );
-    const [os, engine, disk, inventory, wsl, distros, stamped, features, upkeep, ic, intenticOs, keyring, settings, reachSupported, adminRuns] =
-        await Promise.all([
-            osName(),
-            engineFacts(),
-            engineDisk(),
-            engineGpus(),
-            wslEnvironment(),
-            wslDistros(),
-            readLinkStates(),
-            deviceFeatures(),
-            readUpkeepSummary(),
-            installedIc(),
-            readIntenticOs(),
-            keyringAdvertised(),
-            hostSettingsFacts(log),
-            ownsReachSettings(),
-            adminRunsFor(sandboxUrl, log),
-        ]);
+    const [
+        os,
+        engine,
+        disk,
+        inventory,
+        wsl,
+        distros,
+        stamped,
+        features,
+        upkeep,
+        ic,
+        intenticOs,
+        keyring,
+        settings,
+        reachSupported,
+        adminRuns,
+        dailyBackups,
+    ] = await Promise.all([
+        osName(),
+        engineFacts(),
+        engineDisk(),
+        engineGpus(),
+        wslEnvironment(),
+        wslDistros(),
+        readLinkStates(),
+        deviceFeatures(),
+        readUpkeepSummary(),
+        installedIc(),
+        readIntenticOs(),
+        keyringAdvertised(),
+        hostSettingsFacts(log),
+        ownsReachSettings(),
+        adminRunsFor(sandboxUrl, log),
+        dailyBackupsSwitch(log),
+    ]);
     const links = linkFacts(stamped, await holding);
     // Read after deviceFeatures, which fetched (or failed to fetch) the current ic first.
     const stale = icOutOfDate();
@@ -272,7 +313,7 @@ export const hostFacts = async (scopes: DeviceScopes, log: (message: string) => 
     if (adminRuns !== undefined) {
         facts.adminRuns = adminRuns;
     }
-    return withHostReadings(facts, settings, wslMemoryFacts(), await dailyBackupsSwitch(log));
+    return withHostReadings(facts, settings, wslMemoryFacts(), dailyBackups);
 };
 
 // (2026-12-15) The daily backup round's switch (sandbox-rounds/auto-backup.ts), for the editor's Backups section; unsaid
@@ -380,7 +421,7 @@ const environmentLines = (facts: DeviceFacts): string[] => {
 // Which ic answers here and what steers it, and this agent's own run: the lines an agent otherwise hunts for with
 // run_command (where is ic.exe, which version, is an IC_URL left over, why did the agent restart). Pure.
 const agentLines = (
-    ic: InstalledIc | undefined,
+    ic: DeviceFacts["ic"],
     overrides: readonly string[],
     run: { readonly version: string; readonly startedAt?: string | undefined; readonly previous?: string | undefined },
 ): string[] => [
@@ -395,7 +436,7 @@ const agentLines = (
 // The agent-facing rendering. Includes the session type on Linux (Wayland vs X11 decides clipboard, screenshot
 // and input idioms) and the machine's own name.
 export const describeText = async (scopes: DeviceScopes): Promise<string> => {
-    const [facts, ic, cuaDriver] = await Promise.all([hostFacts(scopes, undefined, calling.getStore()?.sandboxUrl), installedIc(), describeCuaDriver()]);
+    const [facts, cuaDriver] = await Promise.all([hostFacts(scopes, undefined, calling.getStore()?.sandboxUrl), describeCuaDriver()]);
     const session = platform() === "linux" ? `\nGraphical session: ${process.env["XDG_SESSION_TYPE"] ?? "none detected (headless)"}` : "";
     return (
         [
@@ -409,7 +450,7 @@ export const describeText = async (scopes: DeviceScopes): Promise<string> => {
             ...intenticOsLine(facts),
             `Permissions: run commands ${scopes.shell}, run destructive commands ${scopes.destructive}, write files ${scopes.write}, see the screen ${scopes.screen}, use the mouse and keyboard ${scopes.control}, manage sandboxes ${scopes.sandboxes}, run programs this sandbox sends ${scopes.programs}${platform() === "win32" ? `, run commands as administrator ${scopes.admin}` : ""}`,
             ...adminRunsLines(facts.adminRuns),
-            ...agentLines(ic, icOverrides(process.env), { version: MACHINE_VERSION, startedAt: thisRun()?.startedAt, previous: previousExit() }),
+            ...agentLines(facts.ic, facts.icOverrides ?? [], { version: MACHINE_VERSION, startedAt: thisRun()?.startedAt, previous: facts.previousExit }),
             ...(runningBeforeSignIn() ? [`Session: none yet. ${NO_DESKTOP_YET}`] : []),
             ...cuaDriver,
             ...powerLines(facts),

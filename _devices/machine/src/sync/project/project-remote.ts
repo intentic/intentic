@@ -92,7 +92,7 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const { root, ignore } = JSON.parse(Buffer.from(process.argv[1], "base64").toString());
-const rules = ignore.map((source) => new RegExp(source));
+const ignored = ignore.length === 0 ? null : new RegExp(ignore.map((source) => "(?:" + source + ")").join("|"));
 const fields = [];
 const hashed = (file) => new Promise((resolve, reject) => {
     const digest = crypto.createHash("sha256");
@@ -114,7 +114,7 @@ const fileRow = async (name) => {
 const walk = async (relative) => {
     for (const entry of await fs.promises.readdir(path.join(root, relative), { withFileTypes: true })) {
         const name = relative === "" ? entry.name : relative + "/" + entry.name;
-        if (rules.some((rule) => rule.test(name))) continue;
+        if (ignored !== null && ignored.test(name)) continue;
         if (entry.isDirectory()) { await walk(name); continue; }
         batch.push(entry.isFile() ? fileRow(name) : [name, "-", "-"]);
         // Keep the default four filesystem workers busy, with at most four file streams open.
@@ -122,7 +122,7 @@ const walk = async (relative) => {
     }
 };
 fs.promises.stat(root).then(
-    (info) => info.isDirectory() ? walk("").then(flush).then(() => process.stdout.write(fields.map((field) => field + "\0").join(""))) : Promise.reject(new Error(root + " is not a folder")), // the sandbox-side program's own output, which this agent parses
+    (info) => info.isDirectory() ? walk("").then(flush).then(() => process.stdout.write(fields.length === 0 ? "" : fields.join("\0") + "\0")) : Promise.reject(new Error(root + " is not a folder")), // the sandbox-side program's own output, which this agent parses
     (error) => { if (error.code === "ENOENT") process.exitCode = 3; else throw error; },
 ).catch((error) => { process.stderr.write(error.message + "\n"); process.exitCode = 1; }); // the sandbox-side program's own output, which this agent parses
 `;
@@ -145,6 +145,7 @@ const plainFolders = async (name) => {
     }
     return true;
 };
+const readBuf = Buffer.allocUnsafe(1 << 20);
 const send = async (i, name) => {
     let handle;
     try {
@@ -159,10 +160,10 @@ const send = async (i, name) => {
         await header({ i, size: info.size, x: (info.mode & 0o111) !== 0 });
         let sent = 0;
         while (sent < info.size) {
-            const buffer = Buffer.alloc(Math.min(1 << 20, info.size - sent));
-            const { bytesRead } = await handle.read(buffer, 0, buffer.length, sent);
+            const want = Math.min(readBuf.length, info.size - sent);
+            const { bytesRead } = await handle.read(readBuf, 0, want, sent);
             if (bytesRead === 0) { await write(Buffer.alloc(info.size - sent)); break; }
-            await write(buffer.subarray(0, bytesRead));
+            await write(readBuf.subarray(0, bytesRead));
             sent += bytesRead;
         }
     } finally {
@@ -221,7 +222,7 @@ interface Receiving {
 // stream: files are named by their place in the request, so the sandbox cannot name where anything lands.
 const receiveFiles = async (stdout: AsyncIterable<Buffer>, paths: readonly string[], staging: string): Promise<Map<string, Fetched | NotFetched>> => {
     const answers = new Map<string, Fetched | NotFetched>();
-    let pending = Buffer.alloc(0);
+    let pending: Buffer = Buffer.alloc(0);
     let body: Receiving | undefined;
     const finish = async (file: Receiving): Promise<void> => {
         await file.handle.close();
@@ -245,7 +246,7 @@ const receiveFiles = async (stdout: AsyncIterable<Buffer>, paths: readonly strin
         }
     };
     for await (const chunk of stdout) {
-        pending = Buffer.concat([pending, chunk]);
+        pending = pending.length === 0 ? chunk : Buffer.concat([pending, chunk]);
         while (pending.length > 0) {
             if (body !== undefined) {
                 const piece = pending.subarray(0, body.remaining);
@@ -326,7 +327,7 @@ export const sandboxCopy = (runner: ProjectRunner, shell: RemoteShell, remoteDir
                 return new Map();
             }
             const spawned = runner.spawn(shell.command, command(FETCH_PROGRAM, JSON.stringify({ root: remoteDir })), {
-                input: paths.map((path) => `${path}\0`).join(""),
+                input: `${paths.join("\0")}\0`,
                 timeoutMs: TRANSFER_TIMEOUT_MS,
             });
             const answers = await receiveFiles(spawned.stdout, paths, staging);

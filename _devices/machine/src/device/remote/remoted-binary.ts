@@ -1,13 +1,14 @@
 import { existsSync } from "node:fs";
-import { chmod, rm } from "node:fs/promises";
+import { chmod, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { SingleFlight } from "@intentic/base/async";
-import { errorMessage } from "@intentic/base/errors";
+import { errorMessage, undefinedIfMissing } from "@intentic/base/errors";
 import { renameOver } from "@intentic/base/fs";
+import { execBounded } from "@intentic/base/process";
 import { repoRoot } from "@intentic/constants/node";
 import { DEV_VERSION } from "@intentic/sandbox-contract/state/versions";
 import { binDir } from "../../config.js";
-import { archToken, downloadAsset, exe, osToken, releaseAssetUrl, vacate, versionOf } from "../../release.js";
+import { archToken, downloadAsset, exe, osToken, releaseAssetUrl, vacate } from "../../release.js";
 import { verifyReleaseFiles } from "../../release/release-verify.js";
 
 /* WHICH intentic-remoted THIS AGENT STARTS (2026-11-20). The daemon serving people's remote desktop and terminals is a
@@ -63,7 +64,7 @@ export interface RemotedBinaryIo {
     readonly exists: (path: string) => boolean;
     readonly localBuild: () => string | undefined;
     // What the remoted at `path` says its version is; undefined for one that does not answer.
-    readonly versionOf: (path: string) => string | undefined;
+    readonly versionOf: (path: string) => string | undefined | Promise<string | undefined>;
     // Puts release `version`'s remoted at `path`, checked, or throws saying why.
     readonly fetch: (version: string, path: string) => Promise<void>;
     readonly log: (message: string) => void;
@@ -99,7 +100,7 @@ export const resolveRemoted = async (version: string, io: RemotedBinaryIo, targe
             `no intentic-remoted is published for ${io.platform} on ${io.arch}, so people cannot reach this computer remotely.`,
         );
     }
-    const had = io.exists(target) ? io.versionOf(target) : undefined;
+    const had = io.exists(target) ? await io.versionOf(target) : undefined;
     if (had === version) {
         return target;
     }
@@ -133,13 +134,39 @@ const fetchRemoted = async (version: string, target: string): Promise<void> => {
     }
 };
 
+// Async version probe cached per binary signature `(path, size, mtimeMs)` so periodic `adminReadiness` and
+// `remoteStart` calls never block the resident event loop with `spawnSync` or re-spawn `intentic-remoted version`
+// for an unchanged binary.
+const VERSION_TIMEOUT_MS = 30_000;
+let cachedVersion: { readonly signature: string; readonly version: Promise<string | undefined> } | undefined;
+
+const asyncVersionOf = async (binary: string): Promise<string | undefined> => {
+    const info = await stat(binary).catch(undefinedIfMissing);
+    if (info === undefined) {
+        return undefined;
+    }
+    const signature = `${binary}:${info.size}:${info.mtimeMs}`;
+    if (cachedVersion !== undefined && cachedVersion.signature === signature) {
+        return await cachedVersion.version;
+    }
+    const version = execBounded(binary, ["version"], { timeoutMs: VERSION_TIMEOUT_MS })
+        .then(({ stdout }) => /^\d+\.\d+\.\d+$/.exec(stdout.trim())?.[0])
+        .catch(() => undefined);
+    cachedVersion = { signature, version };
+    const resolved = await version;
+    if (resolved === undefined && cachedVersion.version === version) {
+        cachedVersion = undefined;
+    }
+    return resolved;
+};
+
 export const realRemotedIo = (log: (message: string) => void): RemotedBinaryIo => ({
     env: process.env,
     platform: process.platform,
     arch: process.arch,
     exists: existsSync,
     localBuild: () => localRemotedBuild(),
-    versionOf,
+    versionOf: asyncVersionOf,
     fetch: fetchRemoted,
     log,
 });

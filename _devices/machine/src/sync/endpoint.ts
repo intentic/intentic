@@ -172,8 +172,10 @@ export const containerState = async (
     sandboxUrl: string,
     { inspect = inspectContainer, list = listContainers }: { readonly inspect?: InspectContainer; readonly list?: ListContainers } = {},
 ): Promise<"serves" | "stopped" | "missing" | "unknown"> => {
-    if (servesSandbox(await inspect(container), sandboxUrl)) {
-        return "serves";
+    const inspected = await inspect(container);
+    if (inspected !== undefined) {
+        // Inspect succeeded, so the container definitely exists on the engine: no second `docker ps -a` spawn needed.
+        return servesSandbox(inspected, sandboxUrl) ? "serves" : "stopped";
     }
     const names = await list(container);
     if (names === undefined) {

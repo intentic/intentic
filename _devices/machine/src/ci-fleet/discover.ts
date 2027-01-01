@@ -137,11 +137,26 @@ interface FleetReads {
     readonly now: number;
 }
 
+// Read a small 64 KiB head first (jobDisplayName is near the top of Worker_*.log) and only fall back to the full 2 MiB
+// head when not found, cutting normal worker-log read volume by 32×.
+const WORKER_LOG_FAST_HEAD = 64 * 1024;
+
 // The job's name and how long it has run, for a runner whose worker is alive.
 const jobOf = async (sys: FleetSys, dir: string): Promise<string | undefined> => {
     const log = await newestWorkerLog(sys, dir);
-    const text = log === undefined ? undefined : await sys.readHead(log, WORKER_LOG_HEAD);
-    return text === undefined ? undefined : jobOfWorkerLog(text);
+    if (log === undefined) {
+        return undefined;
+    }
+    const fast = await sys.readHead(log, WORKER_LOG_FAST_HEAD);
+    if (fast === undefined) {
+        return undefined;
+    }
+    const found = jobOfWorkerLog(fast);
+    if (found !== undefined || Buffer.byteLength(fast, "utf8") < WORKER_LOG_FAST_HEAD) {
+        return found;
+    }
+    const full = await sys.readHead(log, WORKER_LOG_HEAD);
+    return full === undefined ? undefined : jobOfWorkerLog(full);
 };
 
 // Why it is down on purpose: a smoke pause's drop-in on its unit, else the service's record (a drain still waiting is
@@ -159,10 +174,14 @@ const holdOf = (fields: ReadonlyMap<string, string>, name: string, reads: FleetR
 const runnerOf = async (sys: FleetSys, fields: ReadonlyMap<string, string>, reads: FleetReads): Promise<CiRunner> => {
     const unit = fields.get("Id") ?? "";
     const dir = fields.get("WorkingDirectory") ?? "";
-    const text = dir === "" ? undefined : await sys.readText(join(dir, ".runner"));
+    const pid = dir === "" ? undefined : reads.workers.get(dir);
+    const [text, binTarget, job] = await Promise.all([
+        dir === "" ? undefined : sys.readText(join(dir, ".runner")),
+        dir === "" ? undefined : sys.readLink(join(dir, "bin")),
+        pid === undefined || dir === "" ? undefined : jobOf(sys, dir),
+    ]);
     const file = text === undefined ? undefined : parseRunnerFile(text);
     const name = nameOf(file, unit);
-    const pid = dir === "" ? undefined : reads.workers.get(dir);
     const user = fields.get("User") ?? "";
     const runner: CiRunner = {
         name,
@@ -178,7 +197,7 @@ const runnerOf = async (sys: FleetSys, fields: ReadonlyMap<string, string>, read
     if (file?.gitHubUrl !== undefined) {
         runner.url = file.gitHubUrl;
     }
-    const version = dir === "" ? undefined : versionOfBinLink(await sys.readLink(join(dir, "bin")));
+    const version = dir === "" ? undefined : versionOfBinLink(binTarget);
     if (version !== undefined) {
         runner.version = version;
     }
@@ -191,7 +210,6 @@ const runnerOf = async (sys: FleetSys, fields: ReadonlyMap<string, string>, read
         if (seconds !== undefined) {
             runner.busySince = new Date(reads.now - seconds * 1000).toISOString();
         }
-        const job = await jobOf(sys, dir);
         if (job !== undefined) {
             runner.job = job;
         }
@@ -241,32 +259,39 @@ export const expandGlob = async (sys: Pick<FleetSys, "list">, pattern: string): 
 };
 
 // Runner folders whose `.service` names a unit systemd does not have: configured once, now started by nothing.
-const orphanFolders = async (sys: FleetSys, glob: string, units: ReadonlySet<string>): Promise<Map<string, string>[]> => {
-    const orphans: Map<string, string>[] = [];
-    for (const dir of await expandGlob(sys, glob)) {
-        // one small file per folder
-        const unit = (await sys.readText(join(dir, ".service")))?.trim();
-        if (unit !== undefined && RUNNER_UNIT_PATTERN.test(unit) && !units.has(unit)) {
-            const owner = /^\/home\/([^/]+)\//u.exec(dir)?.[1] ?? "";
-            orphans.push(new Map([["Id", unit], ["ActiveState", "not-installed"], ["WorkingDirectory", dir], ["User", owner]]));
-        }
-    }
-    return orphans;
+const orphanFolders = async (sys: FleetSys, dirs: readonly string[], units: ReadonlySet<string>): Promise<Map<string, string>[]> => {
+    const read = await Promise.all(
+        dirs.map(async (dir) => {
+            const unit = (await sys.readText(join(dir, ".service")))?.trim();
+            if (unit !== undefined && RUNNER_UNIT_PATTERN.test(unit) && !units.has(unit)) {
+                const owner = /^\/home\/([^/]+)\//u.exec(dir)?.[1] ?? "";
+                return new Map([["Id", unit], ["ActiveState", "not-installed"], ["WorkingDirectory", dir], ["User", owner]]);
+            }
+            return undefined;
+        }),
+    );
+    return read.filter((entry): entry is Map<string, string> => entry !== undefined);
 };
 
 /** Every runner on this computer, as the reads above find it: each unit, and each runner folder under `glob` whose unit
  *  is gone. `holds` is the fleet service's record of which are down on purpose. */
 export const discoverRunners = async (sys: FleetSys, holds: Holds = {}, glob: string = DEFAULT_RUNNERS_GLOB): Promise<Discovery> => {
-    const units = await readUnitFiles(sys);
-    const orphans = await orphanFolders(sys, glob, new Set(units));
+    const [units, dirs] = await Promise.all([readUnitFiles(sys), expandGlob(sys, glob)]);
+    const orphans = await orphanFolders(sys, dirs, new Set(units));
     if (units.length === 0 && orphans.length === 0) {
         return { runners: [], workerPids: new Map() };
     }
-    const shown = [...(units.length === 0 ? [] : parseShowBlocks(answered("systemctl show", await sys.run("systemctl", showArgs(units), { timeoutMs: READ_MS })))), ...orphans];
-    const workers = await readWorkers(sys);
+    const [shownUnits, workers, smokeFlag] = await Promise.all([
+        units.length === 0
+            ? Promise.resolve([])
+            : sys.run("systemctl", showArgs(units), { timeoutMs: READ_MS }).then((res) => parseShowBlocks(answered("systemctl show", res))),
+        readWorkers(sys),
+        sys.readText(SMOKE_PAUSE_FLAG),
+    ]);
+    const shown = [...shownUnits, ...orphans];
     const pids = [...workers.values()];
     const elapsed = pids.length === 0 ? new Map<number, number>() : parseElapsed((await sys.run("ps", psArgs(pids), { timeoutMs: READ_MS })).stdout);
-    const reads: FleetReads = { workers, elapsed, smokePaused: (await sys.readText(SMOKE_PAUSE_FLAG)) !== undefined, holds, now: sys.now() };
+    const reads: FleetReads = { workers, elapsed, smokePaused: smokeFlag !== undefined, holds, now: sys.now() };
     const runners: CiRunner[] = await Promise.all(shown.map(async (fields) => await runnerOf(sys, fields, reads)));
     const workerPids = new Map<string, number>();
     for (const runner of runners) {

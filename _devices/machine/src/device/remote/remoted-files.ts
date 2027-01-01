@@ -165,7 +165,7 @@ const WatchingSchema = z.looseObject({
     since: z.number(),
     readers: z.array(z.looseObject({ uplink: z.string(), since: z.number() })),
 });
-const StatusSchema = z.looseObject({
+export const StatusSchema = z.looseObject({
     type: z.literal("status"),
     version: z.string(),
     pid: z.number(),

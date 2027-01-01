@@ -9,7 +9,7 @@ import { errorMessage, isMissing } from "@intentic/base/errors";
 import { runBounded } from "@intentic/base/process";
 import { type FirefoxImportRow, firefoxImportRows } from "@intentic/keyring";
 import { homeDir } from "@intentic/local-agent";
-import { type CaptureCandidate, findCaptureTarget, originKey } from "@intentic/sandbox-contract/policy/keyring-origins";
+import { type CaptureCandidate, findCaptureTarget, normalizeHost, originKey } from "@intentic/sandbox-contract/policy/keyring-origins";
 import { z } from "zod";
 import { onPath } from "../device/tools/native-apps/app-reading.js";
 import { BROWSERS, type BrowserPlace } from "./native-host-install.js";
@@ -110,24 +110,31 @@ export const parseLocalState = (raw: string): LocalState => {
 /** Every profile of every Chromium browser this user has run here that has a login database. */
 export const chromiumProfiles = async (home: BrowserHome = hereHome()): Promise<ChromiumProfile[]> => {
     const path = pathOf(home);
-    const found: ChromiumProfile[] = [];
-    for (const browser of BROWSERS) {
-        const data = userDataDir(home, browser);
-        if (!(await exists(data))) {
-            continue;
-        }
-        const state = parseLocalState((await readIfThere(path.join(data, "Local State"))) ?? "");
-        // A browser that has not written Local State yet still has its folders.
-        // a browser folder that cannot be listed has no profile to offer
-        const named = state.profiles.length > 0 ? state.profiles : (await readdir(data).catch(() => [])).filter((dir) => PROFILE_DIR.test(dir)).map((dir) => ({ dir, name: dir }));
-        for (const { dir, name } of named) {
-            const at = path.join(data, dir);
-            if (await exists(path.join(at, "Login Data"))) {
-                found.push({ browser, dir, name, path: at, default: dir === (state.lastUsed ?? "Default") });
+    const perBrowser = await Promise.all(
+        BROWSERS.map(async (browser): Promise<ChromiumProfile[]> => {
+            const data = userDataDir(home, browser);
+            if (!(await exists(data))) {
+                return [];
             }
-        }
-    }
-    return found;
+            const state = parseLocalState((await readIfThere(path.join(data, "Local State"))) ?? "");
+            // A browser that has not written Local State yet still has its folders.
+            // a browser folder that cannot be listed has no profile to offer
+            const named =
+                state.profiles.length > 0
+                    ? state.profiles
+                    : (await readdir(data).catch(() => [])).filter((dir) => PROFILE_DIR.test(dir)).map((dir) => ({ dir, name: dir }));
+            const checked = await Promise.all(
+                named.map(async ({ dir, name }): Promise<ChromiumProfile | undefined> => {
+                    const at = path.join(data, dir);
+                    return (await exists(path.join(at, "Login Data")))
+                        ? { browser, dir, name, path: at, default: dir === (state.lastUsed ?? "Default") }
+                        : undefined;
+                }),
+            );
+            return checked.filter((profile): profile is ChromiumProfile => profile !== undefined);
+        }),
+    );
+    return perBrowser.flat();
 };
 
 // ---- the logins, counted ----
@@ -155,16 +162,18 @@ const readLoginFile = async (file: string): Promise<StoredLogin[] | undefined> =
     const scratch = await mkdtemp(posix.join(tmpdir(), "intentic-logins-"));
     try {
         const copy = posix.join(scratch, "logins.db");
-        for (const suffix of COMPANIONS) {
-            try {
-                await copyFile(`${file}${suffix}`, `${copy}${suffix}`);
-            } catch (error) {
-                // A companion is there only while the browser has the database open, or mid-write.
-                if (suffix === "" || !isMissing(error)) {
-                    throw error;
+        await Promise.all(
+            COMPANIONS.map(async (suffix) => {
+                try {
+                    await copyFile(`${file}${suffix}`, `${copy}${suffix}`);
+                } catch (error) {
+                    // A companion is there only while the browser has the database open, or mid-write.
+                    if (suffix === "" || !isMissing(error)) {
+                        throw error;
+                    }
                 }
-            }
-        }
+            }),
+        );
         // Opened writable so SQLite can replay a copied journal into the copy; nothing is written to the profile.
         const db = new DatabaseSync(copy);
         try {
@@ -190,16 +199,16 @@ const readLoginFile = async (file: string): Promise<StoredLogin[] | undefined> =
  */
 export const readChromiumLogins = async (profile: string): Promise<StoredLogin[] | undefined> => {
     const path = /^[A-Za-z]:[\\/]|^\\\\/u.test(profile) ? win32 : posix;
+    let results: (StoredLogin[] | undefined)[];
+    try {
+        results = await Promise.all(LOGIN_FILES.map(async (name) => await readLoginFile(path.join(profile, name))));
+    } catch {
+        // a store that cannot be copied or read is counted as unknown, never as empty
+        return undefined;
+    }
     const seen = new Map<string, StoredLogin>();
     let read = false;
-    for (const name of LOGIN_FILES) {
-        let logins: StoredLogin[] | undefined;
-        try {
-            logins = await readLoginFile(path.join(profile, name));
-        } catch {
-            // a store that cannot be copied or read is counted as unknown, never as empty
-            return undefined;
-        }
+    for (const logins of results) {
         if (logins === undefined) {
             continue;
         }
@@ -217,25 +226,70 @@ export const readChromiumLogins = async (profile: string): Promise<StoredLogin[]
  */
 const placed = (logins: readonly StoredLogin[]): readonly FirefoxImportRow[] => firefoxImportRows(logins.map((login) => ({ ...login, password: "" }))).rows;
 
+// Indexed vault lookup matching `findCaptureTarget`'s exact rules in O(1) per site/package instead of O(N * M).
+export const createMissingCounter = (entries: readonly CaptureCandidate[]): ((logins: readonly StoredLogin[]) => number) => {
+    const siteKeys = new Set<string>();
+    const packageKeys = new Set<string>();
+    const byUser = new Map<string, CaptureCandidate[]>();
+    for (const entry of entries) {
+        const user = (entry.username ?? "").trim().toLowerCase();
+        const bucket = byUser.get(user);
+        if (bucket === undefined) {
+            byUser.set(user, [entry]);
+        } else {
+            bucket.push(entry);
+        }
+        for (const pattern of entry.rules.hosts) {
+            const base = normalizeHost(pattern.startsWith("*.") ? pattern.slice(2) : pattern);
+            siteKeys.add(`${user}\u0000${base}`);
+        }
+        for (const pkg of entry.rules.packages) {
+            packageKeys.add(`${user}\u0000${pkg}`);
+        }
+    }
+    const hasSite = (user: string, host: string): boolean => {
+        const want = normalizeHost(host);
+        if (siteKeys.has(`${user}\u0000${want}`)) {
+            return true;
+        }
+        for (let dot = want.indexOf("."); dot !== -1; dot = want.indexOf(".", dot + 1)) {
+            if (siteKeys.has(`${user}\u0000${want.slice(dot + 1)}`)) {
+                return true;
+            }
+        }
+        return false;
+    };
+    return (logins) => {
+        const seen = new Set<string>();
+        let missing = 0;
+        for (const row of placed(logins)) {
+            const user = (row.username ?? "").trim().toLowerCase();
+            const key = `${originKey(row.origin)}\u0000${user}`;
+            if (seen.has(key)) {
+                continue;
+            }
+            seen.add(key);
+            let found: boolean;
+            if (row.origin.kind === "site") {
+                found = hasSite(user, row.origin.host);
+            } else if (row.origin.kind === "package") {
+                found = packageKeys.has(`${user}\u0000${row.origin.package}`);
+            } else {
+                found = findCaptureTarget(byUser.get(user) ?? [], row.origin, row.username) !== undefined;
+            }
+            if (!found) {
+                missing += 1;
+            }
+        }
+        return missing;
+    };
+};
+
 /**
  * How many of these logins the vault has no entry for: none used at the same place by the same user, as the import
  * would find one to update. The same place and user twice is one. Pure.
  */
-export const missingFrom = (logins: readonly StoredLogin[], entries: readonly CaptureCandidate[]): number => {
-    const seen = new Set<string>();
-    let missing = 0;
-    for (const row of placed(logins)) {
-        const key = `${originKey(row.origin)}\u0000${(row.username ?? "").trim().toLowerCase()}`;
-        if (seen.has(key)) {
-            continue;
-        }
-        seen.add(key);
-        if (findCaptureTarget(entries, row.origin, row.username) === undefined) {
-            missing += 1;
-        }
-    }
-    return missing;
-};
+export const missingFrom = (logins: readonly StoredLogin[], entries: readonly CaptureCandidate[]): number => createMissingCounter(entries)(logins);
 
 // ---- where the export lands ----
 
@@ -328,24 +382,37 @@ const EXPORT_MAX_BYTES = 16 * 1024 * 1024;
  */
 export const findExportFile = async (folders: readonly string[], since: number, home: BrowserHome = hereHome()): Promise<ExportFile | undefined> => {
     const path = pathOf(home);
-    const candidates: ExportFile[] = [];
-    for (const folder of folders) {
-        // a folder that cannot be listed holds no export to take
-        const names: readonly string[] = await readdir(folder).catch(() => []);
-        for (const name of names.filter((candidate) => candidate.toLowerCase().endsWith(".csv"))) {
-            const file = path.join(folder, name);
-            // a file gone between the listing and the look is not the export
-            const info = await stat(file).catch(() => undefined);
-            if (info === undefined || !info.isFile() || info.mtimeMs < since - SINCE_SLACK_MS || info.size === 0 || info.size > EXPORT_MAX_BYTES) {
-                continue;
-            }
-            // a file that cannot be opened is not taken for the export
-            if (isPasswordExport(await firstLineOf(file).catch(() => ""))) {
-                candidates.push({ path: file, modifiedAt: info.mtimeMs, size: info.size });
-            }
+    const listed = await Promise.all(
+        folders.map(async (folder) => {
+            // a folder that cannot be listed holds no export to take
+            const names: readonly string[] = await readdir(folder).catch(() => []);
+            const csvs = names.filter((candidate) => candidate.toLowerCase().endsWith(".csv"));
+            return await Promise.all(
+                csvs.map(async (name): Promise<ExportFile | undefined> => {
+                    const file = path.join(folder, name);
+                    // a file gone between the listing and the look is not the export
+                    const info = await stat(file).catch(() => undefined);
+                    if (info === undefined || !info.isFile() || info.mtimeMs < since - SINCE_SLACK_MS || info.size === 0 || info.size > EXPORT_MAX_BYTES) {
+                        return undefined;
+                    }
+                    return { path: file, modifiedAt: info.mtimeMs, size: info.size };
+                }),
+            );
+        }),
+    );
+    // Check newest CSV candidates first so we stop as soon as the newest password export is found instead of opening all.
+    const recent = listed
+        .flat()
+        .filter((file): file is ExportFile => file !== undefined)
+        .sort((a, b) => b.modifiedAt - a.modifiedAt);
+    let newest: ExportFile | undefined;
+    for (const candidate of recent) {
+        // a file that cannot be opened is not taken for the export
+        if (isPasswordExport(await firstLineOf(candidate.path).catch(() => ""))) {
+            newest = candidate;
+            break;
         }
     }
-    const newest = candidates.sort((a, b) => b.modifiedAt - a.modifiedAt)[0];
     if (newest === undefined) {
         return undefined;
     }
@@ -401,7 +468,12 @@ export const waitForExportFile = async (folders: readonly string[], since: numbe
         const deadline = setTimeout(() => void lookOnce().then(finish), waitMs);
         for (const folder of folders) {
             try {
-                const watcher = watch(folder, () => void look());
+                const watcher = watch(folder, (_event, filename) => {
+                    // Ignore unrelated Downloads activity when the OS reports a non-CSV filename.
+                    if (filename === null || filename.toLowerCase().endsWith(".csv")) {
+                        void look();
+                    }
+                });
                 // a folder that stops being watchable is looked at once more, at the deadline
                 watcher.on("error", () => undefined);
                 watchers.push(watcher);

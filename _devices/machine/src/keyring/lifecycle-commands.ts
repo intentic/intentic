@@ -88,9 +88,7 @@ const uninstall = buildCommand<JsonFlags>({
             { doing: "Removing the keyring", failed: "The keyring was not removed." },
             async (ui) => {
                 // ssh, sudo and git must not be left asking a program that is gone, nor a browser starting one.
-                await uninstallAskpass();
-                await uninstallGitHelper();
-                await uninstallNativeHost();
+                await Promise.all([uninstallAskpass(), uninstallGitHelper(), uninstallNativeHost()]);
                 return { ok: true as const, ...(await uninstallKeyring(ui.note)) };
             },
             (result, ui) => {

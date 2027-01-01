@@ -15,6 +15,9 @@ const LIST_TIMEOUT_MS = 60_000;
 export interface LocalSandboxes {
     readonly listed: readonly string[] | undefined;
     readonly trashed: readonly string[] | undefined;
+    // Lazily reads `ic sandbox list` (text) only when a caller actually needs the trash list (i.e., a slug wasn't in
+    // `listed`), avoiding an extra full `ic` + Docker listing on every healthy 10-minute checkKeptHere pass.
+    readonly readTrashed?: () => Promise<readonly string[] | undefined>;
 }
 
 // `ic sandbox list`, the text form: the one place ic names its trash ("removed, still recoverable").
@@ -41,6 +44,11 @@ export const readLocalSandboxes = async (): Promise<LocalSandboxes> => {
     if (listed === undefined) {
         return { listed: undefined, trashed: undefined };
     }
-    const text = await icListingText();
-    return { listed, trashed: text === undefined ? undefined : trashedSlugs(text) };
+    let trashedPromise: Promise<readonly string[] | undefined> | undefined;
+    return {
+        listed,
+        trashed: undefined,
+        readTrashed: async () =>
+            await (trashedPromise ??= icListingText().then((text) => (text === undefined ? undefined : trashedSlugs(text)))),
+    };
 };

@@ -454,6 +454,11 @@ const doneServing = async (runtime: Runtime, now: Served, log: Log): Promise<boo
     return !runtime.keepsSandboxes || (runtime.sync.running === undefined && !(await stillKeeping(runtime.kept, log)));
 };
 
+// How often `last-exit.json`'s `aliveAt` is stamped: once a minute is accurate enough to distinguish a computer reboot
+// from an unexpected kill (last-exit.ts), and avoids an atomic read-modify-write every 5-second tick.
+const ALIVE_STAMP_MS = 60_000;
+let lastAliveStampAt = Number.NEGATIVE_INFINITY;
+
 // One pass: the lease first, since everything after it acts on this environment as its one agent.
 const tick = async (runtime: Runtime, lease: PidRecord, log: Log): Promise<void> => {
     await keepLease(runtime, lease, log);
@@ -491,7 +496,11 @@ const tick = async (runtime: Runtime, lease: PidRecord, log: Log): Promise<void>
     // Not awaited either: a reading every five minutes, beside the loop.
     runtime.wslMemory?.tick();
     await stampLinks(runtime.connections, now?.links);
-    await stampAlive();
+    const stampedAt = Date.now();
+    if (stampedAt - lastAliveStampAt >= ALIVE_STAMP_MS) {
+        lastAliveStampAt = stampedAt;
+        await stampAlive();
+    }
 };
 
 // Claims the environment and settles its supervisor; undefined when another agent holds it or nothing is left to serve.

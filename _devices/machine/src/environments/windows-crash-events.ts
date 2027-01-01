@@ -127,6 +127,23 @@ const crashEventOf = (raw: RawEvent): HostCrashEvent | undefined => {
     return classified === undefined ? undefined : { id: id.slice(0, 120), at: new Date(at).toISOString(), ...classified };
 };
 
+const RawRowsSchema = z
+    .preprocess((value) => (Array.isArray(value) ? value : value == null ? [] : [value]), z.array(RawEventSchema.optional().catch(undefined)))
+    .transform((items) => items.filter((item): item is RawEvent => item !== undefined));
+
+const crashEventsFromRaws = (raws: readonly RawEvent[]): HostCrashEvent[] => {
+    const seen = new Set<string>();
+    const events: HostCrashEvent[] = [];
+    for (const raw of raws) {
+        const event = crashEventOf(raw);
+        if (event !== undefined && !seen.has(event.id)) {
+            seen.add(event.id);
+            events.push(event);
+        }
+    }
+    return events.toSorted((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, HOST_CRASHES_MAX);
+};
+
 // The script's answer as events, newest first, at most HOST_CRASHES_MAX. ConvertTo-Json writes a bare object for one
 // event and nothing for none, and anything unreadable is no events rather than an error the heartbeat would carry. Pure.
 export const crashEventsFrom = (json: string): HostCrashEvent[] => {
@@ -141,20 +158,8 @@ export const crashEventsFrom = (json: string): HostCrashEvent[] => {
         // output that is not JSON (a PowerShell warning) reads as no events; the next refresh asks again
         return [];
     }
-    const raws = (Array.isArray(parsed) ? parsed : [parsed]).flatMap((item) => {
-        const raw = RawEventSchema.safeParse(item);
-        return raw.success ? [raw.data] : [];
-    });
-    const seen = new Set<string>();
-    const events: HostCrashEvent[] = [];
-    for (const raw of raws) {
-        const event = crashEventOf(raw);
-        if (event !== undefined && !seen.has(event.id)) {
-            seen.add(event.id);
-            events.push(event);
-        }
-    }
-    return events.toSorted((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, HOST_CRASHES_MAX);
+    const raws = RawRowsSchema.safeParse(parsed);
+    return raws.success ? crashEventsFromRaws(raws.data) : [];
 };
 
 // The last record each log answered with: a later query asks only for records after it (crashScript).
@@ -196,7 +201,7 @@ const crashScript = (lookbackMs: number, after: CrashMarks): string => {
 
 const MarkSchema = z.number().int().nonnegative().optional().catch(undefined);
 const AnswerSchema = z.object({
-    rows: z.unknown(),
+    rows: RawRowsSchema.catch([]),
     last: z.object({ System: MarkSchema, Application: MarkSchema }).catch({}),
 });
 
@@ -219,8 +224,7 @@ export const crashAnswerFrom = (json: string): CrashAnswer => {
     if (!answer.success) {
         return { events: [], last: {} };
     }
-    const rows = answer.data.rows ?? [];
-    return { events: crashEventsFrom(JSON.stringify(rows)), last: answer.data.last };
+    return { events: crashEventsFromRaws(answer.data.rows), last: answer.data.last };
 };
 
 // Reading the logs takes a second or two; the deadline is for an event log service that hangs.

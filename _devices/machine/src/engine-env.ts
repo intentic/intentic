@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { join, win32 } from "node:path";
 import { parseJsonOr } from "@intentic/base/json";
 import { STATE_DIR } from "@intentic/constants";
@@ -91,17 +91,34 @@ export const engineEnvChanges = (
 };
 
 let pointedAt: string | undefined;
+// Cache the parsed engine.json by `(path, size, mtimeMs)` so the 5-second resident tick only stats the file instead of
+// synchronously opening, reading, and JSON-parsing it every tick on Windows.
+let cachedEngine: { readonly path: string; readonly stamp: string; readonly record: EngineRecord | undefined } | undefined;
 
 /** The engine record when this account's sandboxes run on intentic's engine, read from ic's `engine.json`; else undefined. */
 export const readActiveEngine = (home: string = homeDir()): EngineRecord | undefined => {
-    let text: string | undefined;
+    const file = join(home, STATE_DIR, "engine", "engine.json");
+    let stamp: string;
     try {
-        text = readFileSync(join(home, STATE_DIR, "engine", "engine.json"), "utf8");
+        const info = statSync(file);
+        stamp = `${info.size}:${info.mtimeMs}`;
     } catch {
         // no record is no engine of ours, the same answer activeEngine gives an empty one
+        cachedEngine = undefined;
+        return undefined;
+    }
+    if (cachedEngine !== undefined && cachedEngine.path === file && cachedEngine.stamp === stamp) {
+        return cachedEngine.record;
+    }
+    let text: string | undefined;
+    try {
+        text = readFileSync(file, "utf8");
+    } catch {
         text = undefined;
     }
-    return activeEngine(text);
+    const record = activeEngine(text);
+    cachedEngine = { path: file, stamp, record };
+    return record;
 };
 
 // Read the record and bring this process's environment in step with it. Windows only: elsewhere `docker` is the

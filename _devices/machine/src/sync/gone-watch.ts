@@ -84,12 +84,23 @@ export const checkKeptHere = async (
     if (answer.listed === undefined) {
         return;
     }
+    const listedSet = new Set(answer.listed);
+    let trashed: readonly string[] | undefined = answer.trashed;
+    let trashedLoaded = answer.readTrashed === undefined;
+    const trashedNow = async (): Promise<readonly string[] | undefined> => {
+        if (!trashedLoaded) {
+            trashedLoaded = true;
+            trashed = await answer.readTrashed?.();
+        }
+        return trashed;
+    };
     for (const pairing of asked) {
         const { sandboxId } = pairing;
         const slugs = localSlugsOf(pairing);
-        const verdict = localVerdict(slugs, answer.listed, answer.trashed);
+        const hereSlug = slugs.find((candidate) => listedSet.has(candidate));
+        const verdict = hereSlug !== undefined ? "here" : localVerdict(slugs, answer.listed, await trashedNow());
         if (verdict === "here") {
-            const slug = slugs.find((candidate) => answer.listed?.includes(candidate));
+            const slug = hereSlug;
             if (slug !== undefined && pairing.icSlug !== slug) {
                 // state is a single file; serial keeps the writes ordered
                 await setIcSlug(sandboxId, slug);
@@ -122,10 +133,16 @@ export const checkContainers = async (
     // ic is asked once per call, and only once some container is actually missing.
     let local: Promise<LocalSandboxes> | undefined;
     const askIc = async (): Promise<LocalSandboxes> => await (local ??= read());
-    for (const pairing of pairings) {
-        if (pairing.transport === "docker" && pairing.container !== undefined && pairing.goneSince === undefined) {
-            // one engine call per sandbox reached through Docker, a handful at most
-            await followContainer(seams, { ...pairing, container: pairing.container }, await state(pairing.container, pairing.sandboxUrl), {
+    const dockerPairings = pairings.filter(
+        (pairing): pairing is Pairing & { readonly container: string } =>
+            pairing.transport === "docker" && pairing.container !== undefined && pairing.goneSince === undefined,
+    );
+    // Inspect all Docker pairings' containers concurrently, then apply any state transitions in pairing order.
+    const states = await Promise.all(dockerPairings.map(async (pairing) => await state(pairing.container, pairing.sandboxUrl)));
+    for (const [index, pairing] of dockerPairings.entries()) {
+        const current = states[index];
+        if (current !== undefined) {
+            await followContainer(seams, pairing, current, {
                 answering: answering(pairing.sandboxId),
                 askIc,
             });
@@ -149,7 +166,16 @@ const followContainer = async (
         return;
     }
     const local = container === "missing" ? await askIc() : undefined;
-    const verdict: LocalVerdict = local === undefined ? "unknown" : localVerdict(localSlugsOf(pairing), local.listed, local.trashed);
+    const slugs = localSlugsOf(pairing);
+    let verdict: LocalVerdict = "unknown";
+    if (local !== undefined && local.listed !== undefined) {
+        if (slugs.some((slug) => local.listed?.includes(slug))) {
+            verdict = "here";
+        } else {
+            const trashed = local.readTrashed === undefined ? local.trashed : await local.readTrashed();
+            verdict = localVerdict(slugs, local.listed, trashed);
+        }
+    }
     const step = dockerStep({ container, local: verdict, enrolled: pairing.syncToken !== undefined, answering });
     if (step === "gone") {
         await sandboxSaidGone(seams, sandboxId, "local");

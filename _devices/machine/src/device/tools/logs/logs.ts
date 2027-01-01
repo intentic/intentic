@@ -172,19 +172,38 @@ const filterText = (filter: LogFilter): string =>
         ...(filter.failedOnly === true ? ["failed or refused only"] : []),
     ].join(", ");
 
+// Look up one named log directly without listing and statting hundreds of unrelated ic logs.
+const resolveNamedLog = async (name: string, icDir: string): Promise<DeviceLog | undefined> => {
+    const own = agentFiles().find(({ path }) => basename(path) === name);
+    if (own !== undefined) {
+        const info = await statOf(own.path);
+        return info === undefined ? undefined : { name, path: own.path, kind: own.kind, ...info };
+    }
+    if (!name.startsWith("ic/")) {
+        return undefined;
+    }
+    const file = name.slice("ic/".length);
+    // Reject nested paths or traversal: ic logs are direct children of icDir.
+    if (file === "" || file === "." || file === ".." || file.includes("/") || file.includes("\\")) {
+        return undefined;
+    }
+    const path = join(icDir, file);
+    const info = await statOf(path);
+    return info === undefined ? undefined : { name, path, kind: "ic", ...info };
+};
+
 // The same switches as a sandbox's own log (sandboxes.ts, readLogs): these are a way of seeing what this device did,
 // which either "Run commands" or "Manage sandboxes on this device" already shows. The tool: the listing without a name, else the tail of the record so named.
 export const deviceLogs = async (name: string | undefined, filter: LogFilter, scopes: DeviceScopes): Promise<string> => {
     assertReadable(scopes, "sandboxes");
     const icDir = icLogDir();
-    const logs = await listDeviceLogs(icDir);
     if (name === undefined) {
-        return listingText(logs, icDir);
+        return listingText(await listDeviceLogs(icDir), icDir);
     }
     if ((filter.tool !== undefined || filter.failedOnly === true) && !name.startsWith("audit.jsonl")) {
         throw new Error("`tool` and `failedOnly` filter audit.jsonl's calls; for any other log use `grep`.");
     }
-    const log = logs.find((candidate) => candidate.name === name);
+    const log = await resolveNamedLog(name, icDir);
     if (log === undefined) {
         throw new Error(`This device has no log called "${name}". Call device_logs with no name for the list.`);
     }

@@ -448,7 +448,7 @@ const drawSync = (ui: Ui, report: DeviceReport): Footnote[] => {
 const drawSessions = async (ui: Ui, mutagen: string, verbose: boolean): Promise<void> => {
     const syncing = (await readState()).pairings.filter((pairing) => pairing.mode === "sync");
     // The state copy's is listed where there is one and never missed: it exists only once a first copy was made.
-    const answered = syncing.length === 0 ? [] : existingSyncSessions(mutagen, syncing.flatMap((pairing) => syncSessionNames(pairing)));
+    const answered = syncing.length === 0 ? [] : await existingSyncSessions(mutagen, syncing.flatMap((pairing) => syncSessionNames(pairing)));
     // A daemon that is not running is said as that, never started by asking (sync/mutagen-env.ts) and never read as
     // every session missing; Mutagen's own listings would only fail on it.
     if (answered === undefined) {

@@ -23,14 +23,22 @@ export interface DeviceSymlinks {
 // failing in two copies of every session, until the machine slowed down enough for them to go looking.
 // Only Windows is asked. Everywhere else an ordinary user creates links freely, and a session whose rules change is
 // recreated from scratch, which no device there needs.
+// Cached once per process for the default platform/probe: on Windows, turning on Developer Mode takes effect on the
+// next start of this agent, so repeating the temp-dir + symlink + rm probe on every pairing or state copy wastes I/O.
+let cachedSymlinks: Promise<DeviceSymlinks> | undefined;
+
 export const deviceSymlinks = async (
     platform: NodeJS.Platform = process.platform,
-    probe: () => Promise<string | undefined> = async () => await symlinkRefusal(baseDir),
+    probe?: () => Promise<string | undefined>,
 ): Promise<DeviceSymlinks> => {
     if (platform !== "win32") {
         return { mode: "portable" };
     }
-    const refusal = await probe();
+    if (probe === undefined && platform === process.platform) {
+        cachedSymlinks ??= symlinkRefusal(baseDir).then((refusal) => (refusal === undefined ? { mode: "portable" } : { mode: "ignore", refusal }));
+        return await cachedSymlinks;
+    }
+    const refusal = await (probe ?? (() => symlinkRefusal(baseDir)))();
     return refusal === undefined ? { mode: "portable" } : { mode: "ignore", refusal };
 };
 

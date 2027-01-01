@@ -74,8 +74,9 @@ const ignoreExpression = (pattern: string): string => {
 export const ignoreExpressions = (patterns: readonly string[]): string[] => [...patterns, MUTAGEN_TEMPORARY].map(ignoreExpression);
 
 export const ignoreMatcher = (patterns: readonly string[]): ((path: string) => boolean) => {
-    const rules = ignoreExpressions(patterns).map((source) => new RegExp(source));
-    return (path) => rules.some((rule) => rule.test(path));
+    const expressions = ignoreExpressions(patterns);
+    const combined = new RegExp(expressions.map((source) => `(?:${source})`).join("|"));
+    return (path) => combined.test(path);
 };
 
 // A path either side may carry: relative, forward-slashed, no empty, `.` or `..` segment, no backslash (a name that holds
@@ -97,7 +98,9 @@ export const parseListing = (raw: string, platform: NodeJS.Platform = process.pl
     }
     const listing = new Map<string, Listed>();
     for (let at = 0; at < fields.length; at += 3) {
-        const [path = "", size = "", hash = ""] = fields.slice(at, at + 3);
+        const path = fields[at] ?? "";
+        const size = fields[at + 1] ?? "";
+        const hash = fields[at + 2] ?? "";
         if (!isPortablePath(path, platform)) {
             continue;
         }
@@ -214,15 +217,36 @@ export interface Selection {
 }
 
 // Which changes a `--path` names: the file itself, or everything under a folder. A path that names none is reported
-// back rather than dropped, so a stale selection says so.
+// back rather than dropped, so a stale selection says so. Indexed by prefix so large `--paths-file` selections stay
+// O((C + P) * depth) instead of O(C * P).
 export const selectChanges = (changes: readonly ProjectChange[], paths: readonly string[]): Selection => {
     if (paths.length === 0) {
         return { selected: changes, unmatched: [] };
     }
     const wanted = paths.map((path) => path.replace(/\/+$/, ""));
-    const names = (path: string, change: ProjectChange): boolean => change.path === path || change.path.startsWith(`${path}/`);
+    const wantedSet = new Set(wanted);
+    const matched = new Set<string>();
+    const selected: ProjectChange[] = [];
+    for (const change of changes) {
+        let hit = false;
+        if (wantedSet.has(change.path)) {
+            matched.add(change.path);
+            hit = true;
+        }
+        // Check ancestor directory prefixes (e.g. "a/b/c.ts" checks "a" and "a/b").
+        for (let slash = change.path.indexOf("/"); slash !== -1; slash = change.path.indexOf("/", slash + 1)) {
+            const prefix = change.path.slice(0, slash);
+            if (wantedSet.has(prefix)) {
+                matched.add(prefix);
+                hit = true;
+            }
+        }
+        if (hit) {
+            selected.push(change);
+        }
+    }
     return {
-        selected: changes.filter((change) => wanted.some((path) => names(path, change))),
-        unmatched: wanted.filter((path) => !changes.some((change) => names(path, change))),
+        selected,
+        unmatched: wanted.filter((path) => !matched.has(path)),
     };
 };

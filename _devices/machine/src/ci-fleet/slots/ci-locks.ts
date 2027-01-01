@@ -22,15 +22,23 @@ const decodeDev = (dev: bigint) => ({
 
 // The files of slots 1..total by their key, for those that exist.
 export const slotFileKeys = async (dir: string, total: number): Promise<Map<FileKey, number>> => {
+    const slots = Array.from({ length: total }, (_, index) => index + 1);
+    const read = await Promise.all(
+        slots.map(async (slot) => {
+            try {
+                const info = await stat(join(dir, `slot-${slot}`), { bigint: true });
+                const { major, minor } = decodeDev(info.dev);
+                return [fileKey(major, minor, info.ino), slot] as const;
+            } catch {
+                // a slot file nobody has made yet is a slot nobody holds
+                return undefined;
+            }
+        }),
+    );
     const keys = new Map<FileKey, number>();
-    for (let slot = 1; slot <= total; slot += 1) {
-        try {
-            // one stat each, 16 at most
-            const info = await stat(join(dir, `slot-${slot}`), { bigint: true });
-            const { major, minor } = decodeDev(info.dev);
-            keys.set(fileKey(major, minor, info.ino), slot);
-        } catch {
-            // a slot file nobody has made yet is a slot nobody holds
+    for (const entry of read) {
+        if (entry !== undefined) {
+            keys.set(entry[0], entry[1]);
         }
     }
     return keys;
@@ -53,17 +61,37 @@ const fdinfoFlocked = (fdinfo: string): boolean => /^lock:\s+\d+:\s+FLOCK\s/mu.t
 
 const fdsOf = async (sys: FleetSys, pid: string): Promise<string[]> => (await sys.list(`/proc/${pid}/fd`)) ?? [];
 
-// The slots some process this one can see holds a flock on through an open descriptor.
-const fdinfoSlots = async (sys: FleetSys, slotPaths: ReadonlyMap<string, number>): Promise<Set<number>> => {
-    const slots = new Set<number>();
+const PID_BATCH = 32;
+
+// The slots some process this one can see holds a flock on through an open descriptor. Batches PIDs concurrently and
+// stops early once every existing slot file is accounted for.
+const fdinfoSlots = async (
+    sys: FleetSys,
+    slotPaths: ReadonlyMap<string, number>,
+    alreadyLocked: ReadonlySet<number>,
+): Promise<Set<number>> => {
+    const slots = new Set<number>(alreadyLocked);
+    if (slotPaths.size === 0 || slots.size >= slotPaths.size) {
+        return slots;
+    }
     const pids = ((await sys.list("/proc")) ?? []).filter((name) => /^\d+$/u.test(name));
-    for (const pid of pids) {
-        for (const fd of await fdsOf(sys, pid)) {
-            const slot = slotPaths.get((await sys.readLink(`/proc/${pid}/fd/${fd}`)) ?? "");
-            if (slot !== undefined && !slots.has(slot) && fdinfoFlocked((await sys.readText(`/proc/${pid}/fdinfo/${fd}`)) ?? "")) {
-                slots.add(slot);
-            }
-        }
+    for (let at = 0; at < pids.length && slots.size < slotPaths.size; at += PID_BATCH) {
+        const batch = pids.slice(at, at + PID_BATCH);
+        await Promise.all(
+            batch.map(async (pid) => {
+                const fds = await fdsOf(sys, pid);
+                if (fds.length === 0) {
+                    return;
+                }
+                const links = await Promise.all(fds.map(async (fd) => ({ fd, target: await sys.readLink(`/proc/${pid}/fd/${fd}`) })));
+                for (const { fd, target } of links) {
+                    const slot = target === undefined ? undefined : slotPaths.get(target);
+                    if (slot !== undefined && !slots.has(slot) && fdinfoFlocked((await sys.readText(`/proc/${pid}/fdinfo/${fd}`)) ?? "")) {
+                        slots.add(slot);
+                    }
+                }
+            }),
+        );
     }
     return slots;
 };
@@ -72,17 +100,27 @@ const fdinfoSlots = async (sys: FleetSys, slotPaths: ReadonlyMap<string, number>
 export const lockedSlots = async (sys: FleetSys, dir: string, total: number): Promise<Set<number>> => {
     const keys = await slotFileKeys(dir, total);
     const locked = new Set<number>();
+    if (keys.size === 0) {
+        // No slot files exist on disk yet, so no process can hold an open lock on one.
+        return locked;
+    }
     for (const key of flockedFiles((await sys.readText("/proc/locks")) ?? "")) {
         const slot = keys.get(key);
         if (slot !== undefined) {
             locked.add(slot);
         }
     }
+    if (locked.size >= keys.size) {
+        return locked;
+    }
     // A descriptor's link names the file by its real path, so a slot folder reached through a symlink is resolved first.
     const real = await realpath(dir).catch(() => dir);
-    const paths = new Map(Array.from({ length: total }, (_, index) => [join(real, `slot-${index + 1}`), index + 1] as const));
-    for (const slot of await fdinfoSlots(sys, paths)) {
-        locked.add(slot);
+    // Only check slot files that actually exist on disk and are not already known locked.
+    const paths = new Map<string, number>();
+    for (const slot of keys.values()) {
+        if (!locked.has(slot)) {
+            paths.set(join(real, `slot-${slot}`), slot);
+        }
     }
-    return locked;
+    return await fdinfoSlots(sys, paths, locked);
 };

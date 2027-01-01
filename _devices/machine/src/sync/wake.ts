@@ -22,30 +22,74 @@ export const wakeWatcher = async (): Promise<void> => {
     }
 };
 
-// Sleeps `ms`, ending early when `wakeWatcher` is called from another process. Rejects as `sleep` does when `signal`
-// aborts, so an abandoned watcher stops here as it always has.
-export const sleepUnlessWoken = async (ms: number, signal: AbortSignal): Promise<void> => {
-    const woken = new AbortController();
+// One long-lived watcher for a whole watcher generation, instead of registering and closing an OS fs.watch handle on
+// baseDir every 5-second poll tick (~17,280 times/day). Also catches a wake arriving mid-tick so the next sleep ends
+// immediately instead of missing the event.
+export interface WatcherWaker {
+    readonly sleepUnlessWoken: (ms: number, signal: AbortSignal) => Promise<void>;
+    readonly close: () => void;
+}
+
+export const createWatcherWaker = (): WatcherWaker => {
+    let pending = false;
+    let sleeping: AbortController | undefined;
     let watcher: FSWatcher | undefined;
     try {
         watcher = watch(baseDir, { persistent: false }, (_event, file) => {
             if (file === WAKE_FILE) {
-                woken.abort();
+                if (sleeping !== undefined) {
+                    sleeping.abort();
+                } else {
+                    pending = true;
+                }
             }
         });
         // A watch that fails later (the folder removed) is no reason to stop sleeping.
-        watcher.on("error", () => watcher?.close());
+        watcher.on("error", () => {
+            watcher?.close();
+            watcher = undefined;
+        });
     } catch {
         // a folder that cannot be watched sleeps the whole poll, as every pass did before.
         watcher = undefined;
     }
+    return {
+        sleepUnlessWoken: async (ms, signal) => {
+            if (signal.aborted) {
+                throw signal.reason;
+            }
+            if (pending) {
+                pending = false;
+                return;
+            }
+            const woken = new AbortController();
+            sleeping = woken;
+            try {
+                await sleep(ms, undefined, { signal: AbortSignal.any([signal, woken.signal]) });
+            } catch (error) {
+                if (signal.aborted || !woken.signal.aborted) {
+                    throw error;
+                }
+            } finally {
+                if (sleeping === woken) {
+                    sleeping = undefined;
+                }
+            }
+        },
+        close: () => {
+            watcher?.close();
+            watcher = undefined;
+        },
+    };
+};
+
+// Sleeps `ms`, ending early when `wakeWatcher` is called from another process. Rejects as `sleep` does when `signal`
+// aborts, so an abandoned watcher stops here as it always has.
+export const sleepUnlessWoken = async (ms: number, signal: AbortSignal): Promise<void> => {
+    const waker = createWatcherWaker();
     try {
-        await sleep(ms, undefined, { signal: AbortSignal.any([signal, woken.signal]) });
-    } catch (error) {
-        if (signal.aborted || !woken.signal.aborted) {
-            throw error;
-        }
+        await waker.sleepUnlessWoken(ms, signal);
     } finally {
-        watcher?.close();
+        waker.close();
     }
 };

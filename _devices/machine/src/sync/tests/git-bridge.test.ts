@@ -308,8 +308,8 @@ describe("bridgeRepo holds", () => {
         const { handlers, existing } = behind("stall");
         const { calls, exec } = scripted(handlers, existing, [{ outcome: "stalled", stderr: "" }]);
         const { holds, memory } = remembered();
-        // Listings: the hourly sweep (two reads), before the fetch, then the two reads after it.
-        const { packs, removed } = packFolder([[old], [old], [old], [old, left], [old, left]]);
+        // Listings: the hourly sweep (one read), before the fetch, then the two reads after it.
+        const { packs, removed } = packFolder([[old], [old], [old, left], [old, left]]);
         const said: string[] = [];
         await bridgeRepo(exec, ALIAS, LOCAL, "stall", (line) => said.push(line), { memory, packs, now: () => NOW });
         expect(calls).toContain("git fetch --progress sandbox +refs/heads/main:refs/remotes/sandbox/main");

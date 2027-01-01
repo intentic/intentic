@@ -78,7 +78,8 @@ const placesNow = async (): Promise<ProtectedPlace[]> => {
 };
 
 // The roots as written and as resolved: a protected place is opened by naming it, whichever of the two its line names.
-const rootForms = async (roots: readonly string[]): Promise<string[]> => [...roots, ...(await Promise.all(roots.map(realPathOf)))];
+const rootFormsFrom = (written: readonly string[], resolved: readonly string[]): string[] => [...written, ...resolved];
+const rootForms = async (roots: readonly string[]): Promise<string[]> => rootFormsFrom(roots, await Promise.all(roots.map(realPathOf)));
 
 // Builds a sandbox pushed here are filed inside ~/.intentic (tools/programs/artifacts.ts `runsRoot`, not imported: it
 // imports this file). Starting one in its own folder, reading its log and copying it off are what pushing it is for, so
@@ -100,11 +101,13 @@ export interface Fence {
 
 export const fenceOf = async (scopes: DeviceScopes): Promise<Fence> => {
     const written = rootsOf(scopes);
-    const [roots, protectedNow, opened] = await Promise.all([
+    const agentOpened = openedByThisAgent();
+    const [roots, protectedNow, agentResolved] = await Promise.all([
         Promise.all(written.map(realPathOf)),
         placesNow(),
-        rootForms([...written, ...openedByThisAgent()]),
+        Promise.all(agentOpened.map(realPathOf)),
     ]);
+    const opened = [...written, ...roots, ...agentOpened, ...agentResolved];
     return { roots, allows: (real) => withinRoots(real, roots) && protectedAt(real, protectedNow, opened) === undefined };
 };
 
@@ -119,17 +122,23 @@ export const assertPath = async (
 ): Promise<string> => {
     const roots = rootsOf(scopes);
     const absolute = resolve(path);
+    const agentOpened = openedByThisAgent();
     // A link swapped in after this check takes a command to make, and a command already reaches past the roots.
-    const real = link === "follow" ? await realPathOf(absolute) : join(await realPathOf(dirname(absolute)), basename(absolute));
-    const leads = real === absolute ? "" : ` (it leads to ${real})`;
     // The roots resolved too, or one that is itself a link (macOS's /tmp) would refuse everything under it.
-    if (!withinRoots(real, await Promise.all(roots.map(realPathOf)))) {
+    const [real, resolvedRoots, protectedNow, agentResolved] = await Promise.all([
+        link === "follow" ? realPathOf(absolute) : realPathOf(dirname(absolute)).then((parent) => join(parent, basename(absolute))),
+        Promise.all(roots.map(realPathOf)),
+        placesNow(),
+        Promise.all(agentOpened.map(realPathOf)),
+    ]);
+    const leads = real === absolute ? "" : ` (it leads to ${real})`;
+    if (!withinRoots(real, resolvedRoots)) {
         throw new ScopeError(
             `Refused to ${intent} "${path}"${leads}: it is outside the folders this device allows (${rootsText(roots)}). ` +
                 `Widen "Folders it may touch" on this device's capability card to change that.`,
         );
     }
-    const place = protectedAt(real, await placesNow(), await rootForms([...roots, ...openedByThisAgent()]));
+    const place = protectedAt(real, protectedNow, [...roots, ...resolvedRoots, ...agentOpened, ...agentResolved]);
     if (place !== undefined) {
         throw new ScopeError(
             `Refused to ${intent} "${path}"${leads}: it is in ${place.path}, which holds ${place.holds}, and this device keeps its agents out of such places even inside the folders it allows. ${optIn(place.path, true)}`,

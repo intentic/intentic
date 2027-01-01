@@ -166,8 +166,13 @@ const NO_IMAGE_HERE = /no such image|invalid reference format/iu;
 // good. One that got no answer in time is this pass's end for images: the next pass asks again.
 const stackImages = async (run: PruneRun, stacks: readonly ComposeStack[]): Promise<string[]> => {
     const names = new Set<string>();
-    for (const { project, imagesArgs } of stacks) {
-        const result = await run.context.sys.run("docker", imagesArgs, { timeoutMs: DOCKER_ASK_MS });
+    const results = await Promise.all(
+        stacks.map(async ({ project, imagesArgs }) => ({
+            project,
+            result: await run.context.sys.run("docker", imagesArgs, { timeoutMs: DOCKER_ASK_MS }),
+        })),
+    );
+    for (const { project, result } of results) {
         const reading = `reading which images the compose stack ${project} names`;
         if (result.status === null) {
             throw failure(reading, result);
@@ -194,8 +199,12 @@ const stackImages = async (run: PruneRun, stacks: readonly ComposeStack[]): Prom
 // Every image the engine has, and which of them are in use: a container, running or not, was made from it, or a compose
 // stack names it. The containers last, so one made while the images were read counts.
 const readImages = async (run: PruneRun): Promise<{ readonly images: ImageRecord[]; readonly used: Set<string> }> => {
-    const containerdStore = (await ask(run, ["info", "--format", "{{json .DriverStatus}}"])).includes("io.containerd.snapshotter");
-    const ids = [...new Set(lines(await ask(run, ["image", "ls", "-q", "--no-trunc"])))];
+    const [driverStatus, listedIds] = await Promise.all([
+        ask(run, ["info", "--format", "{{json .DriverStatus}}"]),
+        ask(run, ["image", "ls", "-q", "--no-trunc"]),
+    ]);
+    const containerdStore = driverStatus.includes("io.containerd.snapshotter");
+    const ids = [...new Set(lines(listedIds))];
     const images = (await inspect(run, "image", ids, "{{json .}}")).map((line) => imageOf(line, containerdStore)).filter((image) => image !== undefined);
     const containers = lines(await ask(run, ["container", "ls", "-aq", "--no-trunc"]));
     const { used, stacks } = readMadeFrom(await inspect(run, "container", containers, MADE_FROM_FORMAT));

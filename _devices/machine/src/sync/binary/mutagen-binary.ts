@@ -217,6 +217,9 @@ let lastBundleFetch: number | undefined;
 let problem: string | undefined;
 // One install at a time in this process: the watcher and a report asking at once share the one that is running.
 let resolving: Promise<string> | undefined;
+// Verified pinned binary signature `(dest, size, mtimeMs)` so repeated ensureMutagen() calls (every oRPC report,
+// status, etc.) stat the binary and check bundle presence instead of spawning `mutagen version` on every call.
+let verifiedMutagen: { readonly path: string; readonly stamp: string } | undefined;
 
 /** Why the pinned Mutagen cannot sync right now, in plain words, or undefined when nothing is known to be wrong. */
 export const mutagenProblem = (): string | undefined => problem;
@@ -239,13 +242,28 @@ export const ensureMutagen = async (): Promise<string> => {
     return await resolving;
 };
 
+const fileStamp = async (path: string): Promise<string | undefined> => {
+    const info = await stat(path).catch(() => undefined);
+    return info === undefined ? undefined : `${info.size}:${info.mtimeMs}`;
+};
+
 const resolveMutagen = async (): Promise<string> => {
     const dest = ownMutagenPath();
-    const need = mutagenNeed(await installedVersion(dest, ["version"]), existsSync(agentBundlePath(dest)));
-    if (need === "nothing") {
+    const bundlePresent = existsSync(agentBundlePath(dest));
+    const stamp = bundlePresent ? await fileStamp(dest) : undefined;
+    if (stamp !== undefined && verifiedMutagen?.path === dest && verifiedMutagen.stamp === stamp) {
         problem = undefined;
         return dest;
     }
+    const need = mutagenNeed(await installedVersion(dest, ["version"]), bundlePresent);
+    if (need === "nothing") {
+        if (stamp !== undefined) {
+            verifiedMutagen = { path: dest, stamp };
+        }
+        problem = undefined;
+        return dest;
+    }
+    verifiedMutagen = undefined;
     const now = Date.now();
     if (need === "bundle" && !bundleFetchDue(lastBundleFetch, now)) {
         // Fetched once already in this window and gone again: the removal is the news, not the fetch.

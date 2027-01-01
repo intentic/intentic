@@ -96,12 +96,16 @@ try {
 try { $reach.inactivitySeconds = Reach-Value (Reach-Key ${psLiteral(SYSTEM_POLICY)}) InactivityTimeoutSecs 0 } catch { $reach.inactivitySeconds = $null }
 try { $reach.helloVersion = Reach-Value (Reach-Key ${psLiteral(HELLO)}) DevicePasswordLessBuildVersion 0 } catch { $reach.helloVersion = $null }
 try {
-    Add-Type -TypeDefinition @'
-${NATIVE_DISPLAY}
-'@
     [uint32]$paths = 0
     [uint32]$modes = 0
-    if ([IntenticReachDisplay]::GetDisplayConfigBufferSizes(2, [ref]$paths, [ref]$modes) -eq 0) { $reach.activeDisplays = $paths }
+    if ('IntenticPower' -as [type]) {
+        if ([IntenticPower]::GetDisplayConfigBufferSizes(2, [ref]$paths, [ref]$modes) -eq 0) { $reach.activeDisplays = $paths }
+    } else {
+        Add-Type -TypeDefinition @'
+${NATIVE_DISPLAY}
+'@
+        if ([IntenticReachDisplay]::GetDisplayConfigBufferSizes(2, [ref]$paths, [ref]$modes) -eq 0) { $reach.activeDisplays = $paths }
+    }
 } catch { $reach.activeDisplays = $null }
 try {
     $adapters = Get-CimInstance -ClassName Win32_PnPEntity -Filter "PNPClass = 'Display'"

@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { closeSync, openSync, renameSync, statSync } from "node:fs";
-import { readTextIfExists } from "@intentic/base/fs";
+import { open } from "node:fs/promises";
 import { lineSplitter } from "../tools/ic-run.js";
 import type { DetachRemoted, RemotedExit, SpawnRemoted } from "./remoted.js";
 
@@ -51,6 +51,31 @@ const openRemotedLog = (path: string): number => {
     return openSync(path, "a", 0o600);
 };
 
+// Read only the tail of remoted.log (which grows up to 1+ MB) to find its last non-empty line.
+const TAIL_BYTES = 8 * 1024;
+const readLastLogLine = async (logPath: string): Promise<string | undefined> => {
+    const handle = await open(logPath, "r").catch(() => undefined);
+    if (handle === undefined) {
+        return undefined;
+    }
+    try {
+        const { size } = await handle.stat();
+        if (size === 0) {
+            return undefined;
+        }
+        const length = Math.min(size, TAIL_BYTES);
+        const buffer = Buffer.allocUnsafe(length);
+        const { bytesRead } = await handle.read(buffer, 0, length, size - length);
+        return buffer
+            .subarray(0, bytesRead)
+            .toString("utf8")
+            .split(/\r?\n/)
+            .findLast((line) => line.trim() !== "");
+    } finally {
+        await handle.close();
+    }
+};
+
 // The real detached start: its own session (process group) on Unix and no window on Windows, so neither this agent's
 // end nor its supervisor's takes it along; stdout dropped (its status comes over the endpoint), stderr to `logPath`.
 export const detachRemoted =
@@ -75,9 +100,6 @@ export const detachRemoted =
             pid: proc.pid,
             exited,
             kill: () => void proc.kill("SIGKILL"),
-            lastLine: async () =>
-                ((await readTextIfExists(logPath)) ?? "")
-                    .split(/\r?\n/)
-                    .findLast((line) => line.trim() !== ""),
+            lastLine: async () => await readLastLogLine(logPath),
         };
     };

@@ -96,6 +96,7 @@ export const findFiles = async (
     const asked = nameQuery(query);
     const fence = await fenceOf(scopes);
     const starts = (await placesIn(fence)).map((place) => place.path);
+    const startsSet = new Set(starts);
     const found: Ranked[] = [];
     let over = false;
 
@@ -105,7 +106,7 @@ export const findFiles = async (
         }
         // a folder this account may not read is passed by, as the computer's own search does
         const listed: Dirent[] = await readdir(folder, { withFileTypes: true }).catch(() => []);
-        if (!starts.includes(folder) && listed.some((entry) => REMADE.has(entry.name))) {
+        if (!startsSet.has(folder) && listed.some((entry) => REMADE.has(entry.name))) {
             return;
         }
         for (const entry of listed) {
@@ -115,7 +116,7 @@ export const findFiles = async (
                 continue;
             }
             // One of the starts is walked as itself.
-            if (isFolder && !starts.includes(path)) {
+            if (isFolder && !startsSet.has(path)) {
                 next.push(path);
             }
             const rank = nameMatch(entry.name, asked);

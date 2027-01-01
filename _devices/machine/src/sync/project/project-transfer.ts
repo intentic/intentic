@@ -175,9 +175,12 @@ const listSides = async (context: ProjectContext, standing: Standing, record: bo
     const { pairing, stateDir } = context;
     const patterns = ignoresFor(pairing);
     const remoteDir = pairingRemoteDir(pairing);
-    const remote = await context.sandbox.list(ignoreExpressions(patterns));
     const recordPath = listingRecordPath(stateDir, pairingKey(pairing));
-    const held = await readListingRecord(recordPath, pairing.localDir, remoteDir);
+    // Read the local listing cache in parallel with the remote SSH walk+hash instead of waiting for remote to finish first.
+    const [remote, held] = await Promise.all([
+        context.sandbox.list(ignoreExpressions(patterns)),
+        readListingRecord(recordPath, pairing.localDir, remoteDir),
+    ]);
     const wantsHash = (path: string, size: number): boolean => {
         const there = remote.get(path);
         return held.agreed.has(path) || (there !== undefined && there !== "other" && there.size === size);

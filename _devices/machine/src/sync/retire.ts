@@ -5,7 +5,7 @@ import { sandboxNames } from "@intentic/sandbox-run";
 import { baseDir } from "../config.js";
 import { isProjectPairing, type Pairing, pairingKey, pairingTransport, readState, removePairing, pairingSlugs } from "./config.js";
 import { realBridgeExec, realUnbridgeFs, unbridgeRepos } from "./bridge/git-bridge.js";
-import { runProcessSync } from "./exec.js";
+import { runProcess } from "./exec.js";
 import { existingSyncSessions, MUTAGEN_CALL_TIMEOUT_MS, ourForwardSessions, forwardSessionName, syncSessionNames } from "./mutagen.js";
 import { listingRecordPath } from "./project/project-local.js";
 import { forgetKnownHost, pairingSshConfig, sanitizeId, sshAlias, writeManagedSshConfig } from "./ssh.js";
@@ -56,17 +56,24 @@ export interface RetireSeams {
 
 // Each session ended on its own when Mutagen did not say which exist: `sync terminate a b` fails whole on one name it
 // does not hold, and a listing that did not answer is no reason to leave a gone sandbox's session running.
-export const terminateSyncSessions = (mutagen: string, names: readonly string[]): void => {
-    const live = existingSyncSessions(mutagen, names);
+export const terminateSyncSessions = async (mutagen: string, names: readonly string[]): Promise<void> => {
+    const live = await existingSyncSessions(mutagen, names);
     for (const batch of live === undefined ? names.map((name) => [name]) : live.length > 0 ? [live] : []) {
-        runProcessSync(mutagen, ["sync", "terminate", ...batch], { timeoutMs: MUTAGEN_CALL_TIMEOUT_MS, quiet: true });
+        await runProcess(mutagen, ["sync", "terminate", ...batch], { timeoutMs: MUTAGEN_CALL_TIMEOUT_MS });
     }
 };
 
 // The sandbox's forwards as Mutagen holds them, or, when it did not answer, as its pairing last recorded them.
-const terminateForwards = (mutagen: string, { sandboxId, mirroredPorts = [] }: Pairing): void => {
-    for (const name of ourForwardSessions(mutagen, sandboxId) ?? mirroredPorts.map((port) => forwardSessionName(sandboxId, port.port))) {
-        runProcessSync(mutagen, ["forward", "terminate", name], { timeoutMs: MUTAGEN_CALL_TIMEOUT_MS, quiet: true });
+const terminateForwards = async (mutagen: string, { sandboxId, mirroredPorts = [] }: Pairing): Promise<void> => {
+    const live = await ourForwardSessions(mutagen, sandboxId);
+    if (live !== undefined) {
+        if (live.length > 0) {
+            await runProcess(mutagen, ["forward", "terminate", ...live], { timeoutMs: MUTAGEN_CALL_TIMEOUT_MS });
+        }
+        return;
+    }
+    for (const name of mirroredPorts.map((port) => forwardSessionName(sandboxId, port.port))) {
+        await runProcess(mutagen, ["forward", "terminate", name], { timeoutMs: MUTAGEN_CALL_TIMEOUT_MS });
     }
 };
 
@@ -80,8 +87,8 @@ export const retireSandbox = async (sandboxId: string, log: Log, why: string, se
     await removePairing(key);
     const remaining = (await readState()).pairings;
     if (seams.mutagen !== undefined) {
-        terminateSyncSessions(seams.mutagen, pairing.mode === "sync" ? syncSessionNames(pairing) : []);
-        terminateForwards(seams.mutagen, pairing);
+        await terminateSyncSessions(seams.mutagen, pairing.mode === "sync" ? syncSessionNames(pairing) : []);
+        await terminateForwards(seams.mutagen, pairing);
     }
     const step = async (what: string, act: () => Promise<unknown>): Promise<void> => {
         await act().catch((error: unknown) => log(`  ${sandboxId}: ${what} failed (${errorMessage(error)}); the rest of its retirement went ahead.`));

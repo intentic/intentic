@@ -29,9 +29,10 @@ export const fleetBusy = async (run: JanitorRun): Promise<boolean> => (await bus
 export const wouldOr = (run: JanitorRun, done: string): string => (run.record.dryRun ? "would remove" : done);
 
 /** Removes `path` through the trash and answers the bytes it held; with a reason it says so, as the script's `remove`.
- *  A path that is not there removes nothing and says nothing. */
-export const remove = async (run: JanitorRun, path: string, why?: string): Promise<number> => {
-    const removal = await removeTree(run.trash, path, run.now);
+ *  A path that is not there removes nothing and says nothing. Reuses `run.measured.get(path)` (or explicit
+ *  `knownBytes`) when available so multi-GB caches and stores are not walked twice. */
+export const remove = async (run: JanitorRun, path: string, why?: string, knownBytes?: number): Promise<number> => {
+    const removal = await removeTree(run.trash, path, run.now, knownBytes ?? run.measured.get(path));
     if (!removal.removed) {
         if (removal.problem !== undefined) {
             run.record.say(`could not remove ${path}`);

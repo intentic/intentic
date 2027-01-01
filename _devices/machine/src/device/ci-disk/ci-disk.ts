@@ -1,9 +1,9 @@
-import { readdir, statfs } from "node:fs/promises";
+import { readdir, stat, statfs } from "node:fs/promises";
 import { join, parse } from "node:path";
-import { errorMessage } from "@intentic/base/errors";
+import { errorMessage, undefinedIfMissing } from "@intentic/base/errors";
 import { pathExists, readJsonIfExists } from "@intentic/base/fs";
 import { homeDir } from "@intentic/local-agent";
-import { CI_DISK_STALE_MS, type CiDisk, CiDiskReportSchema } from "@intentic/sandbox-contract/schemas/ci-disk";
+import { CI_DISK_STALE_MS, type CiDisk, type CiDiskReport, CiDiskReportSchema } from "@intentic/sandbox-contract/schemas/ci-disk";
 import { CI_DISK_REPORT, FLEET_CONFIG_PATH, FLEET_STATE_DIR } from "../../ci-fleet/paths.js";
 import { syncEnvironment } from "../../sync/environment.js";
 
@@ -42,20 +42,55 @@ export const windowsPlaces = (env: Readonly<Record<string, string | undefined>>)
 };
 
 /** A Linux computer's: the service's own state folder, and its config or a registered runner under this home. */
-export const linuxPlaces = ({ home, config, state }: { readonly home: string; readonly config: string; readonly state: string }): CiDiskPlaces => ({
-    report: join(state, CI_DISK_REPORT),
-    on: "/",
-    drive: "/",
-    hostsRunners: async () => {
-        if (await pathExists(config)) {
-            return true;
+export const linuxPlaces = ({ home, config, state }: { readonly home: string; readonly config: string; readonly state: string }): CiDiskPlaces => {
+    // Remember the last home mtime when no runner folder existed so non-CI Linux hosts skip readdir(home) every minute
+    // while home hasn't changed. A newly created `actions-runner-*` folder updates home's mtime immediately.
+    let noRunnersAtHomeMtime: number | undefined;
+    return {
+        report: join(state, CI_DISK_REPORT),
+        on: "/",
+        drive: "/",
+        hostsRunners: async () => {
+            if (await pathExists(config)) {
+                return true;
+            }
+            const homeStat = await stat(home).catch(undefinedIfMissing);
+            if (homeStat !== undefined && noRunnersAtHomeMtime === homeStat.mtimeMs) {
+                return false;
+            }
+            // a home that cannot be listed shows no runner, and the next reading asks again
+            const folders = (await readdir(home).catch((): string[] => [])).filter((name) => RUNNER_FOLDER.test(name));
+            if (folders.length === 0) {
+                noRunnersAtHomeMtime = homeStat?.mtimeMs;
+                return false;
+            }
+            noRunnersAtHomeMtime = undefined;
+            const registered = await Promise.all(folders.map(async (name) => await pathExists(join(home, name, ".runner"))));
+            return registered.includes(true);
+        },
+    };
+};
+
+// Cache the parsed disk-report.json by `(path, size, mtimeMs)` since prune updates it every 15 minutes while readCiDisk
+// runs every minute.
+let cachedReport: { readonly path: string; readonly stamp: string; readonly report: CiDiskReport | undefined } | undefined;
+
+const readCachedReport = async (path: string): Promise<CiDiskReport | undefined> => {
+    const info = await stat(path).catch(undefinedIfMissing);
+    if (info === undefined) {
+        if (cachedReport?.path === path) {
+            cachedReport = undefined;
         }
-        // a home that cannot be listed shows no runner, and the next reading asks again
-        const folders = (await readdir(home).catch((): string[] => [])).filter((name) => RUNNER_FOLDER.test(name));
-        const registered = await Promise.all(folders.map(async (name) => await pathExists(join(home, name, ".runner"))));
-        return registered.includes(true);
-    },
-});
+        return undefined;
+    }
+    const stamp = `${info.size}:${info.mtimeMs}`;
+    if (cachedReport !== undefined && cachedReport.path === path && cachedReport.stamp === stamp) {
+        return cachedReport.report;
+    }
+    const report = await readJsonIfExists(path, CiDiskReportSchema);
+    cachedReport = { path, stamp, report };
+    return report;
+};
 
 const placesHere = (): CiDiskPlaces | undefined => {
     if (process.platform === "win32") {
@@ -72,13 +107,12 @@ export const readCiDisk = async (places: CiDiskPlaces, now: number): Promise<CiD
     if (!(await places.hostsRunners())) {
         return undefined;
     }
-    const space = await statfs(places.on);
+    const [space, report] = await Promise.all([statfs(places.on), readCachedReport(places.report)]);
     const reading: CiDisk = {
         drive: places.drive,
         freeBytes: space.bavail * space.bsize,
         totalBytes: space.blocks * space.bsize,
     };
-    const report = await readJsonIfExists(places.report, CiDiskReportSchema);
     if (report === undefined) {
         return reading;
     }
@@ -131,16 +165,15 @@ export const createCiDiskWatch = (deps: {
     };
 };
 
-let watch: CiDiskWatch | undefined;
+let watch: CiDiskWatch | null | undefined;
 
 /** This computer's reading, shared by every link; undefined where it hosts no runners or has not been read yet. */
 export const ciDisk = (log: (message: string) => void): CiDisk | undefined => {
-    const places = placesHere();
-    if (places === undefined) {
-        return undefined;
+    if (watch === undefined) {
+        const places = placesHere();
+        watch = places === undefined ? null : createCiDiskWatch({ read: async () => await readCiDisk(places, Date.now()), log });
     }
-    watch ??= createCiDiskWatch({ read: async () => await readCiDisk(places, Date.now()), log });
-    return watch.current();
+    return watch?.current();
 };
 
 /** Whether the CI fleet service keeps this drive: its report is there and young. */

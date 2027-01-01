@@ -1,5 +1,6 @@
 import { copyFile, mkdir, readdir, readFile, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { mapPool } from "@intentic/base/async";
 import { errnoCode, undefinedIfMissing } from "@intentic/base/errors";
 import { writeFileAtomic } from "@intentic/base/fs";
 import { parseJsonWith } from "@intentic/base/json";
@@ -89,16 +90,19 @@ export interface PointSummary {
 // backing up) promises nothing, and neither does one of a bring-back that wrote nothing.
 export const listPoints = async (stateDir: string, key: string, dir: string): Promise<PointSummary[]> => {
     const names = (await readdir(restoreDir(stateDir, key)).catch(undefinedIfMissing)) ?? [];
-    const points: PointSummary[] = [];
-    for (const id of names.filter((name) => POINT_ID.test(name)).toSorted().toReversed()) {
-        // a point of another folder, or one this build cannot read, is not this folder's to offer.
-        // a handful of small files, read in the order they are listed
-        const manifest = await readManifest(stateDir, key, id, dir).catch(() => undefined);
-        if (manifest !== undefined && manifest.entries.length > 0) {
-            points.push({ id: manifest.id, createdAt: manifest.createdAt, entries: manifest.entries.length });
-        }
-    }
-    return points;
+    const ids = names.filter((name) => POINT_ID.test(name)).toSorted().toReversed();
+    const byIndex: (PointSummary | undefined)[] = Array.from({ length: ids.length });
+    await mapPool(
+        ids.map((id, index) => ({ id, index })),
+        16,
+        async ({ id, index }) => {
+            const manifest = await readManifest(stateDir, key, id, dir).catch(() => undefined);
+            if (manifest !== undefined && manifest.entries.length > 0) {
+                byIndex[index] = { id: manifest.id, createdAt: manifest.createdAt, entries: manifest.entries.length };
+            }
+        },
+    );
+    return byIndex.filter((point): point is PointSummary => point !== undefined);
 };
 
 // RETENTION: the newest 20 of a pairing's points that hold something, and every such point younger than 30 days,
@@ -138,10 +142,9 @@ export const pruneRestorePoints = async (stateDir: string, key: string, now: num
     const dir = restoreDir(stateDir, key);
     const names = ((await readdir(dir).catch(undefinedIfMissing)) ?? []).filter((name) => POINT_ID.test(name));
     const points: PointOnDisk[] = [];
-    for (const id of names) {
-        // a handful of small files
+    await mapPool(names, 16, async (id) => {
         points.push({ id, holding: await holdingOf(stateDir, key, id) });
-    }
+    });
     for (const id of expiredPoints(points, now, keep)) {
         // few, and one at a time keeps a failure to one point
         await rm(join(dir, id), { recursive: true, force: true });
