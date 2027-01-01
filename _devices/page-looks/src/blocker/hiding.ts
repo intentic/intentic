@@ -3,6 +3,7 @@ import { cameBy, outermost } from "./came.js";
 import { closing, GONE, Leftovers, RETRY_MS } from "./leftovers.js";
 import { Names } from "./names.js";
 import { reader, type Rule } from "./procedural.js";
+import { twitchBreaks } from "./twitch.js";
 
 // TAKES WHAT A FILTER LIST NAMES OUT OF SIGHT on a page: by one sheet of selectors where that says it, by looking again as
 // the page changes where it does not (procedural.ts). A list's rules for every site (`.ad-banner`) are tens of thousands and
@@ -135,18 +136,26 @@ export class Hiding {
     }
 
     begin(): void {
+        const checkBreak = twitchBreaks(location.hostname, (rule) => this.add(this.styles, inLayer(rule)));
         this.adopt();
+        checkBreak?.();
         const watcher = new MutationObserver((changes) => {
             const moves: MutationRecord[] = [];
+            let targetChanged = false;
             for (const change of changes) {
                 const { attributeName } = change;
                 if (attributeName === null) {
                     moves.push(change);
+                } else if (attributeName === `data-a-target`) {
+                    targetChanged = true;
                 } else if (attributeName === `src`) {
                     this.meetFrame(change.target);
                 } else {
                     this.rename(change.target as Element);
                 }
+            }
+            if (targetChanged || moves.length > 0) {
+                checkBreak?.();
             }
             for (const node of cameBy(moves, this.leftovers.hasOut)) {
                 this.arrive(node);
@@ -154,6 +163,9 @@ export class Hiding {
             this.soon();
         });
         const attributeFilter = this.given.tells ? [`class`, `id`] : [`class`, `id`, `src`];
+        if (checkBreak) {
+            attributeFilter.push(`data-a-target`);
+        }
         watcher.observe(document, { attributes: true, attributeFilter, childList: true, subtree: true });
         if (!this.given.tells) {
             const failed = ({ target }: Event): void => {

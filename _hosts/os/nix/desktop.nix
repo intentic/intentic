@@ -72,6 +72,9 @@ let
       unpackPhase = "mkdir engine; tar -I 'zstd --long=26' --strip-components=1 -C engine -xf $src";
       # What a program is built against, and nothing runs.
       installPhase = "rm -rf include cmake libcef_dll CMakeLists.txt; mkdir $out; cp -r . $out/";
+      # Cisco's library arrives after the build, so autoPatchelf never sees its dependency on libstdc++.
+      # The browser searches this directory even for dependencies of /run/h264.so (base/browser.blood).
+      postFixup = "ln -s ${pkgs.stdenv.cc.cc.lib}/lib/libstdc++.so.6 $out/libstdc++.so.6";
       # Nor may it lead to what it was made with, which would come along into the image.
       disallowedReferences = [ pkgs.stdenv.cc.cc pkgs.zstd ];
       dontStrip = true;
@@ -79,6 +82,18 @@ let
   # Cisco's decoder of H.264, which goes from Cisco to each PC (the app's browser/engine/openh264.rs) and is not in the image:
   # what the image has of it is how to tell it from anything else in its place.
   ciscos = let said = builtins.fromJSON (builtins.readFile "${engine}/openh264.json"); in pkgs.fetchurl { inherit (said) url sha256; };
+  # Ask the packaged engine whether it could load the same decoder a PC fetches. Only its hash goes in the image.
+  h264Hash = pkgs.runCommand "intentic-browser-h264.sha256" { } ''
+    bzip2 -dc ${ciscos} > "$TMPDIR/h264.so"
+    LD_LIBRARY_PATH=${engine} OPENH264_LIBRARY="$TMPDIR/h264.so" ${pkgs.python3}/bin/python3 -S - <<'PY'
+    import ctypes
+    ffmpeg = ctypes.CDLL("libffmpeg.so")
+    ffmpeg.avcodec_find_decoder_by_name.restype = ctypes.c_void_p
+    if not ffmpeg.avcodec_find_decoder_by_name(b"h264"):
+        raise SystemExit("The packaged browser could not load Cisco's H.264 decoder")
+    PY
+    sha256sum "$TMPDIR/h264.so" | cut -d ' ' -f 1 > $out
+  '';
   engineLibraries = with pkgs; [
     alsa-lib at-spi2-core cairo cups dbus expat glib libgbm libxkbcommon nspr nss pango stdenv.cc.cc.lib systemdLibs
     libx11 libxcb libxcomposite libxdamage libxext libxfixes libxrandr
@@ -149,7 +164,7 @@ let
     ignoreCollisions = true;
   };
 in
-pkgs.runCommand "intentic-os-desktop" { passthru = { inherit app engine fonts programs printing scanning; inherit (pkgs) bluez; }; } ''
+pkgs.runCommand "intentic-os-desktop" { passthru = { inherit app engine h264Hash fonts programs printing scanning; inherit (pkgs) bluez; }; } ''
   mkdir -p $out/bin
   for p in ${lib.concatStringsSep " " (map (p: "${lib.getBin p}") programs)}; do
     for f in $p/bin/* $p/libexec/*; do
@@ -190,7 +205,7 @@ pkgs.runCommand "intentic-os-desktop" { passthru = { inherit app engine fonts pr
   # The browser's program and its Chromium, for who starts it (../base/browser.blood).
   ln -s ${app}/lib/Intentic/browser-engine $out/browser
   ln -s ${engine} $out/browser-engine
-  bzip2 -dc ${ciscos} | sha256sum | cut -d ' ' -f 1 > $out/h264.sha256
+  cp ${h264Hash} $out/h264.sha256
   ln -s ${fonts} $out/fonts.conf
   ln -s ${pkgs.alsa-ucm-conf}/share/alsa $out/alsa
   ln -s ${sound}/sound $out/sound

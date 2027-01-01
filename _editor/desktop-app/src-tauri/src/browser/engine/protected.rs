@@ -105,10 +105,26 @@ const ASKS_H264: &str =
      return is; } }.isTypeSupported;\n\
      addEventListener('error', ({ target }) => { if (target instanceof HTMLMediaElement && target.error?.code === 4) told(videos); }, true);\n";
 
+/// Twitch checks its formats in a worker. When none play, the video has no source and emits no error.
+const TWITCH: &str = r"
+    if (['twitch.tv', 'www.twitch.tv', 'm.twitch.tv', 'player.twitch.tv'].includes(location.hostname)) {
+        const failed = () => document.querySelector('[data-a-target=player-overlay-content-gate]')?.textContent.includes('#4000');
+        const check = () => {
+            if (failed()) {
+                watcher.disconnect();
+                told(failed);
+            }
+        };
+        const watcher = new MutationObserver(check);
+        watcher.observe(document, { childList: true, subtree: true });
+        check();
+    }
+";
+
 /// What a document of a site's begins with. It is given what it says it by under the name `say` once the document is there
 /// ([`hears`]): caught as it is put there, so the site finds nothing under it. Pure.
 fn script(say: &str, widevine: bool, h264: bool) -> String {
-    let asks = [(widevine, ASKS_WIDEVINE), (h264, ASKS_H264)];
+    let asks = [(widevine, ASKS_WIDEVINE), (h264, ASKS_H264), (h264, TWITCH)];
     let asks: String = asks
         .into_iter()
         .filter_map(|(is_missed, asks)| is_missed.then_some(asks))
@@ -254,6 +270,7 @@ mod tests {
             assert_eq!(script.matches('{').count(), script.matches('}').count());
             assert_eq!(script.contains("com.widevine.alpha"), widevine);
             assert_eq!(script.contains("avc[13]"), h264);
+            assert_eq!(script.contains("#4000"), h264);
         }
     }
 
