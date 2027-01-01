@@ -71,9 +71,7 @@ describe(`accountStatus`, () => {
     it(`names no button its reader does not have`, () => {
         const gemini = { provider: `gemini`, name: `Google` } as const;
         expect(words(accountStatus(facts(VERIFY, gemini)))).toContain(en.sandbox.aiAccountSection.verify);
-        expect(words(accountStatus(facts(VERIFY, gemini)))).toContain(t(`ui.action.reconnect`));
         expect(words(accountStatus(facts(VERIFY, { ...gemini, presses: { verify: false, reconnect: false } })))).not.toContain(en.sandbox.aiAccountSection.verify);
-        expect(words(accountStatus(facts(VERIFY, { ...gemini, presses: { verify: true, reconnect: false } })))).not.toContain(t(`ui.action.reconnect`));
         expect(words(accountStatus(facts(blocked(`reconnect`, LONG), { presses: { verify: false, reconnect: false } })))).not.toContain(t(`ui.action.reconnect`));
     });
 });

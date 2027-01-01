@@ -68,14 +68,14 @@ test("a list that is not one, or a row without a window, says nothing", () => {
 test("each connected Kimi account is asked with its own token, which stays in the translator, and a switched-off one is not", async () => {
     const asked: unknown[] = [];
     const client = createCliProxyClient({
-        managementUrl: "http://127.0.0.1:8789/v0/management",
+        managementUrl: "http://127.0.0.1:8789/v8/management",
         managementKey: "local",
         configPath: "/tmp/config.yaml",
         authDir: "/tmp/does-not-exist-authdir",
         usageStore: { read: async () => ({}) },
         fetchFn: (async (input: string | URL | Request, init?: RequestInit) => {
             const url = String(input);
-            if (url.endsWith("/auth-files")) {
+            if (url.endsWith("/credentials")) {
                 return Response.json({
                     files: [
                         { name: "a.json", provider: "kimi", auth_index: "7" },
@@ -84,7 +84,7 @@ test("each connected Kimi account is asked with its own token, which stays in th
                     ],
                 });
             }
-            if (url.endsWith("/model-definitions/kimi")) {
+            if (url.endsWith("/routing/model-definitions/kimi")) {
                 return Response.json({ models: [{ id: "kimi-k3.1-pro", context_length: 1_048_576 }] });
             }
             asked.push(JSON.parse(String(init?.body)));

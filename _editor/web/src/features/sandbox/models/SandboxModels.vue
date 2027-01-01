@@ -241,10 +241,7 @@ const mayConnect = (provider: NativeProvider, via?: `native` | `routed`): boolea
 
 // `via` picks the mechanism where a provider has two (Grok's own xAI account, or its subscription under Claude Code);
 // left out, the provider's own auth kind decides.
-const connect = async (
-    provider: NativeProvider,
-    { variant, via, loginHint }: { variant?: string; via?: `native` | `routed`; loginHint?: string } = {},
-): Promise<void> => {
+const connect = async (provider: NativeProvider, { variant, via }: { variant?: string; via?: `native` | `routed` } = {}): Promise<void> => {
     if (starting.value !== undefined || !mayConnect(provider, via)) {
         return;
     }
@@ -262,7 +259,7 @@ const connect = async (
         void panel.value?.reveal();
         const routed = via === undefined ? routedByDefault(provider) : via === `routed`;
         // SAFETY: only a translator-held provider is asked for its subscription, by its own panel's button.
-        await (routed ? connectTranslator(provider as KeyedProvider, tab, loginHint) : startConnect(variant, tab));
+        await (routed ? connectTranslator(provider as KeyedProvider, tab) : startConnect(variant, tab));
     } finally {
         // A start that failed, or never ran, sent nothing there: the held tab closes rather than sitting blank.
         tab?.release();
@@ -293,7 +290,7 @@ const finishing = computed(
 );
 
 // The open panel's own press: its Connect, its Add another account, a row's Reconnect.
-const connectSelected = (request: { via: `native` | `routed`; variant?: string; loginHint?: string }): void => {
+const connectSelected = (request: { via: `native` | `routed`; variant?: string }): void => {
     const tile = selected.value;
     if (tile !== undefined && isProviderTile(tile)) {
         void connect(tile, request);

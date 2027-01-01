@@ -30,15 +30,15 @@ export interface CompatEntry {
     readonly "base-url": string;
     // Empty when no extra headers are declared; never absent, so render can omit the block outright.
     readonly headers: Record<string, string>;
-    readonly "api-key-entries": readonly { readonly "api-key": string }[];
+    readonly keys: readonly { readonly "api-key": string }[];
     readonly models: readonly CompatModel[];
 }
 
-// A Gemini API key, as CLIProxyAPI's own `gemini-api-key` entry instead of a compatibility one. Gemini refuses a tool
+// A Gemini API key, as CLIProxyAPI's own `api-keys.gemini` entry instead of a compatibility one. Gemini refuses a tool
 // call sent back without the thought signature it came with ("Function call is missing a thought_signature", a 400 on
 // every turn's second step), and the compatibility translation drops it; the native one carries it.
 export interface GeminiKeyEntry {
-    readonly "api-key": string;
+    readonly keys: readonly { readonly "api-key": string }[];
     readonly prefix: string;
     readonly "base-url": string;
     readonly headers: Record<string, string>;
@@ -82,7 +82,7 @@ const compatModel = (config: EndpointConfig, model: Model): CompatModel => {
 };
 
 // One entry per endpoint, models from the live catalog; an endpoint with no known models is still emitted, empty.
-// `api-key-entries` always holds exactly one entry (possibly empty), CLIProxyAPI's credential pool for the provider.
+// `keys` always holds exactly one entry (possibly empty), CLIProxyAPI's credential pool for the provider.
 // A Gemini key with no known models is left out instead: for an empty list CLIProxyAPI serves Google's whole catalog on
 // that key under bare ids, where a Google plan's own turns would be billed to it.
 export const endpointEntries = async (services: Services): Promise<EndpointEntries> => {
@@ -101,7 +101,7 @@ export const endpointEntries = async (services: Services): Promise<EndpointEntri
                 const models = catalog.models.map((model) => ({ name: model.id.replace(/^models\//, ""), alias: model.id }));
                 return {
                     compat: [],
-                    gemini: models.length === 0 ? [] : [{ "api-key": gemini.key, prefix: id, "base-url": gemini.root, headers, models }],
+                    gemini: models.length === 0 ? [] : [{ keys: [{ "api-key": gemini.key }], prefix: id, "base-url": gemini.root, headers, models }],
                 };
             }
             const compat = {
@@ -109,7 +109,7 @@ export const endpointEntries = async (services: Services): Promise<EndpointEntri
                 prefix: id,
                 "base-url": mistralRelayBase(services, id, config) ?? versionedBase(config.baseUrl),
                 headers,
-                "api-key-entries": [{ "api-key": config.apiKey ?? "" }],
+                keys: [{ "api-key": config.apiKey ?? "" }],
                 models: catalog.models.map((model) => compatModel(config, model)),
             };
             return { compat: [compat], gemini: [] };
@@ -120,41 +120,48 @@ export const endpointEntries = async (services: Services): Promise<EndpointEntri
 
 // What both kinds of entry end on. `models:` with no items parses as null in YAML; `[]` must be written explicitly.
 const headerLines = (headers: Record<string, string>): string[] => {
-    const rows = Object.entries(headers).map(([name, value]) => `      ${JSON.stringify(name)}: ${JSON.stringify(value)}`);
-    return rows.length === 0 ? [] : ["    headers:", ...rows];
+    const rows = Object.entries(headers).map(([name, value]) => `        ${JSON.stringify(name)}: ${JSON.stringify(value)}`);
+    return rows.length === 0 ? [] : ["      headers:", ...rows];
 };
+const keyLines = (keys: readonly { readonly "api-key": string }[]): string[] => [
+    "      keys:",
+    ...keys.map((key) => `        - api-key: ${JSON.stringify(key["api-key"])}`),
+];
 const modelLines = (models: readonly CompatModel[]): string[] => [
-    models.length === 0 ? "    models: []" : "    models:",
+    models.length === 0 ? "      models: []" : "      models:",
     ...models.flatMap((model) => [
-        `      - name: ${JSON.stringify(model.name)}`,
-        `        alias: ${JSON.stringify(model.alias)}`,
-        ...(model["is-compat"] === true ? ["        is-compat: true"] : []),
-        ...(model.thinking === undefined ? [] : ["        thinking:", `          levels: ${JSON.stringify(model.thinking.levels)}`]),
+        `        - name: ${JSON.stringify(model.name)}`,
+        `          alias: ${JSON.stringify(model.alias)}`,
+        ...(model["is-compat"] === true ? ["          is-compat: true"] : []),
+        ...(model.thinking === undefined ? [] : ["          thinking:", `            levels: ${JSON.stringify(model.thinking.levels)}`]),
     ]),
 ];
 
-// The `openai-compatibility:` and `gemini-api-key:` blocks of the rendered config, or "" when there is nothing to
-// serve; values go through JSON.stringify for valid YAML double-quoted scalars.
+// The `api-keys:` block (`openai-compatibility:` and `gemini:`) of the v8 rendered config, or "" when there is nothing
+// to serve; values go through JSON.stringify for valid YAML double-quoted scalars.
 export const endpointsYaml = (entries: EndpointEntries): string => {
     const compat = entries.compat.flatMap((entry) => [
-        `  - name: ${JSON.stringify(entry.name)}`,
-        `    prefix: ${JSON.stringify(entry.prefix)}`,
-        `    base-url: ${JSON.stringify(entry["base-url"])}`,
+        `    - name: ${JSON.stringify(entry.name)}`,
+        `      prefix: ${JSON.stringify(entry.prefix)}`,
+        `      base-url: ${JSON.stringify(entry["base-url"])}`,
         ...headerLines(entry.headers),
-        "    api-key-entries:",
-        ...entry["api-key-entries"].map((key) => `      - api-key: ${JSON.stringify(key["api-key"])}`),
+        ...keyLines(entry.keys),
         ...modelLines(entry.models),
     ]);
     const gemini = entries.gemini.flatMap((entry) => [
-        `  - api-key: ${JSON.stringify(entry["api-key"])}`,
-        `    prefix: ${JSON.stringify(entry.prefix)}`,
-        `    base-url: ${JSON.stringify(entry["base-url"])}`,
+        `    - prefix: ${JSON.stringify(entry.prefix)}`,
+        `      base-url: ${JSON.stringify(entry["base-url"])}`,
         ...headerLines(entry.headers),
+        ...keyLines(entry.keys),
         ...modelLines(entry.models),
     ]);
+    if (compat.length === 0 && gemini.length === 0) {
+        return "";
+    }
     return [
-        ...(compat.length === 0 ? [] : ["openai-compatibility:", ...compat]),
-        ...(gemini.length === 0 ? [] : ["gemini-api-key:", ...gemini]),
+        "api-keys:",
+        ...(compat.length === 0 ? [] : ["  openai-compatibility:", ...compat]),
+        ...(gemini.length === 0 ? [] : ["  gemini:", ...gemini]),
     ].join("\n");
 };
 
@@ -258,8 +265,8 @@ export const endpointsPut = (fetchFn: typeof fetch, managementUrl: string, auth:
         return reason === "" ? { ok: false, status: response.status } : { ok: false, status: response.status, reason };
     };
     return async (entries: EndpointEntries): Promise<EndpointsAnswer> => {
-        const compat = await put("openai-compatibility", entries.compat);
-        const gemini = await put("gemini-api-key", entries.gemini);
+        const compat = await put("config/api-keys/openai-compatibility", entries.compat);
+        const gemini = await put("config/api-keys/gemini", entries.gemini);
         return compat.ok ? gemini : compat;
     };
 };

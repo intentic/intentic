@@ -32,7 +32,7 @@ export const apiCall = async (params: {
     readonly endpoint: string;
     readonly watch?: AnswerWatch | undefined;
 }): Promise<ApiAnswer> => {
-    const response = await params.fetchFn(`${params.managementUrl}/api-call`, {
+    const response = await params.fetchFn(`${params.managementUrl}/requests/api-call`, {
         method: "POST",
         headers: { authorization: `Bearer ${params.managementToken}`, "content-type": "application/json" },
         body: JSON.stringify({

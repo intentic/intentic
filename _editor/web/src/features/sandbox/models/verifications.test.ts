@@ -7,6 +7,7 @@ const ADA: VerifiedAccount = { provider: `gemini`, name: `ada.json` };
 const google = () => {
     const waiting = new Set([LIN.name, ADA.name]);
     const asked: { readonly name: string; readonly answer: (said: VerificationAnswer) => void; readonly fail: () => void }[] = [];
+    const renewed: string[] = [];
     const waits: (() => void)[] = [];
     const view = { shown: true };
     const verifications = createVerifications({
@@ -16,6 +17,7 @@ const google = () => {
             }),
         wanted: ({ name }) => waiting.has(name),
         cleared: async ({ name }) => void waiting.delete(name),
+        renewed: async ({ name }) => void renewed.push(name),
         shown: () => view.shown,
         wait: (_ms, signal) =>
             new Promise((resolve) => {
@@ -26,6 +28,7 @@ const google = () => {
     return {
         verifications,
         asked,
+        renewed,
         view,
         names: () => asked.map(({ name }) => name),
         settled: () => new Promise<void>((resolve) => setTimeout(resolve)),
@@ -38,7 +41,7 @@ const google = () => {
 };
 
 test("asks about each opened account on a return, on its own, and leaves the others as they stand", async () => {
-    const { verifications, asked, names, settled } = google();
+    const { verifications, asked, renewed, names, settled } = google();
     verifications.returned();
     expect(names()).toEqual([]);
 
@@ -59,6 +62,7 @@ test("asks about each opened account on a return, on its own, and leaves the oth
     asked[0]?.answer(`wanted`);
     await settled();
     expect(verifications.phaseOf(LIN)).toBe(`wanted`);
+    expect(renewed).toEqual([LIN.name]);
 
     verifications.returned();
     await settled();
@@ -66,13 +70,13 @@ test("asks about each opened account on a return, on its own, and leaves the oth
 });
 
 test("goes on asking in view without a word on the row, and stops out of view until the next return", async () => {
-    const { verifications, asked, names, view, settled, later } = google();
+    const { verifications, asked, renewed, names, view, settled, later } = google();
     verifications.opened(LIN);
     await later();
     asked[0]?.answer(`wanted`);
     await settled();
     // The reader has not come back yet: the page they were sent to is what the row still names.
-    expect({ asked: names(), phase: verifications.phaseOf(LIN) }).toEqual({ asked: [LIN.name], phase: `opened` });
+    expect({ asked: names(), phase: verifications.phaseOf(LIN), renewed }).toEqual({ asked: [LIN.name], phase: `opened`, renewed: [] });
 
     view.shown = false;
     await later();
@@ -87,11 +91,20 @@ test("goes on asking in view without a word on the row, and stops out of view un
     await settled();
     expect(verifications.phaseOf(LIN)).toBe(`unanswered`);
     await later();
-    expect(verifications.phaseOf(LIN)).toBe(`unanswered`);
-    asked[2]?.answer(`clear`);
+    asked[2]?.answer(`wanted`);
+    await settled();
+    expect(verifications.phaseOf(LIN)).toBe(`wanted`);
+    expect(renewed).toEqual([LIN.name]);
+    await later();
+    asked[3]?.answer(`wanted`);
+    await settled();
+    // Subsequent background polls after one return do not re-fetch the row for each wanted answer.
+    expect(renewed).toEqual([LIN.name]);
+    await later();
+    asked[4]?.answer(`clear`);
     await settled();
     await later();
-    expect(names()).toHaveLength(3);
+    expect(names()).toHaveLength(5);
 });
 
 test("a page opened again starts over, and an answer to the question before it is not said", async () => {

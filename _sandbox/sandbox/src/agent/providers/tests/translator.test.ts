@@ -5,7 +5,7 @@ import { fleetCapacity } from "@intentic/sandbox-contract/models/plan-pools";
 import { type AccountUsage, type TranslatorAccounts, TranslatorAccountsSchema } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { cliProxyManagementKey, createCliProxyClient, renderConfig, TRANSLATOR_BINARY_MISSING } from "../translator.js";
 
-const MANAGEMENT = "http://cliproxy.test/v0/management";
+const MANAGEMENT = "http://cliproxy.test/v8/management";
 
 interface Call {
     readonly path: string;
@@ -30,10 +30,10 @@ const clientOver = (world: World, over: Partial<Parameters<typeof createCliProxy
         const body = init?.body === undefined ? undefined : (JSON.parse(String(init.body)) as Record<string, unknown>);
         const call = { path, method: init?.method ?? "GET", authorization: new Headers(init?.headers).get("authorization"), ...(body === undefined ? {} : { body }) };
         calls.push(call);
-        if (path === "/auth-files") {
+        if (path === "/credentials") {
             return Response.json({ files: world.files });
         }
-        if (path === "/api-call") {
+        if (path === "/requests/api-call") {
             const said = world.upstream?.(String(body?.["url"]));
             return Response.json(said === undefined ? { status_code: 503, body: "{}" } : { status_code: 200, body: JSON.stringify(said) });
         }
@@ -62,19 +62,38 @@ const clientOver = (world: World, over: Partial<Parameters<typeof createCliProxy
 test("keeps the management key apart from the request bearer, and out of every other line", () => {
     const config = renderConfig({ port: 8789, authDir: "/agent-auth/cliproxy", apiKey: "api", managementKey: "management-only", compat: "" });
 
-    expect(config).toContain(`api-keys:\n  - "api"`);
+    expect(config).toContain(`config-version: 8`);
+    expect(config).toContain(`access:\n  api-keys:\n    - "api"`);
+    expect(config).toContain(`antigravity-credits: false`);
     expect(config.split("\n").filter((line) => line.includes("management-only"))).toEqual([`  secret-key: "management-only"`]);
     expect(cliProxyManagementKey()).toMatch(/^[\w-]{43}$/);
+});
+
+test("logs once per status when the running proxy refuses the credential listing", async () => {
+    const warnings: unknown[] = [];
+    const { client } = clientOver(
+        { files: [] },
+        {
+            fetchFn: Object.assign(async () => new Response("", { status: 404 }), { preconnect: fetch.preconnect }),
+            logger: { warn: (...args: unknown[]) => warnings.push(args) },
+        },
+    );
+
+    await client.accounts();
+    await client.accounts();
+
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatchObject([{ status: 404 }, expect.stringContaining("refused")]);
 });
 
 describe("signing in", () => {
     const REDIRECT = "http://localhost:51121/oauth-callback?code=abc&state=xyz";
 
     test.each([
-        ["kimi", {}, "/kimi-auth-url", { url: "https://kimi.com/device", user_code: "ABCD", state: "s" }, { url: "https://kimi.com/device", code: "ABCD", state: "s", flow: "device" }],
-        ["gemini", {}, "/antigravity-auth-url", { url: "https://accounts.google.com/o", state: "s" }, { url: "https://accounts.google.com/o", code: "", state: "s", flow: "redirect" }],
+        ["kimi", {}, "/oauth/auth-url?provider=kimi", { url: "https://kimi.com/device", user_code: "ABCD", state: "s" }, { url: "https://kimi.com/device", code: "ABCD", state: "s", flow: "device" }],
+        ["gemini", {}, "/oauth/auth-url?provider=antigravity", { url: "https://accounts.google.com/o", state: "s" }, { url: "https://accounts.google.com/o", code: "", state: "s", flow: "redirect" }],
         // Asked for only where someone of the owner's watches loopback; the proxy reports this attempt, as it does Google's.
-        ["codex", { redirect: true }, "/codex-auth-url", { url: "https://auth.openai.com/o", state: "s" }, { url: "https://auth.openai.com/o", code: "", state: "s", flow: "redirect" }],
+        ["codex", { redirect: true }, "/oauth/auth-url?provider=codex", { url: "https://auth.openai.com/o", state: "s" }, { url: "https://auth.openai.com/o", code: "", state: "s", flow: "redirect" }],
     ] as const)("%s starts through the proxy, which also says how the attempt went", async (provider, options, start, answered, flow) => {
         const { client, calls } = clientOver({ files: [], answer: (path) => Response.json(path === start ? answered : { status: "wait" }) });
 
@@ -82,7 +101,7 @@ describe("signing in", () => {
         expect(await client.status(provider, "s")).toEqual({ status: "wait" });
         expect(calls.map(({ path, authorization }) => [path, authorization])).toEqual([
             [start, "Bearer management-secret"],
-            ["/get-auth-status?state=s", "Bearer management-secret"],
+            ["/oauth/status?state=s", "Bearer management-secret"],
         ]);
     });
 
@@ -147,8 +166,8 @@ describe("signing in", () => {
         const failure = client.complete({ provider: "gemini", redirectUrl: REDIRECT, state: "xyz" });
 
         await expect(failure).rejects.toThrow(/as new@example\.com.*no Antigravity project.*antigravity\.google\.com/s);
-        expect(to("/oauth-callback")).toEqual([{ provider: "antigravity", redirect_url: REDIRECT, state: "xyz" }]);
-        expect(to("/auth-files/status")).toEqual([{ name: "new.json", disabled: true }]);
+        expect(to("/oauth/callback")).toEqual([{ provider: "antigravity", redirect_url: REDIRECT, state: "xyz" }]);
+        expect(to("/credentials/status")).toEqual([{ name: "new.json", disabled: true }]);
     });
 
     test("a Google sign-in whose account has its project completes", async () => {
@@ -163,10 +182,10 @@ describe("signing in", () => {
 test("an endpoint list the proxy refuses is answered in the proxy's words", async () => {
     const refusal = JSON.stringify({ error: "failed to save config" });
     const { client, to } = clientOver({ files: [], answer: () => new Response(refusal, { status: 500 }) });
-    const compat = [{ name: "ollama", prefix: "ollama", "base-url": "http://127.0.0.1:11434/v1", headers: {}, "api-key-entries": [], models: [] }];
+    const compat = [{ name: "ollama", prefix: "ollama", "base-url": "http://127.0.0.1:11434/v1", headers: {}, keys: [], models: [] }];
 
     expect(await client.putEndpoints({ compat, gemini: [] })).toEqual({ ok: false, status: 500, reason: refusal });
-    expect(to("/openai-compatibility")).toEqual<unknown[]>([compat]);
+    expect(to("/config/api-keys/openai-compatibility")).toEqual<unknown[]>([compat]);
 });
 
 test("reads Kimi's own model definitions, whoever they say owns the model", async () => {
@@ -182,7 +201,7 @@ test("disconnecting drops the named credential at the proxy, and none a provider
     await client.disconnect("gemini", "a.json");
     await client.disconnect("kimi", "a.json");
 
-    expect(calls.filter((call) => call.method === "DELETE").map((call) => call.path)).toEqual(["/auth-files?name=a.json"]);
+    expect(calls.filter((call) => call.method === "DELETE").map((call) => call.path)).toEqual(["/credentials?name=a.json"]);
 });
 
 describe("the account rows and their quota", () => {
@@ -228,7 +247,7 @@ describe("the account rows and their quota", () => {
         // What the reader said of paid credits reaches the sweep, which files it.
         expect(credited).toEqual(["grok:grok-a.json"]);
 
-        const asked = (index: string) => to("/api-call").find((body) => body?.["auth_index"] === index);
+        const asked = (index: string) => to("/requests/api-call").find((body) => body?.["auth_index"] === index);
         expect(asked("codex-index")?.["header"]).toMatchObject({ Authorization: "Bearer $TOKEN$", "Chatgpt-Account-Id": "chatgpt-account" });
         expect(asked("google-index")).toMatchObject({ data: JSON.stringify({ project: "google-project" }) });
         // The proxy substitutes the token server-side; ours must never appear in what goes upstream.
@@ -250,7 +269,7 @@ describe("the account rows and their quota", () => {
 
         const accounts = await client.accounts();
 
-        expect(to("/api-call")).toEqual([]);
+        expect(to("/requests/api-call")).toEqual([]);
         expect(accounts.kimi[0]?.cooling).toEqual({ until: 1_800_000_600, reason: "quota exceeded" });
         expect(accounts.gemini[0]).not.toHaveProperty("cooling");
         // A file the provider holds alone is what a pushed reading can be filed under.
@@ -275,7 +294,7 @@ describe("the account rows and their quota", () => {
         expect(row.cooling).toEqual({ reason: "no Antigravity project on this Google account" });
         expect(fleetCapacity([{ account: row.name, label: row.label, usage: undefined, cooling: row.cooling }], [], { id: "gemini-3-pro" }, Date.now())).toMatchObject({ kind: "spent", reopensAt: undefined });
         expect(await client.benchUnusable()).toEqual(["no-project.json"]);
-        expect(to("/auth-files/status")).toEqual([{ name: "no-project.json", disabled: true }]);
+        expect(to("/credentials/status")).toEqual([{ name: "no-project.json", disabled: true }]);
     });
 
     // A credential the proxy kept in its rotation keeps catching turns, so a refused bench is a failure, never a name.
@@ -353,7 +372,7 @@ test.each<[string, Record<string, unknown>, number, boolean]>([
 
     await readAll();
 
-    expect(to("/reset-quota")).toEqual(lifted ? [{ auth_index: "team-index" }] : []);
+    expect(to("/routing/cooldown/reset")).toEqual(lifted ? [{ auth_index: "team-index" }] : []);
 });
 
 // Google's ask that an account's owner verify it, kept past the proxy's own bench (translator-verification.ts) and lifted
@@ -394,7 +413,7 @@ describe("an account Google wants its owner to verify", () => {
             upstream: (url) => (url.endsWith(":loadCodeAssist") ? said.load : { groups: [{ displayName: "Google", buckets: [{ bucketId: "weekly", remainingFraction: 1 }] }] }),
         };
         const over = clientOver(world);
-        return { ...over, said, world, cooling: async () => (await over.client.accounts()).gemini[0]?.cooling, lifts: () => over.to("/reset-quota") };
+        return { ...over, said, world, cooling: async () => (await over.client.accounts()).gemini[0]?.cooling, lifts: () => over.to("/routing/cooldown/reset") };
     };
 
     test("keeps the Verify link on the row once the proxy's bench lapses", async () => {
@@ -458,7 +477,7 @@ describe("an account Google wants its owner to verify", () => {
         world.files = [googleFile()];
         expect(await cooling()).toBeUndefined();
 
-        expect(new Set(to("/api-call").map((call) => call?.["auth_index"]))).toEqual(new Set(["google-verify-index"]));
+        expect(new Set(to("/requests/api-call").map((call) => call?.["auth_index"]))).toEqual(new Set(["google-verify-index"]));
         expect(await client.checkVerification("gemini", "gone.json")).toBeUndefined();
     });
 

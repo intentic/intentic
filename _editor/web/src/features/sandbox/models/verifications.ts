@@ -30,6 +30,8 @@ export interface VerificationSeams {
     readonly wanted: (account: VerifiedAccount) => boolean;
     /** The provider serves it again: reads what the rows are drawn from, so they say so at once. */
     readonly cleared: (account: VerifiedAccount) => Promise<void>;
+    /** The provider still wants its owner, and may have handed back a newer link: reads the row once on return so Open again follows it. */
+    readonly renewed?: (account: VerifiedAccount) => Promise<void>;
     readonly shown: () => boolean;
     /** The wait between two questions about one account, ended early by the signal. */
     readonly wait: (ms: number, signal: AbortSignal | undefined) => Promise<void>;
@@ -83,6 +85,7 @@ export const createVerifications = (seams: VerificationSeams): Verifications => 
         const key = keyOf(account);
         const signal = asks.next();
         const pause = createBackoff(ASK_AGAIN);
+        let refreshedLink = false;
         if (back) {
             say(key, `asking`);
         }
@@ -108,6 +111,14 @@ export const createVerifications = (seams: VerificationSeams): Verifications => 
                     }
                 }
                 if (back) {
+                    // Refresh the row once per return so Open again gets the renewed verification link instead of repeating an expired one.
+                    if (answer === `wanted` && !refreshedLink) {
+                        refreshedLink = true;
+                        await seams.renewed?.(account)?.catch(() => undefined);
+                        if (signal.aborted) {
+                            return undefined;
+                        }
+                    }
                     // Cleared where the row could not be read again: asked about once more, rather than claiming either way.
                     say(key, answer === `clear` ? `unanswered` : answer);
                 }

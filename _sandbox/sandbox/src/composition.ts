@@ -287,6 +287,7 @@ const createProviderAreas = (config: Config, logger: Logger, authRoot: string, w
         usageStore: accountUsage,
         answers,
         running: translatorRunning,
+        logger,
     }));
     // OpenCode and the Gemini area reference each other; safe since the model read runs lazily, after returning.
     // oxlint-disable-next-line prefer-const -- The config closure reads this binding before assignment.

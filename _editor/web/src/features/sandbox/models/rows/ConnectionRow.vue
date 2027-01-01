@@ -28,7 +28,6 @@ const {
     description,
     status,
     headroom,
-    controls,
     exhausted = false,
 } = defineProps<{
     title?: string;
@@ -59,8 +58,6 @@ const {
     headroom?: AccountHeadroom;
     // Spend on this connection, shown in the meter's card, not the row; omitted with no meter.
     activity?: string;
-    // Where several account actions go on a phone; the kit puts them under the name rather than squeezing it.
-    controls?: `under` | `last`;
     // Whether this account is waiting to reopen (spent, or benched until an instant). Dims the name so active accounts
     // stand out; the status stays legible, since it is what says why the row is dimmed.
     exhausted?: boolean;
@@ -93,12 +90,7 @@ const GLYPH = {
 
 <template>
     <!-- A warning row takes the tint's fill only: the hairline under it is the group's, so it keeps the group's colour. -->
-    <Row
-        :class="tone === `warning` ? toneFill(`warning`) : ``"
-        :title="$slots[`hint`] ? title : undefined"
-        :one-line="description === undefined"
-        :controls="controls"
-    >
+    <Row :class="tone === `warning` ? toneFill(`warning`) : ``" :title="$slots[`hint`] ? title : undefined" :one-line="description === undefined">
         <!-- One column as wide as the tier's mark, so every dot and glyph centres on the same line and every name starts at the same x. -->
         <template #lead="{ mark: size }">
             <span class="flex shrink-0 items-center justify-center" :style="{ width: basePx(size) }">

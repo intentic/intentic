@@ -88,11 +88,7 @@ const verifyStatus = ({ account, presses, verification }: StatusFacts): AccountS
             },
             {
                 name: t(`sandbox.accountStatus.verify.then`),
-                steps: [
-                    { icon: `arrow-left`, text: t(`sandbox.accountStatus.verify.comeBack`) },
-                    ...(presses.reconnect ? [{ icon: `sign-in`, text: t(`ui.action.reconnect`) } as const] : []),
-                    servesAgain(),
-                ],
+                steps: [{ icon: `arrow-left`, text: t(`sandbox.accountStatus.verify.comeBack`) }, servesAgain()],
             },
         ],
     },

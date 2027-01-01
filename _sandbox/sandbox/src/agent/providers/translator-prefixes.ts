@@ -58,7 +58,7 @@ export const createAccountPinning = (params: {
     // One credential's prefix set on the proxy, or why not.
     const patch = async (name: string, prefix: string): Promise<string | undefined> => {
         try {
-            const response = await fetchFn(`${managementUrl}/auth-files/fields`, {
+            const response = await fetchFn(`${managementUrl}/credentials/fields`, {
                 method: "PATCH",
                 headers: { ...auth, "content-type": "application/json" },
                 body: JSON.stringify({ name, prefix }),

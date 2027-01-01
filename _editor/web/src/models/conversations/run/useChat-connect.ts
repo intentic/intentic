@@ -157,25 +157,7 @@ const pollTranslator = async (target: KeyedProvider, state: string, until: numbe
 // one-time code. One sign-in at a time, of either mechanism: a new connect supersedes any prior one, and does so up
 // front, so a start that fails leaves nothing behind rather than the old panel with its poll already stopped. `tab` is
 // the one the press held, sent on to the page once there is one (the caller releases it when nothing was).
-// Google requires a fresh OAuth grant after account verification; a browser holding several Google accounts must not
-// silently refresh a different one. The hint goes only to Google's own sign-in page, never to another provider's URL.
-const hintedSignInUrl = (target: KeyedProvider, url: string, loginHint: string | undefined): string => {
-    if (target !== `gemini` || loginHint === undefined) {
-        return url;
-    }
-    try {
-        const parsed = new URL(url);
-        if (parsed.origin !== `https://accounts.google.com`) {
-            return url;
-        }
-        parsed.searchParams.set(`login_hint`, loginHint);
-        return parsed.href;
-    } catch {
-        return url;
-    }
-};
-
-export const connectTranslator = async (target: KeyedProvider, tab?: SignInTab, loginHint?: string): Promise<void> => {
+export const connectTranslator = async (target: KeyedProvider, tab?: SignInTab): Promise<void> => {
     if (accountBusy.value !== undefined) {
         return;
     }
@@ -193,13 +175,12 @@ export const connectTranslator = async (target: KeyedProvider, tab?: SignInTab, 
         if (!current()) {
             return;
         }
-        const url = hintedSignInUrl(target, started.url, loginHint);
         const expiresAt = Date.now() + CODEX_POLL_DEADLINE_MS;
         const before = new Set((translatorAccounts.value[target] ?? []).map((account) => account.name));
         translatorBefore = before;
-        translatorConnectFlow.value = { provider: target, ...started, url, catchers: started.catchers ?? [], landed: false, expiresAt };
+        translatorConnectFlow.value = { provider: target, ...started, catchers: started.catchers ?? [], landed: false, expiresAt };
         // By the attempt's own state, as the poll reads it: the ref hands back a proxy, never the object put in.
-        handOff(tab, url, started.code, () => translatorConnectFlow.value?.state === started.state);
+        handOff(tab, started.url, started.code, () => translatorConnectFlow.value?.state === started.state);
         void pollTranslator(target, started.state, expiresAt, before);
     } catch (caught) {
         failSignIn(target, messageOr(caught, t(`chat.chatConnect.subscriptionNotStarted`)), `unstarted`);

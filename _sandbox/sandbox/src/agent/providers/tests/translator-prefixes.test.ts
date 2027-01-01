@@ -4,14 +4,14 @@ import { accountPrefix, createAccountPinning } from "../translator-prefixes.js";
 // Each translator credential is given the prefix that pins a request to it, and only where its file lacks that prefix:
 // the prefix is the file name's, so it is the same on every boot, and a credential already carrying it costs nothing.
 
-const MANAGEMENT = "http://127.0.0.1:8789/v0/management";
+const MANAGEMENT = "http://127.0.0.1:8789/v8/management";
 
 // A translator answering every PATCH with what `answer` says, recording each body it was sent.
 const translator = (answer: (name: string) => Response = () => Response.json({ status: "ok" })) => {
     const patched: { name: string; prefix: string }[] = [];
     // SAFETY: the client calls fetch with a URL and an init alone, which is all this stand-in answers.
     const fetchFn = (async (url: string | URL | Request, init?: RequestInit) => {
-        expect(String(url)).toBe(`${MANAGEMENT}/auth-files/fields`);
+        expect(String(url)).toBe(`${MANAGEMENT}/credentials/fields`);
         expect(init?.method).toBe("PATCH");
         expect(new Headers(init?.headers).get("authorization")).toBe("Bearer local");
         // SAFETY: every PATCH this client sends is a JSON string of `{ name, prefix }`.

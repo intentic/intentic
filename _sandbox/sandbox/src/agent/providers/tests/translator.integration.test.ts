@@ -25,7 +25,7 @@ const memoryStore = () => {
 const clientOver = (authDir: string) => {
     stubGlobal("fetch", jest.fn().mockRejectedValue(new Error("fetch failed")));
     return createCliProxyClient({
-        managementUrl: "http://127.0.0.1:8789/v0/management",
+        managementUrl: "http://127.0.0.1:8789/v8/management",
         managementKey: "local",
         configPath: "/tmp/config.yaml",
         authDir,
@@ -90,15 +90,15 @@ test("judges the credential a sign-in just wrote, before the proxy's listing cat
         "fetch",
         jest.fn(async (input: string | URL, init?: RequestInit) => {
             const url = String(input);
-            if (url.endsWith("/auth-files/status")) {
+            if (url.endsWith("/credentials/status")) {
                 patched.push(JSON.parse(String(init?.body)));
             }
             // The proxy has the file on disk and not yet in the list it answers with.
-            return url.endsWith("/auth-files") ? Response.json({ files: [] }) : Response.json({ status: "ok" });
+            return url.endsWith("/credentials") ? Response.json({ files: [] }) : Response.json({ status: "ok" });
         }),
     );
     const client = createCliProxyClient({
-        managementUrl: "http://127.0.0.1:8789/v0/management",
+        managementUrl: "http://127.0.0.1:8789/v8/management",
         managementKey: "local",
         configPath: "/tmp/config.yaml",
         authDir,

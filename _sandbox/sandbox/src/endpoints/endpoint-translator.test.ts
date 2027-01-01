@@ -24,28 +24,30 @@ const entriesOf = (geminiModels: { id: string; label: string }[]) =>
 test("a Gemini key rides the translator's native route, every other OpenAI endpoint the compatibility one", async () => {
     const entries = await entriesOf([{ id: `models/gemini-flash-latest`, label: `Gemini Flash Latest` }]);
     const port = new URL(entries.compat[1]?.["base-url"] ?? ``).port;
-    expect(endpointsYaml(entries)).toBe(`openai-compatibility:
-  - name: "ollama"
-    prefix: "ollama"
-    base-url: "http://host.docker.internal:11434/v1"
-    api-key-entries:
-      - api-key: ""
-    models: []
-  - name: "qwen"
-    prefix: "qwen"
-    base-url: "http://127.0.0.1:${port}/v1"
-    api-key-entries:
-      - api-key: ""
-    models:
-      - name: "m"
-        alias: "m"
-gemini-api-key:
-  - api-key: "k"
-    prefix: "gemini-2"
-    base-url: "https://generativelanguage.googleapis.com"
-    models:
-      - name: "gemini-flash-latest"
-        alias: "models/gemini-flash-latest"`);
+    expect(endpointsYaml(entries)).toBe(`api-keys:
+  openai-compatibility:
+    - name: "ollama"
+      prefix: "ollama"
+      base-url: "http://host.docker.internal:11434/v1"
+      keys:
+        - api-key: ""
+      models: []
+    - name: "qwen"
+      prefix: "qwen"
+      base-url: "http://127.0.0.1:${port}/v1"
+      keys:
+        - api-key: ""
+      models:
+        - name: "m"
+          alias: "m"
+  gemini:
+    - prefix: "gemini-2"
+      base-url: "https://generativelanguage.googleapis.com"
+      keys:
+        - api-key: "k"
+      models:
+        - name: "gemini-flash-latest"
+          alias: "models/gemini-flash-latest"`);
 });
 
 // With an empty list the translator would serve Google's whole catalog on that key under bare ids.
@@ -72,21 +74,22 @@ test("a Mistral key's requests go through the daemon's relay, each model with th
             forget: async () => {},
         },
     });
-    expect(endpointsYaml(await endpointEntries(sandbox))).toBe(`openai-compatibility:
-  - name: "mistral-2"
-    prefix: "mistral-2"
-    base-url: "http://127.0.0.1:${String(withTranslator.sandbox.port)}/mistral-relay/mistral-2/v1"
-    api-key-entries:
-      - api-key: "k"
-    models:
-      - name: "mistral-small-2603"
-        alias: "mistral-small-2603"
-        is-compat: true
-        thinking:
-          levels: ["none","high"]
-      - name: "ministral-8b-2512"
-        alias: "ministral-8b-2512"
-        is-compat: true`);
+    expect(endpointsYaml(await endpointEntries(sandbox))).toBe(`api-keys:
+  openai-compatibility:
+    - name: "mistral-2"
+      prefix: "mistral-2"
+      base-url: "http://127.0.0.1:${String(withTranslator.sandbox.port)}/mistral-relay/mistral-2/v1"
+      keys:
+        - api-key: "k"
+      models:
+        - name: "mistral-small-2603"
+          alias: "mistral-small-2603"
+          is-compat: true
+          thinking:
+            levels: ["none","high"]
+        - name: "ministral-8b-2512"
+          alias: "ministral-8b-2512"
+          is-compat: true`);
 });
 
 // Told nothing, the translator takes a model for low to high: DeepSeek's Max reached it as High.
@@ -103,18 +106,19 @@ test("a DeepSeek key's models carry the efforts DeepSeek takes, Max among them",
             forget: async () => {},
         },
     });
-    expect(endpointsYaml(await endpointEntries(sandbox))).toBe(`openai-compatibility:
-  - name: "work"
-    prefix: "work"
-    base-url: "https://api.deepseek.com/v1"
-    api-key-entries:
-      - api-key: "k"
-    models:
-      - name: "deepseek-flash"
-        alias: "deepseek-flash"
-        is-compat: true
-        thinking:
-          levels: ["low","high","max"]`);
+    expect(endpointsYaml(await endpointEntries(sandbox))).toBe(`api-keys:
+  openai-compatibility:
+    - name: "work"
+      prefix: "work"
+      base-url: "https://api.deepseek.com/v1"
+      keys:
+        - api-key: "k"
+      models:
+        - name: "deepseek-flash"
+          alias: "deepseek-flash"
+          is-compat: true
+          thinking:
+            levels: ["low","high","max"]`);
 });
 
 describe("what the translator is told of", () => {

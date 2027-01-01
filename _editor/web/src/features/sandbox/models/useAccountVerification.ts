@@ -36,6 +36,7 @@ const verifications = sandboxShallowRef<Verifications>(
             cleared: async () => {
                 await Promise.all([refreshTranslatorAccounts(), refreshCapacity()]);
             },
+            renewed: refreshTranslatorAccounts,
             shown: () => document.visibilityState === `visible`,
             wait: (ms, signal) => sleep(asksOne() ? ms : NEXT_RETURN_MS, { signal }),
         }),

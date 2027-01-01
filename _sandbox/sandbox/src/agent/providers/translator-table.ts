@@ -3,7 +3,7 @@ import { humanizeModelId } from "@intentic/sandbox-contract/models/model-label";
 import type { Model } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import type { KeyedProvider } from "@intentic/sandbox-contract/schemas/providers/provider-subscriptions";
 
-// The translator's own table of each provider's models (`/model-definitions/<provider>`), the same for every account.
+// The translator's own table of each provider's models (`/routing/model-definitions/<provider>`), the same for every account.
 
 /** How the translator's Management API is reached. */
 export interface TranslatorReach {
@@ -23,7 +23,7 @@ interface TableRow {
 /** A provider's rows as the table writes them. Rejects where the translator does not answer. */
 export const tableRows = async (reach: TranslatorReach, provider: KeyedProvider, signal?: AbortSignal): Promise<readonly TableRow[]> => {
     const response = await reach
-        .fetchFn(`${reach.managementUrl}/model-definitions/${cliProxyIdOf(provider) ?? provider}`, {
+        .fetchFn(`${reach.managementUrl}/routing/model-definitions/${cliProxyIdOf(provider) ?? provider}`, {
             headers: { authorization: `Bearer ${reach.managementToken}` },
             ...(signal === undefined ? {} : { signal }),
         })

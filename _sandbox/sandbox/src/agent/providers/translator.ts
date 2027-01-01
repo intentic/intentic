@@ -1,4 +1,5 @@
 import { providerHas } from "@intentic/sandbox-contract/models/providers/provider-traits";
+import type { Logger } from "pino";
 import { type ChildProcess, spawn } from "node:child_process";
 import { spawnAs } from "../../workload/workload-class.js";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -63,8 +64,9 @@ export const TRANSLATOR_BINARY_MISSING =
     "This sandbox's image doesn't include the model translator yet: rebuild it from the Environment card in Sandbox ▸ Environment to add it.";
 // The rendered server config, outside the agent's reach; the login subprocess shares it via --config.
 export const cliProxyConfigPath = (config: Config): string => join(config.historyRoot, "translator", "config.yaml");
-// The Management API base (localhost-only) on the same port that serves the Anthropic endpoint.
-export const cliProxyManagementUrl = (config: Config): string => `${config.translator.url.replace(/\/$/, "")}/v0/management`;
+// The Management API base (localhost-only) on the same port that serves the Anthropic endpoint. CLIProxyAPI 8.2.0 retired
+// the built-in `/v0/management` routes, returning 404 for every one; `/v8/management` is served by both 8.1.x and 8.2.0.
+export const cliProxyManagementUrl = (config: Config): string => `${config.translator.url.replace(/\/$/, "")}/v8/management`;
 // How OpenCode's Google provider reaches the translator: its root and bearer, and in the root's place the daemon's gateway,
 // which places each request on one Google account (translator-gateway.ts), its address minted at each server boot.
 export const openCodeGeminiReach = (config: Config, gateway: () => Promise<string>) => ({ baseUrl: config.translator.url, token: config.translator.token, gateway });
@@ -89,27 +91,34 @@ export const cliProxyManagementKey = (): string => MANAGEMENT_KEY;
 
 // Exported for the test alone: the proxy is a separate binary reading this file, so the rendered output is the only
 // assertable surface.
+// Rendered in the v8 layout (`config-version: 8`), accepted by both CLIProxyAPI 8.1.x and 8.2.0.
 export const renderConfig = (opts: { port: number; authDir: string; apiKey: string; managementKey: string; compat: string }): string =>
     [
-        `host: "127.0.0.1"`,
-        `port: ${opts.port}`,
-        `auth-dir: ${JSON.stringify(opts.authDir)}`,
-        `api-keys:`,
-        `  - ${JSON.stringify(opts.apiKey)}`,
-        `remote-management:`,
+        `config-version: 8`,
+        `server:`,
+        `  host: "127.0.0.1"`,
+        `  port: ${opts.port}`,
+        `oauth:`,
+        `  auth-dir: ${JSON.stringify(opts.authDir)}`,
+        `  providers:`,
+        `    antigravity:`,
+        `      antigravity-credits: false`,
+        `access:`,
+        `  api-keys:`,
+        `    - ${JSON.stringify(opts.apiKey)}`,
+        `management:`,
         `  allow-remote: false`,
         `  secret-key: ${JSON.stringify(opts.managementKey)}`,
-        `quota-exceeded:`,
-        `  switch-project: true`,
-        `  switch-preview-model: true`,
-        `  antigravity-credits: false`,
-        `max-retry-credentials: ${MAX_RETRY_CREDENTIALS}`,
-        `payload:`,
-        `  filter:`,
-        `    - models:`,
-        `        - name: "*"`,
-        `      params:`,
-        ...FILTERED_PARAMETERS.map((parameter) => `        - ${JSON.stringify(parameter)}`),
+        `routing:`,
+        `  retry:`,
+        `    max-retry-credentials: ${MAX_RETRY_CREDENTIALS}`,
+        `requests:`,
+        `  payload:`,
+        `    filter:`,
+        `      - models:`,
+        `          - name: "*"`,
+        `        params:`,
+        ...FILTERED_PARAMETERS.map((parameter) => `          - ${JSON.stringify(parameter)}`),
         ...(opts.compat === "" ? [] : [opts.compat]),
         ``,
     ].join("\n");
@@ -288,7 +297,7 @@ const noProjectSignIn = (email: string | undefined): string =>
 // listing its models, never the caller's answer.
 const credentialModels = async (fetchFn: typeof fetch, managementUrl: string, headers: Record<string, string>, name: string): Promise<string[]> => {
     // an unreachable proxy lists no models, the same answer as a credential it serves nothing on.
-    const response = await fetchFn(`${managementUrl}/auth-files/models?name=${encodeURIComponent(name)}`, { headers }).catch(() => undefined);
+    const response = await fetchFn(`${managementUrl}/credentials/models?name=${encodeURIComponent(name)}`, { headers }).catch(() => undefined);
     if (response === undefined || !response.ok) {
         return [];
     }
@@ -301,7 +310,7 @@ const credentialModels = async (fetchFn: typeof fetch, managementUrl: string, he
 const quotaReset =
     (fetchFn: typeof fetch, managementUrl: string, auth: Record<string, string>) =>
     async (authIndex: string): Promise<void> => {
-        await fetchFn(`${managementUrl}/reset-quota`, {
+        await fetchFn(`${managementUrl}/routing/cooldown/reset`, {
             method: "POST",
             headers: { ...auth, "content-type": "application/json" },
             body: JSON.stringify({ auth_index: authIndex }),
@@ -336,14 +345,21 @@ const listAuthFiles = async (ask: {
     readonly auth: Readonly<Record<string, string>>;
     readonly authDir: string;
     readonly running: (() => boolean) | undefined;
+    readonly onRefused?: (status: number) => void;
+    readonly onListed?: () => void;
 }): Promise<TranslatorAuthFile[]> => {
     if (ask.running?.() === false) {
         return authFilesOnDisk(ask.authDir);
     }
-    const response = await ask.fetchFn(`${ask.managementUrl}/auth-files`, { headers: ask.auth }).catch(() => undefined);
-    if (response === undefined || !response.ok) {
+    const response = await ask.fetchFn(`${ask.managementUrl}/credentials`, { headers: ask.auth }).catch(() => undefined);
+    if (response === undefined) {
         return authFilesOnDisk(ask.authDir);
     }
+    if (!response.ok) {
+        ask.onRefused?.(response.status);
+        return authFilesOnDisk(ask.authDir);
+    }
+    ask.onListed?.();
     return ((await response.json()) as { files?: TranslatorAuthFile[] }).files ?? [];
 };
 
@@ -368,8 +384,9 @@ export const createCliProxyClient = (params: {
     // Whether the proxy process is up (translatorRunning). False, nothing asks its Management API: the subscriptions
     // are read off the auth dir and none of their quotas is read, which only the proxy can. Absent, it is always asked.
     running?: () => boolean;
+    logger?: Pick<Logger, "warn">;
 }): CliProxyClient => {
-    const { managementUrl, managementKey, configPath, authDir, usageStore } = params;
+    const { managementUrl, managementKey, configPath, authDir, usageStore, logger } = params;
     const fetchFn = params.fetchFn ?? fetch;
     // Counts as present: a core image bakes none, and an installed binary may be invisible to PATH.
     const binaryPresent = params.binaryPresent ?? (() => engineReady("translator"));
@@ -391,15 +408,36 @@ export const createCliProxyClient = (params: {
             ? new Error("The model translator isn't answering yet: it may still be starting up. Try again in a moment.", { cause })
             : new Error(TRANSLATOR_BINARY_MISSING, { cause });
 
-    const listFiles = (): Promise<TranslatorAuthFile[]> => listAuthFiles({ fetchFn, managementUrl, auth, authDir, running: params.running });
+    // A non-OK listing falls back silently to disk files without `auth_index`, blinding quota and verification reads;
+    // log once per status code so a retired or rejected management endpoint is visible immediately.
+    let refusedListingStatus: number | undefined;
+    const listFiles = (): Promise<TranslatorAuthFile[]> =>
+        listAuthFiles({
+            fetchFn,
+            managementUrl,
+            auth,
+            authDir,
+            running: params.running,
+            onRefused: (status) => {
+                if (refusedListingStatus !== status) {
+                    refusedListingStatus = status;
+                    logger?.warn({ status }, "translator: management credential listing refused, falling back to auth dir");
+                }
+            },
+            onListed: () => {
+                refusedListingStatus = undefined;
+            },
+        });
 
     // xAI/Kimi logins are device flows over the Management API: returns a verification URL and code, then polls to
     // completion in the background.
     const connectDevice = async (provider: "grok" | "kimi"): Promise<TranslatorLogin> => {
         const vendor = providerSpec(provider)?.vendor ?? provider;
-        const response = await fetchFn(`${managementUrl}/${CLIPROXY_PROVIDER[provider]}-auth-url`, { headers: auth }).catch(async (err: unknown) => {
-            throw await unreachable(err);
-        });
+        const response = await fetchFn(`${managementUrl}/oauth/auth-url?provider=${encodeURIComponent(CLIPROXY_PROVIDER[provider])}`, { headers: auth }).catch(
+            async (err: unknown) => {
+                throw await unreachable(err);
+            },
+        );
         if (!response.ok) {
             throw new Error(`${vendor} subscription login failed to start (${response.status})`);
         }
@@ -413,9 +451,9 @@ export const createCliProxyClient = (params: {
     // The proxy's own redirect sign-ins, Google's and Codex's: the browser is sent to a loopback port nothing here binds.
     // The route arms a watch for it on the owner's own machines (translator.routes.ts, loopback-bridge.ts); anywhere else
     // it dead-ends in the address bar and the user pastes that URL. Either way `complete` posts it back, and the proxy
-    // reports the attempt on get-auth-status. No device flow exists for Google.
-    const connectRedirect = async (path: "antigravity-auth-url" | "codex-auth-url", label: string): Promise<TranslatorLogin> => {
-        const response = await fetchFn(`${managementUrl}/${path}`, { headers: auth }).catch(async (err: unknown) => {
+    // reports the attempt on `/oauth/status`. No device flow exists for Google.
+    const connectRedirect = async (provider: "antigravity" | "codex", label: string): Promise<TranslatorLogin> => {
+        const response = await fetchFn(`${managementUrl}/oauth/auth-url?provider=${provider}`, { headers: auth }).catch(async (err: unknown) => {
             throw await unreachable(err);
         });
         if (!response.ok) {
@@ -431,7 +469,7 @@ export const createCliProxyClient = (params: {
     // Takes a credential out of the proxy's rotation and leaves it on the row to be seen; the switch persists into the
     // credential file, so a restart keeps it benched. Rejects when the proxy did not take it, so nothing reports it out.
     const bench = async (name: string): Promise<void> => {
-        const response = await fetchFn(`${managementUrl}/auth-files/status`, {
+        const response = await fetchFn(`${managementUrl}/credentials/status`, {
             method: "PATCH",
             headers: { ...auth, "content-type": "application/json" },
             body: JSON.stringify({ name, disabled: true }),
@@ -460,7 +498,7 @@ export const createCliProxyClient = (params: {
     // Hands a pasted redirect URL to the proxy, which matches it to the pending login and resumes the exchange;
     // surfaces the proxy's own rejection message.
     const complete = async (input: { provider: KeyedProvider; redirectUrl: string; state: string }): Promise<void> => {
-        const response = await fetchFn(`${managementUrl}/oauth-callback`, {
+        const response = await fetchFn(`${managementUrl}/oauth/callback`, {
             method: "POST",
             headers: { ...auth, "content-type": "application/json" },
             body: JSON.stringify({ provider: CLIPROXY_PROVIDER[input.provider], redirect_url: input.redirectUrl, state: input.state }),
@@ -501,7 +539,7 @@ export const createCliProxyClient = (params: {
         const binary = redirect ? undefined : ((await engineBinary("translator")) ?? "cli-proxy-api");
         endCodexLogin("This sign-in was replaced by a newer attempt.");
         if (binary === undefined) {
-            return await connectRedirect("codex-auth-url", "ChatGPT");
+            return await connectRedirect("codex", "ChatGPT");
         }
         return new Promise((resolve, reject) => {
             const login = { state: `codex-${randomUUID()}`, status: { status: "wait" } as TranslatorStatus };
@@ -563,7 +601,7 @@ export const createCliProxyClient = (params: {
         if (provider === "codex" && codexLogin?.state === state) {
             return codexLogin.status;
         }
-        const response = await fetchFn(`${managementUrl}/get-auth-status?state=${encodeURIComponent(state)}`, { headers: auth }).catch(
+        const response = await fetchFn(`${managementUrl}/oauth/status?state=${encodeURIComponent(state)}`, { headers: auth }).catch(
             async (err: unknown) => {
                 throw await unreachable(err);
             },
@@ -588,7 +626,7 @@ export const createCliProxyClient = (params: {
         for (const file of await listFiles()) {
             if (file.provider === cliproxyProvider && file.name === name) {
                 // The proxy owns the delete; unanswering means nothing happened, and must not report success.
-                const response = await fetchFn(`${managementUrl}/auth-files?name=${encodeURIComponent(file.name)}`, {
+                const response = await fetchFn(`${managementUrl}/credentials?name=${encodeURIComponent(file.name)}`, {
                     method: "DELETE",
                     headers: auth,
                 }).catch(async (err: unknown) => {
@@ -712,7 +750,7 @@ export const createCliProxyClient = (params: {
             provider === "grok" || provider === "kimi"
                 ? connectDevice(provider)
                 : provider === "gemini"
-                  ? connectRedirect("antigravity-auth-url", "Google")
+                  ? connectRedirect("antigravity", "Google")
                   : connectCodex(options?.redirect === true),
         status,
         complete,
