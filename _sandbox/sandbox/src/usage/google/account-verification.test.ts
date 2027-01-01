@@ -17,6 +17,12 @@ const WAITING = {
     ],
 };
 const SERVED = { currentTier: { id: "free-tier", name: "Antigravity" }, allowedTiers: [{ id: "free-tier" }, { id: "standard-tier" }] };
+// A paid account can be served on its standard tier while its unused free tier still carries a validation challenge.
+const PAID_SERVED = {
+    ...WAITING,
+    currentTier: { id: "standard-tier", name: "Antigravity" },
+    paidTier: { id: "g1-pro-tier", name: "Google AI Pro" },
+};
 
 const verdict = (payload: unknown) => {
     const load = GoogleLoadSchema.safeParse(payload);
@@ -30,11 +36,16 @@ const CLEAR = { wanted: false } as const;
 test.each<[string, unknown, ReturnType<typeof verdict>]>([
     ["ineligible for want of verification", WAITING, ASKED],
     ["served on a current tier", SERVED, CLEAR],
-    ["an ask beside a current tier", { ...SERVED, ...WAITING }, ASKED],
+    ["an ask for the current tier", { ...SERVED, ...WAITING }, ASKED],
+    ["an ask for another tier beside the current one", PAID_SERVED, CLEAR],
     ["another reason a tier is out of reach", { ...SERVED, ineligibleTiers: [{ reasonCode: "INELIGIBLE_ACCOUNT" }] }, CLEAR],
     ["neither said", { allowedTiers: [{ id: "free-tier" }] }, undefined],
     ["an ask with no page", { ineligibleTiers: [{ reasonCode: "VALIDATION_REQUIRED" }] }, undefined],
-    ["an ask with a page that is no web page", { ineligibleTiers: [{ reasonCode: "VALIDATION_REQUIRED", validationUrl: "javascript:alert(1)" }] }, undefined],
+    [
+        "an ask with a page that is no web page",
+        { ineligibleTiers: [{ reasonCode: "VALIDATION_REQUIRED", validationUrl: "javascript:alert(1)" }] },
+        undefined,
+    ],
     ["malformed tiers", { currentTier: "free-tier", ineligibleTiers: "VALIDATION_REQUIRED" }, undefined],
     ["a malformed tier beside the ask", { ineligibleTiers: [7, TIER] }, ASKED],
 ])("%s", (_name, payload, expected) => {

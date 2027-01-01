@@ -17,9 +17,12 @@ import { GOOGLE_HOSTS, GOOGLE_USER_AGENT, type TranslatorAuthFile } from "../tra
 
 // As much of the answer as the verdict needs; a tier that is malformed is skipped, never read as either verdict.
 export const GoogleLoadSchema = z.object({
-    currentTier: z.object({ id: z.string().min(1) }).optional().catch(undefined),
+    currentTier: z
+        .object({ id: z.string().min(1) })
+        .optional()
+        .catch(undefined),
     ineligibleTiers: z
-        .array(z.object({ reasonCode: z.string().optional(), validationUrl: z.string().optional() }).catch({}))
+        .array(z.object({ reasonCode: z.string().optional(), tierId: z.string().optional(), validationUrl: z.string().optional() }).catch({}))
         .optional()
         .catch(undefined),
 });
@@ -29,9 +32,15 @@ export type GoogleLoad = z.infer<typeof GoogleLoadSchema>;
 export type GoogleVerification = { readonly wanted: true; readonly url: string } | { readonly wanted: false };
 
 // The answer read for that word; undefined where it says neither, which proves nothing either way. A wanted verification
-// with no page to send the owner to is no answer this sandbox can act on either.
+// with no page to send the owner to is no answer this sandbox can act on either. Google can name an active paid tier beside
+// a challenge for its unused free tier: only a challenge for the current tier blocks the account (an unnamed one stays
+// conservative and blocks it too).
 export const verificationFromLoad = (load: GoogleLoad): GoogleVerification | undefined => {
-    const wanted = load.ineligibleTiers?.find((tier) => tier.reasonCode === `VALIDATION_REQUIRED`);
+    const wanted = load.ineligibleTiers?.find(
+        (tier) =>
+            tier.reasonCode === `VALIDATION_REQUIRED` &&
+            (load.currentTier === undefined || tier.tierId === undefined || tier.tierId === load.currentTier.id),
+    );
     if (wanted !== undefined) {
         return wanted.validationUrl?.startsWith(`https://`) === true ? { wanted: true, url: wanted.validationUrl } : undefined;
     }
