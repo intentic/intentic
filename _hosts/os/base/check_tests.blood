@@ -1,0 +1,95 @@
+/// The check is a function of what was read. A serial number, an address and a network name have no field to land in.
+namespace base
+
+priv fn rog() -> CheckFacts {
+    CheckFacts {
+        vendor: "ASUSTeK COMPUTER INC.",
+        product: "ROG Strix G731GV_G731GV",
+        version: "2026.12.31.1319",
+        pci: [
+            PciSeen { class: "030000", vendor: "0x10de", device: "0x1f11", driver: "nvidia", name: "" }
+            PciSeen { class: "040300", vendor: "10de", device: "1f15", driver: "snd_hda_intel", name: "" }
+            PciSeen { class: "028000", vendor: "8086", device: "a370", driver: "iwlwifi", name: "" }
+            PciSeen { class: "060000", vendor: "8086", device: "3e10", driver: "", name: "" }
+        ],
+        usb: [UsbSeen { vendor: "0bda", product: "0129", driver: "btusb", name: "Bluetooth Radio" }],
+        hda: [IdSeen { id: "0x10ec0295", driver: "snd_hda_codec_realtek", name: "" }],
+        acpi: [
+            IdSeen { id: "PNP0C0A", driver: "battery", name: "" }
+            IdSeen { id: "not an id", driver: "x", name: "" }
+        ],
+        playback: true,
+        capture: true,
+        bluetooth: true,
+        screens: 1,
+        tpm: true,
+        secureBoot: "on",
+        sleepCan: true,
+        slept: 4,
+        crashes: 1,
+    }
+}
+
+test "a laptop's check names its devices and only the questions its hardware can answer" {
+    let reply = check_reply(rog())
+    assert reply.maker == "ASUSTeK COMPUTER INC."
+    assert reply.model == "ROG Strix G731GV"
+    assert reply.version == "2026.12.31.1319"
+    assert reply.tpm && reply.secureBoot == "on" && reply.sound == "both" && reply.sleepCan && reply.slept == 4 && reply.crashes == 1
+    assert [d.id.clone() for d in reply.devices] == ["10de:1f11", "10de:1f15", "8086:a370", "8086:3e10", "0bda:0129", "10ec:0295", "PNP0C0A"]
+    assert reply.devices[0].driver == "nvidia" && reply.devices[3].driver == ""
+    assert reply.graphics.len() == 1 && reply.graphics[0].id == "10de:1f11"
+    assert reply.network.len() == 1 && reply.network[0].driver == "iwlwifi"
+    assert reply.questions == ["sound", "microphone", "bluetooth", "wake"]
+    // The encoded answer has no place a serial number would be written.
+    let encoded = std.json.encode(reply)
+    assert !encoded.contains("serial") && !encoded.contains("product_serial")
+}
+
+test "an address, a station name and a serial do not become the maker or the model" {
+    assert check_reply(CheckFacts { vendor: "192.168.0.1", product: "ROG", version: "1.2.3.4" }).maker == ""
+    assert check_reply(CheckFacts { vendor: "laptop.local", product: "ROG", version: "1.2.3.4" }).maker == ""
+    assert check_reply(CheckFacts { vendor: "aa:bb:cc:dd:ee:ff", product: "ROG", version: "1.2.3.4" }).maker == ""
+    assert check_reply(CheckFacts { vendor: "ASUS", product: "To be filled by O.E.M.", version: "1.2.3.4" }).model == ""
+    assert check_reply(CheckFacts { vendor: "ASUS", product: "ROG", version: "2026.12" }).version == ""
+}
+
+test "a free-text driver, a bad id and a path are not kept, and questions follow the hardware" {
+    let reply = check_reply(CheckFacts {
+        vendor: "Framework",
+        product: "Laptop 13",
+        version: "2026.12.31.1",
+        pci: [PciSeen { class: "030000", vendor: "serial", device: "number", driver: "NVIDIA GPU", name: "/etc/hostname" }],
+        usb: [UsbSeen { vendor: "1234", product: "abcd", driver: "my driver", name: "user@pc" }],
+        playback: false,
+        capture: true,
+        camera: true,
+        controller: true,
+        screens: 2,
+        secureBoot: "maybe",
+    })
+    assert reply.devices.len() == 1
+    assert reply.devices[0].bus == "usb" && reply.devices[0].id == "1234:abcd" && reply.devices[0].driver == "" && reply.devices[0].name == ""
+    assert reply.secureBoot == "absent"
+    assert reply.questions == ["microphone", "camera", "controller", "secondScreen"]
+    assert reply.graphics.len() == 0
+}
+
+test "devices stop at 64, PCI before the rest" {
+    let pci: Vec<PciSeen> = []
+    for i in 0..70 {
+        let hex = byte_hex(i)
+        pci.push(PciSeen { class: "ff0000", vendor: "8086", device: hex, driver: "pcieport", name: "" })
+    }
+    let reply = check_reply(CheckFacts { pci, usb: [UsbSeen { vendor: "0bda", product: "0129", driver: "btusb", name: "" }] })
+    assert reply.devices.len() == 64
+    assert reply.devices[0].bus == "pci"
+    assert [d.bus.clone() for d in reply.devices].all({ bus => bus == "pci" })
+}
+
+priv fn byte_hex(n: u64) -> str {
+    let digits = "0123456789abcdef"
+    let hi = n / 16
+    let lo = n % 16
+    "${digits[hi..hi + 1]}${digits[lo..lo + 1]}00"
+}

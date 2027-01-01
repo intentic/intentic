@@ -102,6 +102,11 @@ pub fn status() -> base.StatusReply needs { System, std.sys.Env } fails { ic.Fai
     held<base.StatusReply>(ask(.Status, QUESTION_LIMIT)?, "Status")?
 }
 
+/// What this PC can say of itself, and which questions its hardware leaves for a person.
+pub fn check() -> base.CheckReply needs { System, std.sys.Env } fails { ic.Fail } {
+    held<base.CheckReply>(ask(.Check, QUESTION_LIMIT)?, "Check")?
+}
+
 /// What this machine has and cannot use, for want of a driver that works.
 pub fn lacking() -> Vec<base.Lacking> needs { System, std.sys.Env } fails { ic.Fail } {
     let all = held<base.HardwareReply>(ask(.Hardware, QUESTION_LIMIT)?, "Hardware")?

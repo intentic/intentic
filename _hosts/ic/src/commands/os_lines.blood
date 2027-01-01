@@ -40,6 +40,20 @@ priv fn os_spec() -> ic.cli.Spec {
                 One line of JSON (what the machine agent and the desktop app read); every human line goes to stderr
                 """),
         ]),
+        ic.cli.command("check", """
+            What this PC can say of itself, and the questions only a person can answer where this PC has the hardware.
+            Prints the report. It is not sent
+            """, [
+            ic.cli.flag("json", """
+                One line of JSON (maker, model, version, what the machine told, the questions and the report); every
+                human line goes to stderr. The report is null when this PC has no maker, model or version a report can
+                carry
+                """),
+            ic.cli.option("answer", """
+                One answer, as sound=yes, microphone=no or wake=skip. Repeat it for each question. A question left out
+                is asked when somebody is at the terminal, and skipped when nobody is
+                """).repeated(),
+        ]),
         ic.cli.command("update", """
             Download the newest OS image of this machine's channel and stage it for the next boot; nothing restarts
             """, [

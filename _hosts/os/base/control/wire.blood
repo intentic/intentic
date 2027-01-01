@@ -71,6 +71,9 @@ pub const STATUS_SOCKET: str = "/run/os/status.sock"
     Capture { at: u64 }
     /// To take one now.
     CaptureNow
+    /// What this PC can say of its hardware, and which questions a person can answer (check.blood). It says what is
+    /// plugged in, so only the owner's side gets it.
+    Check
 }
 
 @derive(std.Json) pub enum Reply {
@@ -97,6 +100,7 @@ pub const STATUS_SOCKET: str = "/run/os/status.sock"
     Brightness(BrightnessReply)
     Telemetry(TelemetryReply)
     Captured { text: str }
+    Check(CheckReply)
 }
 
 /// An answer as it is sent: `"Done"`, or one name and what it holds, `{"Status":{...}}`.
@@ -115,6 +119,7 @@ pub fn reply_text(r: Reply) -> str {
         .Drives(d) => "{\"Drives\":${std.json.encode(d)}}"
         .Brightness(b) => "{\"Brightness\":${std.json.encode(b)}}"
         .Telemetry(t) => "{\"Telemetry\":${std.json.encode(t)}}"
+        .Check(c) => "{\"Check\":${std.json.encode(c)}}"
     }
 }
 

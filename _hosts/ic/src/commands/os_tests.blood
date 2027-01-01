@@ -46,6 +46,8 @@ test "os verbs parse as their callers spell them" {
         assert misread([
             ("status --json", .Status { json: true }),
             ("status", .Status { json: false }),
+            ("check", .Check { json: false, answers: [] }),
+            ("check --json --answer sound=yes --answer wake=skip", .Check { json: true, answers: ["sound=yes", "wake=skip"] }),
             ("bar", .Bar),
             ("hands", .Hands),
             ("lock status --json", .Lock(.Status { json: true })),

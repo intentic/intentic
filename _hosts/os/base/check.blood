@@ -1,0 +1,313 @@
+/// What `ic os check` is told. The machine says what it can see. A person answers the rest, and only where this PC has the hardware.
+///
+/// Nothing here is a serial number, a network name, an address or an account. The files those live in are not read.
+namespace base
+
+/// One device, as far as a report may name it. `name` stays on this PC: a report keeps `bus`, `id` and `driver`.
+@derive(std.Json) pub struct CheckDevice { pub bus: str, pub id: str, pub driver: str, pub name: str }
+
+/// The answer of `Check`. `questions` is what a person can be asked on this PC, in a fixed order.
+@derive(std.Json) pub struct CheckReply {
+    pub maker: str
+    pub model: str
+    pub version: str
+    pub devices: Vec<CheckDevice>
+    pub questions: Vec<str>
+    pub graphics: Vec<CheckDevice>
+    pub sound: str
+    pub network: Vec<CheckDevice>
+    pub tpm: bool
+    pub secureBoot: str
+    pub sleepCan: bool
+    pub slept: u64
+    pub sleepFailed: u64
+    pub crashes: u64
+}
+
+/// What was read, so a test can say it without a machine.
+pub struct CheckFacts {
+    pub vendor: str = ""
+    pub product: str = ""
+    pub productVersion: str = ""
+    pub version: str = ""
+    pub pci: Vec<PciSeen> = []
+    pub usb: Vec<UsbSeen> = []
+    pub hda: Vec<IdSeen> = []
+    pub acpi: Vec<IdSeen> = []
+    pub playback: bool = false
+    pub capture: bool = false
+    pub camera: bool = false
+    pub bluetooth: bool = false
+    pub controller: bool = false
+    pub screens: u64 = 0
+    pub tpm: bool = false
+    pub secureBoot: str = "absent"
+    pub sleepCan: bool = false
+    pub slept: u64 = 0
+    pub sleepFailed: u64 = 0
+    pub crashes: u64 = 0
+}
+
+pub struct PciSeen { pub class: str, pub vendor: str, pub device: str, pub driver: str, pub name: str = "" }
+pub struct UsbSeen { pub vendor: str, pub product: str, pub driver: str, pub name: str = "" }
+pub struct IdSeen { pub id: str, pub driver: str, pub name: str = "" }
+
+/// At most this many devices go into an answer. PCI, then USB, then HDA, then ACPI.
+const DEVICE_CAP: u64 = 64
+
+/// The check, from facts a test or [[check_now]] gathered.
+pub fn check_reply(facts: CheckFacts) -> CheckReply {
+    let devices: Vec<CheckDevice> = []
+    let graphics: Vec<CheckDevice> = []
+    let network: Vec<CheckDevice> = []
+    for one in facts.pci {
+        let id = pair(one.vendor, one.device)
+        // An id that is not a vendor and a device is not a device, so it is not graphics either.
+        if id == "" { continue }
+        let device = CheckDevice { bus: "pci", id: id.clone(), driver: kept_driver(one.driver), name: kept_local(one.name) }
+        if one.class.starts_with("03") { graphics.push(device.clone()) }
+        if one.class.starts_with("02") { network.push(device.clone()) }
+        push_device(mut devices, device)
+    }
+    for one in facts.usb { push_device(mut devices, CheckDevice { bus: "usb", id: pair(one.vendor, one.product), driver: kept_driver(one.driver), name: kept_local(one.name) }) }
+    for one in facts.hda { push_device(mut devices, CheckDevice { bus: "hda", id: hda_id(one.id), driver: kept_driver(one.driver), name: kept_local(one.name) }) }
+    for one in facts.acpi { push_device(mut devices, CheckDevice { bus: "acpi", id: if acpi_ok(one.id) { one.id.clone() } else { "" }, driver: kept_driver(one.driver), name: kept_local(one.name) }) }
+    let kept: Vec<CheckDevice> = []
+    for i in 0..devices.len() { if kept.len() < DEVICE_CAP { kept.push(devices[i].clone()) } }
+    let questions: Vec<str> = []
+    if facts.playback { questions.push("sound") }
+    if facts.capture { questions.push("microphone") }
+    if facts.camera { questions.push("camera") }
+    if facts.bluetooth { questions.push("bluetooth") }
+    if facts.controller { questions.push("controller") }
+    if facts.screens > 1 { questions.push("secondScreen") }
+    if facts.sleepCan || facts.slept > 0 { questions.push("wake") }
+    let sound = if facts.playback && facts.capture { "both" } else if facts.playback { "playback" } else if facts.capture { "capture" } else { "none" }
+    let boot = if facts.secureBoot == "on" || facts.secureBoot == "off" { facts.secureBoot.clone() } else { "absent" }
+    CheckReply {
+        maker: kept_name(model_name("", facts.vendor, "")),
+        model: kept_name(model_name(facts.vendor, facts.product, facts.productVersion)),
+        version: if version_ok(facts.version) { facts.version.clone() } else { "" },
+        devices: kept,
+        questions,
+        graphics,
+        sound,
+        network,
+        tpm: facts.tpm,
+        secureBoot: boot,
+        sleepCan: facts.sleepCan,
+        slept: facts.slept,
+        sleepFailed: facts.sleepFailed,
+        crashes: facts.crashes,
+    }
+}
+
+/// The check, from this machine. Serial numbers, network names and addresses are not among the files it reads.
+pub fn check_now() -> CheckReply needs { Kernel } {
+    let facts = CheckFacts {
+        vendor: read_text("/sys/class/dmi/id/sys_vendor") ?? "",
+        product: read_text("/sys/class/dmi/id/product_name") ?? "",
+        productVersion: read_text("/sys/class/dmi/id/product_version") ?? "",
+        version: release().version,
+        pci: pci_now(),
+        usb: usb_now(),
+        hda: hda_now(),
+        acpi: acpi_now(),
+        playback: sound_end("p"),
+        capture: sound_end("c"),
+        camera: list_dir("/sys/class/video4linux").len() > 0,
+        bluetooth: list_dir("/sys/class/bluetooth").len() > 0,
+        controller: named_in("/sys/class/input", "js"),
+        screens: screens_now(),
+        tpm: list_dir("/sys/class/tpm").len() > 0,
+        secureBoot: secure_word(),
+        sleepCan: can_sleep_now(),
+        slept: whole_of("/sys/power/suspend_stats/success"),
+        sleepFailed: whole_of("/sys/power/suspend_stats/fail"),
+        crashes: list_dir("/var/log/os/crashes").len(),
+    }
+    check_reply(facts)
+}
+
+fn push_device(mut all: Vec<CheckDevice>, device: CheckDevice) {
+    if device.id == "" { return }
+    for i in 0..all.len() { if all[i].bus == device.bus && all[i].id == device.id { return } }
+    all.push(device)
+}
+
+/// A maker or a model a report may carry: letters, no address, no name of a network card's station.
+fn kept_name(name: str) -> str {
+    if name == "" || (name.contains(".") && !name.contains(" ")) || mac_words(name) { "" } else { name.clone() }
+}
+
+fn mac_words(name: str) -> bool {
+    let words = name.split(" ")
+    if words.len() != 6 { return false }
+    for word in words { if !hex_n(word, 2) { return false } }
+    true
+}
+
+fn kept_driver(name: str) -> str {
+    let driver = name.trim().lower()
+    if driver_ok(driver) { driver } else { "" }
+}
+
+fn driver_ok(name: str) -> bool {
+    if name == "" { return true }
+    if name.len() > 64 { return false }
+    if !hex_or(name.byte(0), true) { return false }
+    for i in 1..name.len() { if !hex_or(name.byte(i), false) { return false } }
+    true
+}
+
+/// A letter, a digit or `_` at the start; later a `-` too.
+fn hex_or(b: u8, start: bool) -> bool {
+    (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '_' || (!start && b == '-')
+}
+
+fn kept_local(name: str) -> str {
+    let text = name.trim()
+    if text == "" || text.contains("/") || text.contains("\\") || text.contains("@") || text.contains("\n") { return "" }
+    if text.len() > 48 { text[0..48].clone() } else { text.clone() }
+}
+
+fn pair(vendor: str, device: str) -> str {
+    let left = hex_clean(vendor)
+    let right = hex_clean(device)
+    if hex_n(left, 4) && hex_n(right, 4) { "$left:$right" } else { "" }
+}
+
+fn hda_id(text: str) -> str {
+    let t = hex_clean(text)
+    if t.len() == 8 && hex_n(t[0..4].clone(), 4) && hex_n(t[4..8].clone(), 4) { return "${t[0..4]}:${t[4..8]}" }
+    let parts = t.split(":")
+    if parts.len() == 2 && hex_n(parts[0].clone(), 4) && hex_n(parts[1].clone(), 4) { t.clone() } else { "" }
+}
+
+fn hex_clean(text: str) -> str {
+    let t = text.trim().lower()
+    if t.starts_with("0x") { t[2..t.len()].clone() } else { t.clone() }
+}
+
+fn hex_n(text: str, n: u64) -> bool {
+    if text.len() != n { return false }
+    for i in 0..n {
+        let b = text.byte(i)
+        if !((b >= '0' && b <= '9') || (b >= 'a' && b <= 'f')) { return false }
+    }
+    true
+}
+
+fn acpi_ok(id: str) -> bool {
+    if id.len() < 4 || id.len() > 8 { return false }
+    let b0 = id.byte(0)
+    if b0 < 'A' || b0 > 'Z' { return false }
+    for i in 1..id.len() {
+        let b = id.byte(i)
+        if !((b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9')) { return false }
+    }
+    true
+}
+
+fn version_ok(text: str) -> bool {
+    let parts = text.split(".")
+    if parts.len() != 4 { return false }
+    for part in parts {
+        if part.len() == 0 { return false }
+        for i in 0..part.len() { if part.byte(i) < '0' || part.byte(i) > '9' { return false } }
+    }
+    true
+}
+
+fn pci_now() -> Vec<PciSeen> needs { Kernel } {
+    let all: Vec<PciSeen> = []
+    for at in list_dir("/sys/bus/pci/devices") {
+        let here = "/sys/bus/pci/devices/$at"
+        all.push(PciSeen {
+            class: (read_text("$here/class") ?? "").replace("0x", "").trim(),
+            vendor: read_text("$here/vendor") ?? "",
+            device: read_text("$here/device") ?? "",
+            driver: tail(read_link("$here/driver") ?? ""),
+            name: "",
+        })
+    }
+    all
+}
+
+fn usb_now() -> Vec<UsbSeen> needs { Kernel } {
+    let names = list_dir("/sys/bus/usb/devices")
+    let all: Vec<UsbSeen> = []
+    for name in names {
+        if name.contains(":") || name.starts_with("usb") { continue }
+        let here = "/sys/bus/usb/devices/$name"
+        let driver = tail(read_link("$here/driver") ?? "")
+        let linked = driver.clone()
+        if linked == "" {
+            for part in names {
+                if !part.starts_with("$name:") { continue }
+                let one = tail(read_link("/sys/bus/usb/devices/$part/driver") ?? "")
+                if one != "" { linked = one; break }
+            }
+        }
+        all.push(UsbSeen { vendor: read_text("$here/idVendor") ?? "", product: read_text("$here/idProduct") ?? "", driver: linked, name: read_text("$here/product") ?? "" })
+    }
+    all
+}
+
+fn hda_now() -> Vec<IdSeen> needs { Kernel } {
+    let all: Vec<IdSeen> = []
+    for name in list_dir("/sys/class/sound") {
+        if !name.starts_with("hwC") { continue }
+        all.push(IdSeen { id: read_text("/sys/class/sound/$name/vendor_id") ?? "", driver: tail(read_link("/sys/class/sound/$name/driver") ?? ""), name: "" })
+    }
+    all
+}
+
+fn acpi_now() -> Vec<IdSeen> needs { Kernel } {
+    let all: Vec<IdSeen> = []
+    for name in list_dir("/sys/bus/acpi/devices") {
+        let id = name.split(":")[0].clone()
+        all.push(IdSeen { id, driver: tail(read_link("/sys/bus/acpi/devices/$name/driver") ?? ""), name: "" })
+    }
+    all
+}
+
+fn tail(path: str) -> str {
+    let from: u64 = 0
+    for i in 0..path.len() { if path.byte(i) == '/' { from = i + 1 } }
+    path[from..path.len()].clone()
+}
+
+fn sound_end(end: str) -> bool needs { Kernel } {
+    for name in list_dir("/sys/class/sound") { if name.starts_with("pcm") && name.ends_with(end) { return true } }
+    false
+}
+
+fn named_in(dir: str, prefix: str) -> bool needs { Kernel } {
+    for name in list_dir(dir) { if name.starts_with(prefix) { return true } }
+    false
+}
+
+fn screens_now() -> u64 needs { Kernel } {
+    let n: u64 = 0
+    for name in list_dir("/sys/class/drm") {
+        if !name.contains("-") { continue }
+        if (read_text("/sys/class/drm/$name/status") ?? "").trim() == "connected" { n = n + 1 }
+    }
+    n
+}
+
+fn can_sleep_now() -> bool needs { Kernel } {
+    (read_text("/sys/power/state") ?? "").contains("mem") && exists("/sys/class/rtc/rtc0/wakealarm")
+}
+
+fn secure_word() -> str needs { Kernel } {
+    let .Some(boot) = efi_get("SecureBoot") else { return "absent" }
+    if boot.len() == 0 { return "absent" }
+    let setup = efi_get("SetupMode") ?? []
+    if boot[0] == 1 && !(setup.len() > 0 && setup[0] == 1) { "on" } else { "off" }
+}
+
+fn whole_of(path: str) -> u64 needs { Kernel } {
+    std.num.parse_u64((read_text(path) ?? "").trim()) catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 }
+}

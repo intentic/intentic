@@ -1,0 +1,95 @@
+/// The report is a function of the check and the answers. A name, a serial, an address and a sentence have no field.
+namespace ic.os.check
+
+fn laptop() -> base.CheckReply {
+    base.CheckReply {
+        maker: "ASUSTeK COMPUTER INC.",
+        model: "ROG Strix G731GV",
+        version: "2026.12.31.1319",
+        devices: [base.CheckDevice { bus: "pci", id: "10de:1f11", driver: "nvidia", name: "Friendly Name" }],
+        questions: ["sound", "wake"],
+        graphics: [base.CheckDevice { bus: "pci", id: "10de:1f11", driver: "nvidia", name: "Friendly Name" }],
+        sound: "playback",
+        network: [],
+        tpm: true,
+        secureBoot: "on",
+        sleepCan: true,
+        slept: 4,
+        sleepFailed: 0,
+        crashes: 1,
+    }
+}
+
+fn share_of(reply: base.CheckReply, answers: [(str, str)]) -> str {
+    jsonx.encode(document(reply, answers))
+}
+
+test "the report keeps the allowed fields and drops a name, a serial, an address and a sentence" {
+    let share = share_of(laptop(), [("sound", "yes"), ("wake", "skip"), ("serial", "K1N0CV00P"), ("sound", "no")])
+    assert share.contains("\"maker\":\"ASUSTeK COMPUTER INC.\"")
+    assert share.contains("\"model\":\"ROG Strix G731GV\"")
+    assert share.contains("\"version\":\"2026.12.31.1319\"")
+    assert share.contains("\"bus\":\"pci\"") && share.contains("\"id\":\"10de:1f11\"") && share.contains("\"driver\":\"nvidia\"")
+    assert share.contains("\"sound\":\"no\"") && share.contains("\"wake\":\"skip\"")
+    assert !share.contains("Friendly") && !share.contains("\"name\"")
+    assert !share.contains("serial") && !share.contains("K1N0CV00P")
+    let poisoned = laptop()
+    poisoned.maker = "192.168.0.1"
+    assert document(poisoned, []).is_null()
+    poisoned = laptop()
+    poisoned.maker = "laptop.local"
+    assert document(poisoned, []).is_null()
+    poisoned = laptop()
+    poisoned.model = "aa bb cc dd ee ff"
+    assert document(poisoned, []).is_null()
+    poisoned = laptop()
+    poisoned.model = "office-pc"
+    assert document(poisoned, []).is_null()
+    poisoned = laptop()
+    poisoned.maker = "jurek-intentic"
+    assert document(poisoned, []).is_null()
+    poisoned = laptop()
+    poisoned.maker = "I typed this!"
+    assert document(poisoned, []).is_null()
+    poisoned = laptop()
+    poisoned.version = "2026.12"
+    assert document(poisoned, []).is_null()
+    let dropped = answers_of(["sound=yes", "serial=ABC123", "wake=pretty good", "hostname=jurek", "camera=yes"], ["sound", "wake"])
+    assert dropped.len() == 1 && dropped[0].0 == "sound" && dropped[0].1 == "yes"
+}
+
+test "a check prints the whole report and does not send it" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.os.base.Replies.answers("\"Check\"", base.reply_text(.Check(laptop())))
+        ic.fake.file("/usr/lib/os/locales/en.json", "{\"name\":\"English\",\"console\":{\"check\":{\"notSent\":\"This was not sent.\",\"noShare\":\"This PC has no maker, model or version a report can carry.\",\"title\":\"This PC\",\"ask\":\"{question} {yes}, {no} or {skip}:\",\"yes\":\"yes\",\"no\":\"no\",\"skip\":\"skip\",\"hear\":\"Do you hear this?\",\"wake\":\"Did it wake from sleep?\"}}}")
+        ic.fake.file("/run/os/language", "en")
+        run(true, ["sound=yes", "serial=ABC123", "wake=later"])?
+        let parsed = ic.fake.json(std.sys.Stdio.Capture.stdout_text()?)
+        let share = jsonx.encode(ic.json.find(parsed, "/share") ?? .Null)
+        assert share.contains("10de:1f11") && share.contains("\"sound\":\"yes\"")
+        assert !share.contains("Friendly") && !share.contains("serial") && !share.contains("later")
+        assert ic.json.text(parsed, "/told/graphics/0/name") == .Some("Friendly Name")
+        assert ic.os.base.Replies.heard() == [("owner", "\"Check\"")]
+    }
+}
+
+test "a person is shown the report before it could be sent, and it is not sent" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.os.base.Replies.answers("\"Check\"", base.reply_text(.Check(laptop())))
+        ic.fake.file("/usr/lib/os/locales/en.json", "{\"name\":\"English\",\"console\":{\"check\":{\"title\":\"This PC\",\"maker\":\"Maker\",\"model\":\"Model\",\"version\":\"Version\",\"graphics\":\"Graphics\",\"sound\":\"Sound\",\"network\":\"Network\",\"tpm\":\"Security chip\",\"present\":\"Present\",\"absent\":\"Absent\",\"secureBoot\":\"Secure Boot\",\"on\":\"On\",\"off\":\"Off\",\"noFirmware\":\"No firmware setting\",\"sleep\":\"Sleep\",\"canSleep\":\"This PC can sleep\",\"cannotSleep\":\"This PC cannot sleep\",\"slept\":\"Slept {count} times.\",\"notRecorded\":\"Not recorded.\",\"crashes\":\"Crashes kept: {count}\",\"driver\":\"Driver {name}\",\"noDriver\":\"No driver\",\"both\":\"Playback and a microphone\",\"playback\":\"Playback\",\"capture\":\"Microphone\",\"none\":\"None\",\"hear\":\"Do you hear this?\",\"microphone\":\"Did the microphone hear you?\",\"camera\":\"Does the camera show a picture?\",\"bluetooth\":\"Did the Bluetooth device connect?\",\"controller\":\"Does a controller button register?\",\"secondScreen\":\"Is there a picture on the second screen?\",\"wake\":\"Did it wake from sleep?\",\"ask\":\"{question} {yes}, {no} or {skip}:\",\"yes\":\"yes\",\"no\":\"no\",\"skip\":\"skip\",\"notSent\":\"This was not sent.\",\"noShare\":\"This PC has no maker, model or version a report can carry.\"}}}")
+        ic.fake.file("/run/os/language", "en")
+        provide { ic.tty.Person.Scripted } {
+            ic.tty.Answers.types("yes")
+            ic.tty.Answers.types("s")
+            run(false, [])?
+            let out = std.sys.Stdio.Capture.stdout_text()?
+            let share = ""
+            for line in out.lines() { if line.contains("\"maker\"") { share = line.clone() } }
+            assert share.contains("10de:1f11") && share.contains("\"sound\":\"yes\"") && share.contains("\"wake\":\"skip\"")
+            assert !share.contains("Friendly")
+            assert out.contains("This was not sent.")
+            assert out.contains("Friendly Name")
+            assert ic.os.base.Replies.heard() == [("owner", "\"Check\"")]
+        }
+    }
+}

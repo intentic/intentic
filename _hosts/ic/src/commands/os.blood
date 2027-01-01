@@ -11,6 +11,8 @@ pub enum Os {
     Trust { slug: str, off: bool },
     OwnSandbox(OsOwnSandbox),
     Status { json: bool },
+    /// What this PC can say, and the answers a person gave. Nothing is sent.
+    Check { json: bool, answers: Vec<str> },
     Update { check: bool, json: bool, apply: bool, scheduled: bool, no_resume: bool },
     Rollback { apply: bool, no_resume: bool },
     Channel { name: str },
@@ -48,6 +50,7 @@ pub fn Os.read(m: ic.cli.Matches, at: u64) -> Os fails { Unread } {
         "trust" => .Trust { slug: m.must("slug"), off: m.on("off") },
         "own-sandbox" => .OwnSandbox(OsOwnSandbox.read(m, at + 1)?),
         "status" => .Status { json: m.on("json") },
+        "check" => .Check { json: m.on("json"), answers: m.all("answer") },
         "update" => .Update {
             check: m.on("check"),
             json: m.on("json"),
