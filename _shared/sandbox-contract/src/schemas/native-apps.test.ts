@@ -1,4 +1,4 @@
-import { AppFitSchema, ArchiveAnswerSchema } from "./native-apps.js";
+import { AppFitSchema, ArchiveAnswerSchema, ArchiveQuerySchema } from "./native-apps.js";
 
 const fit = (archive: { version?: string } | undefined) => {
     const input = {
@@ -26,4 +26,12 @@ test("a Debian archive fit keeps its version, and nothing about a run", () => {
 test("an archive answer can say why Debian's list was not read", () => {
     expect(ArchiveAnswerSchema.parse({ hits: [], problem: "signature" }).problem).toBe("signature");
     expect(ArchiveAnswerSchema.parse({ hits: [] }).problem).toBeUndefined();
+});
+
+test("a page of Debian matches carries the overall count, and an offset is a non-negative integer", () => {
+    expect(ArchiveQuerySchema.parse({ q: "game", offset: "40" })).toEqual({ q: "game", offset: 40 });
+    expect(ArchiveQuerySchema.safeParse({ q: "game", offset: -1 }).success).toBe(false);
+    expect(ArchiveQuerySchema.safeParse({ q: "game", offset: 1.5 }).success).toBe(false);
+    expect(ArchiveAnswerSchema.parse({ hits: [], total: 129 }).total).toBe(129);
+    expect(ArchiveAnswerSchema.parse({ hits: [] }).total).toBeUndefined();
 });

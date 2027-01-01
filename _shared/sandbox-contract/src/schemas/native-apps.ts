@@ -167,7 +167,10 @@ export type AppFit = z.infer<typeof AppFitSchema>;
 
 // A search of Debian's archive (GET /apps/archive). It is not part of GET /apps: that one is read again every moment
 // while an install runs, and the archive is thousands of apps.
+export const ARCHIVE_PAGE_SIZE = 40;
 export const ArchiveQuerySchema = z.object({
+    // Offset into the same ranked search. An id lookup always returns just that app.
+    offset: z.coerce.number().int().nonnegative().optional(),
     // Words to find. Under two characters, the archive is not searched.
     q: z.string().max(80).optional(),
     // One app, for its page opened without a search. Wins over `q`.
@@ -189,7 +192,9 @@ export type ArchiveHit = z.infer<typeof ArchiveHitSchema>;
 export const ArchiveProblemSchema = z.enum(["offline", "signature", "unread"]);
 export type ArchiveProblem = z.infer<typeof ArchiveProblemSchema>;
 export const ArchiveAnswerSchema = z.object({
-    hits: z.array(ArchiveHitSchema).max(40),
+    hits: z.array(ArchiveHitSchema).max(ARCHIVE_PAGE_SIZE),
+    // All matches before paging. Absent on older daemons, failures and single-app lookups.
+    total: z.number().int().nonnegative().optional(),
     // `offline`: the network did not answer. `signature`: the signed list did not check out. `unread`: it could not be read.
     problem: ArchiveProblemSchema.optional(),
 });

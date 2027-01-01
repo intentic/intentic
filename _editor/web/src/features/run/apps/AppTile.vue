@@ -38,8 +38,9 @@ const issues = computed((): Tip | undefined =>
 
 <template>
     <CatalogTile :name="listing.name" :description="line" :idle="idle" :data-app-tile="listing.id">
+        <template #description><span v-tooltip.top.overflow="line" class="block truncate">{{ line }}</span></template>
         <template #mark>
-            <AppMark flush class="border-r border-line" :mark="listing.mark" :name="listing.name" :size="44" :idle="idle" />
+            <AppMark flush :inset="answer.kind === `runs` && answer.fit.archive !== undefined" class="border-r border-line" :mark="listing.mark" :name="listing.name" :size="44" :idle="idle" />
         </template>
         <template v-if="foreign !== undefined || issues !== undefined" #marks>
             <Icon v-if="foreign !== undefined" v-tooltip.top="foreign.tip" :name="foreign.icon" class="shrink-0 text-2xs text-muted" />

@@ -1,5 +1,6 @@
 import { refuse } from "@intentic/contract-serve";
 import {
+    ARCHIVE_PAGE_SIZE,
     type AppCategory,
     type AppJob,
     type AppMark,
@@ -11,6 +12,7 @@ import {
 } from "@intentic/sandbox-contract/schemas/native-apps";
 import { FEATURED_AGENT_ID } from "../../fixture/fleet";
 import { demoQuiet } from "../../mode";
+import { demoState } from "../../states";
 import { LAPTOP_SANDBOX } from "../../world/sandboxRegistry";
 import type { Doors } from "../doors";
 import { pushRuntime } from "../runtimePush";
@@ -375,8 +377,16 @@ export const nativeAppsDoors = {
     lift: () => ({}),
     // The demo keeps no install log; the agent at work on the board stands in for the one a real fix would start.
     fix: () => ({ conversation: FEATURED_AGENT_ID }),
-    // Debian's other apps, behind the curated shelves. A failed read is the real daemon's to say; this list is local.
-    archive: ({ q, id }) => {
+    // Debian's other apps, behind the curated shelves. This list is local. ?debian= holds the read open, or answers
+    // offline, signature or unread.
+    archive: ({ q, id, offset = 0 }) => {
+        const asked = demoState(`debian`);
+        if (asked === `reading`) {
+            return new Promise<never>(() => undefined);
+        }
+        if (asked === `offline` || asked === `signature` || asked === `unread`) {
+            return { hits: [], problem: asked };
+        }
         if (id !== undefined) {
             const found = archiveOf(id);
             return { hits: found === undefined ? [] : [found] };
@@ -389,11 +399,10 @@ export const nativeAppsDoors = {
         if (words.length === 0) {
             return { hits: [] };
         }
-        return {
-            hits: ARCHIVE.filter((hit) => {
-                const text = `${hit.listing.id} ${hit.listing.name} ${hit.listing.summary}`.toLocaleLowerCase();
-                return words.every((word) => text.includes(word));
-            }),
-        };
+        const matches = ARCHIVE.filter((hit) => {
+            const text = `${hit.listing.id} ${hit.listing.name} ${hit.listing.summary}`.toLocaleLowerCase();
+            return words.every((word) => text.includes(word));
+        });
+        return { hits: matches.slice(offset, offset + ARCHIVE_PAGE_SIZE), total: matches.length };
     },
 } satisfies Doors<`nativeApps`>;

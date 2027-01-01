@@ -14,6 +14,7 @@ const {
     name,
     size,
     flush = false,
+    inset = false,
     idle = false,
 } = defineProps<{
     mark: AppMark;
@@ -23,6 +24,8 @@ const {
     size: number;
     /** A band along a catalog tile's edge (CatalogTile's #mark): the tile's height, square, no corners of its own. */
     flush?: boolean;
+    /** A transparent desktop icon needs space around it on the tile, without the letter's colour. */
+    inset?: boolean;
     /** Waiting for its install, or not offered here: the colour goes. */
     idle?: boolean;
 }>();
@@ -54,12 +57,12 @@ const ink = computed(() => markInk(mark));
         class="relative flex shrink-0 items-center justify-center overflow-hidden transition-[filter,opacity]"
         :class="[flush ? `` : `ring-1 ring-line-subtle ring-inset`, idle ? `opacity-45 grayscale` : ``]"
         :style="{
-            backgroundColor: mark.color,
+            backgroundColor: inset && mark.image !== undefined ? undefined : mark.color,
             ...(flush ? { width: `auto`, height: `100%`, aspectRatio: `1` } : { width: basePx(size), height: basePx(size), borderRadius: basePx(markCorner(size)) }),
         }"
         aria-hidden="true"
     >
-        <img v-if="mark.image !== undefined" :src="mark.image" alt="" class="absolute inset-0 size-full object-cover" draggable="false" />
+        <img v-if="mark.image !== undefined" :src="mark.image" alt="" class="absolute inset-0 size-full" :class="inset ? `object-contain p-1.5` : `object-cover`" draggable="false" />
         <span
             v-else-if="glyph !== undefined"
             class="absolute"

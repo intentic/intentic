@@ -53,6 +53,37 @@ const checkedId = (id: string, spelling: RegExp): string => {
 
 const readXwininfoTree = async (): Promise<string> => ((await has("xwininfo")) ? await run("xwininfo", ["-root", "-tree"]).catch(() => "") : "");
 
+// Some X11 clients (including ONLYOFFICE) omit WM_CLIENT_MACHINE. Debian's wmctrl can crash while
+// listing them, losing every window on the desktop. Read the same managed clients from the root
+// property in that case, using the geometry we already read. A client can close between these reads.
+const clientsOf = async (tree: ReturnType<typeof parseXwininfoTree>, active: string): Promise<WindowInfo[]> => {
+    const list = await run("xprop", ["-notype", "-root", "_NET_CLIENT_LIST"]);
+    if (!list.startsWith("_NET_CLIENT_LIST: window id #")) {
+        throw new DesktopError("The X11 window manager did not report its windows.");
+    }
+    const windows: WindowInfo[] = [];
+    for (const [raw] of list.matchAll(/0x[0-9a-f]+/gi)) {
+        const bounds = tree.get(Number(raw));
+        if (bounds === undefined) {
+            continue;
+        }
+        const text = await run("xprop", ["-notype", "-id", raw, "_NET_WM_PID", "WM_CLASS", "_NET_WM_NAME", "WM_NAME"]).catch(() => undefined);
+        if (text === undefined) {
+            continue;
+        }
+        const pid = Number(/^_NET_WM_PID = (\d+)$/m.exec(text)?.[1]);
+        const window = {
+            id: `0x${raw.slice(2).padStart(8, "0")}`,
+            title: /^_NET_WM_NAME = "(.*)"$/m.exec(text)?.[1] ?? /^WM_NAME = "(.*)"$/m.exec(text)?.[1] ?? "",
+            app: /^WM_CLASS = ".*", "(.*)"$/m.exec(text)?.[1] ?? "unknown",
+            bounds,
+            focused: Number(raw) === Number(active),
+        };
+        windows.push(pid > 0 ? { ...window, pid } : window);
+    }
+    return windows;
+};
+
 const WEB_PAGE = /^(?:https?:\/\/|www\.)/i;
 
 /* What opens `target`: xdg-open, or on Intentic OS, which has none, the app its screen is (2026-12-31): a web page is a tab
@@ -85,10 +116,16 @@ export const linuxApps = {
         const [active, wmctrlOut, tree] = await Promise.all([
             // no window holding the focus (an empty desktop) leaves `focused` unset, not the list unread
             run("xdotool", ["getactivewindow"], XDOTOOL_INSTALL).catch(() => ""),
-            run("wmctrl", ["-lGpx"], WMCTRL_INSTALL),
+            run("wmctrl", ["-lGpx"], WMCTRL_INSTALL).catch((error: unknown) => ({ error })),
             // xwininfo's tree only corrects the bounds; without it wmctrl's own stand
             readXwininfoTree(),
         ]);
+        if (typeof wmctrlOut !== "string") {
+            if (tree === "" || !(await has("xprop"))) {
+                throw wmctrlOut.error;
+            }
+            return clientsOf(parseXwininfoTree(tree), active);
+        }
         const listed = parseWmctrl(wmctrlOut, active.trim() === "" ? undefined : active.trim());
         return withAbsoluteBounds(listed, parseXwininfoTree(tree));
     },

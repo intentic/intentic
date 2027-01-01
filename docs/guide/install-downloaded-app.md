@@ -1,14 +1,10 @@
 # Install an app you downloaded
 
-Press an installer in **Downloads** or in **Files** and it installs, as it would on any computer. When one finishes downloading, the message has **Install** on it.
-
-## Install it
-
-1. Press the file. A sheet shows the app's name, its maker and the site it came from.
-2. Pick where it goes, if there is a choice. The best one is picked for you.
+1. Press the installer in **Downloads** or **Files**, or press **Install** in the download notification.
+2. Check the app’s name, maker and source. If several destinations are available, the recommended one is selected.
 3. Press **Install**.
 
-A Windows app opens its own installer in a tab. Go through it as usual. A Linux app shows a progress bar. At the end, **Open** starts the app and **Delete the installer** clears the file away. The app stays in **Apps**.
+Follow the Windows installer in its tab or watch the Linux progress bar. When it finishes, **Open** starts the app. **Delete the installer** removes the file. The app stays in **Apps**.
 
 ## What you can install
 
@@ -18,6 +14,12 @@ A Windows app opens its own installer in a tab. Go through it as usual. A Linux 
 | `.deb`, `.AppImage` | Installs in the sandbox |
 | `.rpm`, Flatpak, Snap, `.dmg`, `.msix` | Not for this system. The sheet offers the catalog's version if there is one, or an agent |
 | `.sh`, `.run` | A script. Read it first, or have an agent do it |
+
+## Debian's other apps
+
+In the sandbox, choose **Apps** → **Get apps** and type at least two characters. The first search downloads Debian’s list and checks its signature. Catalog matches appear first, without duplicates.
+
+**From Debian** shows how many matches you’ve loaded. Press **Show more apps** for the next 40. An app’s page says it’s untested here and shows its version when available. Press **Install**, then **Open**.
 
 ## Where it goes
 
@@ -35,4 +37,4 @@ On Intentic OS, press an installer in the browser's downloads list and the same 
 
 ## Before you press Install
 
-Nobody checks the file for you. Look at the site on the sheet: it should be the app's own.
+Nobody checks the file for you. Make sure it came from the app’s own site.

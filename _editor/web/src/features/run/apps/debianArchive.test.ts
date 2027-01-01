@@ -79,3 +79,16 @@ test("an answer in flight hides the empty offer, and a failed read shows no hits
     expect(archiveProblemKey("offline")).toBe("run.apps.debianListOffline");
     expect(archiveAnswered({ hits: [hit("geany")] }).hits).toHaveLength(1);
 });
+
+test("a failed next page leaves the previous hits and their total in place for another press", () => {
+    const first = archiveAnswered({ hits: [hit("one")], total: 2 });
+    const failed = archiveAnswered({ hits: [], problem: "offline" }, first);
+    expect(failed.hits).toEqual(first.hits);
+    expect(failed.total).toBe(2);
+    expect(failed.pending).toBe(false);
+    const complete = archiveAnswered({ hits: [hit("two")], total: 2 }, failed);
+    expect(complete.hits.map((each) => each.listing.id)).toEqual(["one", "two"]);
+    expect(complete.problem).toBeUndefined();
+    expect(complete.hits.length).toBe(complete.total);
+    expect(archiveAnswered({ hits: [hit("old")] }).total).toBe(1);
+});

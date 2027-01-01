@@ -136,7 +136,7 @@ export const nativeAppsContract = {
             path: "/apps/archive",
             summary: "Search Debian's other apps",
             description:
-                "Apps with a window in the Debian release this sandbox is built on, other than the ones the catalog already lists. Each says the Debian version apt would install and that it was not tried here. A short search, or one app by its id. Not part of GET /apps.",
+                "Apps with a window in the Debian release this sandbox is built on, other than the ones the catalog already lists. Each says the app's version, that it comes from Debian, and that nobody tried it here. A short search, or one app by its id. Not part of GET /apps.",
         })
         .input(ArchiveQuerySchema)
         .output(ArchiveAnswerSchema),

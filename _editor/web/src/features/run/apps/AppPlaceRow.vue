@@ -70,7 +70,7 @@ const line = computed(() => {
     if (blocked.value && fit.value.lift === undefined) {
         return fit.value.note ?? t(`run.apps.cantRunHere`);
     }
-    // A package from Debian's own list: its version, and that nobody tried it here.
+    // A package from Debian's own list: the app's version, that it comes from Debian, and that nobody tried it here.
     if (fit.value.archive !== undefined) {
         const version = fit.value.archive.version;
         return version === undefined ? t(`run.apps.debianUntriedPlain`) : t(`run.apps.debianUntried`, { version });

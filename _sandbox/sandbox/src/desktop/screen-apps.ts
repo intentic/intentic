@@ -304,7 +304,11 @@ const startOnScreen = async (
         // Read by its shell rather than run as a program: the daemon's own copy is a file of the checkout, whose mode
         // is whatever git kept (0644, so until 2026-12-27 no app the owner opened ever reached their screen from a
         // published image, and every one fell back to the picture in a tab).
-        child = spawnAs({ class: "panel" }, SHELL, [place.onScreen, ...args], { detached: true, stdio: ["ignore", log.fd, log.fd] });
+        child = spawnAs({ class: "panel" }, SHELL, [place.onScreen, ...args], {
+            detached: true,
+            env: { ...process.env, PATH: place.path },
+            stdio: ["ignore", log.fd, log.fd],
+        });
         exit = earlyExit(child, place.earlyExitMs ?? EARLY_EXIT_MS);
     } finally {
         await log.close();

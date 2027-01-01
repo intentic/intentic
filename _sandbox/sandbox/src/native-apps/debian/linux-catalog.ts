@@ -48,6 +48,9 @@ export const packageHere = (listing: CatalogApp): string | undefined => listing.
 // own.
 const AS_USER: readonly string[] = ["unshare", "--user", "--map-user=1000", "--map-group=1000", "--"];
 
+/** Use the same user mapping for a known recipe and a program that explicitly refused root on launch. */
+export const asDesktopUser = (argv: readonly string[]): readonly string[] => [...AS_USER, ...argv];
+
 /** A program's command as the catalog has it started: its own arguments before the entry's, since Discord's ends its with
  *  `--`, and as an ordinary user where it refuses root. Pure. */
 export const commandOf = (argv: readonly string[], listing: CatalogApp | undefined): readonly string[] => {
@@ -55,7 +58,8 @@ export const commandOf = (argv: readonly string[], listing: CatalogApp | undefin
     if (program === undefined) {
         return argv;
     }
-    return [...(listing?.sandbox?.asUser === true ? AS_USER : []), program, ...(listing?.sandbox?.args ?? []), ...rest];
+    const command = [program, ...(listing?.sandbox?.args ?? []), ...rest];
+    return listing?.sandbox?.asUser === true ? asDesktopUser(command) : command;
 };
 
 /** What the newest run of a listing in a sandbox showed; undefined where nobody ran it. Pure. */

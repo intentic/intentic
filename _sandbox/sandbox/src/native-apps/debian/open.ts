@@ -8,10 +8,12 @@ import { readTextIfExists } from "@intentic/base/fs";
 import { type AgentDesktop, agentDesktop, desktopAvailable, onDesktopWindows } from "../../desktop/agent-desktop.js";
 import { groupOf, rememberWindow, windowFace } from "../../desktop/app-windows.js";
 import { programEnv } from "../../desktop/desktop-bus.js";
+import { desktopAppPath } from "../../desktop/screen-apps-place.js";
 import { GPU_RUN_BIN, gpuHere } from "../../hosts/gpu/gpu-state.js";
 import { earlyExit, type EarlyExit } from "../../workload/early-exit.js";
 import { spawnAs } from "../../workload/workload-class.js";
 import { AppRefusal } from "../source.js";
+import { asDesktopUser } from "./linux-catalog.js";
 
 /* OPENING AN APP ON THE SANDBOX'S DESKTOP (2026-12-21): the display the agent's desktop tools drive, started if it is
    not up yet. The app starts in a process group of its own, so it outlives a daemon restart as an app a person opened
@@ -97,7 +99,7 @@ const startLogged = async (args: readonly string[], name: string, desk: AgentDes
         child = spawnAs({ class: "panel" }, program, rest, {
             detached: true,
             cwd: homedir(),
-            env: { ...process.env, ...(process.getuid?.() === 0 ? { ELECTRON_DISABLE_SANDBOX: "1" } : {}), ...programEnv(desk.display) },
+            env: { ...process.env, PATH: desktopAppPath(), ...(process.getuid?.() === 0 ? { ELECTRON_DISABLE_SANDBOX: "1" } : {}), ...programEnv(desk.display) },
             stdio: ["ignore", log.fd, log.fd],
         });
         exit = earlyExit(child, EARLY_EXIT_MS);
@@ -108,11 +110,17 @@ const startLogged = async (args: readonly string[], name: string, desk: AgentDes
     return { child, ended };
 };
 
-// The program started, again with --no-sandbox when it ended saying it needs that; refused in its own last words when
-// it ended as it started.
+// Qt WebEngine applications such as Falkon can ignore --no-sandbox on their own command line.
+// Retry only an explicit root refusal, with the original arguments in the same user namespace as a recipe.
+export const refusedRoot = (log: string): boolean =>
+    /running as root without --no-sandbox is not supported|not supposed to be run as root|cannot (?:be )?run as root/i.test(log);
+
 const startProgram = async (command: readonly string[], name: string, desk: AgentDesktop): Promise<{ child: ChildProcess; ended: number | null | undefined }> => {
     let started = await startLogged(command, name, desk);
     const failed = (): boolean => started.ended !== undefined && started.ended !== 0;
+    if (failed() && process.getuid?.() === 0 && command[0] !== "unshare" && refusedRoot(await readOpenLog(name))) {
+        started = await startLogged(asDesktopUser(command), name, desk);
+    }
     if (failed() && /--no-sandbox/.test(await readOpenLog(name))) {
         started = await startLogged([...command, "--no-sandbox"], name, desk);
     }

@@ -40,8 +40,13 @@ const presses = inject(APP_PRESSES)!;
 const debian = inject(DEBIAN_ARCHIVE)!;
 
 const search = computed({ get: () => apps.search.value, set: (words: string) => (apps.search.value = words) });
-const shelves = computed(() => (state === undefined ? [] : shelvesOf(state.listings, search.value)));
 const debianHits = computed(() => (place?.place === SANDBOX_PLACE ? debian.view.value.hits : []));
+// An installed Debian app may also be in the dock's state. Show its search result just once.
+const shelves = computed(() => {
+    const found = new Set(debianHits.value.map((hit) => hit.listing.id));
+    return state === undefined ? [] : shelvesOf(state.listings.filter((listing) => !found.has(listing.id)), search.value);
+});
+const debianCount = computed(() => t(`run.apps.debianCount`, { shown: debianHits.value.length, total: debian.view.value.total }));
 const debianLine = computed(() => {
     if (place?.place !== SANDBOX_PLACE) {
         return undefined;
@@ -59,7 +64,7 @@ const elsewhere = computed(() => {
     return place?.place === SANDBOX_PLACE ? there.value.filter(({ app, from }) => says(app.name, from.name)) : [];
 });
 const nothingFound = computed(
-    () => state !== undefined && shelves.value.length === 0 && elsewhere.value.length === 0 && debianHits.value.length === 0 && !debian.view.value.pending && search.value.trim() !== ``,
+    () => state !== undefined && shelves.value.length === 0 && elsewhere.value.length === 0 && debianHits.value.length === 0 && !debian.view.value.pending && debian.view.value.problem === undefined && search.value.trim() !== ``,
 );
 const failed = computed(() => (state?.sources ?? []).filter((source) => source.problem !== undefined));
 
@@ -134,7 +139,7 @@ const picked = (event: Event): void => {
             <Icon name="exclamation-triangle" class="text-warning" />
             <span>{{ t(`run.apps.sourceFailed`, { source: source.label, problem: source.problem ?? `` }) }}</span>
         </p>
-        <p v-if="debianLine !== undefined" class="flex items-baseline gap-1.5 text-xs text-muted">
+        <p v-if="debianLine !== undefined && debianHits.length === 0" class="flex items-baseline gap-1.5 text-xs text-muted">
             <Icon v-if="debian.view.value.problem !== undefined" name="exclamation-triangle" class="text-warning" />
             <span>{{ debianLine }}</span>
         </p>
@@ -156,7 +161,10 @@ const picked = (event: Event): void => {
         </Section>
 
         <Section v-if="state !== undefined && place !== undefined && debianHits.length > 0" :label="t(`run.apps.fromDebian`)">
-            <CatalogGrid>
+            <template #info>
+                <span class="text-xs tabular-nums text-muted" role="status">{{ debianCount }}</span>
+            </template>
+            <CatalogGrid roomy>
                 <AppTile
                     v-for="found in debianHits"
                     :key="found.listing.id"
@@ -166,6 +174,10 @@ const picked = (event: Event): void => {
                     @click="apps.openApp(found.listing.id)"
                 />
             </CatalogGrid>
+            <div v-if="debianHits.length < debian.view.value.total" class="flex flex-wrap items-center justify-center gap-2 pt-3">
+                <span v-if="debianLine !== undefined" role="status" class="text-xs text-muted">{{ debianLine }}</span>
+                <Button tier="boring" size="small" :loading="debian.view.value.pending" :label="t(`run.apps.debianMore`)" @click="debian.more()" />
+            </div>
         </Section>
 
         <EmptyState

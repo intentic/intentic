@@ -100,6 +100,12 @@ export const DEMO_STATES = {
         what: `the computer that takes this sandbox over if its own is lost: named, or named and unable to read the backups; with outage=down also lost, or already restoring it; taken over; or another sandbox of the account's lost (mode full)`,
         at: `world/second.ts`,
     },
+    debian: {
+        key: `intentic.demo.debian`,
+        values: [`reading`, `offline`, `signature`, `unread`],
+        what: `Debian's other apps: the list is still being read, it did not answer, its signature failed, or it could not be read`,
+        at: `daemon/apps/nativeApps.handler.ts`,
+    },
     reads: {
         key: `intentic.demo.reads`,
         values: [`far`, `slow`, `stalled`, `failing`],

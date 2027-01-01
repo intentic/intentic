@@ -11,21 +11,24 @@ import {
 
 export interface ArchiveView {
     readonly hits: readonly ArchiveHit[];
+    readonly total: number;
     readonly pending: boolean;
     readonly problem: ArchiveProblem | undefined;
 }
 
-export const archiveIdle = (): ArchiveView => ({ hits: [], pending: false, problem: undefined });
+export const archiveIdle = (): ArchiveView => ({ hits: [], total: 0, pending: false, problem: undefined });
 
 /** A search just asked: the previous hits go, and the empty-catalog offer waits until this answers. */
-export const archiveAsked = (): ArchiveView => ({ hits: [], pending: true, problem: undefined });
+export const archiveAsked = (): ArchiveView => ({ hits: [], total: 0, pending: true, problem: undefined });
 
-/** What the search answered. A problem means the list was not read, so its hits are not shown. */
-export const archiveAnswered = (answer: ArchiveAnswer): ArchiveView => ({
-    hits: answer.problem === undefined ? answer.hits : [],
-    pending: false,
-    problem: answer.problem,
-});
+/** Keep earlier pages on a failed read, so the next press retries the same offset. Older daemons omit the total. */
+export const archiveAnswered = (answer: ArchiveAnswer, previous: ArchiveView = archiveIdle()): ArchiveView => {
+    if (answer.problem !== undefined) {
+        return { ...previous, pending: false, problem: answer.problem };
+    }
+    const hits = [...previous.hits, ...answer.hits];
+    return { hits, total: answer.total ?? hits.length, pending: false, problem: undefined };
+};
 
 /** The archive query for this search, or none: a computer, a daemon without the route, or fewer than two characters. */
 export const archiveQueryOf = (search: string, place: string | undefined, supported: boolean): { readonly q: string } | undefined => {

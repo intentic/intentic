@@ -86,7 +86,7 @@ const checkedOn = computed(() => {
 
         <template v-else>
             <div class="flex items-center gap-4">
-                <AppMark :mark="listing.mark" :name="listing.name" :size="56" />
+                <AppMark :inset="rows.some((row) => row.fits.some((fit) => fit.archive !== undefined))" :mark="listing.mark" :name="listing.name" :size="56" />
                 <div class="flex min-w-0 flex-col gap-1.5">
                     <p class="text-sm text-content">
                         {{ listing.publisher === undefined ? listing.summary : t(`run.apps.byPublisher`, { summary: listing.summary, publisher: listing.publisher }) }}

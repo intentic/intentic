@@ -5,8 +5,9 @@ import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { download, DownloadMismatch, DownloadRefused } from "@intentic/base/download";
-import { networkCodeOf } from "@intentic/base/errors";
+import { networkCodeOf, undefinedIfMissing } from "@intentic/base/errors";
 import type { ArchiveProblem, ArchiveQuery } from "@intentic/sandbox-contract/schemas/native-apps";
+import { ICONS_PATH, iconReader } from "./archive-icons.js";
 import { AppRefusal } from "../../source.js";
 import { linuxCatalog } from "../linux-catalog.js";
 import {
@@ -17,12 +18,11 @@ import {
     type ArchiveIndex,
     type ArchiveLookup,
     parseDep11,
-    searchArchive,
+    archivePage,
 } from "./archive.js";
 
 /* THE DEBIAN LIST, FETCHED (2027-01-01). It is the AppStream Components file of the Debian release this image is built
-   on, for this machine's processor, from the same mirror apt uses. The signed InRelease file apt already verified is
-   checked again, and the gzip is kept only when its SHA256 is the one that file names. The parsed list is cached under
+   on, for this machine's processor, from the same mirror apt uses. The signed InRelease file is checked even when it came from apt, and the gzip is kept only when its SHA256 is the one that file names. The parsed list is cached under
    /var/cache, not in the image, and loaded on the first search or install. The Apps view's poll never calls this. */
 
 const CACHE = "/var/cache/intentic/appstream";
@@ -160,14 +160,33 @@ const FAILURE = {
 /** The sentence an install shows when the list could not be used. Pure. */
 export const archiveFailure = (problem: ArchiveProblem): string => FAILURE[problem];
 
-const verifyRelease = async (file: string, keyring: string): Promise<void> => {
+// A fresh image has no apt lists. Get InRelease independently in that case, without taking apt's lock.
+// Use only the text apt’s verifier sqv authenticated, including when apt replaces its own copy during a search.
+const signedRelease = async (mirror: DebianMirror, base: string): Promise<string> => {
     const home = await mkdtemp(join(tmpdir(), "intentic-dep11-"));
     await chmod(home, 0o700);
     try {
-        const verified = await run("gpg", ["--batch", "--homedir", home, "--no-default-keyring", "--keyring", keyring, "--trust-model", "always", "--verify", file]);
+        const file = join(home, "InRelease");
+        const local = await readFile(join(LISTS, inReleaseName(mirror.uri, mirror.suite))).catch(undefinedIfMissing);
+        if (local === undefined) {
+            await download(`${base}/InRelease`, file);
+        } else {
+            await writeFile(file, local);
+        }
+        const output = join(home, "Release");
+        const keyring = await keyringOf(mirror.signedBy);
+        const verified = await run("sqv", ["--keyring", keyring, "--output", output, "--cleartext", file]);
+        if (verified.code === 127) {
+            throw new ListProblem("unread");
+        }
         if (verified.code !== 0) {
             throw new ListProblem("signature");
         }
+        const release = await readFile(output, "utf8");
+        if (!release.split("\n").includes(`Codename: ${mirror.suite}`)) {
+            throw new ListProblem("signature");
+        }
+        return release;
     } finally {
         await rm(home, { recursive: true, force: true });
     }
@@ -210,7 +229,7 @@ const keyringOf = async (signedBy: string): Promise<string> => {
 };
 
 interface CacheFile {
-    readonly v: 1;
+    readonly v: 2;
     readonly sha256: string;
     readonly apps: ArchiveIndex["apps"];
 }
@@ -234,7 +253,7 @@ const readCache = async (sha256: string): Promise<ArchiveIndex | undefined> => {
         const file = parsed as Partial<CacheFile>;
         const apps = file.apps;
         const sound = Array.isArray(apps) && apps.every((app) => typeof app?.id === "string" && typeof app.pkg === "string" && typeof app.name?.C === "string" && typeof app.summary?.C === "string" && typeof app.desktop === "string");
-        if (file.v !== 1 || file.sha256 !== sha256 || !sound || apps === undefined) {
+        if (file.v !== 2 || file.sha256 !== sha256 || !sound || apps === undefined) {
             return undefined;
         }
         return indexOf(apps);
@@ -247,15 +266,19 @@ const writeCache = async (sha256: string, apps: ArchiveIndex["apps"]): Promise<v
     await mkdir(CACHE, { recursive: true });
     const dest = join(CACHE, `${sha256}.json`);
     const temp = `${dest}.part`;
-    const body: CacheFile = { v: 1, sha256, apps };
+    const body: CacheFile = { v: 2, sha256, apps };
     await writeFile(temp, JSON.stringify(body));
     await rename(temp, dest);
 };
 
-let memory: { readonly sha256: string; readonly index: ArchiveIndex } | undefined;
-let pending: Promise<ArchiveIndex> | undefined;
+interface LoadedIndex extends ArchiveIndex {
+    readonly icons: ReturnType<typeof iconReader>;
+}
 
-const buildIndex = async (): Promise<ArchiveIndex> => {
+let memory: LoadedIndex | undefined;
+let pending: Promise<LoadedIndex> | undefined;
+
+const buildIndex = async (): Promise<LoadedIndex> => {
     const codename = await readCodename();
     const mirror = debianMirror(await readSources(), codename);
     if (mirror === undefined || codename === "") {
@@ -263,23 +286,20 @@ const buildIndex = async (): Promise<ArchiveIndex> => {
     }
     const arch = ARCH[process.arch] ?? process.arch;
     const path = componentsPath(arch);
-    const releaseFile = join(LISTS, inReleaseName(mirror.uri, mirror.suite));
-    await verifyRelease(releaseFile, await keyringOf(mirror.signedBy));
-    const expected = releaseSha256(await readFile(releaseFile, "utf8"), path);
+    const base = `${mirror.uri}/dists/${mirror.suite}`;
+    const release = await signedRelease(mirror, base);
+    const expected = releaseSha256(release, path);
     if (expected === undefined) {
         throw new ListProblem("unread");
     }
-    if (memory?.sha256 === expected.sha256) {
-        return memory.index;
-    }
+    const icons = iconReader(base, CACHE, releaseSha256(release, ICONS_PATH));
     const cached = await readCache(expected.sha256);
     if (cached !== undefined) {
-        memory = { sha256: expected.sha256, index: cached };
-        return cached;
+        return { ...cached, icons };
     }
     const gzip = join(CACHE, `${expected.sha256}.yml.gz`);
     await mkdir(CACHE, { recursive: true });
-    await download(`${mirror.uri}/dists/${mirror.suite}/${path}`, gzip, { expect: { sha256: expected.sha256, size: expected.size } });
+    await download(`${base}/${path}`, gzip, { expect: { sha256: expected.sha256, size: expected.size } });
     const bytes = await readFile(gzip);
     const digest = createHash("sha256").update(bytes).digest("hex");
     if (digest !== expected.sha256 || bytes.length !== expected.size) {
@@ -289,39 +309,49 @@ const buildIndex = async (): Promise<ArchiveIndex> => {
     const { index } = parseDep11(gunzipSync(bytes).toString("utf8"), curatedRefs(linuxCatalog()));
     await rm(gzip, { force: true });
     await writeCache(expected.sha256, index.apps);
-    memory = { sha256: expected.sha256, index };
-    return index;
+    return { ...index, icons };
 };
 
-const loadIndex = (): Promise<ArchiveIndex> => {
+const loadIndex = (): Promise<LoadedIndex> => {
     if (memory !== undefined) {
-        return Promise.resolve(memory.index);
+        return Promise.resolve(memory);
     }
-    pending ??= buildIndex().finally(() => {
+    pending ??= buildIndex().then((index) => {
+        memory = index;
+        return index;
+    }).finally(() => {
         pending = undefined;
     });
     return pending;
 };
 
-const hitsOf = async (apps: readonly ArchiveIndex["apps"][number][], lang: string | undefined): Promise<ArchiveHit[]> => {
-    const versions = await versionsOf(apps.map((app) => app.pkg)).catch(() => new Map<string, string>());
+const hitsOf = async (index: LoadedIndex, apps: readonly ArchiveIndex["apps"][number][], lang: string | undefined): Promise<ArchiveHit[]> => {
+    if (apps.length === 0) {
+        return [];
+    }
+    const [versions, icons] = await Promise.all([
+        versionsOf(apps.map((app) => app.pkg)).catch(() => new Map<string, string>()),
+        index.icons(),
+    ]);
     return apps.flatMap((app) => {
-        const hit = hitOf(app, versions.get(app.pkg), lang);
+        const png = app.icon === undefined ? undefined : icons.get(app.icon);
+        const hit = hitOf(app, versions.get(app.pkg), lang, png);
         return hit === undefined ? [] : [hit];
     });
 };
 
 /** The Debian list this sandbox searches. One for the daemon. */
 export const liveArchive = (): ArchiveLookup => ({
-    resident: () => memory?.index.catalog ?? [],
+    resident: () => memory?.catalog ?? [],
     search: async (input: ArchiveQuery) => {
         try {
             const index = await loadIndex();
             if (input.id !== undefined) {
                 const app = index.byId.get(input.id);
-                return { hits: app === undefined ? [] : await hitsOf([app], input.lang) };
+                return { hits: app === undefined ? [] : await hitsOf(index, [app], input.lang) };
             }
-            return { hits: await hitsOf(searchArchive(index, input.q ?? "", input.lang), input.lang) };
+            const page = archivePage(index, input);
+            return { hits: await hitsOf(index, page.apps, input.lang), total: page.total };
         } catch (error) {
             if (error instanceof AppRefusal) {
                 throw error;

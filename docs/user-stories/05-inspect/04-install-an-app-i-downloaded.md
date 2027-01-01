@@ -16,6 +16,10 @@ I download `DiscordSetup.exe`. The message that it arrived has **Install**, and 
 - [ ] A Windows app's own installer opens in a tab as soon as it has a window, and a Linux package shows how far it is
 - [ ] The end says the app is installed, with **Open** and **Delete the installer**, also when I closed the sheet
 - [ ] An `.rpm`, a Flatpak, a Mac image or a script says why it does not install here and offers the catalog's version or an agent
+- [ ] In the sandbox I can find Debian apps after the catalog results. An app in both lists appears once
+- [ ] I see how many results are left and can show more without losing the first ones
+- [ ] The app page says it comes from Debian, gives its version when available and tells me it hasn't been tried here
+- [ ] I can tell when the list is loading, the network failed or the signature didn't check out. If neither list has my app, I can ask an agent
 - [ ] A page saved under an installer's name, or a program for another processor, is said to be that before anything runs
 - [ ] A reader who may not install apps sees the file as any other
 - [ ] Nothing installs without a person's press on **Install**

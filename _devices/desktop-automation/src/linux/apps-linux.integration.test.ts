@@ -72,3 +72,24 @@ test("sway's windows are listed in pixels of the picture, and one is focused by 
     await expect(linuxApps.focusWindow("9] exec xterm; [con_id=9")).rejects.toThrow("is not a window id");
     sway.close();
 });
+
+test("when wmctrl fails on a client without WM_CLIENT_MACHINE, the managed window is still there", async () => {
+    const dir = fakeTools({
+        wmctrl: "exit 1",
+        xdotool: "echo 4194346",
+        xwininfo: `echo '  0x40002a "ONLYOFFICE": ("DesktopEditors" "ONLYOFFICE")  1280x800+0+0  +0+0'`,
+        xprop: `case "$2" in
+            -root) echo '_NET_CLIENT_LIST: window id # 0x40002a, 0x500000' ;;
+            -id) echo '_NET_WM_PID = 3052
+WM_CLASS = "DesktopEditors", "ONLYOFFICE"
+_NET_WM_NAME = "ONLYOFFICE"' ;;
+        esac`,
+    });
+    stubEnv("WAYLAND_DISPLAY", undefined);
+    stubEnv("XDG_SESSION_TYPE", "x11");
+    stubEnv("DISPLAY", ":99");
+    stubEnv("PATH", dir);
+    expect(await linuxApps.windows()).toEqual([
+        { id: "0x0040002a", title: "ONLYOFFICE", app: "ONLYOFFICE", pid: 3052, focused: true, bounds: { x: 0, y: 0, width: 1280, height: 800 } },
+    ]);
+});

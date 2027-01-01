@@ -230,7 +230,7 @@ test("an app that finds no X display is started again with one of its own, where
         write(join(bin, program), "");
         chmodSync(join(bin, program), 0o755);
     }
-    expect(await launchScreenApp({ ...plain, path: bin }, "x-only")).toEqual({ group: undefined });
+    expect(await launchScreenApp({ ...plain, path: `${bin}:${plain.path}` }, "x-only")).toEqual({ group: undefined });
     expect((await lastAsked()).argv).toEqual(["--x11", "/opt/x-only", "--now"]);
 });
 

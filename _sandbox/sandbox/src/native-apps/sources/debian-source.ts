@@ -4,7 +4,7 @@ import { undefinedIfMissing } from "@intentic/base/errors";
 import { download } from "@intentic/base/download";
 import type { Services } from "../../composition.js";
 import { onDesktopWindows } from "../../desktop/agent-desktop.js";
-import { sandboxScreenApps } from "../../desktop/screen-apps-place.js";
+import { desktopAppPath, sandboxScreenApps } from "../../desktop/screen-apps-place.js";
 import { iconDataUrl, launchScreenApp, readEntriesOnDisk, ScreenAppRefusal, screenDataDirs, screenDrawing } from "../../desktop/screen-apps.js";
 import { appDeclaration, appSteps, declareApp, declaredAppNames, removeApp } from "../../environment/apps/apps.js";
 import { clearDriftCache } from "../../environment/drift.js";
@@ -88,7 +88,7 @@ const debianSystem = (services: Services): LinuxAppsSystem => {
         },
         entries: async () => {
             const dirs = dataDirs();
-            const read = await readEntriesOnDisk({ dataDirs: dirs, path: process.env["PATH"] ?? "" });
+            const read = await readEntriesOnDisk({ dataDirs: dirs, path: desktopAppPath() });
             return Promise.all(read.map(async (app) => ({ ...app, icon: await iconDataUrl(app.entry.icon, dirs) })));
         },
         owners: packageOwners,

@@ -1,5 +1,5 @@
 import { AppFitSchema, AppListingSchema } from "@intentic/sandbox-contract/schemas/native-apps";
-import { catalogAppOf, coveredBy, exclusionOf, hitOf, installedFromArchive, listingIdOf, parseDep11, searchArchive, textOf, type CuratedRef } from "./archive.js";
+import { archivePage, catalogAppOf, coveredBy, exclusionOf, hitOf, installedFromArchive, listingIdOf, parseDep11, searchArchive, textOf, type CuratedRef } from "./archive.js";
 
 const doc = (fields: string): string => `---\nType: desktop-application\n${fields}`;
 
@@ -96,4 +96,44 @@ test("an installed Debian app is listed from memory, and one that is not install
     expect(extra.fits[0]?.checked).toBeUndefined();
     const hidden = installedFromArchive([{ ...row!, id: row!.id }], [{ listing: row, version: "3.0.21" }], { gpu: true, arch: "amd64" });
     expect(hidden.listings).toEqual([]);
+});
+
+test("a broad search ranks once across pages and exposes the last partial page", () => {
+    const docs = Array.from({ length: 83 }, (_, n) => app(`tool${n}`, `tool${n}`, `Tool ${n}`, "Music editor"));
+    docs.push(app("best", "best", "Editor", "An exact match"));
+    const { index } = parseDep11(docs.join("\n"), []);
+    const page = (offset: number) => archivePage(index, { q: "editor", offset });
+    expect(page(0).apps[0]?.pkg).toBe("best");
+    expect(page(0).total).toBe(84);
+    expect(page(40).apps).toHaveLength(40);
+    expect(page(80).apps).toHaveLength(4);
+    expect(new Set([0, 40, 80].flatMap((offset) => page(offset).apps.map((each) => each.id))).size).toBe(84);
+    expect(page(84)).toEqual({ apps: [], total: 84 });
+});
+
+test("only the icon name for the chosen size is kept, and a missing PNG leaves a letter", () => {
+    const yaml = app("edit", "edit", "Editor", "Edit text", `Icon:
+  cached:
+  - name: small.png
+    width: 48
+    height: 48
+  - name: edit.png
+    width: 64
+    height: 64
+  remote:
+  - url: https://example.com/remote.png
+`);
+    const entry = parseDep11(yaml, []).index.apps[0]!;
+    expect(entry.icon).toBe("edit.png");
+    expect(hitOf(entry, undefined, "en")?.listing.mark.image).toBeUndefined();
+    expect(hitOf(entry, undefined, "en", Buffer.from("abc"))?.listing.mark.image).toBe("data:image/png;base64,YWJj");
+});
+
+test("console-only programs and Terminal=true entries are left out without hiding the package's GUI", () => {
+    const gui = app("emacs", "emacs-lucid", "Emacs (GUI)", "Edit text");
+    const tty = app("emacs-term", "emacs-lucid", "Emacs (Terminal)", "Edit text").replace("emacs-lucid.desktop", "emacs-term.desktop");
+    const consoleOnly = app("shell", "shell", "Shell", "A command line").replace("- Utility", "- ConsoleOnly");
+    const { index, stats } = parseDep11([gui, tty, consoleOnly].join("\n"), []);
+    expect(index.apps.map((each) => each.id)).toEqual(["emacs"]);
+    expect(stats.excluded).toBe(2);
 });

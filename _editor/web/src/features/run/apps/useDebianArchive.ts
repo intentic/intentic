@@ -9,6 +9,7 @@ const WAIT_MS = 300;
 
 export interface DebianArchive {
     readonly view: Ref<ArchiveView>;
+    readonly more: () => Promise<void>;
     readonly reading: Ref<boolean>;
     readonly loadProblem: Ref<ArchiveProblem | undefined>;
     readonly hit: (id: string) => ArchiveHit | undefined;
@@ -35,13 +36,42 @@ export const useDebianArchive = (search: Ref<string>, place: Ref<string | undefi
     };
     onScopeDispose(stop);
 
+    const readPage = async (q: string, previous: ArchiveView): Promise<void> => {
+        const mine = generation;
+        view.value = { ...previous, pending: true, problem: undefined };
+        try {
+            const answer = await sandboxRpc.nativeApps.archive({ q, lang: activeLocale.value, offset: previous.hits.length });
+            if (mine !== generation) {
+                return;
+            }
+            if (answer.problem === undefined) {
+                for (const found of answer.hits) {
+                    remembered.set(found.listing.id, found);
+                }
+            }
+            view.value = archiveAnswered(answer, previous);
+        } catch {
+            if (mine === generation) {
+                view.value = archiveAnswered({ hits: [], problem: "unread" }, previous);
+            }
+        }
+    };
+
+    const queryNow = () => archiveQueryOf(search.value, place.value, supportsRoute("nativeApps.archive"));
+    const more = async (): Promise<void> => {
+        const query = queryNow();
+        const previous = view.value;
+        if (query !== undefined && !previous.pending && previous.hits.length < previous.total) {
+            await readPage(query.q, previous);
+        }
+    };
+
     watch(
         () => [search.value, place.value, supportsRoute("nativeApps.archive"), activeLocale.value] as const,
         () => {
             generation += 1;
-            const mine = generation;
             stop();
-            const query = archiveQueryOf(search.value, place.value, supportsRoute("nativeApps.archive"));
+            const query = queryNow();
             if (query === undefined) {
                 view.value = archiveIdle();
                 return;
@@ -49,26 +79,7 @@ export const useDebianArchive = (search: Ref<string>, place: Ref<string | undefi
             view.value = archiveAsked();
             timer = setTimeout(() => {
                 timer = undefined;
-                const lang = activeLocale.value;
-                void sandboxRpc.nativeApps
-                    .archive({ q: query.q, lang })
-                    .then((answer) => {
-                        if (mine !== generation) {
-                            return;
-                        }
-                        if (answer.problem === undefined) {
-                            for (const found of answer.hits) {
-                                remembered.set(found.listing.id, found);
-                            }
-                        }
-                        view.value = archiveAnswered(answer);
-                    })
-                    .catch(() => {
-                        if (mine !== generation) {
-                            return;
-                        }
-                        view.value = archiveAnswered({ hits: [], problem: "unread" });
-                    });
+                void readPage(query.q, archiveIdle());
             }, WAIT_MS);
         },
         { immediate: true },
@@ -106,5 +117,5 @@ export const useDebianArchive = (search: Ref<string>, place: Ref<string | undefi
         }
     };
 
-    return { view, reading, loadProblem, hit: (id) => remembered.get(id), load };
+    return { view, more, reading, loadProblem, hit: (id) => remembered.get(id), load };
 };

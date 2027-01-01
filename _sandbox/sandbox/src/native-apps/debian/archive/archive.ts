@@ -1,5 +1,5 @@
 import { parse } from "yaml";
-import { APP_LISTING_ID_PATTERN, type AppCategory, type AppFit, type AppListing, type ArchiveAnswer, type ArchiveQuery } from "@intentic/sandbox-contract/schemas/native-apps";
+import { APP_LISTING_ID_PATTERN, ARCHIVE_PAGE_SIZE, type AppCategory, type AppFit, type AppListing, type ArchiveAnswer, type ArchiveQuery } from "@intentic/sandbox-contract/schemas/native-apps";
 import { opt } from "../../../opt.js";
 import { fitFor } from "../fits.js";
 import { colorOf } from "../installed.js";
@@ -47,15 +47,12 @@ export const exclusionOf = (pkg: string): string | undefined => EXCLUSIONS.find(
 
 const KEPT_LANG = /^(?:en|de|es|fr|pl)(?:[-_]|$)/;
 const LOCALE_KEY = /^(?:[a-z]{2,3}(?:[-_][A-Za-z0-9]+)*)$/;
-const KEEP_KEY = new Set(["Type", "ID", "Package", "Name", "Summary", "Categories", "Launchable", "Url", "Developer", "DeveloperName"]);
+const KEEP_KEY = new Set(["Type", "ID", "Package", "Name", "Summary", "Icon", "Categories", "Launchable", "Url", "Developer", "DeveloperName"]);
 const PACKAGE_NAME = /^[a-z0-9][a-z0-9+.-]+$/;
 const DESKTOP_ID = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/;
 const HTTPS = /^https:\/\/[^\s'"`$\\]+$/;
 const LANGS = ["en", "de", "es", "fr", "pl"] as const;
 type Lang = (typeof LANGS)[number];
-
-// How many a search answers with. The poll never carries the rest.
-const MOST_HITS = 40;
 
 export interface ArchiveText {
     readonly C: string;
@@ -73,6 +70,7 @@ export interface ArchiveApp {
     readonly pkg: string;
     readonly category: AppCategory;
     readonly desktop: string;
+    readonly icon?: string;
     readonly homepage?: string;
     readonly publisher?: string;
 }
@@ -231,6 +229,28 @@ const homepageOf = (data: Record<string, unknown>): string | undefined => {
     return page !== undefined && HTTPS.test(page) ? page : undefined;
 };
 
+// Only a file name in the signed icon tarball. Never follow a remote URL from the metadata.
+const iconOf = (value: unknown): string | undefined => {
+    const cached = record(value)?.["cached"];
+    if (!Array.isArray(cached)) {
+        return undefined;
+    }
+    for (const candidate of cached) {
+        const item = record(candidate);
+        if (item?.["width"] === 64 && item["height"] === 64) {
+            return scalar(item["name"]);
+        }
+    }
+    return undefined;
+};
+
+// The dock skips Terminal=true. DEP-11 usually omits that flag, so keep the verified terminal entries
+// by desktop id, not by package: Emacs, for example, also ships a graphical launcher.
+const TERMINAL_ENTRIES = new Set([
+    "emacs-term", "far2l-tty", "far2ledit-tty", "jmacs", "joe", "jpico", "jstar", "mc", "mcedit", "nbsdgames",
+    "org.bpython-interpreter.bpython", "vim",
+]);
+
 const readApp = (data: unknown): { readonly app: ArchiveApp } | { readonly skip: "excluded" | "unopenable" } => {
     const doc = record(data);
     if (doc === undefined || doc["Type"] !== "desktop-application") {
@@ -246,6 +266,10 @@ const readApp = (data: unknown): { readonly app: ArchiveApp } | { readonly skip:
     }
     const id = typeof doc["ID"] === "string" ? listingIdOf(doc["ID"]) : undefined;
     const desktop = desktopOf(doc["Launchable"]);
+    const categories = strings(doc["Categories"]);
+    if (categories.includes("ConsoleOnly") || (desktop !== undefined && TERMINAL_ENTRIES.has(desktop))) {
+        return { skip: "excluded" };
+    }
     const name = textMap(doc["Name"]);
     const summary = textMap(doc["Summary"]) ?? name;
     if (id === undefined || desktop === undefined || name === undefined || summary === undefined) {
@@ -257,8 +281,9 @@ const readApp = (data: unknown): { readonly app: ArchiveApp } | { readonly skip:
             name,
             summary,
             pkg,
-            category: categoryOf(strings(doc["Categories"])),
+            category: categoryOf(categories),
             desktop,
+            ...opt("icon", iconOf(doc["Icon"])),
             ...opt("homepage", homepageOf(doc)),
             ...opt("publisher", publisherOf(doc)),
         },
@@ -356,7 +381,8 @@ const lineOf = (text: string): string => text.replace(/\s+/g, " ").trim();
 /** The catalog row of one Debian app, in `lang` (C when omitted). Undefined when it cannot be a listing. Pure. */
 export const catalogAppOf = (app: ArchiveApp, lang: string | undefined): CatalogApp | undefined => {
     const name = clip(lineOf(textOf(app.name, lang)), 80);
-    const summary = clip(lineOf(textOf(app.summary, lang)), 80) || name;
+    const full = lineOf(textOf(app.summary, lang)) || name;
+    const summary = full.length <= 80 ? full : `${full.slice(0, 79).replace(/\s+\S*$/u, "").replace(/[\uD800-\uDBFF]$/, "")}…`;
     if (name === "" || summary === "") {
         return undefined;
     }
@@ -380,14 +406,17 @@ const versionOf = (version: string | undefined): string | undefined => {
 };
 
 /** One search hit. `archive` is set and nothing about a run is: nobody tried this here. Pure. */
-export const hitOf = (app: ArchiveApp, version: string | undefined, lang: string | undefined): ArchiveHit | undefined => {
+export const hitOf = (app: ArchiveApp, version: string | undefined, lang: string | undefined, png?: Buffer): ArchiveHit | undefined => {
     const row = catalogAppOf(app, lang);
     if (row === undefined) {
         return undefined;
     }
     const shown = versionOf(version);
     return {
-        listing: listingOf(row),
+        listing: {
+            ...listingOf(row),
+            mark: { ...row.mark, ...opt("image", png === undefined ? undefined : `data:image/png;base64,${png.toString("base64")}`) },
+        },
         fit: {
             ...fitFor(row, { gpu: true, arch: "amd64" }, undefined),
             archive: shown === undefined ? {} : { version: shown },
@@ -422,7 +451,7 @@ const haystack = (app: ArchiveApp): string =>
         .join(" ")
         .toLocaleLowerCase();
 
-/** Apps whose name, summary, id or package holds every word, best first, at most MOST_HITS. A query under two characters matches nothing. Pure. */
+/** Apps whose name, summary, id or package holds every word, best first. A query under two characters matches nothing. Pure. */
 export const searchArchive = (index: ArchiveIndex, query: string, lang: string | undefined): readonly ArchiveApp[] => {
     const q = query.trim().slice(0, 80);
     if (q.length < 2) {
@@ -442,6 +471,11 @@ export const searchArchive = (index: ArchiveIndex, query: string, lang: string |
     }
     return found
         .toSorted((a, b) => b.score - a.score || a.shown.localeCompare(b.shown))
-        .slice(0, MOST_HITS)
         .map((item) => item.app);
+};
+
+/** Rank before slicing so every page follows the same order. Only the returned page needs versions and icons. */
+export const archivePage = (index: ArchiveIndex, { q, lang, offset = 0 }: ArchiveQuery) => {
+    const matches = searchArchive(index, q ?? "", lang);
+    return { apps: matches.slice(offset, offset + ARCHIVE_PAGE_SIZE), total: matches.length };
 };
