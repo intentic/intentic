@@ -223,13 +223,15 @@ const portalClick = async (portal: RemoteDesktop, at: Point, button: MouseButton
 const DRAG_STEPS = 8;
 
 const portalDrag = async (portal: RemoteDesktop, from: Point, to: Point): Promise<void> => {
-    await portalMove(portal, from);
+    // Read screen geometry once before the drag rather than 9 times across the steps.
+    const screen = await frame();
+    await portal.motion(from, screen);
     await portal.button("left", true);
     try {
         // allow(product-polling): a drag's motion paced in steps so a toolkit sees motion with the button down; it waits for nothing
         for (let step = 1; step <= DRAG_STEPS; step++) {
             await sleep(15);
-            await portalMove(portal, { x: from.x + ((to.x - from.x) * step) / DRAG_STEPS, y: from.y + ((to.y - from.y) * step) / DRAG_STEPS });
+            await portal.motion({ x: from.x + ((to.x - from.x) * step) / DRAG_STEPS, y: from.y + ((to.y - from.y) * step) / DRAG_STEPS }, screen);
         }
     } finally {
         await portal.button("left", false);
@@ -328,9 +330,7 @@ const waylandInput = (options: InputOptions): InputMethods => ({
         const route = await keyboardRoute(options);
         if (route.via === "portal") {
             const caveat = await portalTypingCaveat(text);
-            for (const keysym of textKeysyms(text)) {
-                await tap(route.portal, keysym);
-            }
+            await route.portal.keysyms(textKeysyms(text));
             return caveat;
         }
         if (route.via === "hands") {

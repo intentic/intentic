@@ -1,15 +1,31 @@
 import {
     decodeImagePixels,
+    getAtomNameRequest,
+    getPropertyRequest,
     helloMessage,
+    internAtomRequest,
     parseDamageEvent,
     parseDisplay,
     parseErrorPacket,
     parseExtensionReply,
     parseGeometryReply,
+    parseGetAtomNameReply,
+    parseGetPropertyReply,
+    parseInternAtomReply,
+    parsePropertyNotifyEvent,
+    parsePropertyU32List,
+    parseRandrMonitorsReply,
+    parseRandrVersionReply,
     parseSetupReply,
+    parseTranslateCoordinatesReply,
+    parseWmClass,
+    randrGetMonitorsRequest,
+    randrQueryVersionRequest,
     readXAuthorityCookie,
     rectsIntersect,
+    sendClientMessageRequest,
     setupReplyLength,
+    translateCoordinatesRequest,
     type VisualFormat,
 } from "./x11-wire.js";
 
@@ -178,4 +194,86 @@ test("reply/event decoders and rectsIntersect read wire fields accurately", () =
     expect(rectsIntersect({ x: 0, y: 0, width: 10, height: 10 }, { x: 9, y: 9, width: 10, height: 10 })).toBe(true);
     expect(rectsIntersect({ x: 0, y: 0, width: 10, height: 10 }, { x: 10, y: 0, width: 10, height: 10 })).toBe(false);
     expect(rectsIntersect({ x: 0, y: 0, width: 0, height: 10 }, { x: 0, y: 0, width: 10, height: 10 })).toBe(false);
+});
+
+test("EWMH and RandR 1.5 wire codecs encode and parse atoms, properties, coordinates, monitors and WM_CLASS", () => {
+    const intern = internAtomRequest("_NET_CLIENT_LIST");
+    expect([intern[0], intern.length % 4, intern.readUInt16LE(4)]).toEqual([16, 0, 16]);
+    const atomReply = Buffer.alloc(32);
+    atomReply.writeUInt32LE(321, 8);
+    expect(parseInternAtomReply(atomReply)).toBe(321);
+
+    const atomNameReq = getAtomNameRequest(321);
+    expect([atomNameReq[0], atomNameReq.readUInt32LE(4)]).toEqual([17, 321]);
+    const atomNameHead = Buffer.alloc(32);
+    atomNameHead.writeUInt16LE(4, 8);
+    expect(parseGetAtomNameReply(atomNameHead, Buffer.from("DP-1\0\0\0\0"))).toBe("DP-1");
+
+    const propReq = getPropertyRequest(0x400, 321, 33, 64);
+    expect([propReq[0], propReq.readUInt32LE(4), propReq.readUInt32LE(8), propReq.readUInt32LE(20)]).toEqual([20, 0x400, 321, 64]);
+    const propHead = Buffer.alloc(32);
+    propHead[1] = 32;
+    propHead.writeUInt32LE(33, 8);
+    propHead.writeUInt32LE(2, 16);
+    const propBody = Buffer.alloc(8);
+    propBody.writeUInt32LE(0x200001, 0);
+    propBody.writeUInt32LE(0x200002, 4);
+    expect(parsePropertyU32List(parseGetPropertyReply(propHead, propBody))).toEqual([0x200001, 0x200002]);
+
+    const txReq = translateCoordinatesRequest(0x200001, 0x21f, 0, 0);
+    expect([txReq[0], txReq.readUInt32LE(4), txReq.readUInt32LE(8)]).toEqual([40, 0x200001, 0x21f]);
+    const txHead = Buffer.alloc(32);
+    txHead[1] = 1;
+    txHead.writeInt16LE(150, 12);
+    txHead.writeInt16LE(-20, 14);
+    expect(parseTranslateCoordinatesReply(txHead)).toEqual({ sameScreen: true, x: 150, y: -20 });
+
+    const cm = sendClientMessageRequest(0x21f, 0x180000, 0x200001, 321, [2, 0, 0x200002, 0, 0]);
+    expect([cm[0], cm.length, cm[12], cm[13], cm.readUInt32LE(16), cm.readUInt32LE(20), cm.readUInt32LE(24), cm.readUInt32LE(32)]).toEqual([
+        25, 44, 33, 32, 0x200001, 321, 2, 0x200002,
+    ]);
+
+    const pn = Buffer.alloc(32);
+    pn.writeUInt32LE(0x21f, 4);
+    pn.writeUInt32LE(321, 8);
+    pn[16] = 0;
+    expect(parsePropertyNotifyEvent(pn)).toEqual({ window: 0x21f, atom: 321, deleted: false });
+
+    const rrVerReq = randrQueryVersionRequest(140, 1, 5);
+    expect([rrVerReq[0], rrVerReq[1], rrVerReq.readUInt32LE(4), rrVerReq.readUInt32LE(8)]).toEqual([140, 0, 1, 5]);
+    const rrVerHead = Buffer.alloc(32);
+    rrVerHead.writeUInt32LE(1, 8);
+    rrVerHead.writeUInt32LE(6, 12);
+    expect(parseRandrVersionReply(rrVerHead)).toEqual({ major: 1, minor: 6 });
+
+    const rrMonReq = randrGetMonitorsRequest(140, 0x21f, true);
+    expect([rrMonReq[0], rrMonReq[1], rrMonReq[8]]).toEqual([140, 42, 1]);
+    const rrMonHead = Buffer.alloc(32);
+    rrMonHead.writeUInt32LE(2, 12);
+    const m1 = Buffer.alloc(28); // 24 + 1 output
+    m1.writeUInt32LE(101, 0);
+    m1[4] = 1; // primary
+    m1.writeUInt16LE(1, 6);
+    m1.writeInt16LE(0, 8);
+    m1.writeInt16LE(0, 10);
+    m1.writeUInt16LE(2560, 12);
+    m1.writeUInt16LE(1440, 14);
+    const m2 = Buffer.alloc(24); // 24 + 0 outputs
+    m2.writeUInt32LE(102, 0);
+    m2[4] = 0;
+    m2.writeUInt16LE(0, 6);
+    m2.writeInt16LE(2560, 8);
+    m2.writeInt16LE(0, 10);
+    m2.writeUInt16LE(1920, 12);
+    m2.writeUInt16LE(1080, 14);
+    expect(parseRandrMonitorsReply(rrMonHead, Buffer.concat([m1, m2]))).toEqual([
+        { nameAtom: 101, primary: true, bounds: { x: 0, y: 0, width: 2560, height: 1440 } },
+        { nameAtom: 102, primary: false, bounds: { x: 2560, y: 0, width: 1920, height: 1080 } },
+    ]);
+
+    expect(parseWmClass(Buffer.from("code\0Code\0"))).toBe("Code");
+    expect(parseWmClass(Buffer.from("7zfm.exe\x007zFM.exe\x00"))).toBe("7zFM.exe");
+    expect(parseWmClass(Buffer.from("chromium-browser (/tmp/profile)\0Chromium-browser\0"))).toBe("Chromium-browser");
+    expect(parseWmClass(Buffer.from("solo\0"))).toBe("solo");
+    expect(parseWmClass(Buffer.alloc(0))).toBe("unknown");
 });

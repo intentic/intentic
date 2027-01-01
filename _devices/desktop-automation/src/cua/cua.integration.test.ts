@@ -201,6 +201,8 @@ test.skipIf(process.platform === "win32")("elements are read as a structured lis
         await client.call("get_window_state", { pid: 42, window_id: 7 });
         await expect(screen.elementAct("42:7", "s00000001:2", "invoke")).rejects.toThrow(/older listing/);
         const calls = await driver.calls();
+        // elements() lists windows once rather than calling list_windows again inside read().
+        expect(calls.filter((call) => call.name === "list_windows")).toHaveLength(1);
         expect(calls.find((call) => call.name === "get_window_state")?.args).toMatchObject({ pid: 42, window_id: 7, tree_format: "elements", include_screenshot: false });
         expect(calls.filter((call) => call.name === "set_value").map((call) => call.args["delivery_mode"])).toEqual([undefined, "foreground"]);
     } finally {

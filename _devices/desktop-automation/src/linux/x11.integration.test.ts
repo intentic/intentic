@@ -15,7 +15,7 @@ import { capture, frame } from "../screen.js";
 import { screenTools } from "../screen-tools.js";
 import { ElementRefs } from "../view.js";
 import { desktop } from "../index.js";
-import { closeX11, x11CapturePixels, x11Click, x11DoubleClick, x11Drag, x11Frame, x11Move, x11Scroll, x11WatchChanges } from "./x11.js";
+import { closeX11, x11CapturePixels, x11Click, x11Displays, x11DoubleClick, x11Drag, x11FocusWindow, x11Frame, x11Look, x11Move, x11Scroll, x11WatchChanges, x11Windows } from "./x11.js";
 import { helloMessage, parseSetupReply, setupReplyLength } from "./x11-wire.js";
 
 /* Direct X11 wire client against a real Xvfb: geometry, full and cropped GetImage pixel fidelity, XTEST pointer input,
@@ -384,6 +384,130 @@ test.skipIf(!x11Env.runs)(x11Env.title("screenTools click -> live paint -> confi
     expect([decoded.data[at], decoded.data[at + 1], decoded.data[at + 2]]).toEqual([0xaa, 0x33, 0xcc]);
 });
 
+test.skipIf(!x11Env.runs)(x11Env.title("direct X11 lists monitors via RandR 1.5 and shrinks BGRX directly via x11Look"), async () => {
+    const live = display;
+    const painter = probe;
+    if (live === undefined || painter === undefined) {
+        throw new Error("live Xvfb was not started");
+    }
+    await painter.paint(0, 0, 1280, 800, 0x1080c0);
+    await withEnvironment(live.env, async () => {
+        const listed = await x11Displays();
+        expect(listed?.[0]?.bounds).toEqual({ x: 0, y: 0, width: 1280, height: 800 });
+
+        const looked = await x11Look(undefined, () => ({ width: 320, height: 200 }));
+        expect(looked?.area).toEqual({ x: 0, y: 0, width: 1280, height: 800 });
+        expect([looked?.shown.width, looked?.shown.height]).toEqual([320, 200]);
+        expect([looked?.shown.data[0], looked?.shown.data[1], looked?.shown.data[2]]).toEqual([0x10, 0x80, 0xc0]);
+    });
+});
+
+const openboxEnv = requires(process.platform === "linux" && onPath("Xvfb") && onPath("openbox"), "Xvfb and openbox on Linux", {
+    absentOnCi: "the unit test lane runs without Xvfb/openbox",
+});
+
+test.skipIf(!openboxEnv.runs)(openboxEnv.title("direct X11 lists EWMH windows and switches focus over the wire"), async () => {
+    const num = freeDisplay(20);
+    const wmDisplay = await startXvfb(num, ["-ac"]);
+    const wmEnv = { ...wmDisplay.env, XDG_CONFIG_HOME: join(scratchDir, "obcfg") };
+    const wm = spawn("openbox", [], { env: wmEnv, stdio: "ignore" });
+    const sock = connect({ path: `/tmp/.X11-unix/X${num}` });
+    try {
+        await new Promise<void>((res, rej) => {
+            sock.once("connect", res);
+            sock.once("error", rej);
+        });
+        let buf = Buffer.alloc(0);
+        let wake: (() => void) | undefined;
+        sock.on("data", (chunk: Buffer) => {
+            buf = Buffer.concat([buf, chunk]);
+            wake?.();
+        });
+        const readExact = (n: number): Promise<Buffer> =>
+            new Promise((res) => {
+                const go = (): void => {
+                    if (buf.length >= n) {
+                        const out = buf.subarray(0, n);
+                        buf = buf.subarray(n);
+                        wake = undefined;
+                        res(out);
+                    }
+                };
+                wake = go;
+                go();
+            });
+        sock.write(helloMessage());
+        const head = await readExact(8);
+        const body = await readExact(setupReplyLength(head) - 8);
+        const setup = parseSetupReply(Buffer.concat([head, body]), 0);
+        const pad4 = (n: number): number => (4 - (n & 3)) & 3;
+        const propStr = (wid: number, atom: number, value: string): Buffer => {
+            const bytes = Buffer.from(value, "latin1");
+            const len = 24 + bytes.length + pad4(bytes.length);
+            const req = Buffer.alloc(len);
+            req[0] = 18;
+            req.writeUInt16LE(len / 4, 2);
+            req.writeUInt32LE(wid >>> 0, 4);
+            req.writeUInt32LE(atom, 8);
+            req.writeUInt32LE(31, 12);
+            req[16] = 8;
+            req.writeUInt32LE(bytes.length, 20);
+            bytes.copy(req, 24);
+            return req;
+        };
+        // Wait for openbox to publish _NET_CLIENT_LIST before mapping windows.
+        await waitFor(
+            async () => {
+                const listed = await withEnvironment(wmEnv, () => x11Windows());
+                expect(Array.isArray(listed)).toBe(true);
+            },
+            { timeout: 3_000 },
+        );
+        for (let i = 1; i <= 2; i += 1) {
+            const wid = (setup.idBase | i) >>> 0;
+            const cw = Buffer.alloc(32);
+            cw[0] = 1;
+            cw.writeUInt16LE(8, 2);
+            cw.writeUInt32LE(wid, 4);
+            cw.writeUInt32LE(setup.root, 8);
+            cw.writeInt16LE(40 * i, 12);
+            cw.writeInt16LE(40 * i, 14);
+            cw.writeUInt16LE(320, 16);
+            cw.writeUInt16LE(200, 18);
+            cw.writeUInt16LE(1, 22);
+            const mw = Buffer.alloc(8);
+            mw[0] = 8;
+            mw.writeUInt16LE(2, 2);
+            mw.writeUInt32LE(wid, 4);
+            sock.write(Buffer.concat([cw, propStr(wid, 39, `Win ${i}`), propStr(wid, 67, `inst${i}\0App${i}\0`), mw]));
+        }
+        await withEnvironment(wmEnv, async () => {
+            const listed = await waitFor(
+                async () => {
+                    const wins = await x11Windows();
+                    expect(wins?.length).toBe(2);
+                    return wins!;
+                },
+                { timeout: 3_000 },
+            );
+            expect(listed.map((w) => [w.app, w.title, w.bounds.width, w.bounds.height])).toEqual([
+                ["App1", "Win 1", 320, 200],
+                ["App2", "Win 2", 320, 200],
+            ]);
+            const first = listed[0]!;
+            const second = listed[1]!;
+            expect(await x11FocusWindow(first.id)).toBe(true);
+            expect((await x11Windows())?.find((w) => w.focused)?.id).toBe(first.id);
+            expect(await x11FocusWindow(second.id)).toBe(true);
+            expect((await x11Windows())?.find((w) => w.focused)?.id).toBe(second.id);
+        });
+    } finally {
+        sock.destroy();
+        wm.kill();
+        await wmDisplay.stop();
+    }
+});
+
 test.skipIf(!x11Env.runs)(x11Env.title("INTENTIC_X11_DIRECT=0 disables direct X11 cleanly"), async () => {
     const live = display;
     if (live === undefined) {
@@ -392,6 +516,10 @@ test.skipIf(!x11Env.runs)(x11Env.title("INTENTIC_X11_DIRECT=0 disables direct X1
     await withEnvironment({ ...live.env, INTENTIC_X11_DIRECT: "0" }, async () => {
         expect(await x11Frame()).toBeUndefined();
         expect(await x11CapturePixels()).toBeUndefined();
+        expect(await x11Look(undefined, (size) => size)).toBeUndefined();
+        expect(await x11Displays()).toBeUndefined();
+        expect(await x11Windows()).toBeUndefined();
+        expect(await x11FocusWindow("0x1")).toBe(false);
         expect(await x11WatchChanges()).toBeUndefined();
         expect(await x11Click({ x: 10, y: 10 }, "left")).toBe(false);
     });

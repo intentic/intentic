@@ -1,4 +1,4 @@
-import { createConnection } from "node:net";
+import { createConnection, type Socket } from "node:net";
 import { errorMessage } from "@intentic/base/errors";
 import { parseSwayCommandAnswers, parseSwayLayout, parseSwayTree, type SwayLayout } from "../parse.js";
 import { environment } from "../run.js";
@@ -6,7 +6,8 @@ import { DesktopError, type Point, type Rect, type WindowInfo } from "../types.j
 
 /* SWAY'S OWN SOCKET (2026-12-31), spoken here rather than through `swaymsg`: a click was seven programs started one after
    another, and is one round trip of well under a millisecond. The protocol is i3's: `i3-ipc`, the payload's length and
-   the message's kind as 32-bit numbers in the machine's own order, then the payload; an answer has the same shape. */
+   the message's kind as 32-bit numbers in the machine's own order, then the payload; an answer has the same shape.
+   One persistent unref'd connection per socket path is reused across requests and transparently reopened on disconnect. */
 
 const MAGIC = Buffer.from("i3-ipc");
 const HEADER_BYTES = MAGIC.length + 8;
@@ -21,57 +22,191 @@ const socketPath = (): string | undefined => [environment()["SWAYSOCK"], environ
 export const swayRunning = (): boolean => socketPath() !== undefined;
 
 const framed = (kind: number, payload: string): Buffer => {
-    const body = Buffer.from(payload);
-    const header = Buffer.alloc(HEADER_BYTES);
-    MAGIC.copy(header);
+    const bodyLen = Buffer.byteLength(payload, "utf8");
+    const out = Buffer.allocUnsafe(HEADER_BYTES + bodyLen);
+    MAGIC.copy(out, 0);
     // Every machine sway runs on here is little-endian.
-    header.writeUInt32LE(body.length, MAGIC.length);
-    header.writeUInt32LE(kind, MAGIC.length + 4);
-    return Buffer.concat([header, body]);
+    out.writeUInt32LE(bodyLen, MAGIC.length);
+    out.writeUInt32LE(kind, MAGIC.length + 4);
+    if (bodyLen > 0) {
+        out.write(payload, HEADER_BYTES, bodyLen, "utf8");
+    }
+    return out;
 };
 
-// The payload of the answer in `heard`, once all of it is there.
-const answerIn = (heard: Buffer): string | undefined => {
-    if (heard.length < HEADER_BYTES) {
-        return undefined;
-    }
-    if (!heard.subarray(0, MAGIC.length).equals(MAGIC)) {
-        throw new DesktopError("Sway's socket answered something that is not its protocol.");
-    }
-    const end = HEADER_BYTES + heard.readUInt32LE(MAGIC.length);
-    return heard.length < end ? undefined : heard.toString("utf8", HEADER_BYTES, end);
-};
+interface QueuedAsk {
+    readonly kind: number;
+    readonly payload: string;
+    readonly resolve: (answer: string) => void;
+    readonly reject: (error: Error) => void;
+}
 
-const ask = (kind: number, payload = ""): Promise<string> =>
-    new Promise((resolve, reject) => {
-        const path = socketPath();
-        if (path === undefined) {
-            reject(new DesktopError("This desktop is not sway: neither SWAYSOCK nor I3SOCK names its socket."));
-            return;
-        }
+// Persistent, serialized i3-ipc client over one Unix socket: O(N) chunk accumulation (no quadratic Buffer.concat on
+// multi-chunk GET_TREE replies) and unref'd while idle so it never keeps Node or Bun from exiting.
+class SwayConnection {
+    readonly #path: string;
+    readonly #socket: Socket;
+    readonly #onEvict: () => void;
+    readonly #queue: QueuedAsk[] = [];
+    #inFlight: (QueuedAsk & { readonly timer: ReturnType<typeof setTimeout> }) | undefined;
+    #chunks: Buffer[] = [];
+    #received = 0;
+    #expected: number | undefined;
+    #closed = false;
+
+    constructor(path: string, onEvict: () => void) {
+        this.#path = path;
+        this.#onEvict = onEvict;
         const socket = createConnection(path);
-        const chunks: Buffer[] = [];
-        const fail = (why: string): void => {
-            socket.destroy();
-            reject(new DesktopError(`Sway did not answer at ${path}: ${why}`));
-        };
-        socket.setTimeout(ANSWERS_WITHIN_MS, () => fail(`nothing within ${ANSWERS_WITHIN_MS / 1_000}s`));
-        socket.on("error", (error) => fail(errorMessage(error)));
-        socket.on("close", () => fail("it hung up"));
-        socket.on("data", (chunk: Buffer) => {
-            chunks.push(chunk);
-            try {
-                const answer = answerIn(Buffer.concat(chunks));
-                if (answer !== undefined) {
-                    resolve(answer);
-                    socket.destroy();
-                }
-            } catch (error) {
-                fail(errorMessage(error));
+        this.#socket = socket;
+        socket.unref();
+        socket.on("data", (chunk: Buffer) => this.#onData(chunk));
+        socket.on("error", (error) => this.#failAll(errorMessage(error)));
+        socket.on("close", () => this.#failAll("it hung up"));
+    }
+
+    get closed(): boolean {
+        return this.#closed;
+    }
+
+    ask(kind: number, payload: string): Promise<string> {
+        if (this.#closed) {
+            return Promise.reject(new DesktopError(`Sway did not answer at ${this.#path}: it hung up`));
+        }
+        return new Promise<string>((resolve, reject) => {
+            this.#queue.push({ kind, payload, resolve, reject });
+            if (this.#inFlight === undefined) {
+                this.#next();
             }
         });
-        socket.write(framed(kind, payload));
+    }
+
+    close(): void {
+        this.#failAll("closed");
+    }
+
+    #next(): void {
+        if (this.#closed || this.#inFlight !== undefined) {
+            return;
+        }
+        const item = this.#queue.shift();
+        if (item === undefined) {
+            this.#socket.unref();
+            return;
+        }
+        this.#socket.ref();
+        this.#chunks = [];
+        this.#received = 0;
+        this.#expected = undefined;
+        const timer = setTimeout(() => this.#failAll(`nothing within ${ANSWERS_WITHIN_MS / 1_000}s`), ANSWERS_WITHIN_MS);
+        this.#inFlight = { ...item, timer };
+        this.#socket.write(framed(item.kind, item.payload));
+    }
+
+    #onData(chunk: Buffer): void {
+        if (this.#inFlight === undefined || chunk.length === 0) {
+            return;
+        }
+        this.#chunks.push(chunk);
+        this.#received += chunk.length;
+        if (this.#expected === undefined) {
+            if (this.#received < HEADER_BYTES) {
+                return;
+            }
+            const head = this.#chunks.length === 1 ? this.#chunks[0]! : Buffer.concat(this.#chunks);
+            if (!head.subarray(0, MAGIC.length).equals(MAGIC)) {
+                this.#failAll("Sway's socket answered something that is not its protocol.");
+                return;
+            }
+            this.#expected = HEADER_BYTES + head.readUInt32LE(MAGIC.length);
+            if (this.#chunks.length > 1) {
+                this.#chunks = [head];
+            }
+        }
+        if (this.#received < this.#expected) {
+            return;
+        }
+        const full = this.#chunks.length === 1 ? this.#chunks[0]! : Buffer.concat(this.#chunks);
+        const answer = full.toString("utf8", HEADER_BYTES, this.#expected);
+        const trailing = full.length > this.#expected ? full.subarray(this.#expected) : undefined;
+        const done = this.#inFlight;
+        this.#inFlight = undefined;
+        clearTimeout(done.timer);
+        this.#chunks = [];
+        this.#received = 0;
+        this.#expected = undefined;
+        done.resolve(answer);
+        this.#next();
+        if (trailing !== undefined && trailing.length > 0 && this.#inFlight !== undefined) {
+            this.#onData(trailing);
+        }
+    }
+
+    #failAll(why: string): void {
+        if (this.#closed) {
+            return;
+        }
+        this.#closed = true;
+        this.#onEvict();
+        this.#socket.destroy();
+        const error = new DesktopError(`Sway did not answer at ${this.#path}: ${why}`);
+        if (this.#inFlight !== undefined) {
+            clearTimeout(this.#inFlight.timer);
+            const active = this.#inFlight;
+            this.#inFlight = undefined;
+            active.reject(error);
+        }
+        while (this.#queue.length > 0) {
+            this.#queue.shift()?.reject(error);
+        }
+    }
+}
+
+const connections = new Map<string, SwayConnection>();
+
+export const closeSway = (): void => {
+    const open = [...connections.values()];
+    connections.clear();
+    for (const connection of open) {
+        connection.close();
+    }
+};
+
+interface SwayHandle {
+    readonly connection: SwayConnection;
+    readonly reused: boolean;
+}
+
+const connectionFor = (path: string): SwayHandle => {
+    const existing = connections.get(path);
+    if (existing !== undefined && !existing.closed) {
+        return { connection: existing, reused: true };
+    }
+    const created = new SwayConnection(path, () => {
+        if (connections.get(path) === created) {
+            connections.delete(path);
+        }
     });
+    connections.set(path, created);
+    return { connection: created, reused: false };
+};
+
+const ask = async (kind: number, payload = ""): Promise<string> => {
+    const path = socketPath();
+    if (path === undefined) {
+        throw new DesktopError("This desktop is not sway: neither SWAYSOCK nor I3SOCK names its socket.");
+    }
+    const { connection, reused } = connectionFor(path);
+    try {
+        return await connection.ask(kind, payload);
+    } catch (error) {
+        if (!reused) {
+            throw error;
+        }
+        // A cached idle socket that sway closed on restart: reconnect once cleanly.
+        return await connectionFor(path).connection.ask(kind, payload);
+    }
+};
 
 /** Runs `commands` in one round trip, in order. Sway reads each as a command line of its own, where `;` starts another and
     `exec` runs a program, so nothing of a caller's own text may go in here. */

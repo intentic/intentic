@@ -6,14 +6,15 @@ import { join } from "node:path";
 import { errorMessage } from "@intentic/base/errors";
 import { screenshotThroughPortal } from "./linux/screenshot-portal.js";
 import { swayLayout, swayRunning } from "./linux/sway.js";
-import { x11CapturePixels, x11Frame } from "./linux/x11.js";
+import { x11CapturePixels, x11Displays, x11Frame } from "./linux/x11.js";
 import { parseDisplaysJson, parseXrandrMonitors } from "./parse.js";
 import { decodePng, encodePng } from "./png.js";
 import { environment, has, run } from "./run.js";
 import { DesktopError, type DisplayInfo, type Pixels, type Rect, type ScreenFrame } from "./types.js";
 import { PS_UTF8_OUTPUT } from "./windows/powershell.js";
 import { WINDOWS_DPI_AWARE } from "./windows/windows-dpi.js";
-import { nativeCapture, nativeCapturePixels, nativeDisplays, nativeFrame } from "./windows/native-capture.js";
+import { nativeCapture, nativeCapturePixels, nativeDisplays, nativeFrame, nativeLook } from "./windows/native-capture.js";
+import { HostFrameSchema, windowsHost } from "./windows/windows-host.js";
 
 // Screen capture and geometry across platforms. Windows captures through the launcher shipped beside the agent
 // (windows/native-capture.ts), never a script; Linux tries a list of candidate tools in order, since each desktop's
@@ -208,8 +209,22 @@ const WINDOWS_FRAME =
     `$b = [System.Windows.Forms.SystemInformation]::VirtualScreen; ` +
     `Write-Output "$($b.Width) $($b.Height) $($b.Left) $($b.Top)"`;
 
+// Direct IRAW BGRX -> fitted RGB Pixels on Windows: skips the 25–37 MiB full-res RGB buffer on 4K/multi-monitor screens.
+export const windowsLook = async (
+    region: Rect | undefined,
+    fit: (size: { readonly width: number; readonly height: number }) => { readonly width: number; readonly height: number },
+): Promise<{ readonly area: Rect; readonly shown: Pixels }> => await nativeLook(`${pngPath()}.raw`, region, fit);
+
 export const frame = async (): Promise<ScreenFrame> => {
     if (process.platform === "win32") {
+        // When the persistent host is already warm, reading GetSystemMetrics takes ~0.2 ms with no process spawn.
+        const host = windowsHost();
+        if (host.running) {
+            const warm = await host.callWith({ op: "frame" }, HostFrameSchema).catch(() => undefined);
+            if (warm !== undefined) {
+                return { width: warm.width, height: warm.height, origin: { x: warm.x, y: warm.y } };
+            }
+        }
         // The launcher's GDI read first, the script only where it has none (windows/native-capture.ts).
         const native = await nativeFrame();
         if (native !== undefined) {
@@ -281,10 +296,17 @@ export const displays = async (): Promise<DisplayInfo[]> => {
     if (isWayland() && swayRunning()) {
         return primaryFirst([...(await swayLayout()).displays]);
     }
-    if (!isWayland() && (await has("xrandr"))) {
-        // monitors xrandr cannot list fall back to the one screen single() reads
-        const listed = parseXrandrMonitors(await run("xrandr", ["--listactivemonitors"]).catch(() => ""));
-        return listed.length === 0 ? await single() : primaryFirst(listed);
+    if (!isWayland()) {
+        // Direct RandR 1.5 RRGetMonitors (~0.1 ms vs scanning PATH and spawning xrandr).
+        const direct = await x11Displays();
+        if (direct !== undefined && direct.length > 0) {
+            return primaryFirst(direct);
+        }
+        if (await has("xrandr")) {
+            // monitors xrandr cannot list fall back to the one screen single() reads
+            const listed = parseXrandrMonitors(await run("xrandr", ["--listactivemonitors"]).catch(() => ""));
+            return listed.length === 0 ? await single() : primaryFirst(listed);
+        }
     }
     return await single();
 };

@@ -545,6 +545,41 @@ export class RemoteDesktop {
         await this.#notify(KEYBOARD, "NotifyKeyboardKeysym", "oa{sv}iu", (grant) => [grant.session, new Map(), keysym, pressed ? 1 : 0]);
     }
 
+    // Types a sequence of keysyms in FIFO pipelined batches (16 characters = 32 calls per round trip) over one session
+    // bus connection: ~15–20x fewer round trips than awaiting every press and release one by one, while keeping order.
+    async keysyms(keysyms: readonly number[]): Promise<void> {
+        if (keysyms.length === 0) {
+            return;
+        }
+        const grant = await this.#session();
+        if ((grant.devices & KEYBOARD) === 0) {
+            throw new DesktopError("The person allowed control without the keyboard. Ask them to allow it from the agent's next request.");
+        }
+        const BATCH = 16;
+        const empty = new Map<DBusScalar, DBusValue>();
+        try {
+            for (let at = 0; at < keysyms.length; at += BATCH) {
+                const end = Math.min(keysyms.length, at + BATCH);
+                const calls: Promise<readonly DBusValue[]>[] = [];
+                for (let i = at; i < end; i += 1) {
+                    const sym = keysyms[i]!;
+                    calls.push(
+                        grant.bus.call({ ...PORTAL, interface: REMOTE_DESKTOP, member: "NotifyKeyboardKeysym", signature: "oa{sv}iu", body: [grant.session, empty, sym, 1] }),
+                        grant.bus.call({ ...PORTAL, interface: REMOTE_DESKTOP, member: "NotifyKeyboardKeysym", signature: "oa{sv}iu", body: [grant.session, empty, sym, 0] }),
+                    );
+                }
+                await Promise.all(calls);
+            }
+        } catch (error) {
+            if (grant.ended) {
+                await this.#ending;
+                throw new DesktopError(this.#heldBack !== undefined && Date.now() < this.#heldBack.until ? revoked() : lockedOut());
+            }
+            this.#close(grant);
+            throw new DesktopError(`The desktop refused the input (${errorMessage(error)}). Try again: the next action opens a new session.`);
+        }
+    }
+
     // The pointer to a desktop pixel of a screen `screen` big (a screenshot's size).
     async motion(at: Point, screen: { readonly width: number; readonly height: number }): Promise<void> {
         await this.#notify(POINTER, "NotifyPointerMotionAbsolute", "oa{sv}udd", (grant) => {

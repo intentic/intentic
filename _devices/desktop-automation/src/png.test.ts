@@ -1,5 +1,5 @@
 import { deflateSync } from "node:zlib";
-import { crop, decodePng, downscale, encodePng, type Pixels } from "./png.js";
+import { bgrxToRgb, crop, decodePng, downscale, downscaleBgrx, downscaleRegion, encodePng, type Pixels } from "./png.js";
 import { DesktopError } from "./types.js";
 
 /* The PNG reader and writer the screenshot path runs every frame through, against images built here byte by byte:
@@ -97,4 +97,23 @@ test("wide frames with repeated rows and gradients encode and decode pixel-for-p
     const decoded = decodePng(encodePng(wide));
     expect([decoded.width, decoded.height]).toEqual([420, 24]);
     expect(Buffer.from(decoded.data).equals(Buffer.from(wide.data))).toBe(true);
+});
+
+test("downscaleBgrx and downscaleRegion match separate convert/crop + downscale without intermediate buffers", () => {
+    const src = pixels(30, 20, (x, y) => (y < 8 ? [40, 80, 120] : [(x * 9) % 256, (y * 13) % 256, ((x + y) * 7) % 256]));
+    const bgrx = new Uint8Array(30 * 20 * 4);
+    for (let i = 0, j = 0; i < src.data.length; i += 3, j += 4) {
+        bgrx[j] = src.data[i + 2]!;
+        bgrx[j + 1] = src.data[i + 1]!;
+        bgrx[j + 2] = src.data[i]!;
+        bgrx[j + 3] = i & 0xff;
+    }
+    expect(bgrxToRgb(bgrx, 0, 30 * 4, 30, 20)).toEqual(src);
+    expect(downscaleBgrx(bgrx, 0, 30 * 4, 30, 20, 11, 7)).toEqual(downscale(src, 11, 7));
+
+    const rect = { x: 4, y: 3, width: 20, height: 14 };
+    const direct = downscaleRegion(src, rect, () => ({ width: 9, height: 6 }));
+    expect([direct.width, direct.height]).toEqual([20, 14]);
+    expect(direct.shown).toEqual(downscale(crop(src, rect), 9, 6));
+    expect(() => downscaleRegion(src, { x: 50, y: 50, width: 4, height: 4 }, (s) => s)).toThrow(/outside the screen/);
 });

@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { crop, decodePng, downscale, encodePng, type Pixels } from "./png.js";
+import { downscale, downscaleRegion, decodePng, encodePng, type Pixels } from "./png.js";
 import { fitSize, type ImageLimits, MODEL_IMAGE_LIMITS } from "@intentic/base/image-fit";
 import { type Desktop, DesktopError, type Point, type Rect } from "./types.js";
 
@@ -135,7 +135,26 @@ export interface Picture {
     readonly digest: string;
 }
 
-const pictureOf = (area: Rect, shown: Pixels): Picture => ({ area, shown, digest: createHash("sha256").update(shown.data).digest("hex") });
+// Fast pixel equality fingerprint: Bun's native SIMD xxHash3 (two independent 64-bit seeds = 128 bits, ~0.25 ms for
+// 1456×819 RGB vs ~13 ms for SHA-256) when running on Bun; SHA-1 on Node (~2.2x faster than SHA-256). Only compared
+// within one process's FrameLog and settle loop, never persisted or used cryptographically.
+interface BunHash {
+    readonly hash?: { readonly xxHash3?: (data: Uint8Array, seed?: number | bigint) => bigint };
+}
+interface GlobalWithBun {
+    readonly Bun?: BunHash;
+}
+const hasBunRuntime = (target: typeof globalThis): target is typeof globalThis & GlobalWithBun => "Bun" in target;
+const runtimeGlobal: typeof globalThis = globalThis;
+const bunXxHash3 = hasBunRuntime(runtimeGlobal) ? runtimeGlobal.Bun?.hash?.xxHash3 : undefined;
+const SEED_B = 0x9e37_79b9_7f4a_7c15n;
+
+export const pixelDigest = (data: Uint8Array): string =>
+    bunXxHash3 !== undefined
+        ? `${bunXxHash3(data, 0n).toString(16)}-${bunXxHash3(data, SEED_B).toString(16)}`
+        : createHash("sha1").update(data).digest("hex");
+
+const pictureOf = (area: Rect, shown: Pixels): Picture => ({ area, shown, digest: pixelDigest(shown.data) });
 
 // A capture of `region` (the whole desktop by default), cut and shrunk as the model is shown it. A desktop that reads its
 // screen shrunk is asked for that; else raw-pixel capture where there is one, avoiding a PNG encode+decode cycle.
@@ -150,17 +169,14 @@ export const takePicture = async (desktop: Desktop, region: Rect | undefined, li
             ? await desktop.capturePixels(region)
             : decodePng(await desktop.capture(region));
     const area: Rect = region ?? { x: 0, y: 0, width: captured.width, height: captured.height };
-    // A backend that could not cut the region out itself hands back the whole screen; cut it here.
-    const pixels = captured.width === area.width && captured.height === area.height ? captured : crop(captured, area);
-    const size = fitSize(pixels.width, pixels.height, limits);
-    const shown = downscale(pixels, size.width, size.height);
-    return pictureOf({ ...area, width: pixels.width, height: pixels.height }, shown);
+    if (captured.width === area.width && captured.height === area.height) {
+        const size = fitSize(captured.width, captured.height, limits);
+        return pictureOf(area, downscale(captured, size.width, size.height));
+    }
+    // A backend that could not cut the region out itself hands back the whole screen: crop and shrink in one pass.
+    const { width, height, shown } = downscaleRegion(captured, area, (size) => fitSize(size.width, size.height, limits));
+    return pictureOf({ ...area, width, height }, shown);
 };
-
-// The digest a screenshot of `region` would have, recording nothing: what settle.ts compares while an action's redraw
-// runs (2026-10-20).
-export const captureDigest = async (desktop: Desktop, region: Rect | undefined, limits: ImageLimits = MODEL_IMAGE_LIMITS): Promise<string> =>
-    (await takePicture(desktop, region, limits)).digest;
 
 // A frame before it is encoded: the pixels the agent will be shown, for a caller that draws on them first (marks.ts).
 // The frame's digest is of the screen as captured, so a drawing never makes an unchanged screen read as changed.

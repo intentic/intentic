@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import { errorMessage, undefinedIfMissing } from "@intentic/base/errors";
@@ -11,6 +10,7 @@ import {
     fitSize,
     type Frame,
     FrameLog,
+    pixelDigest,
     type Point,
     type SettleTiming,
     toDesktop,
@@ -268,29 +268,45 @@ const shrunkScreencap = async (phone: Phone) => {
     const pixels = decodePng(await screencap(phone));
     const size = fitSize(pixels.width, pixels.height);
     const shown = downscale(pixels, size.width, size.height);
-    return { pixels, shown, digest: createHash("sha256").update(shown.data).digest("hex") };
+    return { pixels, shown, digest: pixelDigest(shown.data) };
 };
 
-// Waits for the phone's screen to move off the newest screenshot and hold still, through deps.settle.
-const settleScreen = async (context: AndroidContext, phone: Phone): Promise<void> => {
+type ShrunkScreencap = Awaited<ReturnType<typeof shrunkScreencap>>;
+
+// Waits for the phone's screen to move off the newest screenshot and hold still, through deps.settle. Returns the last
+// capture read during settling so confirmingLook reuses it instead of running another adb screencap + decode + downscale.
+const settleScreen = async (context: AndroidContext, phone: Phone): Promise<ShrunkScreencap | undefined> => {
+    let last: ShrunkScreencap | undefined;
     try {
-        await context.deps.settle(async () => (await shrunkScreencap(phone)).digest, phone.view.frames.latest()?.digest);
+        await context.deps.settle(async () => {
+            last = await shrunkScreencap(phone);
+            return last.digest;
+        }, phone.view.frames.latest()?.digest);
     } catch {
         // a screencap that fails while waiting fails again in the confirming screenshot, which says so.
+        return undefined;
     }
+    return last;
+};
+
+// Records `captured` (or captures fresh) as the phone's newest frame, deferring PNG encoding so unchanged confirming
+// looks pay zero compression cost.
+const captureUnencoded = async (phone: Phone, settled?: ShrunkScreencap) => {
+    const [captured, front] = await Promise.all([settled === undefined ? shrunkScreencap(phone) : Promise.resolve(settled), frontOf(phone)]);
+    phone.view.front = front;
+    const { frame, unchanged } = phone.view.frames.record(
+        { x: 0, y: 0, width: captured.pixels.width, height: captured.pixels.height },
+        captured.shown.width,
+        captured.shown.height,
+        captured.digest,
+    );
+    return { frame, shown: captured.shown, unchanged };
 };
 
 // The screen as it is now, shrunk as the desktop's are and recorded as the phone's newest frame, unless it is
 // pixel-for-pixel the frame before.
 const capture = async (phone: Phone): Promise<PhoneShot> => {
-    const [{ pixels, shown, digest }, front] = await Promise.all([shrunkScreencap(phone), frontOf(phone)]);
-    phone.view.front = front;
-    const { frame, unchanged } = phone.view.frames.record(
-        { x: 0, y: 0, width: pixels.width, height: pixels.height },
-        shown.width,
-        shown.height,
-        digest,
-    );
+    const { frame, shown, unchanged } = await captureUnencoded(phone);
     return { frame, png: encodePng(shown), unchanged };
 };
 
@@ -346,14 +362,15 @@ const confirmingLook = async (context: AndroidContext, said: string, phone: Phon
     if (scopes.screen !== "on") {
         return textResult(`${said} (No screenshot: "See the screen" is off for this device.)`);
     }
-    await settleScreen(context, phone);
+    const settled = await settleScreen(context, phone);
     try {
-        const shot = await capture(phone);
-        if (shot.unchanged && phone.view.frames.unchangedStreak() <= MAX_UNCHANGED) {
+        const { frame, shown, unchanged } = await captureUnencoded(phone, settled);
+        if (unchanged && phone.view.frames.unchangedStreak() <= MAX_UNCHANGED) {
             return textResult(
-                `${said} The phone's screen did not change: phone screenshot ${phoneFrameId(shot.frame)} is still exactly what it shows, so its coordinates still hold. If something should have happened, it did not.`,
+                `${said} The phone's screen did not change: phone screenshot ${phoneFrameId(frame)} is still exactly what it shows, so its coordinates still hold. If something should have happened, it did not.`,
             );
         }
+        const shot: PhoneShot = { frame, png: encodePng(shown), unchanged };
         return { content: [{ type: "text", text: said }, ...shotContent(shot, phone)], isError: false };
     } catch (error) {
         return textResult(`${said} (No confirming screenshot: ${errorMessage(error)})`);

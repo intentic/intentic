@@ -173,26 +173,81 @@ const listingsOf = (client: CuaClient): Map<string, Listing> => {
 };
 
 // The row number a token or a text id ends in ("s0000000a:12" → 12, "s0000000a:text3" → 3).
-const rowOf = (id: string): number => Number(/(\d+)$/.exec(id)?.[1] ?? Number.NaN);
-
-/* The element of a fresh read that is the one a listing knew, or undefined once it is gone. The same kind (control or
-   text), role and depth, then the same name; where none has its name, the one in its row (GTK 3 names a field after
-   what was typed into it, so "Name" reads back as "Ada"). Among several, the nearest row: rows are positional, and one
-   inserted above shifts those below it. */
-const sameElement = (known: UiElement, fresh: readonly UiElement[], taken: ReadonlySet<string>): UiElement | undefined => {
-    const kin = fresh.filter(
-        (element) => !taken.has(element.id) && isTextId(element.id) === isTextId(known.id) && element.role === known.role && element.depth === known.depth,
-    );
-    const named = kin.filter((element) => element.name === known.name);
-    const pool = named.length > 0 ? named : kin.filter((element) => rowOf(element.id) === rowOf(known.id));
-    return pool.toSorted((left, right) => Math.abs(rowOf(left.id) - rowOf(known.id)) - Math.abs(rowOf(right.id) - rowOf(known.id)))[0];
+const rowOf = (id: string): number => {
+    const colon = id.lastIndexOf(":");
+    if (colon < 0) {
+        return Number.NaN;
+    }
+    const tail = id.startsWith("text", colon + 1) ? id.slice(colon + 5) : id.slice(colon + 1);
+    return tail !== "" && /^\d+$/.test(tail) ? Number(tail) : Number.NaN;
 };
 
+interface IndexedElement {
+    readonly element: UiElement;
+    readonly row: number;
+}
+
+const pickNearest = (candidates: readonly IndexedElement[] | undefined, targetRow: number, taken: ReadonlySet<string>): UiElement | undefined => {
+    if (candidates === undefined || candidates.length === 0) {
+        return undefined;
+    }
+    let best: UiElement | undefined;
+    let bestDist = Number.POSITIVE_INFINITY;
+    for (let i = 0; i < candidates.length; i += 1) {
+        const entry = candidates[i]!;
+        if (taken.has(entry.element.id)) {
+            continue;
+        }
+        const dist = Math.abs(entry.row - targetRow);
+        if (best === undefined || dist < bestDist) {
+            best = entry.element;
+            bestDist = dist;
+            if (dist === 0) {
+                break;
+            }
+        }
+    }
+    return best;
+};
+
+/* Every listed element matched to its fresh counterpart in O(N) instead of scanning all 2,500 elements per entry.
+   Same kind (control or text), role and depth, then same name (nearest row); where none has its name, the one in its
+   same row (GTK 3 names a field after what was typed into it, so "Name" reads back as "Ada"). */
 const rematched = (listing: Listing, fresh: readonly UiElement[]): Map<string, UiElement> => {
+    const byName = new Map<string, IndexedElement[]>();
+    const byRow = new Map<string, IndexedElement[]>();
+    for (let i = 0; i < fresh.length; i += 1) {
+        const element = fresh[i]!;
+        const kind = isTextId(element.id) ? "1" : "0";
+        const row = rowOf(element.id);
+        const entry: IndexedElement = { element, row };
+        const prefix = `${kind}\0${element.role}\0${element.depth}\0`;
+        const nameKey = `${prefix}${element.name}`;
+        let nameList = byName.get(nameKey);
+        if (nameList === undefined) {
+            nameList = [];
+            byName.set(nameKey, nameList);
+        }
+        nameList.push(entry);
+        if (!Number.isNaN(row)) {
+            const rowKey = `${prefix}${row}`;
+            let rowList = byRow.get(rowKey);
+            if (rowList === undefined) {
+                rowList = [];
+                byRow.set(rowKey, rowList);
+            }
+            rowList.push(entry);
+        }
+    }
     const taken = new Set<string>();
     const current = new Map<string, UiElement>();
     for (const [listed, known] of listing.current) {
-        const now = sameElement(known, fresh, taken);
+        const kind = isTextId(known.id) ? "1" : "0";
+        const row = rowOf(known.id);
+        const prefix = `${kind}\0${known.role}\0${known.depth}\0`;
+        const now =
+            pickNearest(byName.get(`${prefix}${known.name}`), row, taken) ??
+            (Number.isNaN(row) ? undefined : pickNearest(byRow.get(`${prefix}${row}`), row, taken));
         if (now !== undefined) {
             taken.add(now.id);
             current.set(listed, now);
@@ -201,11 +256,17 @@ const rematched = (listing: Listing, fresh: readonly UiElement[]): Map<string, U
     return current;
 };
 
-const elementReader = (client: CuaClient, call: Call, windows: () => Promise<WindowInfo[]>): Pick<Desktop, "elements" | "element" | "elementAct"> => {
+export interface CuaElements extends Pick<Desktop, "elements" | "element" | "elementAct"> {
+    // Reads elements for a WindowInfo already fetched from list_windows, avoiding a duplicate list_windows IPC call.
+    readonly elementsOf: (listed: WindowInfo) => Promise<ElementTree>;
+}
+
+const elementReader = (client: CuaClient, call: Call, windows: () => Promise<WindowInfo[]>): CuaElements => {
     const store = listingsOf(client);
-    // One full read of a window; undefined once the window is gone.
-    const read = async (window: string): Promise<{ tree: ElementTree; complete: boolean } | undefined> => {
-        const listed = (await windows()).find((candidate) => candidate.id === window);
+    // One full read of a window; undefined once the window is gone. Accepts an already-fetched WindowInfo to skip a
+    // second list_windows round trip when the caller just listed windows.
+    const read = async (window: string, known?: WindowInfo): Promise<{ tree: ElementTree; complete: boolean } | undefined> => {
+        const listed = known ?? (await windows()).find((candidate) => candidate.id === window);
         if (listed === undefined) {
             store.delete(window);
             return undefined;
@@ -219,6 +280,14 @@ const elementReader = (client: CuaClient, call: Call, windows: () => Promise<Win
             );
         }
         return { tree: { window: { id: window, title: listed.title, app: listed.app }, elements, truncated: !complete }, complete };
+    };
+    const elementsOf = async (listed: WindowInfo): Promise<ElementTree> => {
+        const fresh = await read(listed.id, listed);
+        if (fresh === undefined) {
+            throw new DesktopError(`There is no window ${listed.id} on this device now. List the windows again.`);
+        }
+        store.set(listed.id, { current: new Map(fresh.tree.elements.map((element) => [element.id, element])) });
+        return fresh.tree;
     };
     // A listed element as it stands now: the window read again (which replaces the driver's tokens, so every listed
     // element is found again in it), or undefined once the window or the element is gone.
@@ -251,17 +320,18 @@ const elementReader = (client: CuaClient, call: Call, windows: () => Promise<Win
         }
     };
     return {
+        elementsOf,
         elements: async (window) => {
-            const target = window ?? (await windows()).find((candidate) => candidate.focused)?.id;
-            if (target === undefined) {
-                throw new DesktopError("No window has the keyboard; name one from the window list.");
+            const list = await windows();
+            const found = window === undefined ? list.find((candidate) => candidate.focused) : list.find((candidate) => candidate.id === window);
+            if (found === undefined) {
+                throw new DesktopError(
+                    window === undefined
+                        ? "No window has the keyboard; name one from the window list."
+                        : `There is no window ${window} on this device now. List the windows again.`,
+                );
             }
-            const fresh = await read(target);
-            if (fresh === undefined) {
-                throw new DesktopError(`There is no window ${target} on this device now. List the windows again.`);
-            }
-            store.set(target, { current: new Map(fresh.tree.elements.map((element) => [element.id, element])) });
-            return fresh.tree;
+            return await elementsOf(found);
         },
         // Under the id the listing gave it, wherever the window has since put it.
         element: async (window, id) => {
@@ -294,7 +364,7 @@ const elementReader = (client: CuaClient, call: Call, windows: () => Promise<Win
 };
 
 // The cua-driver half of a Desktop: everything an agent needs, through the driver alone.
-export const cuaDesktop = (client: CuaClient): Desktop => {
+export const cuaDesktop = (client: CuaClient): Desktop & { readonly elementsOf: (listed: WindowInfo) => Promise<ElementTree> } => {
     const call = permittedCalls(client);
     const screenSize = async (): Promise<ScreenFrame> => {
         const size = structured(await call("get_screen_size"), ScreenSizeSchema);

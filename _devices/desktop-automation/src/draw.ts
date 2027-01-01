@@ -88,15 +88,37 @@ export const placeLabels = (marks: readonly MarkBox[], image: { readonly width: 
     const placed: Rect[] = [];
     for (const mark of marks) {
         const { width, height } = labelSize(mark.label);
-        const ranked = spots(mark.box, width, height).map((spot, index) => {
+        const candidates = spots(mark.box, width, height);
+        let bestRect: Rect | undefined;
+        let bestHasOverlap = 2;
+        let bestPushed = 2;
+        let bestCovered = Number.POSITIVE_INFINITY;
+        for (let index = 0; index < candidates.length; index += 1) {
+            const spot = candidates[index]!;
             const x = Math.max(0, Math.min(image.width - width, spot.x));
             const y = Math.max(0, Math.min(image.height - height, spot.y));
-            const rect = { x, y, width, height };
-            const covered = placed.reduce((sum, other) => sum + overlap(rect, other), 0);
-            return { rect, score: [covered > 0 ? 1 : 0, x === spot.x && y === spot.y ? 0 : 1, covered, index] };
-        });
-        ranked.sort((a, b) => a.score.reduce((order, value, at) => (order !== 0 ? order : value - (b.score[at] ?? 0)), 0));
-        placed.push(ranked[0]?.rect ?? { x: 0, y: 0, width, height });
+            const rect: Rect = { x, y, width, height };
+            let covered = 0;
+            for (let j = 0; j < placed.length; j += 1) {
+                covered += overlap(rect, placed[j]!);
+            }
+            const hasOverlap = covered > 0 ? 1 : 0;
+            const pushed = x === spot.x && y === spot.y ? 0 : 1;
+            if (hasOverlap === 0 && pushed === 0) {
+                bestRect = rect;
+                break;
+            }
+            if (
+                hasOverlap < bestHasOverlap ||
+                (hasOverlap === bestHasOverlap && (pushed < bestPushed || (pushed === bestPushed && covered < bestCovered)))
+            ) {
+                bestRect = rect;
+                bestHasOverlap = hasOverlap;
+                bestPushed = pushed;
+                bestCovered = covered;
+            }
+        }
+        placed.push(bestRect ?? { x: 0, y: 0, width, height });
     }
     return placed;
 };
@@ -107,12 +129,16 @@ const fill = (out: Pixels, rect: Rect, colour: Colour): void => {
     const top = Math.max(0, Math.floor(rect.y));
     const right = Math.min(out.width, Math.floor(rect.x + rect.width));
     const bottom = Math.min(out.height, Math.floor(rect.y + rect.height));
-    for (let y = top; y < bottom; y++) {
-        for (let x = left; x < right; x++) {
-            const at = (y * out.width + x) * 3;
-            out.data[at] = colour[0];
-            out.data[at + 1] = colour[1];
-            out.data[at + 2] = colour[2];
+    const [r, g, b] = colour;
+    const data = out.data;
+    const rowStride = out.width * 3;
+    for (let y = top; y < bottom; y += 1) {
+        let at = y * rowStride + left * 3;
+        const end = y * rowStride + right * 3;
+        for (; at < end; at += 3) {
+            data[at] = r;
+            data[at + 1] = g;
+            data[at + 2] = b;
         }
     }
 };

@@ -69,8 +69,16 @@ const parseOne = (signature: string, at: number): [TypeNode, number] => {
     throw invalid(`Signature "${signature}" has an unknown type "${code}".`);
 };
 
+// Cached signature ASTs: D-Bus calls reuse a small fixed set of signatures ("s", "o", "u", "g", "oa{sv}iu", ...).
+const SIGNATURE_CACHE_LIMIT = 256;
+const signatureCache = new Map<string, readonly TypeNode[]>();
+
 // Every complete type in a signature, in order.
-export const parseSignature = (signature: string): TypeNode[] => {
+export const parseSignature = (signature: string): readonly TypeNode[] => {
+    const cached = signatureCache.get(signature);
+    if (cached !== undefined) {
+        return cached;
+    }
     const types: TypeNode[] = [];
     let at = 0;
     while (at < signature.length) {
@@ -78,6 +86,10 @@ export const parseSignature = (signature: string): TypeNode[] => {
         types.push(type);
         at = next;
     }
+    if (signatureCache.size >= SIGNATURE_CACHE_LIMIT) {
+        signatureCache.clear();
+    }
+    signatureCache.set(signature, types);
     return types;
 };
 
@@ -125,7 +137,7 @@ const alignment = (code: string): number => FIXED.get(code)?.size ?? (code === "
 /* Writing. Offsets count from the start of the message, which is where D-Bus measures alignment; a body starts on a
    multiple of 8, so a body written on its own aligns the same. */
 class Writer {
-    #buffer = Buffer.alloc(256);
+    #buffer = Buffer.allocUnsafe(256);
     #length = 0;
 
     get length(): number {
@@ -136,13 +148,16 @@ class Writer {
         if (this.#length + bytes <= this.#buffer.length) {
             return;
         }
-        const grown = Buffer.alloc(Math.max(this.#buffer.length * 2, this.#length + bytes));
+        const grown = Buffer.allocUnsafe(Math.max(this.#buffer.length * 2, this.#length + bytes));
         this.#buffer.copy(grown, 0, 0, this.#length);
         this.#buffer = grown;
     }
 
     align(to: number): void {
         const pad = (to - (this.#length % to)) % to;
+        if (pad === 0) {
+            return;
+        }
         this.#room(pad);
         this.#buffer.fill(0, this.#length, this.#length + pad);
         this.#length += pad;
@@ -159,7 +174,30 @@ class Writer {
         this.#length += codec.size;
     }
 
+    bytes4(b0: number, b1: number, b2: number, b3: number): void {
+        this.#room(4);
+        this.#buffer[this.#length] = b0;
+        this.#buffer[this.#length + 1] = b1;
+        this.#buffer[this.#length + 2] = b2;
+        this.#buffer[this.#length + 3] = b3;
+        this.#length += 4;
+    }
+
+    utf8NullTerminated(text: string, sizeCode: "y" | "u"): void {
+        const byteLen = Buffer.byteLength(text, "utf8");
+        this.fixed(sizeCode, byteLen);
+        this.#room(byteLen + 1);
+        if (byteLen > 0) {
+            this.#buffer.write(text, this.#length, byteLen, "utf8");
+        }
+        this.#buffer[this.#length + byteLen] = 0;
+        this.#length += byteLen + 1;
+    }
+
     raw(bytes: Buffer): void {
+        if (bytes.length === 0) {
+            return;
+        }
         this.#room(bytes.length);
         bytes.copy(this.#buffer, this.#length);
         this.#length += bytes.length;
@@ -170,7 +208,7 @@ class Writer {
     }
 
     result(): Buffer {
-        return Buffer.from(this.#buffer.subarray(0, this.#length));
+        return this.#buffer.subarray(0, this.#length);
     }
 }
 
@@ -178,10 +216,7 @@ const writeString = (writer: Writer, value: DBusValue, code: string): void => {
     if (!isText(value)) {
         throw invalid(`A "${code}" needs a string.`);
     }
-    const bytes = Buffer.from(value, "utf8");
-    writer.fixed(code === "g" ? "y" : "u", bytes.length);
-    writer.raw(bytes);
-    writer.raw(Buffer.from([0]));
+    writer.utf8NullTerminated(value, code === "g" ? "y" : "u");
 };
 
 const writeArray = (writer: Writer, element: TypeNode, value: DBusValue): void => {
@@ -399,7 +434,7 @@ export const encodeMessage = (message: Message): Buffer => {
         }
     }
     const writer = new Writer();
-    writer.raw(Buffer.from([0x6c, message.type, message.flags, 1]));
+    writer.bytes4(0x6c, message.type, message.flags, 1);
     writer.fixed("u", body.length);
     writer.fixed("u", message.serial);
     writeValue(writer, HEADER_FIELDS, fields);

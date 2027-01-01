@@ -6,14 +6,15 @@ import { windowsElements } from "./windows/elements-windows.js";
 import { linuxInput } from "./linux/input-linux.js";
 import { quickLook } from "./linux/quick-look.js";
 import { shellElements, type ShellSource } from "./linux/shell-elements.js";
-import { x11WatchChanges } from "./linux/x11.js";
+import { x11Look, x11WatchChanges } from "./linux/x11.js";
 import { windowsInput } from "./windows/input-windows.js";
 import { windowsNotice } from "./windows/notice-windows.js";
 import { withEnvironment } from "./run.js";
-import { capture, capturePixels, displays, frame, isWayland } from "./screen.js";
+import { capture, capturePixels, displays, frame, isWayland, windowsLook } from "./screen.js";
 import { type Desktop, DesktopError, type Notice, type NoticeEvents } from "./types.js";
 
 export { windowsSession } from "./windows/apps-windows.js";
+export { closeWindowsHost } from "./windows/windows-host.js";
 export { PS_UTF8_OUTPUT, psText } from "./windows/powershell.js";
 export { CuaClient, CuaToolError } from "./cua/cua-client.js";
 export { cuaDesktop, cuaDriverCandidates, cuaKey, findCuaDriver, macGrantAdvice, parseCuaWindows } from "./cua/cua.js";
@@ -21,7 +22,9 @@ export { cuaRole, parseCuaElements } from "./cua/cua-elements.js";
 export { CUA_DRIVER_MAC_APP, CUA_DRIVER_SIGNER, CUA_DRIVER_TAG, CUA_DRIVER_VERSION, cuaDriverAsset, type CuaDriverAsset, intenticCuaDriverPath } from "./cua/cua-pin.js";
 export { parseChord, windowsChord, wtypeArgs, xdotoolChord, type Chord, type Modifier } from "./keys.js";
 export { closeRemoteDesktops } from "./linux/portal.js";
+export { closeScreenshotPortals } from "./linux/screenshot-portal.js";
 export { closeHands } from "./linux/hands.js";
+export { closeSway } from "./linux/sway.js";
 export type { DrawnShell, ShellSource } from "./linux/shell-elements.js";
 export { closeX11 } from "./linux/x11.js";
 export { focusRefusal, looksLikeUrl, parseSessionJson, parseSwayTree, parseWindowsJson, parseWmctrl } from "./parse.js";
@@ -34,6 +37,7 @@ export {
     FrameLog,
     type ImageLimits,
     MODEL_IMAGE_LIMITS,
+    pixelDigest,
     regionOf,
     shoot,
     toDesktop,
@@ -112,18 +116,28 @@ const cuaClient = (env: NodeJS.ProcessEnv): CuaClient | undefined => {
 // too: its background delivery leaves the owner's mouse where they left it.
 const wantsCua = (env: NodeJS.ProcessEnv): boolean => env["INTENTIC_DESKTOP_DRIVER"] === "cua";
 
-// Linux's own backend, reading a window's controls through cua-driver where it is installed. A window id from the
-// native list (an X window id) is matched to the driver's own (pid:window) by the X id they share, and no window named
-// means the one the native list says has the keyboard: the driver's stacking order is not focus. The tree answers in
-// the driver's id, which is what `element` and `elementAct` are then called with.
+// Linux's own backend, reading a window's controls through cua-driver where it is installed. Resolved lazily on the
+// first accessibility call so screenshot, pointer, and window calls never synchronously scan PATH for cua-driver.
+// A window id from the native list (an X window id) is matched to the driver's own (pid:window) by the X id they
+// share, and no window named means the one the native list says has the keyboard: the driver's stacking order is not
+// focus. The tree answers in the driver's id, which is what `element` and `elementAct` are then called with.
 const linuxElements = (env: NodeJS.ProcessEnv): Pick<Desktop, "elements" | "element" | "elementAct"> => {
-    const client = cuaClient(env);
-    if (client === undefined) {
-        return { elements: noElements, element: noElements, elementAct: noElements };
-    }
-    const cua = cuaDesktop(client);
+    let resolved: ReturnType<typeof cuaDesktop> | undefined;
+    let checked = false;
+    const driver = (): ReturnType<typeof cuaDesktop> | undefined => {
+        if (!checked) {
+            checked = true;
+            const client = cuaClient(env);
+            resolved = client === undefined ? undefined : cuaDesktop(client);
+        }
+        return resolved;
+    };
     return {
         elements: async (window) => {
+            const cua = driver();
+            if (cua === undefined) {
+                return await noElements();
+            }
             // Finding the focused X window and listing cua-driver windows are independent; overlap them when window is omitted.
             const [wanted, cuaWindows] = await Promise.all([
                 window !== undefined ? Promise.resolve(window) : linuxApps.windows().then((list) => list.find((candidate) => candidate.focused)?.id),
@@ -136,10 +150,16 @@ const linuxElements = (env: NodeJS.ProcessEnv): Pick<Desktop, "elements" | "elem
             if (matched === undefined) {
                 throw new DesktopError(`cua-driver does not see window ${wanted}. List the windows again.`);
             }
-            return await cua.elements(matched.id);
+            return await cua.elementsOf(matched);
         },
-        element: cua.element,
-        elementAct: cua.elementAct,
+        element: async (window, id) => {
+            const cua = driver();
+            return cua === undefined ? await noElements() : await cua.element(window, id);
+        },
+        elementAct: async (window, id, action, value) => {
+            const cua = driver();
+            return cua === undefined ? await noElements() : await cua.elementAct(window, id, action, value);
+        },
     };
 };
 
@@ -198,14 +218,16 @@ const platformDesktop = (env: NodeJS.ProcessEnv, options: DesktopOptions): Deskt
             frame,
             capture,
             capturePixels,
+            look: windowsLook,
             displays,
-            move: async (to) => await windowsInput.move(to, (await frame()).origin),
-            click: async (at, button) => await windowsInput.click(at, button, (await frame()).origin),
-            doubleClick: async (at) => await windowsInput.doubleClick(at, (await frame()).origin),
-            drag: async (from, to) => await windowsInput.drag(from, to, (await frame()).origin),
+            // Pointer methods add the virtual desktop origin inside the DPI-aware persistent host without spawning --frame.
+            move: async (to) => await windowsInput.move(to),
+            click: async (at, button) => await windowsInput.click(at, button),
+            doubleClick: async (at) => await windowsInput.doubleClick(at),
+            drag: async (from, to) => await windowsInput.drag(from, to),
             type: windowsInput.type,
             key: windowsInput.key,
-            scroll: async (at, direction, amount) => await windowsInput.scroll(at, direction, amount, (await frame()).origin),
+            scroll: async (at, direction, amount) => await windowsInput.scroll(at, direction, amount),
             ...windowsApps,
             ...windowsElements,
         };
@@ -218,7 +240,7 @@ const platformDesktop = (env: NodeJS.ProcessEnv, options: DesktopOptions): Deskt
             frame,
             capture,
             capturePixels,
-            look: quick.look,
+            look: async (region, fit) => (isWayland() ? await quick.look(region, fit) : await x11Look(region, fit)),
             // Wayland has no XDamage stream: undefined, where Intentic OS's helper does not hear of it either, leaves settle on
             // digest polling (or castd when watching).
             watchChanges: async (region) => (isWayland() ? await quick.watchChanges(region) : await x11WatchChanges(region)),

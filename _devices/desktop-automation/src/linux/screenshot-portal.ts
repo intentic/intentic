@@ -2,7 +2,7 @@ import { readFile, rm } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { errorMessage } from "@intentic/base/errors";
 import { DesktopError } from "../types.js";
-import { openSessionBus, Variant } from "./dbus.js";
+import { type DBusConnection, openSessionBus, sessionBusPath, Variant } from "./dbus.js";
 import { isText } from "./dbus-wire.js";
 import { request, text, Unanswered } from "./portal.js";
 
@@ -86,17 +86,58 @@ export const portalScreenshot = async (bus: RequestBus, waitMs: number = CONSENT
     }
 };
 
-// One screenshot through the session bus `env` names, on a connection of its own that closes after.
+// Cached unref'd session bus per bus path so consecutive screenshots skip socket connect, SASL EXTERNAL auth and Hello.
+const buses = new Map<string, Promise<DBusConnection>>();
+
+const sharedBus = async (env: NodeJS.ProcessEnv): Promise<DBusConnection> => {
+    const key = sessionBusPath(env);
+    if (key === undefined) {
+        return await openSessionBus(env);
+    }
+    const existing = buses.get(key);
+    if (existing !== undefined) {
+        const bus = await existing.catch(() => undefined);
+        if (bus !== undefined && !bus.closed) {
+            return bus;
+        }
+        if (buses.get(key) === existing) {
+            buses.delete(key);
+        }
+    }
+    const opened = openSessionBus(env)
+        .then((bus) => {
+            bus.onClose(() => {
+                if (buses.get(key) === opened) {
+                    buses.delete(key);
+                }
+            });
+            return bus;
+        })
+        .catch((error) => {
+            if (buses.get(key) === opened) {
+                buses.delete(key);
+            }
+            throw error;
+        });
+    buses.set(key, opened);
+    return await opened;
+};
+
+export const closeScreenshotPortals = (): void => {
+    const open = [...buses.values()];
+    buses.clear();
+    for (const pending of open) {
+        void pending.then((bus) => bus.close()).catch(() => undefined);
+    }
+};
+
+// One screenshot through the session bus `env` names, reusing the cached unref'd connection when open.
 export const screenshotThroughPortal = async (env: NodeJS.ProcessEnv): Promise<Buffer> => {
-    let bus;
+    let bus: DBusConnection;
     try {
-        bus = await openSessionBus(env);
+        bus = await sharedBus(env);
     } catch (error) {
         throw new DesktopError(`no session bus to ask the desktop's Screenshot portal on (${errorMessage(error)})`);
     }
-    try {
-        return await portalScreenshot(bus);
-    } finally {
-        bus.close();
-    }
+    return await portalScreenshot(bus);
 };

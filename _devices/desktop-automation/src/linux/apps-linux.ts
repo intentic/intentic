@@ -7,6 +7,7 @@ import { isWayland } from "../screen.js";
 import { DesktopError, type WindowInfo } from "../types.js";
 import { XDOTOOL_INSTALL } from "./input-linux.js";
 import { swayCommands, swayRunning, swayWindows } from "./sway.js";
+import { x11FocusWindow, x11Windows } from "./x11.js";
 
 // Linux window listing/control. X11 uses wmctrl/xdotool. Wayland mostly refuses by design (a compositor won't let
 // one client enumerate another's windows); the wlroots family (sway, Hyprland) exposes an i3-style `get_tree` IPC
@@ -61,27 +62,28 @@ const clientsOf = async (tree: ReturnType<typeof parseXwininfoTree>, active: str
     if (!list.startsWith("_NET_CLIENT_LIST: window id #")) {
         throw new DesktopError("The X11 window manager did not report its windows.");
     }
-    const windows: WindowInfo[] = [];
-    for (const [raw] of list.matchAll(/0x[0-9a-f]+/gi)) {
-        const bounds = tree.get(Number(raw));
-        if (bounds === undefined) {
-            continue;
-        }
-        const text = await run("xprop", ["-notype", "-id", raw, "_NET_WM_PID", "WM_CLASS", "_NET_WM_NAME", "WM_NAME"]).catch(() => undefined);
-        if (text === undefined) {
-            continue;
-        }
-        const pid = Number(/^_NET_WM_PID = (\d+)$/m.exec(text)?.[1]);
-        const window = {
-            id: `0x${raw.slice(2).padStart(8, "0")}`,
-            title: /^_NET_WM_NAME = "(.*)"$/m.exec(text)?.[1] ?? /^WM_NAME = "(.*)"$/m.exec(text)?.[1] ?? "",
-            app: /^WM_CLASS = ".*", "(.*)"$/m.exec(text)?.[1] ?? "unknown",
-            bounds,
-            focused: Number(raw) === Number(active),
-        };
-        windows.push(pid > 0 ? { ...window, pid } : window);
-    }
-    return windows;
+    const candidates = [...list.matchAll(/0x[0-9a-f]+/gi)]
+        .map(([raw]) => ({ raw, bounds: tree.get(Number(raw)) }))
+        .filter((entry): entry is { readonly raw: string; readonly bounds: NonNullable<ReturnType<typeof tree.get>> } => entry.bounds !== undefined);
+    const activeNum = Number(active);
+    const read = await Promise.all(
+        candidates.map(async ({ raw, bounds }): Promise<WindowInfo | undefined> => {
+            const text = await run("xprop", ["-notype", "-id", raw, "_NET_WM_PID", "WM_CLASS", "_NET_WM_NAME", "WM_NAME"]).catch(() => undefined);
+            if (text === undefined) {
+                return undefined;
+            }
+            const pid = Number(/^_NET_WM_PID = (\d+)$/m.exec(text)?.[1]);
+            const window: WindowInfo = {
+                id: `0x${raw.slice(2).padStart(8, "0")}`,
+                title: /^_NET_WM_NAME = "(.*)"$/m.exec(text)?.[1] ?? /^WM_NAME = "(.*)"$/m.exec(text)?.[1] ?? "",
+                app: /^WM_CLASS = ".*", "(.*)"$/m.exec(text)?.[1] ?? "unknown",
+                bounds,
+                focused: Number(raw) === activeNum,
+            };
+            return pid > 0 ? { ...window, pid } : window;
+        }),
+    );
+    return read.filter((window): window is WindowInfo => window !== undefined);
 };
 
 const WEB_PAGE = /^(?:https?:\/\/|www\.)/i;
@@ -112,6 +114,11 @@ export const linuxApps = {
             }
             throw new DesktopError(noWindowList());
         }
+        // Direct X11 wire EWMH read (~0.5 ms vs spawning xdotool + wmctrl + xwininfo ~230 ms).
+        const direct = await x11Windows();
+        if (direct !== undefined) {
+            return direct;
+        }
         // Active window, client list and xwininfo tree are independent reads; run them in parallel rather than serially.
         const [active, wmctrlOut, tree] = await Promise.all([
             // no window holding the focus (an empty desktop) leaves `focused` unset, not the list unread
@@ -137,8 +144,12 @@ export const linuxApps = {
             }
             throw new DesktopError(noWindowFocus());
         }
+        const checked = checkedId(id, X_WINDOW);
+        if (await x11FocusWindow(checked)) {
+            return;
+        }
         // windowactivate, not windowfocus: it also raises the window and switches desktop, matching "bring it up".
-        await run("xdotool", ["windowactivate", "--sync", checkedId(id, X_WINDOW)], XDOTOOL_INSTALL);
+        await run("xdotool", ["windowactivate", "--sync", checked], XDOTOOL_INSTALL);
     },
 
     // A URL or existing file goes to what the desktop opens things with; anything else is a program to start, decided by

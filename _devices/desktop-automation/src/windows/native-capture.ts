@@ -2,8 +2,8 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { readFile, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { encodePng, type Pixels } from "../png.js";
-import { DesktopError, type DisplayInfo, type Rect, type ScreenFrame } from "../types.js";
+import { bgrxToRgb, downscaleBgrx, encodePng, type Pixels } from "../png.js";
+import { DesktopError, type DisplayInfo, type Rect, type ScreenFrame, type Size } from "../types.js";
 
 /* THE SCREEN WITHOUT A SCRIPT, ON WINDOWS (2026-10-27). The PowerShell capture (Add-Type declaring the DPI call beside
    CopyFromScreen) is what Defender's script scanner reads as screen-grabbing malware: 54 `screenshot`, `ui_act` and
@@ -22,30 +22,41 @@ import { DesktopError, type DisplayInfo, type Rect, type ScreenFrame } from "../
 
 const LAUNCHER = "intentic-launch.exe";
 
+// Cached per execPath once found: avoids a synchronous existsSync on every capture/frame/display call.
+let cachedLauncher: { readonly execPath: string; readonly path: string } | undefined;
+
 // Beside the running binary, where intentic-machine keeps it (local-agent launcher.ts); never looked up on PATH.
 const nativeLauncher = (execPath: string = process.execPath): string | undefined => {
+    if (cachedLauncher !== undefined && cachedLauncher.execPath === execPath) {
+        return cachedLauncher.path;
+    }
     const candidate = join(dirname(execPath), LAUNCHER);
-    return existsSync(candidate) ? candidate : undefined;
+    if (!existsSync(candidate)) {
+        return undefined;
+    }
+    cachedLauncher = { execPath, path: candidate };
+    return candidate;
+};
+
+interface RawHeader {
+    readonly width: number;
+    readonly height: number;
+}
+
+const rawHeader = (raw: Buffer): RawHeader | undefined => {
+    if (raw.length < 12 || raw[0] !== 0x49 || raw[1] !== 0x52 || raw[2] !== 0x41 || raw[3] !== 0x57) {
+        return undefined;
+    }
+    const width = raw.readUInt32LE(4);
+    const height = raw.readUInt32LE(8);
+    return width === 0 || height === 0 || raw.length < 12 + width * height * 4 ? undefined : { width, height };
 };
 
 // What the launcher writes: `IRAW`, little-endian width and height, then 4 bytes a pixel (blue, green, red, unused),
 // rows top to bottom. Undefined for anything else, including a short file.
 export const rawToPixels = (raw: Buffer): Pixels | undefined => {
-    if (raw.length < 12 || raw.toString("latin1", 0, 4) !== "IRAW") {
-        return undefined;
-    }
-    const width = raw.readUInt32LE(4);
-    const height = raw.readUInt32LE(8);
-    if (width === 0 || height === 0 || raw.length < 12 + width * height * 4) {
-        return undefined;
-    }
-    const data = new Uint8Array(width * height * 3);
-    for (let pixel = 0, from = 12, to = 0; pixel < width * height; pixel++, from += 4, to += 3) {
-        data[to] = raw[from + 2] ?? 0;
-        data[to + 1] = raw[from + 1] ?? 0;
-        data[to + 2] = raw[from] ?? 0;
-    }
-    return { width, height, data };
+    const header = rawHeader(raw);
+    return header === undefined ? undefined : bgrxToRgb(raw, 12, header.width * 4, header.width, header.height);
 };
 
 // What a launcher that predates a flag says to it: it reads the command line as a launch, which starts with --log.
@@ -70,8 +81,7 @@ const ask = (launcher: string, args: readonly string[]): Promise<{ readonly code
         child.on("close", (code) => resolvePromise({ code, out, err }));
     });
 
-/** The desktop (or `region` of it, in screenshot pixels) as raw RGB pixels; a DesktopError saying why not, never a script. */
-export const nativeCapturePixels = async (rawPath: string, region: Rect | undefined, launcher = nativeLauncher()): Promise<Pixels> => {
+const captureRawBuffer = async (rawPath: string, region: Rect | undefined, launcher: string | undefined): Promise<{ readonly header: RawHeader; readonly raw: Buffer }> => {
     if (launcher === undefined) {
         throw new DesktopError(`Could not capture the screen: ${LAUNCHER}, which takes screenshots on Windows, is not beside this agent. ${GET_ONE}`);
     }
@@ -88,15 +98,36 @@ export const nativeCapturePixels = async (rawPath: string, region: Rect | undefi
             throw new DesktopError(`Could not capture the screen. ${LAUNCHER}: ${said.err.trim().slice(-300) || `exited with code ${said.code}`}`);
         }
         // a launcher that wrote nothing is answered just below in its own words
-        const pixels = rawToPixels(await readFile(rawPath).catch(() => Buffer.alloc(0)));
-        if (pixels === undefined) {
+        const raw = await readFile(rawPath).catch(() => Buffer.alloc(0));
+        const header = rawHeader(raw);
+        if (header === undefined) {
             throw new DesktopError(`Could not capture the screen. ${LAUNCHER}: exited cleanly without writing an image`);
         }
-        return pixels;
+        return { header, raw };
     } finally {
         // removing the scratch file is tidying; the capture has already answered
         await rm(rawPath, { force: true }).catch(() => undefined);
     }
+};
+
+/** The desktop (or `region` of it, in screenshot pixels) as raw RGB pixels; a DesktopError saying why not, never a script. */
+export const nativeCapturePixels = async (rawPath: string, region: Rect | undefined, launcher = nativeLauncher()): Promise<Pixels> => {
+    const { header, raw } = await captureRawBuffer(rawPath, region, launcher);
+    return bgrxToRgb(raw, 12, header.width * 4, header.width, header.height);
+};
+
+/** Direct IRAW BGRX -> fitted RGB Pixels: skips the 25–37 MiB intermediate RGB buffer when shrinking 4K/multi-monitor shots. */
+export const nativeLook = async (
+    rawPath: string,
+    region: Rect | undefined,
+    fit: (size: Size) => Size,
+    launcher = nativeLauncher(),
+): Promise<{ readonly area: Rect; readonly shown: Pixels }> => {
+    const { header, raw } = await captureRawBuffer(rawPath, region, launcher);
+    const area: Rect =
+        region === undefined ? { x: 0, y: 0, width: header.width, height: header.height } : { ...region, width: header.width, height: header.height };
+    const target = fit({ width: header.width, height: header.height });
+    return { area, shown: downscaleBgrx(raw, 12, header.width * 4, header.width, header.height, target.width, target.height) };
 };
 
 /** The desktop (or `region` of it, in screenshot pixels) as a PNG; a DesktopError saying why not, and never a script. */

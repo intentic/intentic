@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { decodePng } from "../png.js";
-import { nativeCapture, nativeDisplays, parseNativeDisplays, rawToPixels } from "./native-capture.js";
+import { nativeCapture, nativeDisplays, nativeLook, parseNativeDisplays, rawToPixels } from "./native-capture.js";
 
 // The launcher's raw rows become the PNG every caller reads. A launcher that is absent or too old to capture is said
 // so, with how to get one, since the script that used to answer instead is the one Defender refuses as malware.
@@ -38,6 +38,14 @@ test("a launcher's raw file comes back as a PNG; an older launcher and a failed 
             throw new Error(`expected a PNG, got ${String(png)}`);
         }
         expect(decodePng(png)).toEqual({ width: 1, height: 1, data: new Uint8Array([3, 2, 1]) });
+
+        // Direct IRAW -> shrunk RGB via nativeLook.
+        const bigWriter = join(dir, "big.sh");
+        const bigBytes = raw(4, 2, Array.from({ length: 4 * 2 }, () => [10, 20, 30, 0]).flat()).toString("base64");
+        writeFileSync(bigWriter, `#!/bin/sh\necho ${bigBytes} | base64 -d > "$2"\n`, { mode: 0o755 });
+        const looked = await nativeLook(join(dir, "big.raw"), undefined, () => ({ width: 2, height: 1 }), bigWriter);
+        expect(looked.area).toEqual({ x: 0, y: 0, width: 4, height: 2 });
+        expect(looked.shown).toEqual({ width: 2, height: 1, data: new Uint8Array([30, 20, 10, 30, 20, 10]) });
 
         const old = join(dir, "old.sh");
         writeFileSync(old, `#!/bin/sh\necho "expected --log first. usage: intentic-launch --log <file>" >&2\nexit 1\n`, { mode: 0o755 });

@@ -364,71 +364,121 @@ export const roleOf = (programmatic: string): string =>
         .replace(/([a-z])([A-Z])/g, "$1 $2")
         .toLowerCase();
 
-// One element as elements-windows.ts's helper writes it: its flags say which patterns the element offers.
-const ElementRowSchema = z.object({
-    id: z.string().min(1),
-    type: z.string().catch(""),
-    name: z.string().catch(""),
-    value: z.string().optional().catch(undefined),
-    x: measured.optional().catch(undefined),
-    y: measured.optional().catch(undefined),
-    width: measured.optional().catch(undefined),
-    height: measured.optional().catch(undefined),
-    enabled: z.boolean().catch(true),
-    focused: z.boolean().catch(false),
-    offscreen: z.boolean().catch(false),
-    focusable: z.boolean().catch(false),
-    invoke: z.boolean().catch(false),
-    settable: z.boolean().catch(false),
-    toggle: z.boolean().catch(false),
-    expand: z.boolean().catch(false),
-    select: z.boolean().catch(false),
-    depth: measured.catch(0),
-});
+type RawJson = string | number | boolean | null | readonly RawJson[] | RawJsonObject;
+interface RawJsonObject {
+    readonly [key: string]: RawJson | undefined;
+}
 
-type ElementRow = z.infer<typeof ElementRowSchema>;
+const isJsonString = (value: RawJson | undefined): value is string => typeof value === "string";
+const isJsonNumber = (value: RawJson | undefined): value is number => typeof value === "number" && Number.isFinite(value);
+const isJsonBoolean = (value: RawJson | undefined): value is boolean => typeof value === "boolean";
+const isJsonObject = (value: RawJson | undefined): value is RawJsonObject => typeof value === "object" && value !== null && !Array.isArray(value);
+const isJsonArray = (value: RawJson | undefined): value is readonly RawJson[] => Array.isArray(value);
 
-// The helper's flags, in the order an agent should reach for them.
-const actionsOf = (row: ElementRow): ElementAction[] => [
-    ...(row.invoke ? (["invoke"] as const) : []),
-    ...(row.settable ? (["set_value"] as const) : []),
-    ...(row.toggle ? (["toggle"] as const) : []),
-    ...(row.select ? (["select"] as const) : []),
-    ...(row.expand ? (["expand", "collapse"] as const) : []),
-    ...(row.focusable ? (["focus"] as const) : []),
-];
+// One element as elements-windows.ts's helper writes it, parsed directly without per-row Zod dispatch across 2,500+
+// controls while preserving identical defaults and dropping rows without a valid id.
+const finiteNumber = (value: RawJson | undefined): number | undefined => (isJsonNumber(value) ? value : undefined);
 
-// One element. An element the OS gives no rectangle (scrolled away, collapsed) is kept, at zero size: it can still be
-// acted on. A row with no id never gets here: nothing could address it again.
-const elementOf = (row: ElementRow): UiElement => {
-    const shown = !row.offscreen;
+const parseUiElementRow = (raw: RawJson | undefined): UiElement | undefined => {
+    if (!isJsonObject(raw)) {
+        return undefined;
+    }
+    const id = raw["id"];
+    if (!isJsonString(id) || id.length === 0) {
+        return undefined;
+    }
+    const shown = raw["offscreen"] !== true;
+    const actions: ElementAction[] = [];
+    if (raw["invoke"] === true) {
+        actions.push("invoke");
+    }
+    if (raw["settable"] === true) {
+        actions.push("set_value");
+    }
+    if (raw["toggle"] === true) {
+        actions.push("toggle");
+    }
+    if (raw["select"] === true) {
+        actions.push("select");
+    }
+    if (raw["expand"] === true) {
+        actions.push("expand", "collapse");
+    }
+    if (raw["focusable"] === true) {
+        actions.push("focus");
+    }
+    const rawType = raw["type"];
+    const rawName = raw["name"];
+    const rawValue = raw["value"];
+    const rawEnabled = raw["enabled"];
     return {
-        id: row.id,
-        role: roleOf(row.type),
-        name: row.name,
-        value: row.value,
-        bounds: { x: row.x ?? 0, y: row.y ?? 0, width: shown ? (row.width ?? 0) : 0, height: shown ? (row.height ?? 0) : 0 },
-        enabled: row.enabled,
-        focused: row.focused,
-        actions: actionsOf(row),
-        depth: row.depth,
+        id,
+        role: roleOf(isJsonString(rawType) ? rawType : ""),
+        name: isJsonString(rawName) ? rawName : "",
+        value: isJsonString(rawValue) ? rawValue : undefined,
+        bounds: {
+            x: finiteNumber(raw["x"]) ?? 0,
+            y: finiteNumber(raw["y"]) ?? 0,
+            width: shown ? (finiteNumber(raw["width"]) ?? 0) : 0,
+            height: shown ? (finiteNumber(raw["height"]) ?? 0) : 0,
+        },
+        enabled: isJsonBoolean(rawEnabled) ? rawEnabled : true,
+        focused: raw["focused"] === true,
+        actions,
+        depth: finiteNumber(raw["depth"]) ?? 0,
     };
 };
 
-export const parseElementJson = (json: string): UiElement | undefined => {
-    const [row] = jsonFrom(json, psListOf(ElementRowSchema), "UI Automation", "an element");
-    return row === undefined ? undefined : elementOf(row);
+const parseUiaJson = (json: string, what: string): RawJson => {
+    try {
+        // SAFETY: JSON.parse returns only valid JSON primitives, arrays, or objects.
+        return JSON.parse(json) as RawJson;
+    } catch {
+        const said = json.trim().slice(0, 200);
+        throw new DesktopError(`UI Automation answered something that is not ${what}: ${said === "" ? "nothing" : said}`);
+    }
 };
 
-const ElementTreeSchema = z.object({
-    window: z.object({ id: z.string().catch(""), title: z.string().catch(""), app: z.string().catch("") }),
-    elements: rowsOf(ElementRowSchema).catch([]),
-    truncated: z.boolean().catch(false),
-});
+export const parseElementJson = (json: string): UiElement | undefined => {
+    const parsed = parseUiaJson(json, "an element");
+    const rows = isJsonArray(parsed) ? parsed : [parsed];
+    for (let i = 0; i < rows.length; i += 1) {
+        const element = parseUiElementRow(rows[i]);
+        if (element !== undefined) {
+            return element;
+        }
+    }
+    return undefined;
+};
 
 export const parseElementTreeJson = (json: string): ElementTree => {
-    const tree = jsonFrom(json, ElementTreeSchema, "UI Automation", "an element tree");
-    return { window: tree.window, elements: tree.elements.map(elementOf), truncated: tree.truncated };
+    const parsed = parseUiaJson(json, "an element tree");
+    if (!isJsonObject(parsed) || !isJsonObject(parsed["window"])) {
+        const said = json.trim().slice(0, 200);
+        throw new DesktopError(`UI Automation answered something that is not an element tree: ${said === "" ? "nothing" : said}`);
+    }
+    const win = parsed["window"];
+    const rawEls = parsed["elements"];
+    const rawElements = isJsonArray(rawEls) ? rawEls : [];
+    const elements: UiElement[] = [];
+    for (let i = 0; i < rawElements.length; i += 1) {
+        const element = parseUiElementRow(rawElements[i]);
+        if (element !== undefined) {
+            elements.push(element);
+        }
+    }
+    const winId = win["id"];
+    const winTitle = win["title"];
+    const winApp = win["app"];
+    return {
+        window: {
+            id: isJsonString(winId) ? winId : "",
+            title: isJsonString(winTitle) ? winTitle : "",
+            app: isJsonString(winApp) ? winApp : "",
+        },
+        elements,
+        truncated: parsed["truncated"] === true,
+    };
 };
 
 // `xwininfo -root -tree`: every window's size and its ABSOLUTE top-left, keyed by its id as a number (wmctrl spells

@@ -145,12 +145,29 @@ export class DBusConnection {
     #uniqueName = "";
     readonly #ended: Promise<Error>;
     #end: (why: Error) => void = () => undefined;
+    #active = 0;
 
     private constructor(socket: Socket) {
         this.#socket = socket;
+        // Idle connections never keep Node/Bun alive; active calls and signal subscriptions ref the socket.
+        socket.unref();
         this.#ended = new Promise((resolve) => {
             this.#end = resolve;
         });
+    }
+
+    #hold(): void {
+        this.#active += 1;
+        if (this.#active === 1 && this.#closed === undefined) {
+            this.#socket.ref();
+        }
+    }
+
+    #release(): void {
+        this.#active = Math.max(0, this.#active - 1);
+        if (this.#active === 0 && this.#closed === undefined) {
+            this.#socket.unref();
+        }
     }
 
     // Connects, authenticates and says Hello, which every bus wants first and which answers this connection's own name.
@@ -227,6 +244,7 @@ export class DBusConnection {
         }
         this.#pending.delete(serial);
         clearTimeout(pending.timer);
+        this.#release();
         if (message.type === MessageType.reply) {
             pending.resolve(message.body);
             return;
@@ -284,9 +302,12 @@ export class DBusConnection {
                 return;
             }
             const timer = setTimeout(() => {
-                this.#pending.delete(serial);
+                if (this.#pending.delete(serial)) {
+                    this.#release();
+                }
                 reject(new DBusError("org.freedesktop.DBus.Error.NoReply", `${call.interface}.${call.member} did not answer.`));
             }, call.timeoutMs ?? CALL_TIMEOUT_MS);
+            this.#hold();
             this.#pending.set(serial, { resolve, reject, timer });
         });
     }
@@ -300,10 +321,23 @@ export class DBusConnection {
     async subscribe(match: SignalMatch, handler: SignalHandler): Promise<() => void> {
         const entry = { match, handler };
         this.#signals.add(entry);
+        this.#hold();
         const rule = signalRule(match);
-        await this.call({ ...BUS, member: "AddMatch", signature: "s", body: [rule] });
-        return () => {
+        try {
+            await this.call({ ...BUS, member: "AddMatch", signature: "s", body: [rule] });
+        } catch (error) {
             this.#signals.delete(entry);
+            this.#release();
+            throw error;
+        }
+        let stopped = false;
+        return () => {
+            if (stopped) {
+                return;
+            }
+            stopped = true;
+            this.#signals.delete(entry);
+            this.#release();
             if (this.#closed === undefined) {
                 this.notify({ ...BUS, member: "RemoveMatch", signature: "s", body: [rule] });
             }

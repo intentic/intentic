@@ -133,3 +133,37 @@ test("screenTools arms watchChanges before the action, waits on it, and closes i
     await tools.pointer.run({ action: "wait", ms: 1 }, undefined);
     expect(order).toHaveLength(4);
 });
+
+test("screenTools without watchChanges reuses the settled capture instead of re-capturing after settle", async () => {
+    let shade = 10;
+    let captures = 0;
+    let frameReads = 0;
+    const screen = unstubbed<Desktop>("desktop", {
+        frame: async () => {
+            frameReads += 1;
+            return { width: 10, height: 10, origin: { x: 0, y: 0 } };
+        },
+        capturePixels: async () => {
+            captures += 1;
+            return { width: 10, height: 10, data: new Uint8Array(10 * 10 * 3).fill(shade) };
+        },
+        click: async () => {
+            shade = 99;
+        },
+    });
+    const frames = new FrameLog();
+    const tools = screenTools(
+        { open: async () => ({ screen }), frames, refs: new ElementRefs(), pointerTool: "input", place: "desktop", displays: false, readsClipboard: true },
+        { drive: () => undefined },
+    );
+    await tools.screenshot.run({}, undefined);
+    captures = 0;
+    frameReads = 0;
+    const answer = await tools.pointer.run({ action: "left_click", coordinate: [5, 5] }, undefined);
+    const parts = z.object({ content: z.array(z.object({ type: z.string() })) }).parse(answer).content;
+    expect(parts.map((part) => part.type)).toEqual(["text", "text", "image"]);
+    // Settle needed 3 reads (change + 80ms quiet at 50ms poll) and confirmingLook reused the last one without an extra capture.
+    expect(captures).toBeLessThanOrEqual(4);
+    // reshootRegion consulted frame() at most once (not once for settle and again for reshoot).
+    expect(frameReads).toBe(1);
+});

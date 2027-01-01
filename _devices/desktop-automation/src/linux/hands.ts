@@ -61,8 +61,9 @@ interface Quiet {
 // The answers in a stream of lines and pictures, one at a time.
 class Listening {
     #held: Buffer = Buffer.alloc(0);
-    // The parts of a picture on its way, so a large one is put together once.
-    #parts: Buffer[] = [];
+    // Pre-allocated target for an incoming picture: copies each pipe chunk directly in with zero Buffer.concat pass.
+    #picture: Uint8Array | undefined;
+    #filled = 0;
     #missing = 0;
     #answer: Answer | undefined;
     readonly #line: (line: string) => Answer | undefined;
@@ -83,16 +84,18 @@ class Listening {
     #takeLine(chunk: Buffer): Buffer {
         const end = chunk.indexOf(0x0a);
         if (end === -1) {
-            this.#held = Buffer.concat([this.#held, chunk]);
+            this.#held = this.#held.length === 0 ? chunk : Buffer.concat([this.#held, chunk]);
             return Buffer.alloc(0);
         }
-        const line = Buffer.concat([this.#held, chunk.subarray(0, end)]).toString();
+        const line = this.#held.length === 0 ? chunk.toString("utf8", 0, end) : Buffer.concat([this.#held, chunk.subarray(0, end)]).toString("utf8");
         this.#held = Buffer.alloc(0);
         const answer = this.#line(line);
         if (answer !== undefined && (answer.bytes ?? 0) > 0) {
+            const total = answer.bytes ?? 0;
             this.#answer = answer;
-            this.#missing = answer.bytes ?? 0;
-            this.#parts = [];
+            this.#missing = total;
+            this.#filled = 0;
+            this.#picture = new Uint8Array(total);
         } else if (answer !== undefined) {
             this.#heard({ answer, bytes: new Uint8Array(0) });
         }
@@ -100,15 +103,21 @@ class Listening {
     }
 
     #takePicture(answer: Answer, chunk: Buffer): Buffer {
-        const part = chunk.subarray(0, this.#missing);
-        this.#parts.push(part);
-        this.#missing -= part.length;
-        if (this.#missing === 0) {
-            this.#answer = undefined;
-            this.#heard({ answer, bytes: Buffer.concat(this.#parts) });
-            this.#parts = [];
+        const take = Math.min(chunk.length, this.#missing);
+        const target = this.#picture;
+        if (target !== undefined) {
+            target.set(take === chunk.length ? chunk : chunk.subarray(0, take), this.#filled);
         }
-        return chunk.subarray(part.length);
+        this.#filled += take;
+        this.#missing -= take;
+        if (this.#missing === 0) {
+            const bytes = target ?? new Uint8Array(0);
+            this.#answer = undefined;
+            this.#picture = undefined;
+            this.#filled = 0;
+            this.#heard({ answer, bytes });
+        }
+        return chunk.subarray(take);
     }
 }
 

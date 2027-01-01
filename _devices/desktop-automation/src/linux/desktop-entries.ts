@@ -23,31 +23,44 @@ export type ReadEntry = { readonly shown: true; readonly entry: DesktopEntry } |
 
 const ENTRY_GROUP = "Desktop Entry";
 
-// The keys of one group, unlocalised: the app's own, unless it is an action's that are wanted.
-const entryKeys = (text: string, group = ENTRY_GROUP): ReadonlyMap<string, string> => {
-    const keys = new Map<string, string>();
-    let inGroup = false;
+// All requested groups parsed in a single pass over the `.desktop` text.
+const entryGroups = (text: string, wanted?: ReadonlySet<string>): Map<string, Map<string, string>> => {
+    const groups = new Map<string, Map<string, string>>();
+    let current: Map<string, string> | undefined;
     for (const raw of text.split(/\r?\n/)) {
         const line = raw.trim();
         if (line === "" || line.startsWith("#")) {
             continue;
         }
         if (line.startsWith("[")) {
-            inGroup = line === `[${group}]`;
+            const name = line.endsWith("]") ? line.slice(1, -1) : undefined;
+            if (name === undefined || (wanted !== undefined && !wanted.has(name))) {
+                current = undefined;
+                continue;
+            }
+            const existing = groups.get(name) ?? new Map<string, string>();
+            groups.set(name, existing);
+            current = existing;
+            continue;
+        }
+        if (current === undefined) {
             continue;
         }
         const at = line.indexOf("=");
-        if (!inGroup || at < 1) {
+        if (at < 1) {
             continue;
         }
         const key = line.slice(0, at).trim();
         // The first value wins, as a duplicate key is an error the spec leaves to the reader.
-        if (!keys.has(key)) {
-            keys.set(key, line.slice(at + 1).trim());
+        if (!current.has(key)) {
+            current.set(key, line.slice(at + 1).trim());
         }
     }
-    return keys;
+    return groups;
 };
+
+// The keys of one group, unlocalised: the app's own, unless it is an action's that are wanted.
+const entryKeys = (text: string, group = ENTRY_GROUP): ReadonlyMap<string, string> => entryGroups(text, new Set([group])).get(group) ?? new Map<string, string>();
 
 // A string value's escapes (`\s`, `\n`, `\t`, `\r`, `\\`); any other backslash stays for Exec's own quoting below.
 const unescapeValue = (value: string): string =>
@@ -160,10 +173,11 @@ export interface DesktopAction {
 /** What the entry in `text`, the file at `file`, lists in its `Actions`, in that order, each from its own
  *  `[Desktop Action <id>]` group. One without a name or a command is left out, as the spec has it. Pure. */
 export const entryActions = (text: string, file: string): DesktopAction[] => {
-    const keys = entryKeys(text);
+    const groups = entryGroups(text);
+    const keys = groups.get(ENTRY_GROUP) ?? new Map<string, string>();
     const fields = { ...facesOf(keys), file };
     return listOf(keys.get("Actions")).flatMap((id) => {
-        const own = entryKeys(text, `Desktop Action ${id}`);
+        const own = groups.get(`Desktop Action ${id}`) ?? new Map<string, string>();
         const { name } = facesOf(own);
         const argv = argvOf(own, fields);
         return name === "" || argv.length === 0 ? [] : [{ id, name, argv }];
@@ -212,8 +226,8 @@ export const readDesktopEntry = (
     if (name === "" || (keys.get("Exec") ?? "") === "") {
         return hidden("no Name or no Exec");
     }
-    const tryExec = tryExecOf(text);
-    if (tryExec !== undefined && !installed(tryExec)) {
+    const rawTryExec = unescapeValue(keys.get("TryExec") ?? "");
+    if (rawTryExec !== "" && !installed(rawTryExec)) {
         return hidden("TryExec: its program is not installed");
     }
     const argv = argvOf(keys, { name, icon, file: where.file });

@@ -4,11 +4,17 @@ import { homedir, hostname } from "node:os";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { setTimeout as sleep } from "node:timers/promises";
-import type { Pixels } from "../png.js";
+import { downscaleBgrx, type Pixels } from "../png.js";
 import { environment } from "../run.js";
 import type { SettleOutcome } from "../settle.js";
-import type { ChangeWatch, MouseButton, Point, Rect, ScreenFrame, ScrollDirection } from "../types.js";
+import type { ChangeWatch, DisplayInfo, MouseButton, Point, Rect, ScreenFrame, ScrollDirection, Size, WindowInfo } from "../types.js";
 import {
+    ATOM_CARDINAL,
+    ATOM_STRING,
+    ATOM_WINDOW,
+    ATOM_WM_CLASS,
+    ATOM_WM_NAME,
+    changeWindowEventMaskRequest,
     DAMAGE_REPORT_RAW_RECTANGLES,
     damageCreateRequest,
     damageDestroyRequest,
@@ -17,20 +23,41 @@ import {
     type DisplayAddress,
     type ExtensionInfo,
     fakeInputRequest,
+    getAtomNameRequest,
     getGeometryRequest,
     getImageRequest,
     getInputFocusRequest,
+    getPropertyRequest,
     helloMessage,
+    internAtomRequest,
+    isFastBgrxFormat,
     parseDamageEvent,
     parseDisplay,
     parseErrorPacket,
     parseExtensionReply,
     parseGeometryReply,
+    parseGetAtomNameReply,
+    parseGetPropertyReply,
+    parseInternAtomReply,
+    parsePropertyNotifyEvent,
+    parsePropertyU32List,
+    parseRandrMonitorsReply,
+    parseRandrVersionReply,
     parseSetupReply,
+    parseTranslateCoordinatesReply,
+    parseWmClass,
+    PROPERTY_CHANGE_MASK,
+    type PropertyNotifyEvent,
     queryExtensionRequest,
+    randrGetMonitorsRequest,
+    randrQueryVersionRequest,
     readXAuthorityCookie,
     rectsIntersect,
+    sendClientMessageRequest,
     setupReplyLength,
+    SUBSTRUCTURE_NOTIFY_MASK,
+    SUBSTRUCTURE_REDIRECT_MASK,
+    translateCoordinatesRequest,
     type X11Setup,
     type XAuthCookie,
     XTEST_BUTTON_PRESS,
@@ -41,9 +68,11 @@ import {
 /* DIRECT X11 OVER THE WIRE (no native modules, no helper binary, works inside a single-file bundle).
    One persistent connection per DISPLAY+XAUTHORITY serves:
    - GetGeometry (frame size, ~0.03 ms vs spawning xdotool),
-   - GetImage (raw RGB pixels with server-side crop, ~5 ms full 1280x800 and ~0.4 ms cropped, skipping PNG round-trips),
+   - GetImage (raw RGB pixels with server-side crop and direct BGRX->shrunk RGB downscale, skipping PNG round-trips),
    - XTEST FakeInput (pointer move/click/double-click/drag/scroll, ~0.09 ms vs ~110 ms per xdotool spawn),
-   - XDamage (event-driven, region-filtered settle armed BEFORE an action runs so fast paints are never missed).
+   - XDamage (event-driven, region-filtered settle armed BEFORE an action runs so fast paints are never missed),
+   - EWMH window listing & focus (_NET_CLIENT_LIST + TranslateCoordinates + _NET_ACTIVE_WINDOW, ~0.5 ms vs ~230 ms),
+   - RandR 1.5 active monitor listing (RRGetMonitors, ~0.1 ms vs spawning xrandr).
    Typing and key chords stay on xdotool for layout/keysym fidelity. Every caller falls back to the CLI tools if X11
    cannot be reached, lacks an extension, or INTENTIC_X11_DIRECT=0 is set. */
 
@@ -77,9 +106,11 @@ interface PendingReply {
     readonly timer: ReturnType<typeof setTimeout>;
 }
 
-// O(N) byte queue: copies incoming chunks straight into pre-allocated target buffers without quadratic Buffer.concat.
+// O(N) byte queue with O(1) chunk dequeue: copies incoming chunks straight into pre-allocated target buffers without
+// quadratic Buffer.concat or Array.shift on multi-megabyte 4K GetImage replies.
 class ChunkQueue {
     readonly #chunks: Buffer[] = [];
+    #headIndex = 0;
     #headOffset = 0;
     #available = 0;
 
@@ -95,10 +126,22 @@ class ChunkQueue {
         this.#available += chunk.length;
     }
 
+    #advanceChunk(): void {
+        this.#headIndex += 1;
+        this.#headOffset = 0;
+        if (this.#headIndex === this.#chunks.length) {
+            this.#chunks.length = 0;
+            this.#headIndex = 0;
+        } else if (this.#headIndex >= 64) {
+            this.#chunks.splice(0, this.#headIndex);
+            this.#headIndex = 0;
+        }
+    }
+
     drainInto(dst: Buffer, dstOffset: number, count: number): void {
         let copied = 0;
         while (copied < count) {
-            const head = this.#chunks[0];
+            const head = this.#chunks[this.#headIndex];
             if (head === undefined) {
                 break;
             }
@@ -109,8 +152,7 @@ class ChunkQueue {
             this.#headOffset += take;
             this.#available -= take;
             if (this.#headOffset === head.length) {
-                this.#chunks.shift();
-                this.#headOffset = 0;
+                this.#advanceChunk();
             }
         }
     }
@@ -118,7 +160,7 @@ class ChunkQueue {
     discard(count: number): void {
         let left = count;
         while (left > 0) {
-            const head = this.#chunks[0];
+            const head = this.#chunks[this.#headIndex];
             if (head === undefined) {
                 break;
             }
@@ -128,8 +170,7 @@ class ChunkQueue {
             this.#headOffset += drop;
             this.#available -= drop;
             if (this.#headOffset === head.length) {
-                this.#chunks.shift();
-                this.#headOffset = 0;
+                this.#advanceChunk();
             }
         }
     }
@@ -257,25 +298,41 @@ const handshake = (socket: Socket, screen: number, cookie: XAuthCookie | undefin
         socket.write(helloMessage(cookie));
     });
 
+interface EwmhAtoms {
+    readonly clientList: number;
+    readonly activeWindow: number;
+    readonly netWmName: number;
+    readonly utf8String: number;
+    readonly netWmPid: number;
+    readonly netWmDesktop: number;
+    readonly currentDesktop: number;
+}
+
+const FOCUS_SYNC_MS = 500;
+
 class X11Session {
     readonly setup: X11Setup;
     xtest: ExtensionInfo | undefined;
     damage: ExtensionInfo | undefined;
+    randrMonitors: ExtensionInfo | undefined;
 
     readonly #socket: Socket;
     readonly #queue = new ChunkQueue();
     readonly #head = Buffer.allocUnsafe(32);
     readonly #pending: PendingReply[] = [];
     readonly #damageListeners = new Map<number, (area: Rect) => void>();
+    readonly #propertyListeners = new Set<(event: PropertyNotifyEvent) => void>();
     readonly #closeListeners = new Set<() => void>();
     readonly #idShift: number;
     readonly #idLimit: number;
     readonly #onEvict: () => void;
 
+    #atoms: Promise<EwmhAtoms> | undefined;
     #idCounter = 0;
     #sentSeq = 0;
     #heardSeq = 0;
     #active = 0;
+    #rootPropertyCount = 0;
     #closed = false;
     // Active multi-chunk payload read: either a reply body (`#body`) or extra GenericEvent bytes to skip (`#skipBytes`).
     #bodyHead: Buffer | undefined;
@@ -323,6 +380,7 @@ class X11Session {
             }
         }
         this.#damageListeners.clear();
+        this.#propertyListeners.clear();
         const closeListeners = Array.from(this.#closeListeners);
         this.#closeListeners.clear();
         for (const listener of closeListeners) {
@@ -382,6 +440,50 @@ class X11Session {
             });
             this.#socket.write(payload);
         });
+    }
+
+    // Sends N reply-bearing requests in one socket.write syscall, settling each independently so a single BadWindow
+    // error never fails the rest of the pipeline.
+    #sendPipelined(requests: readonly Buffer[], timeoutMs: number): Promise<ReplyMessage>[] {
+        if (requests.length === 0) {
+            return [];
+        }
+        if (this.#closed) {
+            return requests.map(() => Promise.reject(new Error("X11 connection closed")));
+        }
+        const promises: Promise<ReplyMessage>[] = [];
+        for (let i = 0; i < requests.length; i += 1) {
+            this.#sentSeq += 1;
+            const seq = this.#sentSeq;
+            this.#hold();
+            promises.push(
+                new Promise<ReplyMessage>((resolve, reject) => {
+                    const done = (err?: Error, reply?: ReplyMessage): void => {
+                        clearTimeout(timer);
+                        this.#release();
+                        if (err !== undefined) {
+                            reject(err);
+                        } else if (reply !== undefined) {
+                            resolve(reply);
+                        }
+                    };
+                    const timer = setTimeout(() => {
+                        this.close();
+                        done(new Error("X11 request timed out"));
+                    }, timeoutMs);
+                    this.#pending.push({
+                        firstSeq: seq,
+                        replySeq: seq,
+                        batchError: undefined,
+                        resolve: (reply) => done(undefined, reply),
+                        reject: (err) => done(err),
+                        timer,
+                    });
+                }),
+            );
+        }
+        this.#socket.write(requests.length === 1 ? requests[0]! : Buffer.concat(requests));
+        return promises;
     }
 
     #fire(request: Buffer): void {
@@ -463,6 +565,13 @@ class X11Session {
             this.#skipBytes = extra;
             return;
         }
+        if (eventCode === 28 && this.#propertyListeners.size > 0) {
+            const event = parsePropertyNotifyEvent(this.#head);
+            for (const listener of this.#propertyListeners) {
+                listener(event);
+            }
+            return;
+        }
         if (this.damage !== undefined && eventCode === this.damage.firstEvent) {
             const damaged = parseDamageEvent(this.#head);
             this.#damageListeners.get(damaged.damage)?.(damaged.area);
@@ -514,22 +623,91 @@ class X11Session {
     }
 
     async initExtensions(): Promise<void> {
-        const [xtestReply, damageReply] = await Promise.all([
-            this.#sendRaw([], queryExtensionRequest("XTEST"), REQUEST_TIMEOUT_MS),
-            this.#sendRaw([], queryExtensionRequest("DAMAGE"), REQUEST_TIMEOUT_MS),
-        ]);
+        const [xtestReply, damageReply, randrReply] = await Promise.all(
+            this.#sendPipelined([queryExtensionRequest("XTEST"), queryExtensionRequest("DAMAGE"), queryExtensionRequest("RANDR")], REQUEST_TIMEOUT_MS),
+        );
+        if (xtestReply === undefined || damageReply === undefined || randrReply === undefined) {
+            return;
+        }
         const xtest = parseExtensionReply(xtestReply.head);
         if (xtest.present) {
             this.xtest = xtest;
         }
         const damage = parseExtensionReply(damageReply.head);
+        const randr = parseExtensionReply(randrReply.head);
+        const versionRequests: Buffer[] = [];
+        let damageIdx = -1;
+        let randrIdx = -1;
         if (damage.present) {
             // DamageQueryVersion is required by the XDamage spec before creating any Damage resource.
-            const negotiated = await this.#sendRaw([], damageQueryVersionRequest(damage.major, 1, 1), REQUEST_TIMEOUT_MS).catch(() => undefined);
-            if (negotiated !== undefined) {
-                this.damage = damage;
+            damageIdx = versionRequests.length;
+            versionRequests.push(damageQueryVersionRequest(damage.major, 1, 1));
+        }
+        if (randr.present) {
+            randrIdx = versionRequests.length;
+            versionRequests.push(randrQueryVersionRequest(randr.major, 1, 5));
+        }
+        if (versionRequests.length === 0) {
+            return;
+        }
+        const settled = await Promise.allSettled(this.#sendPipelined(versionRequests, REQUEST_TIMEOUT_MS));
+        if (damageIdx >= 0 && settled[damageIdx]?.status === "fulfilled") {
+            this.damage = damage;
+        }
+        if (randrIdx >= 0) {
+            const randrVer = settled[randrIdx];
+            if (randrVer?.status === "fulfilled") {
+                const { major, minor } = parseRandrVersionReply(randrVer.value.head);
+                if (major > 1 || (major === 1 && minor >= 5)) {
+                    this.randrMonitors = randr;
+                }
             }
         }
+    }
+
+    async #ewmhAtoms(): Promise<EwmhAtoms> {
+        this.#atoms ??= Promise.all(
+            this.#sendPipelined(
+                [
+                    internAtomRequest("_NET_CLIENT_LIST"),
+                    internAtomRequest("_NET_ACTIVE_WINDOW"),
+                    internAtomRequest("_NET_WM_NAME"),
+                    internAtomRequest("UTF8_STRING"),
+                    internAtomRequest("_NET_WM_PID"),
+                    internAtomRequest("_NET_WM_DESKTOP"),
+                    internAtomRequest("_NET_CURRENT_DESKTOP"),
+                ],
+                REQUEST_TIMEOUT_MS,
+            ),
+        )
+            .then((replies) => {
+                const [clientList, activeWindow, netWmName, utf8String, netWmPid, netWmDesktop, currentDesktop] = replies;
+                if (
+                    clientList === undefined ||
+                    activeWindow === undefined ||
+                    netWmName === undefined ||
+                    utf8String === undefined ||
+                    netWmPid === undefined ||
+                    netWmDesktop === undefined ||
+                    currentDesktop === undefined
+                ) {
+                    throw new Error("X11 InternAtom pipeline returned short reply");
+                }
+                return {
+                    clientList: parseInternAtomReply(clientList.head),
+                    activeWindow: parseInternAtomReply(activeWindow.head),
+                    netWmName: parseInternAtomReply(netWmName.head),
+                    utf8String: parseInternAtomReply(utf8String.head),
+                    netWmPid: parseInternAtomReply(netWmPid.head),
+                    netWmDesktop: parseInternAtomReply(netWmDesktop.head),
+                    currentDesktop: parseInternAtomReply(currentDesktop.head),
+                };
+            })
+            .catch((error) => {
+                this.#atoms = undefined;
+                throw error;
+            });
+        return await this.#atoms;
     }
 
     async geometry(): Promise<Rect> {
@@ -545,9 +723,246 @@ class X11Session {
         await this.#sendRaw(requests, getInputFocusRequest(), REQUEST_TIMEOUT_MS);
     }
 
-    async grabImage(x: number, y: number, width: number, height: number): Promise<Pixels | undefined> {
+    async grabImageRaw(x: number, y: number, width: number, height: number): Promise<Buffer> {
         const reply = await this.#sendRaw([], getImageRequest(this.setup.root, x, y, width, height), REQUEST_TIMEOUT_MS);
-        return decodeImagePixels(reply.body, width, height, this.setup.format);
+        return reply.body;
+    }
+
+    async grabImage(x: number, y: number, width: number, height: number): Promise<Pixels | undefined> {
+        const body = await this.grabImageRaw(x, y, width, height);
+        return decodeImagePixels(body, width, height, this.setup.format);
+    }
+
+    // Active monitors via RandR 1.5 RRGetMonitors + pipelined GetAtomName; undefined when RandR 1.5 is absent.
+    async displays(): Promise<DisplayInfo[] | undefined> {
+        const randr = this.randrMonitors;
+        if (randr === undefined || this.#closed) {
+            return undefined;
+        }
+        const reply = await this.#sendRaw([], randrGetMonitorsRequest(randr.major, this.setup.root, true), REQUEST_TIMEOUT_MS);
+        const raw = parseRandrMonitorsReply(reply.head, reply.body);
+        if (raw.length === 0) {
+            return undefined;
+        }
+        const nameReplies = await Promise.allSettled(
+            this.#sendPipelined(
+                raw.map((monitor) => getAtomNameRequest(monitor.nameAtom)),
+                REQUEST_TIMEOUT_MS,
+            ),
+        );
+        return raw.map((monitor, index) => {
+            const nameReply = nameReplies[index];
+            const name = nameReply?.status === "fulfilled" ? parseGetAtomNameReply(nameReply.value.head, nameReply.value.body) : "";
+            return { name, primary: monitor.primary, bounds: monitor.bounds };
+        });
+    }
+
+    // EWMH managed windows in two pipelined round-trips: root client/active list, then per-window geometry, absolute
+    // root coordinates (avoiding reparenting-WM frame offsets), title, class and pid. Undefined when no EWMH WM sets
+    // _NET_CLIENT_LIST on root.
+    async windows(): Promise<WindowInfo[] | undefined> {
+        if (this.#closed) {
+            return undefined;
+        }
+        const atoms = await this.#ewmhAtoms();
+        const [listReply, activeReply] = await Promise.all(
+            this.#sendPipelined(
+                [
+                    getPropertyRequest(this.setup.root, atoms.clientList, ATOM_WINDOW),
+                    getPropertyRequest(this.setup.root, atoms.activeWindow, ATOM_WINDOW, 1),
+                ],
+                REQUEST_TIMEOUT_MS,
+            ),
+        );
+        if (listReply === undefined || activeReply === undefined) {
+            return undefined;
+        }
+        const listProp = parseGetPropertyReply(listReply.head, listReply.body);
+        if (listProp.type === 0) {
+            return undefined;
+        }
+        const clientIds = parsePropertyU32List(listProp);
+        if (clientIds.length === 0) {
+            return [];
+        }
+        const activeIds = parsePropertyU32List(parseGetPropertyReply(activeReply.head, activeReply.body));
+        const activeId = activeIds[0] ?? 0;
+
+        // 6 pipelined requests per window, written in a single socket.write syscall.
+        const requests: Buffer[] = [];
+        for (const wid of clientIds) {
+            requests.push(
+                getGeometryRequest(wid),
+                translateCoordinatesRequest(wid, this.setup.root, 0, 0),
+                getPropertyRequest(wid, atoms.netWmName, atoms.utf8String, 1024),
+                getPropertyRequest(wid, ATOM_WM_NAME, 0, 1024),
+                getPropertyRequest(wid, ATOM_WM_CLASS, ATOM_STRING, 512),
+                getPropertyRequest(wid, atoms.netWmPid, ATOM_CARDINAL, 1),
+            );
+        }
+        const replies = await Promise.allSettled(this.#sendPipelined(requests, REQUEST_TIMEOUT_MS));
+        const windows: WindowInfo[] = [];
+        for (let i = 0; i < clientIds.length; i += 1) {
+            const wid = clientIds[i]!;
+            const base = i * 6;
+            const geomResult = replies[base];
+            const coordResult = replies[base + 1];
+            // A window closed between reading _NET_CLIENT_LIST and querying it returns BadWindow; skip it cleanly.
+            if (geomResult?.status !== "fulfilled" || coordResult?.status !== "fulfilled") {
+                continue;
+            }
+            const geom = parseGeometryReply(geomResult.value.head);
+            const coords = parseTranslateCoordinatesReply(coordResult.value.head);
+            if (!coords.sameScreen) {
+                continue;
+            }
+            const netNameResult = replies[base + 2];
+            const wmNameResult = replies[base + 3];
+            const classResult = replies[base + 4];
+            const pidResult = replies[base + 5];
+
+            let title = "";
+            if (netNameResult?.status === "fulfilled") {
+                const prop = parseGetPropertyReply(netNameResult.value.head, netNameResult.value.body);
+                if (prop.type !== 0) {
+                    title = prop.value.toString("utf8").trim();
+                } else if (wmNameResult?.status === "fulfilled") {
+                    const fallback = parseGetPropertyReply(wmNameResult.value.head, wmNameResult.value.body);
+                    if (fallback.type !== 0) {
+                        title = fallback.value.toString(fallback.type === atoms.utf8String ? "utf8" : "latin1").trim();
+                    }
+                }
+            } else if (wmNameResult?.status === "fulfilled") {
+                const fallback = parseGetPropertyReply(wmNameResult.value.head, wmNameResult.value.body);
+                if (fallback.type !== 0) {
+                    title = fallback.value.toString(fallback.type === atoms.utf8String ? "utf8" : "latin1").trim();
+                }
+            }
+
+            let app = "unknown";
+            if (classResult?.status === "fulfilled") {
+                const prop = parseGetPropertyReply(classResult.value.head, classResult.value.body);
+                if (prop.type !== 0) {
+                    app = parseWmClass(prop.value);
+                }
+            }
+
+            let pid: number | undefined;
+            if (pidResult?.status === "fulfilled") {
+                const ids = parsePropertyU32List(parseGetPropertyReply(pidResult.value.head, pidResult.value.body));
+                const rawPid = ids[0] ?? 0;
+                if (rawPid > 0) {
+                    pid = rawPid;
+                }
+            }
+
+            const info: WindowInfo = {
+                id: `0x${wid.toString(16).padStart(8, "0")}`,
+                title,
+                app,
+                bounds: { x: coords.x, y: coords.y, width: geom.width, height: geom.height },
+                focused: activeId !== 0 && wid === activeId,
+            };
+            windows.push(pid !== undefined ? { ...info, pid } : info);
+        }
+        return windows;
+    }
+
+    // Raises and focuses `wid` via EWMH _NET_ACTIVE_WINDOW (+ _NET_CURRENT_DESKTOP when on another desktop) and waits
+    // via PropertyNotify until the WM reports it active (matching `xdotool windowactivate --sync`).
+    async focusWindow(wid: number): Promise<boolean> {
+        if (this.#closed) {
+            return false;
+        }
+        const atoms = await this.#ewmhAtoms();
+        const [activeRes, curDeskRes, winDeskRes] = await Promise.allSettled(
+            this.#sendPipelined(
+                [
+                    getPropertyRequest(this.setup.root, atoms.activeWindow, ATOM_WINDOW, 1),
+                    getPropertyRequest(this.setup.root, atoms.currentDesktop, ATOM_CARDINAL, 1),
+                    getPropertyRequest(wid, atoms.netWmDesktop, ATOM_CARDINAL, 1),
+                ],
+                REQUEST_TIMEOUT_MS,
+            ),
+        );
+        // No EWMH active-window property on root, or invalid target window: let xdotool handle it.
+        if (activeRes?.status !== "fulfilled" || winDeskRes?.status !== "fulfilled") {
+            return false;
+        }
+        const activeProp = parseGetPropertyReply(activeRes.value.head, activeRes.value.body);
+        if (activeProp.type === 0) {
+            return false;
+        }
+        const currentActive = parsePropertyU32List(activeProp)[0] ?? 0;
+        const mask = SUBSTRUCTURE_NOTIFY_MASK | SUBSTRUCTURE_REDIRECT_MASK;
+        const sendRequests: Buffer[] = [];
+        if (curDeskRes?.status === "fulfilled") {
+            const curDesktop = parsePropertyU32List(parseGetPropertyReply(curDeskRes.value.head, curDeskRes.value.body))[0];
+            const winDesktop = parsePropertyU32List(parseGetPropertyReply(winDeskRes.value.head, winDeskRes.value.body))[0];
+            if (curDesktop !== undefined && winDesktop !== undefined && winDesktop !== 0xffff_ffff && winDesktop !== curDesktop) {
+                sendRequests.push(sendClientMessageRequest(this.setup.root, mask, this.setup.root, atoms.currentDesktop, [winDesktop, 0, 0, 0, 0]));
+            }
+        }
+        sendRequests.push(sendClientMessageRequest(this.setup.root, mask, wid, atoms.activeWindow, [2, 0, currentActive, 0, 0]));
+
+        if (currentActive === wid) {
+            await this.batch(sendRequests);
+            return true;
+        }
+
+        // Subscribe to root PropertyNotify BEFORE sending _NET_ACTIVE_WINDOW so the WM's update is never missed.
+        let wake: (() => void) | undefined;
+        let sawActiveEvent = false;
+        const onProp = (event: PropertyNotifyEvent): void => {
+            if (event.window === this.setup.root && event.atom === atoms.activeWindow) {
+                sawActiveEvent = true;
+                wake?.();
+            }
+        };
+        const onClose = (): void => wake?.();
+        this.#propertyListeners.add(onProp);
+        this.#closeListeners.add(onClose);
+        this.#hold();
+        this.#rootPropertyCount += 1;
+        const enableMask = this.#rootPropertyCount === 1 ? [changeWindowEventMaskRequest(this.setup.root, PROPERTY_CHANGE_MASK)] : [];
+        try {
+            await this.batch([...enableMask, ...sendRequests]);
+            const deadline = performance.now() + FOCUS_SYNC_MS;
+            for (;;) {
+                const check = await this.#sendRaw([], getPropertyRequest(this.setup.root, atoms.activeWindow, ATOM_WINDOW, 1), REQUEST_TIMEOUT_MS);
+                const nowActive = parsePropertyU32List(parseGetPropertyReply(check.head, check.body))[0] ?? 0;
+                if (nowActive === wid) {
+                    return true;
+                }
+                const remaining = deadline - performance.now();
+                if (remaining <= 0 || this.#closed) {
+                    return false;
+                }
+                if (sawActiveEvent) {
+                    sawActiveEvent = false;
+                    continue;
+                }
+                await new Promise<void>((resolve) => {
+                    const timer = setTimeout(() => {
+                        wake = undefined;
+                        resolve();
+                    }, Math.ceil(remaining));
+                    wake = () => {
+                        clearTimeout(timer);
+                        wake = undefined;
+                        resolve();
+                    };
+                });
+            }
+        } finally {
+            this.#propertyListeners.delete(onProp);
+            this.#closeListeners.delete(onClose);
+            this.#rootPropertyCount = Math.max(0, this.#rootPropertyCount - 1);
+            if (this.#rootPropertyCount === 0 && !this.#closed) {
+                this.#fire(changeWindowEventMaskRequest(this.setup.root, 0));
+            }
+            this.#release();
+        }
     }
 
     // Registers an XDamage watch on root before an action runs, syncing so DamageCreate's own initial event is
@@ -756,36 +1171,121 @@ export const x11Frame = async (): Promise<ScreenFrame | undefined> => {
     }
 };
 
-// Raw RGB pixels via X11 GetImage. A region wholly inside the root window is fetched cropped server-side; an
-// overhanging or fractional region fetches the whole screen so the caller's crop clips or refuses it identically.
+const isExactPositiveRegion = (region: Rect | undefined): region is Rect =>
+    region !== undefined &&
+    Number.isInteger(region.x) &&
+    Number.isInteger(region.y) &&
+    Number.isInteger(region.width) &&
+    Number.isInteger(region.height) &&
+    region.x >= 0 &&
+    region.y >= 0 &&
+    region.width > 0 &&
+    region.height > 0;
+
+// Raw RGB pixels via X11 GetImage. A valid positive integer region is fetched directly in one round trip (no prior
+// GetGeometry RTT); if it overhangs root, X11 returns BadMatch and this falls back to full-root GetImage so the
+// caller's crop clips or refuses it identically.
 export const x11CapturePixels = async (region?: Rect): Promise<Pixels | undefined> => {
     const session = await sessionFor();
     if (session === undefined) {
         return undefined;
     }
     try {
+        if (isExactPositiveRegion(region)) {
+            const direct = await session.grabImage(region.x, region.y, region.width, region.height).catch(() => undefined);
+            if (direct !== undefined) {
+                return direct;
+            }
+        }
         const geom = await session.geometry();
         if (geom.width <= 0 || geom.height <= 0) {
             return undefined;
         }
-        const fits =
-            region !== undefined &&
-            Number.isInteger(region.x) &&
-            Number.isInteger(region.y) &&
-            Number.isInteger(region.width) &&
-            Number.isInteger(region.height) &&
-            region.x >= 0 &&
-            region.y >= 0 &&
-            region.width > 0 &&
-            region.height > 0 &&
-            region.x + region.width <= geom.width &&
-            region.y + region.height <= geom.height;
-        if (fits) {
-            return await session.grabImage(region.x, region.y, region.width, region.height);
-        }
         return await session.grabImage(0, 0, geom.width, geom.height);
     } catch {
         return undefined;
+    }
+};
+
+// Direct X11 GetImage -> fitted RGB Pixels: for standard 32-bit LE BGRX displays (Xvfb, Xorg, XWayland), shrinks
+// straight from the ZPixmap reply buffer without allocating a 25–37 MiB full-resolution RGB buffer first.
+export const x11Look = async (
+    region: Rect | undefined,
+    fit: (size: Size) => Size,
+): Promise<{ readonly area: Rect; readonly shown: Pixels } | undefined> => {
+    const session = await sessionFor();
+    if (session === undefined || !isFastBgrxFormat(session.setup.format)) {
+        return undefined;
+    }
+    try {
+        let area: Rect;
+        let raw: Buffer;
+        if (isExactPositiveRegion(region)) {
+            const direct = await session.grabImageRaw(region.x, region.y, region.width, region.height).catch(() => undefined);
+            if (direct === undefined) {
+                // Overhanging or out-of-bounds region: let takePicture's capturePixels + crop clip or refuse identically.
+                return undefined;
+            }
+            area = region;
+            raw = direct;
+        } else if (region !== undefined) {
+            return undefined;
+        } else {
+            const geom = await session.geometry();
+            if (geom.width <= 0 || geom.height <= 0) {
+                return undefined;
+            }
+            area = { x: 0, y: 0, width: geom.width, height: geom.height };
+            raw = await session.grabImageRaw(0, 0, geom.width, geom.height);
+        }
+        const rowStride = area.width * 4;
+        if (raw.length < rowStride * area.height) {
+            return undefined;
+        }
+        const target = fit({ width: area.width, height: area.height });
+        return { area, shown: downscaleBgrx(raw, 0, rowStride, area.width, area.height, target.width, target.height) };
+    } catch {
+        return undefined;
+    }
+};
+
+export const x11Displays = async (): Promise<DisplayInfo[] | undefined> => {
+    const session = await sessionFor();
+    if (session === undefined) {
+        return undefined;
+    }
+    try {
+        return await session.displays();
+    } catch {
+        return undefined;
+    }
+};
+
+export const x11Windows = async (): Promise<WindowInfo[] | undefined> => {
+    const session = await sessionFor();
+    if (session === undefined) {
+        return undefined;
+    }
+    try {
+        return await session.windows();
+    } catch {
+        return undefined;
+    }
+};
+
+export const x11FocusWindow = async (id: string): Promise<boolean> => {
+    const wid = Number(id);
+    if (!Number.isInteger(wid) || wid <= 0 || wid > 0xffff_ffff) {
+        return false;
+    }
+    const session = await sessionFor();
+    if (session === undefined) {
+        return false;
+    }
+    try {
+        return await session.focusWindow(wid);
+    } catch {
+        return false;
     }
 };
 

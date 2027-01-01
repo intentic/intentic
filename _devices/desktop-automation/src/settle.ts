@@ -1,7 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
-import { captureDigest, type FrameLog, type Picture, takePicture } from "./frames.js";
+import { type FrameLog, type Picture, takePicture } from "./frames.js";
 import type { ChangeWatch, Desktop, Rect } from "./types.js";
-import { reshootRegion } from "./view.js";
 
 // WAITING FOR A SCREEN TO SHOW WHAT AN ACTION DID BEFORE THE CONFIRMING SCREENSHOT (2026-10-20). A fixed beat was
 // both too long (a click that redraws at once still waited it out) and too short (an app that reacts after it was
@@ -89,9 +88,22 @@ export const pictureOnceSettled = async (screen: Desktop, log: FrameLog, region:
     }
 };
 
-// Waits for the region the confirming screenshot (reshoot) will capture to settle after an action, by looking again and
-// again: for a screen that says nothing itself of what is drawn on it (pictureOnceSettled).
-export const settle = async (screen: Desktop, log: FrameLog, region?: Rect): Promise<SettleOutcome> => {
-    const target = region ?? (await reshootRegion(screen, log));
-    return await waitForScreenToSettle(async () => await captureDigest(screen, target), log.latest()?.digest, DESKTOP_SETTLE);
+// Waits for `region` (the whole desktop when undefined) to settle after an action, by looking again and again: for a
+// screen that says nothing itself of what is drawn on it (pictureOnceSettled). Answers the last picture read during
+// the wait so the caller reuses it instead of capturing and shrinking the settled screen a second time.
+export const settlePicture = async (
+    screen: Desktop,
+    log: FrameLog,
+    region: Rect | undefined,
+): Promise<{ readonly outcome: SettleOutcome; readonly picture: Picture | undefined }> => {
+    let lastPicture: Picture | undefined;
+    const outcome = await waitForScreenToSettle(
+        async () => {
+            lastPicture = await takePicture(screen, region);
+            return lastPicture.digest;
+        },
+        log.latest()?.digest,
+        DESKTOP_SETTLE,
+    );
+    return { outcome, picture: lastPicture };
 };

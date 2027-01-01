@@ -120,11 +120,13 @@ export const regionFor = async (screen: Desktop, log: FrameLog, target: Screensh
             return { region: display.bounds, what: `display ${target.index}${display.primary ? " (primary)" : ""}` };
         }
         case "window": {
+            // Listing windows and reading the screen size are independent; overlap them.
+            const framePromise = screen.frame().catch(() => undefined);
             const window = (await screen.windows()).find((candidate) => candidate.id === target.id);
             if (window === undefined) {
                 throw new DesktopError(`There is no window ${target.id} on this device now. List the windows again.`);
             }
-            return { region: clip(window.bounds, await screen.frame()), what: `the window "${window.title}" [${window.app}]` };
+            return { region: clip(window.bounds, (await framePromise) ?? (await screen.frame())), what: `the window "${window.title}" [${window.app}]` };
         }
         case "region": {
             const frame = log.latest() ?? (await defaultFrame(screen));

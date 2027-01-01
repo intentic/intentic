@@ -1,4 +1,4 @@
-import type { Pixels } from "../png.js";
+import { bgrxToRgb, type Pixels } from "../png.js";
 import type { Rect } from "../types.js";
 
 /* X11 ON THE WIRE: connection setup, .Xauthority cookies, requests, replies, events and pixel decoding, for x11.ts.
@@ -242,6 +242,118 @@ export const XTEST_MOTION = 6;
 // DamageReportRawRectangles: emits a DamageNotify for every draw operation with its exact rectangle; needs no subtract.
 export const DAMAGE_REPORT_RAW_RECTANGLES = 0;
 
+// Predefined X11 core atoms.
+export const ATOM_CARDINAL = 6;
+export const ATOM_STRING = 31;
+export const ATOM_WINDOW = 33;
+export const ATOM_WM_NAME = 39;
+export const ATOM_WM_CLASS = 67;
+
+// Event masks for ChangeWindowAttributes / SendEvent.
+export const PROPERTY_CHANGE_MASK = 0x0040_0000;
+export const SUBSTRUCTURE_NOTIFY_MASK = 0x0008_0000;
+export const SUBSTRUCTURE_REDIRECT_MASK = 0x0010_0000;
+
+export const internAtomRequest = (name: string, onlyIfExists = false): Buffer => {
+    const encoded = Buffer.from(name, "ascii");
+    const length = 8 + encoded.length + pad4(encoded.length);
+    const req = Buffer.alloc(length);
+    req[0] = 16; // InternAtom
+    req[1] = onlyIfExists ? 1 : 0;
+    req.writeUInt16LE(length / 4, 2);
+    req.writeUInt16LE(encoded.length, 4);
+    encoded.copy(req, 8);
+    return req;
+};
+
+export const getAtomNameRequest = (atom: number): Buffer => {
+    const req = Buffer.alloc(8);
+    req[0] = 17; // GetAtomName
+    req.writeUInt16LE(2, 2);
+    req.writeUInt32LE(atom >>> 0, 4);
+    return req;
+};
+
+export const getPropertyRequest = (window: number, property: number, type: number, longLength = 16_384): Buffer => {
+    const req = Buffer.alloc(24);
+    req[0] = 20; // GetProperty
+    req[1] = 0; // delete = false
+    req.writeUInt16LE(6, 2);
+    req.writeUInt32LE(window >>> 0, 4);
+    req.writeUInt32LE(property >>> 0, 8);
+    req.writeUInt32LE(type >>> 0, 12);
+    req.writeUInt32LE(0, 16); // longOffset
+    req.writeUInt32LE(longLength >>> 0, 20);
+    return req;
+};
+
+export const translateCoordinatesRequest = (srcWindow: number, dstWindow: number, srcX = 0, srcY = 0): Buffer => {
+    const req = Buffer.alloc(16);
+    req[0] = 40; // TranslateCoordinates
+    req.writeUInt16LE(4, 2);
+    req.writeUInt32LE(srcWindow >>> 0, 4);
+    req.writeUInt32LE(dstWindow >>> 0, 8);
+    req.writeInt16LE(srcX, 12);
+    req.writeInt16LE(srcY, 14);
+    return req;
+};
+
+export const changeWindowEventMaskRequest = (window: number, eventMask: number): Buffer => {
+    const req = Buffer.alloc(16);
+    req[0] = 2; // ChangeWindowAttributes
+    req.writeUInt16LE(4, 2);
+    req.writeUInt32LE(window >>> 0, 4);
+    req.writeUInt32LE(0x0000_0800, 8); // CWEventMask
+    req.writeUInt32LE(eventMask >>> 0, 12);
+    return req;
+};
+
+export const sendClientMessageRequest = (
+    destination: number,
+    eventMask: number,
+    targetWindow: number,
+    typeAtom: number,
+    data32: readonly [number, number, number, number, number],
+): Buffer => {
+    const req = Buffer.alloc(44);
+    req[0] = 25; // SendEvent
+    req[1] = 0; // propagate = false
+    req.writeUInt16LE(11, 2);
+    req.writeUInt32LE(destination >>> 0, 4);
+    req.writeUInt32LE(eventMask >>> 0, 8);
+    // 32-byte ClientMessage event
+    req[12] = 33; // ClientMessage
+    req[13] = 32; // format = 32-bit
+    req.writeUInt32LE(targetWindow >>> 0, 16);
+    req.writeUInt32LE(typeAtom >>> 0, 20);
+    req.writeUInt32LE(data32[0] >>> 0, 24);
+    req.writeUInt32LE(data32[1] >>> 0, 28);
+    req.writeUInt32LE(data32[2] >>> 0, 32);
+    req.writeUInt32LE(data32[3] >>> 0, 36);
+    req.writeUInt32LE(data32[4] >>> 0, 40);
+    return req;
+};
+
+export const randrQueryVersionRequest = (randrMajor: number, major: number, minor: number): Buffer => {
+    const req = Buffer.alloc(12);
+    req[0] = randrMajor;
+    req[1] = 0; // RRQueryVersion
+    req.writeUInt16LE(3, 2);
+    req.writeUInt32LE(major >>> 0, 4);
+    req.writeUInt32LE(minor >>> 0, 8);
+    return req;
+};
+
+export const randrGetMonitorsRequest = (randrMajor: number, window: number, getActive = true): Buffer => {
+    const req = Buffer.alloc(12);
+    req[0] = randrMajor;
+    req[1] = 42; // RRGetMonitors (RandR 1.5)
+    req.writeUInt16LE(3, 2);
+    req.writeUInt32LE(window >>> 0, 4);
+    req[8] = getActive ? 1 : 0;
+    return req;
+};
+
 export const queryExtensionRequest = (name: string): Buffer => {
     const encoded = Buffer.from(name, "ascii");
     const length = 8 + encoded.length + pad4(encoded.length);
@@ -347,6 +459,119 @@ export const parseGeometryReply = (reply: Buffer): Rect => ({
     height: reply.readUInt16LE(18),
 });
 
+export const parseInternAtomReply = (reply: Buffer): number => reply.readUInt32LE(8);
+
+export const parseGetAtomNameReply = (head: Buffer, body: Buffer): string => {
+    const len = Math.min(head.readUInt16LE(8), body.length);
+    return body.toString("utf8", 0, len);
+};
+
+export interface PropertyReply {
+    readonly format: number;
+    readonly type: number;
+    readonly valueLen: number;
+    readonly value: Buffer;
+}
+
+export const parseGetPropertyReply = (head: Buffer, body: Buffer): PropertyReply => {
+    const format = head[1] ?? 0;
+    const type = head.readUInt32LE(8);
+    const valueLen = head.readUInt32LE(16);
+    const byteLen = format === 0 ? 0 : Math.min(body.length, valueLen * (format / 8));
+    return { format, type, valueLen, value: body.subarray(0, byteLen) };
+};
+
+export const parsePropertyU32List = (prop: PropertyReply): number[] => {
+    if (prop.type === 0 || prop.format !== 32) {
+        return [];
+    }
+    const count = Math.floor(prop.value.length / 4);
+    const out: number[] = [];
+    for (let i = 0; i < count; i += 1) {
+        out.push(prop.value.readUInt32LE(i * 4));
+    }
+    return out;
+};
+
+export interface TranslatedCoordinates {
+    readonly sameScreen: boolean;
+    readonly x: number;
+    readonly y: number;
+}
+
+export const parseTranslateCoordinatesReply = (reply: Buffer): TranslatedCoordinates => ({
+    sameScreen: (reply[1] ?? 0) !== 0,
+    x: reply.readInt16LE(12),
+    y: reply.readInt16LE(14),
+});
+
+export interface RandrVersion {
+    readonly major: number;
+    readonly minor: number;
+}
+
+export const parseRandrVersionReply = (reply: Buffer): RandrVersion => ({
+    major: reply.readUInt32LE(8),
+    minor: reply.readUInt32LE(12),
+});
+
+export interface RandrMonitorInfo {
+    readonly nameAtom: number;
+    readonly primary: boolean;
+    readonly bounds: Rect;
+}
+
+export const parseRandrMonitorsReply = (head: Buffer, body: Buffer): RandrMonitorInfo[] => {
+    const count = head.readUInt32LE(12);
+    const monitors: RandrMonitorInfo[] = [];
+    let at = 0;
+    for (let i = 0; i < count && at + 24 <= body.length; i += 1) {
+        const nameAtom = body.readUInt32LE(at);
+        const primary = (body[at + 4] ?? 0) !== 0;
+        const nOutputs = body.readUInt16LE(at + 6);
+        const x = body.readInt16LE(at + 8);
+        const y = body.readInt16LE(at + 10);
+        const width = body.readUInt16LE(at + 12);
+        const height = body.readUInt16LE(at + 14);
+        at += 24 + nOutputs * 4;
+        if (width > 0 && height > 0) {
+            monitors.push({ nameAtom, primary, bounds: { x, y, width, height } });
+        }
+    }
+    return monitors;
+};
+
+export interface PropertyNotifyEvent {
+    readonly window: number;
+    readonly atom: number;
+    readonly deleted: boolean;
+}
+
+export const parsePropertyNotifyEvent = (packet: Buffer): PropertyNotifyEvent => ({
+    window: packet.readUInt32LE(4),
+    atom: packet.readUInt32LE(8),
+    deleted: (packet[16] ?? 0) === 1,
+});
+
+// ICCCM WM_CLASS is `instance\0Class\0`; the second string is the application class.
+export const parseWmClass = (value: Buffer): string => {
+    if (value.length === 0) {
+        return "unknown";
+    }
+    const firstNull = value.indexOf(0);
+    if (firstNull < 0) {
+        return value.toString("latin1") || "unknown";
+    }
+    const secondStart = firstNull + 1;
+    const secondNull = value.indexOf(0, secondStart);
+    const cls = value.toString("latin1", secondStart, secondNull < 0 ? value.length : secondNull);
+    if (cls !== "") {
+        return cls;
+    }
+    const instance = value.toString("latin1", 0, firstNull);
+    return instance || "unknown";
+};
+
 export interface X11ErrorPacket {
     readonly code: number;
     readonly seq: number;
@@ -425,6 +650,13 @@ const readPixel = (raw: Buffer, at: number, bytes: number, lsbFirst: boolean): n
     return lsbFirst ? b0 | (b1 << 8) | (b2 << 16) : (b0 << 16) | (b1 << 8) | b2;
 };
 
+export const isFastBgrxFormat = (format: VisualFormat): boolean =>
+    format.bitsPerPixel === 32 &&
+    format.lsbFirst &&
+    format.redMask === 0xff0000 &&
+    format.greenMask === 0x00ff00 &&
+    format.blueMask === 0x0000ff;
+
 // Decodes a ZPixmap GetImage body into packed 8-bit RGB Pixels. Returns undefined for unsupported pixel layouts.
 export const decodeImagePixels = (raw: Buffer, width: number, height: number, format: VisualFormat): Pixels | undefined => {
     const { bitsPerPixel, scanlinePad, lsbFirst, redMask, greenMask, blueMask } = format;
@@ -436,17 +668,11 @@ export const decodeImagePixels = (raw: Buffer, width: number, height: number, fo
     if (raw.length < rowStride * height) {
         return undefined;
     }
-    const out = new Uint8Array(width * height * 3);
-    // Standard 32-bit little-endian BGRX (Xvfb, Xorg, XWayland on x64/arm64): tight loop with zero per-pixel dispatch.
-    if (bitsPerPixel === 32 && lsbFirst && redMask === 0xff0000 && greenMask === 0x00ff00 && blueMask === 0x0000ff && rowStride === width * 4) {
-        const total = width * height * 4;
-        for (let src = 0, dst = 0; src < total; src += 4, dst += 3) {
-            out[dst] = raw[src + 2] ?? 0;
-            out[dst + 1] = raw[src + 1] ?? 0;
-            out[dst + 2] = raw[src] ?? 0;
-        }
-        return { width, height, data: out };
+    // Standard 32-bit little-endian BGRX (Xvfb, Xorg, XWayland on x64/arm64): unrolled 4-pixel conversion.
+    if (isFastBgrxFormat(format)) {
+        return bgrxToRgb(raw, 0, rowStride, width, height);
     }
+    const out = new Uint8Array(width * height * 3);
     const bytes = bitsPerPixel / 8;
     const red = channelOf(redMask);
     const green = channelOf(greenMask);

@@ -1,5 +1,4 @@
-import { z } from "zod";
-import { length, structured, type ToolResult } from "./cua-client.js";
+import type { ToolResult } from "./cua-client.js";
 import type { ElementAction, Rect, UiElement } from "../types.js";
 
 /* A get_window_state snapshot (cua-driver-rs 0.69, `tree_format: "elements"`) as this package's UiElements. */
@@ -84,45 +83,85 @@ export const cuaRole = (raw: string): string => {
 // Chromium names a container after its children with one U+FFFC per embedded object ("￼￼￼"): text nobody can read.
 const readable = (text: string | undefined): string => (text ?? "").replaceAll("￼", "").trim();
 
-const FrameSchema = z.object({ x: length, y: length, w: length, h: length });
+interface Frame {
+    readonly x: number;
+    readonly y: number;
+    readonly w: number;
+    readonly h: number;
+}
 
-type Frame = z.infer<typeof FrameSchema>;
+interface ElementRow {
+    readonly element_token: string;
+    readonly element_index: number | undefined;
+    readonly role: string;
+    readonly label: string | undefined;
+    readonly value: string | undefined;
+    readonly actions: readonly string[];
+    readonly enabled: boolean;
+    readonly selected: boolean | undefined;
+    readonly depth: number;
+    readonly frame: Frame | undefined;
+}
 
-const ElementRowSchema = z.object({
-    element_token: z.string().min(1),
-    element_index: z.number().optional().catch(undefined),
-    role: z.string().catch(""),
-    label: z.string().optional().catch(undefined),
-    value: z.string().optional().catch(undefined),
-    actions: z.array(z.string()).catch([]),
-    enabled: z.boolean().catch(true),
-    selected: z.boolean().optional().catch(undefined),
-    depth: length,
-    // In screen pixels on every platform; absent where the toolkit reports no usable bounds.
-    frame: FrameSchema.optional().catch(undefined),
-});
+type RawJson = string | number | boolean | null | readonly RawJson[] | RawJsonObject;
+interface RawJsonObject {
+    readonly [key: string]: RawJson | undefined;
+}
 
-type ElementRow = z.infer<typeof ElementRowSchema>;
+const isJsonString = (value: RawJson | undefined): value is string => typeof value === "string";
+const isJsonNumber = (value: RawJson | undefined): value is number => typeof value === "number" && Number.isFinite(value);
+const isJsonBoolean = (value: RawJson | undefined): value is boolean => typeof value === "boolean";
+const isJsonObject = (value: RawJson | undefined): value is RawJsonObject => typeof value === "object" && value !== null && !Array.isArray(value);
+const isJsonArray = (value: RawJson | undefined): value is readonly RawJson[] => Array.isArray(value);
 
-// A row the driver reads but offers no token for (0.69 lists static text apart from controls): read, never acted on.
-const ObservationSchema = z.object({
-    role: z.string().catch(""),
-    label: z.string().optional().catch(undefined),
-    value: z.string().optional().catch(undefined),
-    parent_index: z.number().optional().catch(undefined),
-    depth: length,
-    frame: FrameSchema.optional().catch(undefined),
-});
+const finiteOrZero = (value: RawJson | undefined): number => (isJsonNumber(value) ? value : 0);
 
-const ElementsSchema = z
-    .object({
-        snapshot_id: z.string().catch(""),
-        elements: z.array(z.unknown()).catch([]),
-        observations: z.array(z.unknown()).catch([]),
-        elements_complete: z.boolean().catch(true),
-        truncated: z.boolean().catch(false),
-    })
-    .catch({ snapshot_id: "", elements: [], observations: [], elements_complete: true, truncated: false });
+const parseFrame = (raw: RawJson | undefined): Frame | undefined =>
+    isJsonObject(raw) ? { x: finiteOrZero(raw["x"]), y: finiteOrZero(raw["y"]), w: finiteOrZero(raw["w"]), h: finiteOrZero(raw["h"]) } : undefined;
+
+const parseActions = (raw: RawJson | undefined): string[] => {
+    if (!isJsonArray(raw)) {
+        return [];
+    }
+    const out: string[] = [];
+    for (let i = 0; i < raw.length; i += 1) {
+        const item = raw[i];
+        if (!isJsonString(item)) {
+            return [];
+        }
+        out.push(item);
+    }
+    return out;
+};
+
+// Direct row readers matching the previous Zod schemas with zero per-row schema dispatch across 2,500+ controls.
+const parseElementRow = (raw: RawJson | undefined): ElementRow | undefined => {
+    if (!isJsonObject(raw)) {
+        return undefined;
+    }
+    const token = raw["element_token"];
+    if (!isJsonString(token) || token.length === 0) {
+        return undefined;
+    }
+    const idx = raw["element_index"];
+    const role = raw["role"];
+    const label = raw["label"];
+    const value = raw["value"];
+    const enabled = raw["enabled"];
+    const selected = raw["selected"];
+    return {
+        element_token: token,
+        element_index: isJsonNumber(idx) ? idx : undefined,
+        role: isJsonString(role) ? role : "",
+        label: isJsonString(label) ? label : undefined,
+        value: isJsonString(value) ? value : undefined,
+        actions: parseActions(raw["actions"]),
+        enabled: isJsonBoolean(enabled) ? enabled : true,
+        selected: isJsonBoolean(selected) ? selected : undefined,
+        depth: finiteOrZero(raw["depth"]),
+        frame: parseFrame(raw["frame"]),
+    };
+};
 
 const UNKNOWN_PLACE: Rect = { x: 0, y: 0, width: 0, height: 0 };
 
@@ -199,48 +238,119 @@ const controlOf = (row: ElementRow, window: Rect): Control[] => {
 
 // The text rows of a snapshot, grouped under the control they were read in (undefined: none in the listing). A row
 // that only repeats its control's name (a button's own label, a heading's text) or a row beside it says nothing new.
-const textsOf = (observations: readonly unknown[], snapshot: string, controls: readonly Control[], window: Rect): Map<number | undefined, UiElement[]> => {
-    const named = new Map(controls.map((control) => [control.index, control.element.name]));
+const textsOf = (observations: readonly RawJson[], snapshot: string, controls: readonly Control[], window: Rect): Map<number | undefined, UiElement[]> => {
+    const named = new Map<number | undefined, string>();
+    for (let i = 0; i < controls.length; i += 1) {
+        const control = controls[i]!;
+        named.set(control.index, control.element.name);
+    }
     const texts = new Map<number | undefined, UiElement[]>();
-    observations.forEach((raw, index) => {
-        const row = ObservationSchema.safeParse(raw);
-        const name = row.success ? readable(row.data.label) : "";
-        if (!row.success || (name === "" && (row.data.value ?? "") === "")) {
-            return;
+    const seenNames = new Map<number | undefined, Set<string>>();
+    for (let index = 0; index < observations.length; index += 1) {
+        const raw = observations[index];
+        if (!isJsonObject(raw)) {
+            continue;
         }
-        const under = named.has(row.data.parent_index) ? row.data.parent_index : undefined;
-        if (name !== "" && (named.get(under) === name || (texts.get(under) ?? []).some((text) => text.name === name))) {
-            return;
+        const rawLabel = raw["label"];
+        const rawValue = raw["value"];
+        const label = isJsonString(rawLabel) ? rawLabel : undefined;
+        const value = isJsonString(rawValue) ? rawValue : undefined;
+        const name = readable(label);
+        if (name === "" && (value ?? "") === "") {
+            continue;
         }
+        const rawParent = raw["parent_index"];
+        const parentIdx = isJsonNumber(rawParent) ? rawParent : undefined;
+        const under = named.has(parentIdx) ? parentIdx : undefined;
+        if (name !== "") {
+            if (named.get(under) === name) {
+                continue;
+            }
+            let seen = seenNames.get(under);
+            if (seen === undefined) {
+                seen = new Set<string>();
+                seenNames.set(under, seen);
+            } else if (seen.has(name)) {
+                continue;
+            }
+            seen.add(name);
+        }
+        const depth = finiteOrZero(raw["depth"]);
+        const rawRole = raw["role"];
         const text: UiElement = {
             id: textId(snapshot, index),
-            role: cuaRole(row.data.role),
+            role: cuaRole(isJsonString(rawRole) ? rawRole : ""),
             name,
-            value: row.data.value,
-            bounds: placeOf(row.data.frame, row.data.depth, window),
+            value,
+            bounds: placeOf(parseFrame(raw["frame"]), depth, window),
             enabled: true,
             focused: false,
             actions: [],
-            depth: row.data.depth,
+            depth,
         };
-        texts.set(under, [...(texts.get(under) ?? []), text]);
-    });
+        let bucket = texts.get(under);
+        if (bucket === undefined) {
+            bucket = [];
+            texts.set(under, bucket);
+        }
+        bucket.push(text);
+    }
     return texts;
 };
 
+export interface ParsedCuaElements {
+    readonly elements: UiElement[];
+    readonly complete: boolean;
+}
+
 // One snapshot in reading order: each control, then the text rows read under it, and text with no control last.
-export const parseCuaElements = (result: ToolResult, window: Rect) => {
-    const snapshot = structured(result, ElementsSchema);
-    const controls = snapshot.elements.flatMap((raw) => {
-        const row = ElementRowSchema.safeParse(raw);
-        return row.success ? controlOf(row.data, window) : [];
-    });
-    const texts = textsOf(snapshot.observations, snapshot.snapshot_id, controls, window);
-    const elements = [
-        ...controls.flatMap((control) => [control.element, ...(control.index === undefined ? [] : (texts.get(control.index) ?? []))]),
-        ...(texts.get(undefined) ?? []),
-    ];
-    return { elements, complete: snapshot.elements_complete && !snapshot.truncated };
+export const parseCuaElements = (result: ToolResult, window: Rect): ParsedCuaElements => {
+    // SAFETY: `structuredContent` was decoded from JSON in cua-client.ts, so every nested value is a JSON value.
+    const rawStructured = result.structuredContent as RawJson | undefined;
+    const content: RawJsonObject = isJsonObject(rawStructured) ? rawStructured : {};
+    const rawSnapshot = content["snapshot_id"];
+    const rawEls = content["elements"];
+    const rawObs = content["observations"];
+    const rawComplete = content["elements_complete"];
+    const rawTruncated = content["truncated"];
+    const snapshotId = isJsonString(rawSnapshot) ? rawSnapshot : "";
+    const rawElements = isJsonArray(rawEls) ? rawEls : [];
+    const rawObservations = isJsonArray(rawObs) ? rawObs : [];
+    const elementsComplete = isJsonBoolean(rawComplete) ? rawComplete : true;
+    const truncated = isJsonBoolean(rawTruncated) ? rawTruncated : false;
+
+    const controls: Control[] = [];
+    for (let i = 0; i < rawElements.length; i += 1) {
+        const row = parseElementRow(rawElements[i]);
+        if (row === undefined) {
+            continue;
+        }
+        const added = controlOf(row, window);
+        for (let j = 0; j < added.length; j += 1) {
+            controls.push(added[j]!);
+        }
+    }
+    const texts = textsOf(rawObservations, snapshotId, controls, window);
+    const elements: UiElement[] = [];
+    for (let i = 0; i < controls.length; i += 1) {
+        const control = controls[i]!;
+        elements.push(control.element);
+        if (control.index !== undefined) {
+            const under = texts.get(control.index);
+            if (under !== undefined) {
+                for (let j = 0; j < under.length; j += 1) {
+                    elements.push(under[j]!);
+                }
+            }
+        }
+    }
+    const orphan = texts.get(undefined);
+    if (orphan !== undefined) {
+        for (let j = 0; j < orphan.length; j += 1) {
+            elements.push(orphan[j]!);
+        }
+    }
+    return { elements, complete: elementsComplete && !truncated };
 };
 
 /* A snapshot that is not the window's (cua-driver-rs 0.69.0, 2026-11-30): asked for a process that never joined the

@@ -1,11 +1,11 @@
 import { z } from "zod";
 import { describeInput, type InputCall, keyboardText, perform } from "./actions.js";
 import { actOnElement, assertActValue, assertWindowId, listElements } from "./elements.js";
-import { type FrameLog, keepPicture, type Shot, type ShotPixels, shoot, toImage } from "./frames.js";
+import { defaultFrame, type FrameLog, keepPicture, type Shot, type ShotPixels, shoot, shootPixels, toImage } from "./frames.js";
 import { markedShot } from "./marks.js";
 import { encodePng } from "./png.js";
-import { pictureOnceSettled, settle } from "./settle.js";
-import type { ChangeWatch, Desktop, Rect } from "./types.js";
+import { pictureOnceSettled, settlePicture } from "./settle.js";
+import type { ChangeWatch, Desktop, DisplayInfo, Rect } from "./types.js";
 import { describeDisplays, describeShot, type ElementRefs, frameName, pointingFor, regionFor, reshootPixels, reshootRegion, type ScreenshotTarget, viewFrame } from "./view.js";
 
 /* THE SCREEN TOOLS an agent drives a desktop with: screenshot, the window list, focus, the clipboard, a window's controls,
@@ -72,10 +72,18 @@ const WHOLE_DESKTOP: ScreenshotTarget = { kind: "desktop" };
 // A screenshot as the agent receives it: what it shows and how to read it, a marked one's legend, then the image. A
 // whole-desktop shot also places each display in it, which is how an agent on a wide multi-monitor desk finds the one to
 // look closer at.
-const shotContent = async (seat: ScreenSeat, { screen, note }: Opened, shot: Shot, what: string, whole: boolean, legend?: string): Promise<unknown[]> => {
+const shotContent = async (
+    seat: ScreenSeat,
+    { screen, note }: Opened,
+    shot: Shot,
+    what: string,
+    whole: boolean,
+    legend?: string,
+    displaysPromise?: Promise<DisplayInfo[]>,
+): Promise<unknown[]> => {
     seat.frames.sent();
     // the display layout only annotates the shot; a desktop that cannot list it still sends the picture
-    const displays = whole && seat.displays ? await screen.displays().catch(() => []) : [];
+    const displays = whole && seat.displays ? await (displaysPromise ?? screen.displays().catch(() => [])) : [];
     const placed = displays.length > 1 ? ` Displays: ${describeDisplays(displays, shot.frame)}.` : "";
     return [
         { type: "text", text: `${describeShot(shot, what)}${placed}${note === undefined ? "" : ` ${note}`}${legend === undefined ? "" : `\n${legend}`}` },
@@ -84,6 +92,7 @@ const shotContent = async (seat: ScreenSeat, { screen, note }: Opened, shot: Sho
 };
 
 interface ArmedWatch {
+    readonly regionResolved: boolean;
     readonly region: Rect | undefined;
     readonly watch: ChangeWatch | undefined;
 }
@@ -96,11 +105,11 @@ const NOTHING_DONE = "nothing done";
 const armWatch = async (screen: Desktop, log: FrameLog, unseen: string | undefined): Promise<ArmedWatch> => {
     // Check `in` before reading: unstubbed<Desktop> proxies return a throwing stub on any absent optional property.
     if (unseen !== undefined || !("watchChanges" in screen) || screen.watchChanges === undefined) {
-        return { region: undefined, watch: undefined };
+        return { regionResolved: false, region: undefined, watch: undefined };
     }
     const region = await reshootRegion(screen, log);
     const watch = await screen.watchChanges(region).catch(() => undefined);
-    return { region, watch };
+    return { regionResolved: true, region, watch };
 };
 
 // The part of the screen the newest screenshot showed, once what was done to it has shown.
@@ -112,10 +121,14 @@ const lookAfter = async (seat: ScreenSeat, { screen }: Opened, armed: ArmedWatch
     if (picture !== undefined) {
         return keepPicture(seat.frames, picture);
     }
+    const target = armed?.regionResolved === true ? armed.region : await reshootRegion(screen, seat.frames);
     if ((await seat.settled?.()) !== true) {
-        await settle(screen, seat.frames, armed?.region);
+        const settled = await settlePicture(screen, seat.frames, target);
+        if (settled.picture !== undefined) {
+            return keepPicture(seat.frames, settled.picture);
+        }
     }
-    return await reshootPixels(screen, seat.frames, armed?.region);
+    return await shootPixels(screen, seat.frames, target);
 };
 
 // The look an action answers with: the same part of the screen the newest screenshot showed, or a sentence instead when
@@ -174,23 +187,28 @@ const lookTools = <Ctx>(seat: ScreenSeat, gate: ScreenGate<Ctx>) => ({
         gate.look?.(ctx);
         const opened = await seat.open();
         const target = targetOf(args);
+        const whole = target === WHOLE_DESKTOP;
+        // Start listing monitors in parallel with capturing the whole desktop instead of waiting until after PNG encoding.
+        const displaysPromise = whole && seat.displays ? opened.screen.displays().catch(() => []) : undefined;
         const { region, what } = await regionFor(opened.screen, seat.frames, target);
         const { shot, legend } =
             args.marks === true
                 ? await markedShot(opened.screen, seat.frames, seat.refs, target, region, seat)
                 : { shot: await shoot(opened.screen, seat.frames, region), legend: undefined };
-        return { content: await shotContent(seat, opened, shot, what, target === WHOLE_DESKTOP, legend), isError: false };
+        return { content: await shotContent(seat, opened, shot, what, whole, legend, displaysPromise), isError: false };
     }),
     // For choosing between things, so it is rendered for reading rather than as JSON: the model picks by title, and the id
     // it needs to pass back is right there. Places are in the pixels of the screenshot the agent reads them against.
     list_windows: screenTool(z.object({}), async (_args, ctx: Ctx) => {
         gate.look?.(ctx);
         const { screen, note } = await seat.open();
+        // Overlap defaultFrame with windows() when no screenshot has been taken yet.
+        const pendingFrame = seat.frames.latest() === undefined ? defaultFrame(screen).catch(() => undefined) : undefined;
         const windows = await screen.windows();
         if (windows.length === 0) {
             return said(`No windows are open on ${seat.place}.${note === undefined ? "" : ` ${note}`}`);
         }
-        const frame = await viewFrame(screen, seat.frames);
+        const frame = (await pendingFrame) ?? (await viewFrame(screen, seat.frames));
         const rows = windows.map((window) => {
             const at = toImage(frame, window.bounds);
             return `${window.focused ? "* " : "  "}[${window.id}] ${window.app}, ${window.title}  (${at.width}×${at.height} at ${at.x},${at.y})`;
