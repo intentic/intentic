@@ -55,7 +55,7 @@
             "notes": "xAI's Grok Build CLI (`grok`), Apache-2.0 source, fetched as xAI's own build from https://x.ai/cli; spawned as `grok agent stdio` for Grok turns on its own loop."
         },
         "kimi": {
-            "blessed": "2.11.1",
+            "blessed": "2.12.0",
             "notes": "npm @moonshot-ai/kimi-code, Moonshot's Kimi Code CLI (MIT); spawned as `kimi acp` for Kimi turns on its own loop."
         },
         "muse": {
@@ -72,10 +72,10 @@
             "notes": "npm @opencode/cli, the runtime behind Grok and Gemini turns. Its own key, so released daemons, which drive OpenCode 1, never read a 2.x number."
         },
         "translator": {
-            "blessed": "8.1.41",
+            "blessed": "8.2.0",
             "sha256": {
-                "amd64": "184393a5f5496c6745be2cc8724def851edfda3e648e9ca51da33d0f6341dee1",
-                "aarch64": "fa56acc92a2f3f921e852dbed4e3191941e41548f916ae411110862f25951432"
+                "amd64": "e8cab3bb4478fbc44ada97e7573e4490646943543eb53a21facde8c96b6ccd4a",
+                "aarch64": "b50e4f3d5889d5762c90e5ab1e5f132475e446522f1bfa6a0a79d1a44e3a0d66"
             },
             "notes": "CLIProxyAPI GitHub release, the subscription translator behind Gemini, Kimi and ChatGPT turns."
         }
