@@ -11,18 +11,18 @@ export const REVEAL_DELAY_MS = 200;
 // two, since what stands in its place meanwhile is an empty pane. Long enough for what the cache already holds to be drawn
 // without a placeholder flashing before it.
 export const PAGE_REVEAL_DELAY_MS = 40;
-// The same again under a turn between two screens (../motion/turn.ts), which shows the one being left until this one is
-// drawn: just inside how long it holds it.
-export const TURN_REVEAL_DELAY_MS = 90;
+// None under a turn between two screens (../motion/turn.ts): the one being left stands over this one until it is whole, so
+// nobody sees the placeholder unless the turn has to open onto it, and then it has to be there.
+export const TURN_REVEAL_DELAY_MS = 0;
 // Long enough that a revealed outline registers as a state, not a blink.
 export const MINIMUM_HOLD_MS = 400;
 
 // `hold` is how long a placeholder stays up once shown: 0 where it is the answer's own outline, which the answer can take
-// the place of at any moment without anything blinking. `delay` is how long a wait runs before it is shown at all.
+// the place of at any moment without anything blinking. It is told how long this one has stood. `delay` is how long a wait runs before it is shown at all.
 export const useLoadingReveal = (
     loading: Ref<boolean>,
     subject: Ref<string>,
-    hold: () => number = () => MINIMUM_HOLD_MS,
+    hold: (stood: number) => number = () => MINIMUM_HOLD_MS,
     delay: () => number = () => REVEAL_DELAY_MS,
 ): Ref<boolean> => {
     const revealed = ref(false);
@@ -55,7 +55,8 @@ export const useLoadingReveal = (
             if (!revealed.value) {
                 return;
             }
-            const remaining = hold() - (Date.now() - revealedAt);
+            const stood = Date.now() - revealedAt;
+            const remaining = hold(stood) - stood;
             if (remaining <= 0) {
                 revealed.value = false;
                 return;

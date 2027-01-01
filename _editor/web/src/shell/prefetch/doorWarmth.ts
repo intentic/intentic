@@ -72,8 +72,8 @@ const codeBehind = (router: Router, address: string): readonly ViewLoader[] => {
 /** The code of every section the rail opens: the shell's own pages, then each view with a tile of its own; each chunk once. */
 const railLoaders = (router: Router): readonly ViewLoader[] => {
     const loaders = [
-        ...[page.workspace(), page.contacts(), page.capabilities(), page.browsers(), page.sandboxSettings()].flatMap((link) =>
-            codeBehind(router, here(link)),
+        ...[page.agents(), page.assistant(), page.workspace(), page.contacts(), page.capabilities(), page.browsers(), page.sandboxSettings()].flatMap(
+            (link) => codeBehind(router, here(link)),
         ),
         ...registeredViews()
             .filter(({ registration }) => registration.surface === `rail`)

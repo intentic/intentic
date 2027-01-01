@@ -1,3 +1,4 @@
+import { useScreenWait } from "@intentic/ui";
 import { useLoadingReveal } from "@intentic/ui/loading-reveal";
 import { computed, nextTick, onBeforeUnmount, type Ref, ref, shallowRef, watch } from "vue";
 import type { FleetLane } from "../../../../models/agent-status/agentStatus-lanes";
@@ -20,6 +21,9 @@ import type { LaneGroup } from "./laneGroups";
 //
 // A ROSTER STILL ON ITS WAY keeps the cover on for the moment an answer may yet take, then gives way to the lanes'
 // placeholders. The cards take their places in one frame, with no second cover over what the reader is already looking at.
+//
+// A TURN ONTO THE BOARD (the kit's motion/turn.ts) is held until it is whole, so the page the reader left gives way to the
+// board and not to its ground, and the cover, which nobody saw, is not dissolved but gone.
 
 export { BOARD_COVER } from "../../../../skins/boardCoverKey";
 
@@ -156,6 +160,7 @@ export const useBoardOpening = ({ groupsFor, waiting, sandbox, board, covered }:
         }
     });
     onBeforeUnmount(() => cancel());
+    useScreenWait(() => covered.value || waiting.value, { at: () => board.value });
 
     return {
         /** The lane's groups, once its cards are dealt. */

@@ -2,7 +2,7 @@
 // loops.ts answers whether less motion was asked for and whether the screen is a touch one; fold/reveal/flash handle layout, row arrival and target feedback.
 // swipe.ts resolves gestures; spring.ts carries release velocity into compositor easing without per-frame script.
 // rest.ts holds every endless loop still while nobody watches the window, since one running loop redraws every frame.
-// turn.ts turns one screen into the next with what they share left standing; plate.ts has a list's pick glide to the next one.
+// turn.ts turns one screen into the next with what they share left standing, and arrival.ts says when the one opened is whole; plate.ts has a list's pick glide to the next one.
 // ../styles/motion.css owns duration/curve tokens, CSS recipes and the data-motion="reduced" transition switch.
 
 export { lessMotion, REDUCE_MOTION_QUERY, useMotion } from "./choice.js";
@@ -39,4 +39,4 @@ export {
     useRowReveal,
 } from "./reveal.js";
 export { usePlateGlide } from "./plate.js";
-export { type Box, type Boxes, canTurn, type Cut, endTurn, isTurning, type Move, type Parts, turn, TURN_AFTER, TURN_AS, TURN_LIVE, TURN_PANEL, type TurnOptions, turnPressed } from "./turn.js";
+export { type Box, type Boxes, canTurn, type Cut, endTurn, isOpening, isTurning, type Move, type Parts, turn, TURN_AFTER, TURN_AS, TURN_LIVE, TURN_PANEL, type TurnOptions, turnPressed } from "./turn.js";

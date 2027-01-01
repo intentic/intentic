@@ -102,8 +102,8 @@ export const DEMO_STATES = {
     },
     reads: {
         key: `intentic.demo.reads`,
-        values: [`slow`, `stalled`, `failing`],
-        what: `how every read answers: a region's wait and its failure`,
+        values: [`far`, `slow`, `stalled`, `failing`],
+        what: `how every read answers: from far away, a region's wait and its failure`,
         at: `reads.ts`,
     },
     readsMatch: {

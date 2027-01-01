@@ -6,6 +6,7 @@ import { type DemoHandler, json } from "./transport";
 // look at a region's wait and its failure (`<Await>` in @intentic/ui) on any route, which a fixture that answers at once
 // never shows. `?reads=none` ends it. `?readsMatch=<text>` narrows it to reads whose path holds that text, so one region
 // can be slowed or failed while the shell around it answers as ever.
+//   far       every read answers, FAR_MS late: a sandbox a continent away, which is what a first visit to a page waits on
 //   slow      every read answers, SLOW_MS late: the remembered look or the fallback, then past five seconds the wait
 //             says how long it has run
 //   stalled   every read hangs until its caller gives up: a wait that never ends
@@ -15,6 +16,7 @@ import { type DemoHandler, json } from "./transport";
 
 type DemoReads = (typeof DEMO_STATES.reads.values)[number];
 
+const FAR_MS = 300;
 const SLOW_MS = 7_000;
 
 /** How this page load's reads answer, resolved once before boot; undefined for reads that answer at once. */
@@ -34,9 +36,9 @@ const hang = (request: Request): Promise<Response> =>
         request.signal.addEventListener(`abort`, () => reject(new DOMException(`The operation was aborted.`, `AbortError`)), { once: true });
     });
 
-const late = (request: Request, answer: () => Promise<Response>): Promise<Response> =>
+const late = (request: Request, ms: number, answer: () => Promise<Response>): Promise<Response> =>
     new Promise((resolve, reject) => {
-        const timer = setTimeout(() => resolve(answer()), SLOW_MS);
+        const timer = setTimeout(() => resolve(answer()), ms);
         request.signal.addEventListener(
             `abort`,
             () => {
@@ -55,8 +57,10 @@ export const withReads =
             return daemon(request, url);
         }
         switch (reads) {
+            case `far`:
+                return late(request, FAR_MS, () => daemon(request, url));
             case `slow`:
-                return late(request, () => daemon(request, url));
+                return late(request, SLOW_MS, () => daemon(request, url));
             case `stalled`:
                 return hang(request);
             case `failing`:

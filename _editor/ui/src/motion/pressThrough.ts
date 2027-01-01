@@ -11,6 +11,8 @@ let under: Element | undefined;
 let isHanding = false;
 
 const FOCUSABLE = `a[href], button, input, select, textarea, [tabindex], [contenteditable=""], [contenteditable="true"]`;
+/** What of a page answers a press. */
+export const PRESSABLE = `${FOCUSABLE}, label, summary, [role="button"]`;
 
 const again = (event: MouseEvent, on: Element): void => {
     event.stopImmediatePropagation();
@@ -28,8 +30,18 @@ const again = (event: MouseEvent, on: Element): void => {
     }
 };
 
-/** Has every press made while `isTurning` land on the page: `end` is to put it back under the pointer in that very call. */
-export const pressThrough = (isTurning: () => boolean, end: () => void): void => {
+export interface Turning {
+    readonly isTurning: () => boolean;
+    /** Puts the page back under the pointer, in this very call. */
+    readonly end: () => void;
+    /** Whether the page stands still under the picture of the one being left, which is what the reader is looking at. */
+    readonly isHeld: () => boolean;
+    /** Whether something of the page has not been seen yet: no press was meant for it. */
+    readonly isUnseen: (el: Element) => boolean;
+}
+
+/** Has every press made while the screen is turning land on the page, where it is on something the reader could see. */
+export const pressThrough = ({ isTurning, end, isHeld, isUnseen }: Turning): void => {
     const isLost = (event: Event): boolean => event.target === root();
     const down = (event: PointerEvent): void => {
         if (isHanding) {
@@ -39,8 +51,10 @@ export const pressThrough = (isTurning: () => boolean, end: () => void): void =>
         if (!isTurning() || !isLost(event)) {
             return;
         }
+        const wasHeld = isHeld();
         end();
-        under = document.elementFromPoint(event.clientX, event.clientY) ?? undefined;
+        const found = document.elementFromPoint(event.clientX, event.clientY) ?? undefined;
+        under = found === undefined || (wasHeld && isUnseen(found)) ? undefined : found;
         if (under !== undefined) {
             again(event, under);
         }
@@ -57,7 +71,8 @@ export const pressThrough = (isTurning: () => boolean, end: () => void): void =>
         }
     };
     const wheel = (event: WheelEvent): void => {
-        if (isTurning() && isLost(event)) {
+        // A page scrolled a moment before the press goes on sending these by itself.
+        if (isTurning() && !isHeld() && isLost(event)) {
             end();
         }
     };

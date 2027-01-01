@@ -21,6 +21,7 @@ The demo at intentic.dev/demo/: the real editor, with the platform and sandboxes
 - [src/platform.ts](src/platform.ts): the fake platform.
 - [src/states.ts](src/states.ts): every state a page's address can ask for.
 - [scripts/pictures.mjs](scripts/pictures.mjs): pictures of pages, and what is wrong on them.
+- [scripts/films.mjs](scripts/films.mjs): how often the screen changes as a page is opened for the first time.
 - [src/turn.ts](src/turn.ts): scripted agent turns.
 - [src/fixture](src/fixture): the sample data.
 
@@ -29,6 +30,7 @@ The demo at intentic.dev/demo/: the real editor, with the platform and sandboxes
 ```sh
 pnpm -C _site/demo dev            # http://127.0.0.1:47146/demo/
 pnpm -C _site/demo dev agents     # in an agent's turn: pictures of a page
+pnpm -C _site/demo dev --first agents settings/roles   # and how each opens for the first time
 pnpm -C _site/demo build
 pnpm -C _site/demo typecheck
 ```

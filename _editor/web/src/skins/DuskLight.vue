@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { afterResize } from "@intentic/ui";
-import { lessMotion } from "@intentic/ui/motion";
+import { isOpening, lessMotion } from "@intentic/ui/motion";
 import { type CSSProperties, computed, inject, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { BOARD_COVER } from "./boardCoverKey";
 import { type Box, lightFor, lightOn } from "./lightFor";
@@ -111,6 +111,15 @@ let waiting = (): void => {};
 const look = (): void => {
     if (covered.value) {
         return;
+    }
+    // Under the picture of the screen being left (the kit's motion/turn.ts) nobody has seen a light yet, and what stands on
+    // this one is still arriving: lit anew for each, it is where it belongs by the time it is seen. Left to settle, the first
+    // visit to a board had its evening go out and come up again beside where it was, seconds after the cards stood.
+    if (isOpening()) {
+        clearTimeout(settling);
+        settling = undefined;
+        atOnce.value = true;
+        read();
     }
     settling ??= setTimeout(() => {
         atOnce.value = false;

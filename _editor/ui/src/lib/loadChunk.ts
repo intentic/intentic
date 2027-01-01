@@ -10,6 +10,7 @@
 // browser kept (served "immutable" for a year, as that one was) would otherwise answer the reload too, however fixed the
 // server is by then.
 
+import { regionWaits } from "../components/feedback/regionsOut";
 import { noteReload } from "./reloadReason";
 
 const CHUNK_RELOADED_KEY = `intentic.chunkReloaded`;
@@ -248,6 +249,9 @@ export const chunksLoading = (): number => loading;
  */
 export const loadChunk = async <T>(load: () => Promise<T>, target?: string): Promise<T> => {
     loading += 1;
+    // A turn onto the screen that asked for it is held for it (../motion/turn.ts).
+    const code = {};
+    regionWaits(code, true);
     try {
         return await load();
     } catch (error) {
@@ -273,6 +277,7 @@ export const loadChunk = async <T>(load: () => Promise<T>, target?: string): Pro
         throw error;
     } finally {
         loading -= 1;
+        regionWaits(code, false);
     }
 };
 

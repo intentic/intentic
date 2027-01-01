@@ -10,8 +10,10 @@ import { swipesBack } from "../edgeBack";
 // fetched, until the browser has its picture of the screen being left. Which ones turn, and how, is each shell's to say
 // (pageTurn.ts, phoneTurn.ts); a press answered by another address is one of them wherever it was made.
 
-// How long the page being left waits for the code of the next: past it, that page says it is loading by itself.
-const CODE_WAIT_MS = 200;
+// How long the navigation waits for the code of the page it opens, which has to be there for what travels to it. Past it the
+// turn begins without, and holds the page being left over the one opened while its code comes (the kit's motion/arrival.ts):
+// by then the press is to have been answered where it was made, on the rail or the index.
+const CODE_WAIT_MS = 80;
 // A way back asked for by a press on the page follows it at once; without one, it was the browser's own.
 const PRESSED_MS = 700;
 

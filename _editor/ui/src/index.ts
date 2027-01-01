@@ -490,6 +490,8 @@ export { followClockVisibility, useNow } from "./composables/useNow.js";
 export { type Poll, type PollOptions, usePoll, usePollWhile } from "./composables/usePoll.js";
 export { useLatest } from "./composables/useLatest.js";
 export { useSettled } from "./composables/useSettled.js";
+// For a screen that puts itself together over a few frames: a turn onto it (motion/turn.ts) waits until it is whole.
+export { useScreenWait } from "./composables/screenWait.js";
 // Gates when a loading placeholder may appear; a fast response resolves within the reveal delay so nothing
 // flashes for a normal round trip.
 export { MINIMUM_HOLD_MS, PAGE_REVEAL_DELAY_MS, REVEAL_DELAY_MS, useLoadingReveal } from "./composables/loadingReveal.js";

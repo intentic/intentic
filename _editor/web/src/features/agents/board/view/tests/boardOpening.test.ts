@@ -3,6 +3,7 @@ import { waitFor } from "@intentic/testing/bun";
 import { type App, createApp, defineComponent, h, nextTick, type Ref, ref, watchSyncEffect } from "vue";
 import type { FleetLane } from "../../../../../models/agent-status/agentStatus-lanes";
 import type { FleetAgent } from "../../../../../models/fleet/useAgents-fleet";
+import { regionsOut } from "../../../../../../../ui/src/components/feedback/regionsOut";
 import { useBoardOpening } from "../boardOpening";
 import type { LaneGroup } from "../laneGroups";
 
@@ -58,6 +59,17 @@ it(`is put together under the cover, a lane at a time, and seen only whole`, asy
     expect(board.drawn()).toBe(`covered //`);
     await waitFor(() => expect(board.opening.opened.value).toBe(true));
     expect(board.seen).toEqual([`covered //`, `covered 7//`, `covered 7/2+4/`, `covered 7/2+4/9+2`, `7/2+4/9+2`]);
+});
+
+// The page left would otherwise turn into the board's ground, and the board come up on it as a second change.
+it(`is waited for by a turn onto it until it is whole`, async () => {
+    const before = regionsOut();
+    const isOut = (): boolean => [...regionsOut()].some((region) => !before.has(region));
+    const board = mountBoard({ attention: [7], active: [2], finished: [9] });
+    await nextTick();
+    expect([board.covered.value, isOut()]).toEqual([true, true]);
+    await waitFor(() => expect(isOut()).toBe(false));
+    expect(board.drawn()).toBe(`7/2/9`);
 });
 
 it(`draws a board of a few cards at once, and has it measured before it is seen`, async () => {

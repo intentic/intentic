@@ -1,9 +1,11 @@
 // A turn never keeps a change from being made: without view transitions, for a reader who wants less motion, and walked with
 // the keyboard, it is made in the very call. With them, the old screen stands until the new one is drawn, a second asking is
-// the same turn, and nothing it wrote on the page outlives it.
+// the same turn, and nothing it wrote on the page outlives it. A screen opened for the first time is made ready under the
+// picture of the one left and seen once: whole, or with its placeholders up where it is not whole in time.
 import "@intentic/testing/dom";
-import { canTurn, isTurning, turn, TURN_AS, turnPressed } from "@intentic/ui/motion";
-import { regionWaits } from "../../../../ui/src/components/feedback/regionsOut";
+import { canTurn, isOpening, isTurning, turn, TURN_AS, type TurnOptions, turnPressed } from "@intentic/ui/motion";
+import { standsFor } from "../../../../ui/src/motion/turn";
+import { regionWaits, type Waiting } from "../../../../ui/src/components/feedback/regionsOut";
 
 const html = document.documentElement;
 // What a browser does with the one it is given: takes its picture, has the page changed, plays, and is done when told.
@@ -124,23 +126,125 @@ it(`carries the pressed card's own name to the page it opens, and no other's`, a
     expect(document.querySelector(`h1`)?.style.getPropertyValue(`view-transition-name`)).toBe(`turn-as-0`);
 });
 
-it(`waits a moment for a region the change put up, and no longer than that`, async () => {
-    const [near, far] = [{}, {}];
-    void turn(() => regionWaits(near, true));
+it(`has what travels to the screen opened there for its picture, as far as a near answer allows`, async () => {
+    document.body.innerHTML = `<button><span ${TURN_AS}="device:ada">ada</span></button>`;
+    press(document.querySelector(`button`)!);
+    const answer = {};
+    void turn(() => regionWaits(answer, true));
     const changed = captures[0]!.change();
-    setTimeout(() => regionWaits(near, false), 20);
-    const started = performance.now();
-    await changed;
-    expect(performance.now() - started).toBeLessThan(90);
-    captures[0]!.end();
     await after();
+    document.body.innerHTML = `<h1 ${TURN_AS}="device:ada">ada</h1>`;
+    regionWaits(answer, false);
+    await changed;
+    expect(document.querySelector(`h1`)?.style.getPropertyValue(`view-transition-name`)).toBe(`turn-as-0`);
+});
 
-    void turn(() => regionWaits(far, true));
-    const late = performance.now();
-    await captures[1]!.change();
-    expect(performance.now() - late).toBeGreaterThan(90);
-    expect(performance.now() - late).toBeLessThan(400);
-    regionWaits(far, false);
+describe(`a screen not seen before`, () => {
+    // The picture of the screen left, going out: stood still for as long as the one opened is made ready under it.
+    const opens = async (change: () => unknown, options?: TurnOptions) => {
+        const given = Promise.withResolvers<void>();
+        const picture = { effect: { pseudoElement: `::view-transition-old(root)` }, state: `running`, pause: () => (picture.state = `paused`), play: () => given.resolve(void (picture.state = `running`)) };
+        Object.assign(document, { getAnimations: () => [picture] });
+        void turn(change, options);
+        await captures.at(-1)?.change();
+        await after();
+        return { picture, given: given.promise };
+    };
+    const waits = (how?: Waiting) => {
+        const region = {};
+        return { begin: () => regionWaits(region, true, how), answer: () => regionWaits(region, false) };
+    };
+    afterEach(() => Reflect.deleteProperty(document, `getAnimations`));
+
+    it(`gives way at once where nothing is waited for`, async () => {
+        const { picture } = await opens(() => undefined);
+        expect([picture.state, isOpening()]).toEqual([`running`, false]);
+    });
+
+    it(`is seen once its answer is in, and what that answer asks for in turn`, async () => {
+        const [page, part] = [waits(), waits()];
+        const { picture, given } = await opens(page.begin, { hold: 60_000 });
+        expect([picture.state, isOpening(), standsFor()]).toEqual([`paused`, true, 0]);
+        part.begin();
+        page.answer();
+        await after();
+        expect(picture.state).toBe(`paused`);
+        part.answer();
+        await given;
+        expect([isOpening(), isTurning()]).toEqual([false, true]);
+    });
+
+    it(`is opened with its placeholders up where the answer is not in by then, and they are seen for a moment`, async () => {
+        const page = waits();
+        const { given } = await opens(page.begin, { hold: 20 });
+        await given;
+        expect(isOpening()).toBe(false);
+        expect(standsFor()).toBeGreaterThan(0);
+        page.answer();
+    });
+
+    it(`is waited for longer while there is nothing of it to show`, async () => {
+        const page = waits({ isEmpty: () => true });
+        const asked = performance.now();
+        const { given } = await opens(page.begin, { hold: 100 });
+        await given;
+        expect(performance.now() - asked).toBeGreaterThan(390);
+        page.answer();
+    });
+
+    it(`holds nobody for a region out of sight, or one that was waiting before the press`, async () => {
+        const [under, older] = [waits({ at: () => ({ getBoundingClientRect: () => ({ top: 99_999, bottom: 99_999, left: 0, right: 50, width: 50 }) }) as Element }), waits()];
+        older.begin();
+        const { picture } = await opens(under.begin);
+        expect([picture.state, isOpening()]).toEqual([`running`, false]);
+        older.answer();
+        under.answer();
+    });
+
+    it(`is the same turn where it sends on to another screen`, async () => {
+        const page = waits();
+        const { given } = await opens(page.begin, { hold: 60_000 });
+        let isMade = false;
+        void turn(() => (isMade = true));
+        expect([isMade, captures.length]).toEqual([true, 1]);
+        page.answer();
+        await given;
+    });
+
+    it(`is there as soon as a key is pressed`, async () => {
+        const page = waits();
+        const { given } = await opens(page.begin, { hold: 60_000 });
+        key();
+        await given;
+        expect(isOpening()).toBe(false);
+        page.answer();
+    });
+
+    // What is under the pointer there has not been on the glass yet: no press was meant for it.
+    it(`takes no press for what has not been seen of it, and one for what stood on the screen left`, async () => {
+        document.body.innerHTML = `<nav><button>Workspace</button></nav><main></main>`;
+        const clicked: string[] = [];
+        document.body.addEventListener(`click`, ({ target }) => clicked.push(target instanceof Element ? (target.textContent ?? ``) : ``));
+        for (const [name, expected] of [[`Remove`, []], [`Workspace`, [`Workspace`]]] as const) {
+            const page = waits();
+            await opens(
+                () => {
+                    document.querySelector(`main`)!.innerHTML = `<button>Remove</button>`;
+                    page.begin();
+                },
+                { hold: 60_000 },
+            );
+            Object.assign(document, { elementFromPoint: () => [...document.querySelectorAll(`button`)].find((one) => one.textContent === name) });
+            for (const type of [`pointerdown`, `mousedown`, `click`]) {
+                html.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true }));
+            }
+            expect(clicked).toEqual([...expected]);
+            document.querySelector(`main`)!.innerHTML = ``;
+            page.answer();
+            await after();
+        }
+        Reflect.deleteProperty(document, `elementFromPoint`);
+    });
 });
 
 // The browser hands whatever is pressed on its pictures to the root, where nobody is listening for it.
@@ -176,7 +280,7 @@ it(`gives up on turns for a while where the browser's pictures twice took too lo
         for (const index of [0, 1]) {
             expect(canTurn()).toBe(true);
             void turn(() => undefined);
-            jest.advanceTimersByTime(150);
+            jest.advanceTimersByTime(200);
             await captures[index]?.change();
             captures[index]?.end();
             await after();

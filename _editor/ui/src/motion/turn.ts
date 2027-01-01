@@ -1,8 +1,9 @@
 import { nextTick } from "vue";
-import { answeredSince, regionsOut } from "../components/feedback/regionsOut.js";
+import { answeredSince } from "../components/feedback/regionsOut.js";
+import { arrive, isScreenWhole, picturesPlaying, screenNow, screenWhole, within } from "./arrival.js";
 import { lessMotion } from "./choice.js";
 import { scrollPort } from "./fold.js";
-import { pressThrough } from "./pressThrough.js";
+import { PRESSABLE, pressThrough } from "./pressThrough.js";
 
 // ONE SCREEN TURNS INTO THE NEXT, WITH WHAT THEY SHARE LEFT STANDING (2026-12-31, the owner: every view, not the board and
 // the assistant alone). The screen being left is held until the one opened is drawn, then fades off it, as one view
@@ -17,6 +18,12 @@ import { pressThrough } from "./pressThrough.js";
 //                                  rule does): shown as it is, never through a picture of how it was.
 //   data-turn-panel="chat@right"   a panel by its name and the edge it folds into, for the turn that folds it: it goes out
 //                                  by that edge and comes in from it, while the page takes the room or gives it back.
+//
+// A SCREEN OPENED FOR THE FIRST TIME TURNS AS ONE SEEN BEFORE DOES: the picture of the screen being left stands still over it
+// while its code, its answers and its pictures come in and are drawn (./arrival.ts), and only then gives way, once. What is
+// live is seen through it, so the rail's plate and a strip's rule go where they were pressed to at once. A screen says nothing
+// for it: <Await> and every read, lazy view and lazy section say so for themselves. One that is not whole in time is opened
+// with its placeholders up.
 //
 // WHAT EARNS ONE: a press that puts something else on the screen, or takes a panel off it. Not what is typed, a list a poll
 // refreshed, a tab walked with the keyboard: those come many times a minute, and are answered in the frame they are asked.
@@ -60,6 +67,8 @@ export interface TurnOptions {
     readonly marks?: boolean;
     /** Of the narrower of the two screens, drawn over the other: how much of its picture is cut off, where it has nothing. */
     readonly cut?: (was: Boxes, is: Boxes) => Cut | undefined;
+    /** How long the screen being left may stand for what the one opened still waits for, past the change itself. */
+    readonly hold?: number;
     /** Once nothing moves any more, by this turn or one that took its place. */
     readonly over?: () => void;
 }
@@ -77,12 +86,20 @@ const HELD: KeyframeAnimationOptions = { duration: 0, fill: `forwards` };
 const CAPTURE_WAIT_MS = 300;
 // A change that never settles (a navigation that threw) does not keep the picture of the old screen up.
 const CHANGE_WAIT_MS = 1_000;
-// How long the old screen stands for an answer the new one is waiting on: under it a press still reads as answered at once,
-// and past it the new screen says by itself that it is loading.
+// What travels from one screen to the other has to be on the second by the time the browser takes its picture of it, so that
+// waits a moment for an answer. The page stands still meanwhile, so it is a moment only.
 const ANSWER_WAIT_MS = 110;
-// What a press may wait for the browser's two pictures, over what the change itself takes. A machine slower than this at them
-// twice running puts the next screens up at once, and is asked again a while later: it may only have been busy.
-const PICTURES_MS = 60;
+// How long the old screen stands for what the new one still waits for, after which the new one says by itself that it is
+// loading. Most first answers are in by then, and up to half a second a screen that stays reads as one being opened.
+const HOLD_MS = 500;
+// Placeholders a turn opened onto are seen for this long at least, the turn included: taken down in the middle of it, they were
+// a flash of grey and nothing else.
+const STANDS_MS = 260;
+// What a press may wait for the browser to take its picture of the screen that is up. A machine slower than this at it twice
+// running puts the next screens up at once, and is asked again a while later: it may only have been busy. Of that picture
+// alone: the one of the screen opened takes as long as that screen takes to be drawn, turn or none, and counted in, two first
+// visits running had the turns off for the next two minutes, in which a screen not seen before changed up to eight times.
+const PICTURE_MS = 150;
 const SLOW_FOR_MS = 120_000;
 // Marks past this many are a list of things, none of them the one pressed.
 const FEW = 8;
@@ -93,6 +110,12 @@ const NAME = `view-transition-name`;
 // pick is an address), and changes the screen within this one.
 let joining: Promise<unknown>[] | undefined;
 let turning: ViewTransition | undefined;
+// The turn whose screen is being made or waited for, under the picture of the one left; and ends that wait.
+let opening: symbol | undefined;
+let letGo: (() => void) | undefined;
+let letGoAt = Number.NEGATIVE_INFINITY;
+// What could be pressed on the screen left: under its picture stand things of the next one, which nobody has seen yet.
+let stood = new WeakSet<Element>();
 // What is to be put back once the last of them is over.
 let owed: (() => void)[] = [];
 
@@ -101,7 +124,7 @@ const root = (): HTMLElement => document.documentElement;
 let slow = 0;
 let slowUntil = 0;
 const tookFor = (ms: number): void => {
-    slow = ms > PICTURES_MS ? slow + 1 : 0;
+    slow = ms > PICTURE_MS ? slow + 1 : 0;
     if (slow > 1) {
         slow = 0;
         slowUntil = performance.now() + SLOW_FOR_MS;
@@ -114,17 +137,18 @@ export const canTurn = (): boolean => typeof document.startViewTransition === `f
 /** Whether a screen is turning now: what announces itself as it is drawn (a cover, an entrance) has no need to. */
 export const isTurning = (): boolean => joining !== undefined || turning !== undefined;
 
+/** Whether the screen on the page is out of sight, under the picture of the one a turn is leaving. */
+export const isOpening = (): boolean => opening !== undefined;
+
+/** How much longer a placeholder that a turn opened onto is to stand: not at all while nobody has seen it. */
+export const standsFor = (): number => (isOpening() ? 0 : Math.max(0, STANDS_MS - (performance.now() - letGoAt)));
+
 const settleOwed = (): void => {
     const all = owed;
     owed = [];
     all.forEach((put) => put());
 };
 
-const within = (work: Promise<unknown>, ms: number): Promise<unknown> => {
-    let late: ReturnType<typeof setTimeout> | undefined;
-    // a change that fails is its own to say: the turn only has to end.
-    return Promise.race([work.catch(() => undefined), new Promise((resolve) => (late = setTimeout(resolve, ms)))]).finally(() => clearTimeout(late));
-};
 const NEVER = new Promise(() => undefined);
 const aTask = (): Promise<unknown> => within(NEVER, 0);
 
@@ -153,7 +177,15 @@ globalThis.document?.addEventListener(
     },
     { capture: true, passive: true },
 );
-globalThis.document?.addEventListener(`keydown`, () => (pressed = undefined), { capture: true, passive: true });
+globalThis.document?.addEventListener(
+    `keydown`,
+    () => {
+        pressed = undefined;
+        // What is typed is to be seen as it is typed, not a moment later.
+        letGo?.();
+    },
+    { capture: true, passive: true },
+);
 const pressedIn = (marks: readonly HTMLElement[]): readonly HTMLElement[] => {
     const at = pressed ?? document.activeElement;
     // The whole of the card, whichever of its words the pointer was on.
@@ -300,6 +332,7 @@ const behind = ({ edge, box: { left, top, width, height } }: Panel): string => {
 };
 
 interface Side {
+    readonly own: Parts;
     readonly marked: Marked;
     readonly sizes: ReadonlyMap<string, number>;
     readonly boxes: Boxes;
@@ -307,11 +340,18 @@ interface Side {
     readonly clear: () => void;
 }
 
+/** The same things where they stand now: an answer may have moved what the screen opened has of them. */
+const measured = (side: Side): Side => ({
+    ...side,
+    marked: new Map([...side.marked].map(([key, { el }]) => [key, { el, box: el.getBoundingClientRect() }] as const)),
+    boxes: new Map([...side.own].map(([key, el]) => [key, el.getBoundingClientRect()] as const)),
+});
+
 /**
  * Makes `change` and turns the screen it leaves into the one it makes. Without a turn (see `canTurn`) it is made in this
  * very call. A change that is a promise is waited for, a moment at most. Settles once the change is on the page.
  */
-export const turn = (change: () => unknown, { panel, way = panel === undefined ? `page` : `panel`, parts, moves, cut, marks = panel === undefined, over }: TurnOptions = {}): Promise<void> => {
+export const turn = (change: () => unknown, { panel, way = panel === undefined ? `page` : `panel`, parts, moves, cut, marks = panel === undefined, hold = HOLD_MS, over }: TurnOptions = {}): Promise<void> => {
     if (over !== undefined) {
         owed.push(over);
     }
@@ -319,6 +359,10 @@ export const turn = (change: () => unknown, { panel, way = panel === undefined ?
         const joined = Promise.resolve(change());
         joining.push(joined);
         return joined.then(() => undefined);
+    }
+    // So does a page that sends on to another as it opens (an old address, a list that opens its first thing): nobody has seen it.
+    if (isOpening()) {
+        return Promise.resolve(change()).then(() => undefined);
     }
     if (!canTurn()) {
         const made = Promise.resolve(change());
@@ -336,6 +380,7 @@ export const turn = (change: () => unknown, { panel, way = panel === undefined ?
         folding?.el.style.setProperty(NAME, PANEL);
         marked.forEach(({ el }, key) => el.style.setProperty(NAME, nameOf(key)));
         return {
+            own,
             marked,
             sizes,
             boxes,
@@ -355,11 +400,13 @@ export const turn = (change: () => unknown, { panel, way = panel === undefined ?
     };
 
     const html = root();
-    const before = regionsOut();
+    const before = screenNow();
+    stood = new WeakSet(document.querySelectorAll(PRESSABLE));
     const left = name(false);
+    const travels = parts !== undefined || [...left.marked.keys()].some((key) => key.startsWith(`as:`));
     let opened: Side | undefined;
     let made: Promise<unknown> | undefined;
-    const playing: Animation[] = [];
+    let playing: Animation[] = [];
     const make = (): Promise<unknown> => (made ??= Promise.resolve(change()));
     html.dataset[`turn`] = way;
 
@@ -409,13 +456,41 @@ export const turn = (change: () => unknown, { panel, way = panel === undefined ?
         return moving === undefined ? undefined : { of: left.panel === undefined ? `new` : `old`, to: behind(moving) };
     };
 
+    const mineToOpen = Symbol(`turn`);
+    const isOpened = (): void => {
+        if (opening === mineToOpen) {
+            opening = undefined;
+            letGoAt = performance.now();
+        }
+    };
+    // The picture of the screen left, and all that is to move, stands still where it starts, over the page coming in.
+    const waitUnder = async (since: number): Promise<void> => {
+        const held = picturesPlaying();
+        held.forEach((one) => one.pause());
+        await Promise.race([screenWhole(before, hold), new Promise<void>((resolve) => (letGo = resolve))]);
+        // Ended by a press in the meantime, or taken over by the next turn.
+        if (opening !== mineToOpen) {
+            return;
+        }
+        arrive(since, `[${TURN_LIVE}]`);
+        isOpened();
+        // Its way is to where things have come to stand by now.
+        opened = opened === undefined ? undefined : measured(opened);
+        const mine = new Set(playing);
+        playing.forEach((one) => one.cancel());
+        playing = [];
+        play();
+        held.forEach((one) => !mine.has(one) && one.play());
+    };
+
     return new Promise((resolve) => {
         const late = setTimeout(() => void make(), CAPTURE_WAIT_MS);
         const askedAt = performance.now();
-        let [capturedAt, changedAt] = [askedAt, askedAt];
+        let capturedAt = askedAt;
         const mine = document.startViewTransition(async () => {
             clearTimeout(late);
             capturedAt = performance.now();
+            opening = mineToOpen;
             // Its own: a press in the middle of this one has a turn, and what joins it, of its own.
             const joined: Promise<unknown>[] = [];
             joining = joined;
@@ -428,7 +503,9 @@ export const turn = (change: () => unknown, { panel, way = panel === undefined ?
                     await within(next, CHANGE_WAIT_MS);
                     await nextTick();
                 }
-                await answeredSince(before, ANSWER_WAIT_MS);
+                if (travels) {
+                    await answeredSince(before.regions, ANSWER_WAIT_MS);
+                }
             } finally {
                 if (joining === joined) {
                     joining = undefined;
@@ -439,7 +516,6 @@ export const turn = (change: () => unknown, { panel, way = panel === undefined ?
             if (panel !== undefined) {
                 html.dataset[`turnFold`] = left.panel === undefined ? `in` : `out`;
             }
-            changedAt = performance.now();
         });
         turning = mine;
         mine.updateCallbackDone.then(
@@ -449,14 +525,20 @@ export const turn = (change: () => unknown, { panel, way = panel === undefined ?
         // cut short by the next turn, or a screen the browser could not capture: it is on its new one all the same.
         mine.ready.then(
             () => {
-                tookFor(capturedAt - askedAt + performance.now() - changedAt);
+                tookFor(capturedAt - askedAt);
                 play();
+                if (isScreenWhole(before)) {
+                    isOpened();
+                    return undefined;
+                }
+                return waitUnder(capturedAt);
             },
-            () => undefined,
+            () => isOpened(),
         );
         void mine.finished
             .catch(() => undefined)
             .then(() => {
+                isOpened();
                 left.clear();
                 opened?.clear();
                 // Each holds its last frame past the picture it was put on, and would hold the next turn's of that name to it.
@@ -484,4 +566,9 @@ export const turnPressed = (change: () => unknown, options?: TurnOptions): Promi
 
 /** Ends the turn under way, on the screen it was going to. */
 export const endTurn = (): void => turning?.skipTransition();
-pressThrough(() => turning !== undefined, endTurn);
+pressThrough({
+    isTurning: () => turning !== undefined,
+    end: endTurn,
+    isUnseen: (el) => !stood.has(el.closest(PRESSABLE) ?? el),
+    isHeld: isOpening,
+});

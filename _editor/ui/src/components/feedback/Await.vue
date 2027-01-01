@@ -1,16 +1,16 @@
 <!-- The one place a read's `Loaded` becomes pixels: what a region looked like last time while its answer is on its way, the answer once it is here, and the failure in words when it gave up. -->
 <script setup lang="ts" generic="T">
 import { AWAIT_SCOPE, joinAwait, type Loaded } from "@intentic/extension-api";
-import { computed, onBeforeUnmount, onMounted, provide, ref, shallowReactive, type VNode, watch } from "vue";
+import { computed, getCurrentInstance, onBeforeUnmount, onMounted, provide, ref, shallowReactive, type VNode, watch } from "vue";
 import { useNow } from "../../composables/useNow.js";
+import { useScreenWait } from "../../composables/screenWait.js";
 import { MINIMUM_HOLD_MS, PAGE_REVEAL_DELAY_MS, REVEAL_DELAY_MS, TURN_REVEAL_DELAY_MS, useLoadingReveal } from "../../composables/loadingReveal.js";
 import { useT } from "../../i18n/index.js";
 import { formatElapsed } from "../../lib/format.js";
 import { vSkeletonSource } from "../../lib/skeleton/skeletonSource.js";
 import { imprintOf } from "../../lib/skeleton/skeletonStore.js";
-import { isTurning } from "../../motion/turn.js";
+import { isOpening, standsFor } from "../../motion/turn.js";
 import { useMelt } from "./placeholderMelt.js";
-import { regionWaits } from "./regionsOut.js";
 import Icon from "../primitives/Icon.vue";
 import Notice from "./Notice.vue";
 import SkeletonRows from "./SkeletonRows.vue";
@@ -137,10 +137,16 @@ onBeforeUnmount(() => clearTimeout(budget));
 const out = computed(() => of.state === `waiting` || inside.value.length > 0);
 onMounted(() => watch(out, (waiting) => emit(`waits`, waiting), { flush: `post`, immediate: true }));
 // A turn onto this region holds the screen it leaves a moment for its answer (regionsOut.ts), unless nobody was asked yet.
-const itself = {};
 const isAsked = computed(() => out.value && !(of.state === `waiting` && of.held === true));
-onMounted(() => watch(isAsked, (waiting) => regionWaits(itself, waiting), { flush: `post`, immediate: true }));
-onBeforeUnmount(() => regionWaits(itself, false));
+const anchor = getCurrentInstance()?.proxy;
+// The box it is drawn in, past the wrappers that lay nothing out.
+const drawnIn = (): Element | null => {
+    let box: Element | null = (anchor?.$el as Node | undefined)?.parentElement ?? null;
+    while (box !== null && getComputedStyle(box).display === `contents`) {
+        box = box.parentElement;
+    }
+    return box;
+};
 
 const holding = computed(() => of.state === `ready` && !released.value);
 // Held out of sight only under a look remembered for it. With none, the insides draw at once and each region inside
@@ -150,16 +156,17 @@ const remembered = computed(() => imprint !== undefined && imprintOf(imprint) !=
 const covering = computed(() => holding.value && remembered.value && !drawnBare.value);
 const waiting = computed(() => of.state === `waiting` || covering.value);
 const subject = computed(() => imprint ?? ``);
-// What a turn between two screens opens has had its moment under the screen it left: the placeholder is there by the time
-// that one lets go, or an empty pane would be what it turned into, and it owes no hold, being as short as the wait was.
+// What a turn between two screens opens is drawn under the picture of the screen it left: the placeholder is there by the time
+// that one lets go, or an empty pane would be what it turned into. Nobody having seen it, it owes no hold until then, and a
+// moment's from there on.
 let isTurnedTo = false;
 const revealed = useLoadingReveal(
     waiting,
     subject,
-    () => (swift || page || isTurnedTo ? 0 : MINIMUM_HOLD_MS),
+    (stood) => (isTurnedTo ? stood + standsFor() : swift || page ? 0 : MINIMUM_HOLD_MS),
     () => {
-        isTurnedTo = isTurning();
-        return page ? PAGE_REVEAL_DELAY_MS : isTurnedTo ? TURN_REVEAL_DELAY_MS : REVEAL_DELAY_MS;
+        isTurnedTo = isOpening();
+        return isTurnedTo ? TURN_REVEAL_DELAY_MS : page ? PAGE_REVEAL_DELAY_MS : REVEAL_DELAY_MS;
     },
 );
 watch(
@@ -193,6 +200,12 @@ const source = computed(() => (hidden.value || holding.value || inside.value.len
 // What stood in for the answer fades over it, rather than going out before it.
 const placeholder = ref<HTMLElement>();
 const drawn = ref<HTMLElement>();
+useScreenWait(() => isAsked.value, {
+    at: drawnIn,
+    // A view with no outline until its code is here: an empty pane is worse to turn to than the screen being left.
+    isEmpty: () =>
+        page && of.state === `waiting` && ![...(placeholder.value?.querySelectorAll(`*`) ?? [])].some((el) => el.getBoundingClientRect().height > 0),
+});
 useMelt(placeholder, drawn, revealed);
 
 const now = useNow(() => revealed.value && of.state === `waiting` && !held.value);

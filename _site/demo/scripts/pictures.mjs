@@ -85,7 +85,7 @@ const stepOf = (text) => {
 };
 
 // A page as asked, its states split from its address; a state it does not have is refused, not drawn as the ordinary page.
-const pageOf = (asked) => {
+export const pageOf = (asked) => {
     const inside = asked.replace(/^https?:\/\/[^/]+/u, "").replace(/^\/demo(?=\/|$)/u, "");
     const url = new URL(inside.startsWith("/") ? inside : `/s/demo/${inside}`, "http://demo");
     const states = new URLSearchParams();
@@ -454,7 +454,7 @@ const sheets = (dir, pictures) => {
     return pages;
 };
 
-const picturesDir = (owner) => {
+export const picturesDir = (owner) => {
     const at = new Date().toISOString().replaceAll(/[-:]/gu, "").replace("T", "-").slice(0, 15);
     return join(process.env["WORKSPACE_ROOT"] || "/work", ".intentic", "records", "artifacts", "demo", `${owner}-${at}`);
 };

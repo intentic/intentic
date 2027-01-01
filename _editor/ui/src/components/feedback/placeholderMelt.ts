@@ -1,6 +1,7 @@
 import { type Ref, watch } from "vue";
 import { MELTS } from "../../lib/skeleton/skeletonImprint.js";
 import { lessMotion } from "../../motion/choice.js";
+import { isOpening } from "../../motion/turn.js";
 
 // THE PLACEHOLDER MELTS OFF THE ANSWER (2026-12-31). The answer is drawn at full strength where it belongs in the frame it is
 // here, and what stood in for it fades over it, so the grey turns into the words rather than blinking out before them. The
@@ -50,7 +51,8 @@ export const useMelt = (placeholder: Readonly<Ref<HTMLElement | undefined>>, ans
     watch(isUp, (up) => {
         const el = placeholder.value;
         held = undefined;
-        if (up || el === undefined || el.childElementCount !== 1 || typeof el.animate !== `function` || !(`ResizeObserver` in globalThis) || lessMotion()) {
+        // Nor under a turn's picture of the screen it left, where nobody has seen it.
+        if (up || isOpening() || el === undefined || el.childElementCount !== 1 || typeof el.animate !== `function` || !(`ResizeObserver` in globalThis) || lessMotion()) {
             return;
         }
         const stood = el.firstElementChild?.getBoundingClientRect();

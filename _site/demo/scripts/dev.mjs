@@ -10,7 +10,7 @@
 //   no request and no open page (vite.config.ts, previewKeeper): its address stays, held by this script (`asleep`), and
 //   opening the page starts the server again. At most three are awake at once across the sandbox: starting a fourth puts
 //   the least recently used to sleep. `--stop` stops this conversation's; `--list` lists every one.
-//   With pages named, it answers with pictures of them instead (pictures.mjs).
+//   With pages named, it answers with pictures of them instead (pictures.mjs), or films of their first visit (films.mjs).
 //
 // Why (2026-10-26): five to seven conversations each ran a demo server of their own at 1.5-1.9 GB, up for the whole
 // turn and idle most of it, on one 21 GB sandbox; and the skill's `pkill -f vite`, run by one, stopped all of them.
@@ -70,6 +70,7 @@ const USAGE = `pnpm -C _site/demo dev [<page>... | --stop | --list | --states]  
 
   (nothing)  this conversation's demo preview: started, or found already running; prints its address
   <page>...  pictures of those pages and what is wrong with them: see below
+  --first    with pages: how often the screen changes as each is opened for the first time
   --stop     stop this conversation's preview
   --list     every running preview, and why this conversation's last one stopped
   --states   every state a page's query can ask the demo for
@@ -269,9 +270,10 @@ const start = async (owner) => {
 };
 
 // `preview demo <page>...`: pictures of the pages, the preview started first when it is not up (pictures.mjs, loaded only
-// here: it brings a browser driver).
+// here: it brings a browser driver), or with `--first` how each opens for the first time (films.mjs).
 const shoot = async (owner, args) => {
     const { pictures, PicturesError } = await import("./pictures.mjs");
+    const take = args.includes("--first") ? (await import("./films.mjs")).films : pictures;
     const base = async () => {
         const record = await running(owner);
         if (record === undefined) {
@@ -280,7 +282,7 @@ const shoot = async (owner, args) => {
         return record.url;
     };
     try {
-        return await pictures(args, { owner, base, say });
+        return await take(args, { owner, base, say });
     } catch (error) {
         if (error instanceof PicturesError || error.code?.startsWith?.("ERR_PARSE_ARGS")) {
             say(`preview demo: ${error.message}`);
@@ -399,7 +401,7 @@ const main = async () => {
         return;
     }
     if (args.includes("--help") || args.includes("-h")) {
-        say(`${USAGE}\n\n${(await import("./pictures.mjs")).PICTURES_USAGE}`);
+        say(`${USAGE}\n\n${(await import("./pictures.mjs")).PICTURES_USAGE}\n\n${(await import("./films.mjs")).FILMS_USAGE}`);
         process.exit(0);
     }
     if (args.includes("--stop")) {
