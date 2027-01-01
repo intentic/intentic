@@ -112,7 +112,7 @@ it(`gives way to somebody speaking as its first word is ready, and then says all
         socket.answer({ type: `audio`, id, sampleRate: 24_000, samples: 24_000 });
         socket.answer(pcm(24_000));
     };
-    jest.useFakeTimers({ toFake: [`setTimeout`, `clearTimeout`] } as never);
+    jest.useFakeTimers();
     try {
         const said = saying(`a`, 1);
         await advanceTimersByTimeAsync(1);

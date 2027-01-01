@@ -207,11 +207,12 @@ export const SCENARIOS: readonly Scenario[] = [
     },
     {
         name: "appearance-dark",
-        about: "switch Settings → Appearance from System to Dark: a restyle of the whole document",
+        about: "switch Settings → Appearance from Sunset to Sanctum dark: a restyle of the whole document",
         prepare: async (session) => {
             await session.open("/demo/settings/appearance", SETTLE_MS);
-            // A segment's accessible name carries its hint after a middle dot ("Dark · Warm ash stone…"), so match the label.
-            await aim(session, session.page.getByRole("tab", { name: /^Dark(?: ·|$)/u }));
+            // A segment's accessible name carries its hint after a middle dot ("Sanctum dark · Warm ash stone…"), and a look can
+            // be renamed, so match the label's last word, in the look's own row.
+            await aim(session, session.page.locator('[data-setting="theme"]').getByRole("tab", { name: /^[^·]*\bdark(?: ·|$)/iu }));
         },
         act: press,
         navigations: 0,

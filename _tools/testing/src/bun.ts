@@ -86,6 +86,8 @@ export const unstubAllEnvs = (): void => {
 
 // One timer per step, each after a yield so a continuation's timer exists, never past `ms`. Zero fires what is due now
 // and moves no clock, as `advanceTimersByTime(0)` does since Bun 1.5 (which also runs a 0 ms timer at once, not 1 ms on).
+// `ms` is read off `Date`, so fake that too (`toFake` left out): on the real clock a busy moment uses up a short window
+// before its timer fires, and the test waits for ever.
 export const advanceTimersByTimeAsync = async (ms: number): Promise<void> => {
     if (ms <= 0) {
         await realYield();

@@ -200,17 +200,15 @@ const addLanguage = async (picked: string): Promise<void> => {
                         :ref="(el: unknown) => setTrigger(line.language, el)"
                         :type="choosable(line.voices) ? `button` : undefined"
                         :disabled="choosable(line.voices) ? disabled : undefined"
-                        :class="choosable(line.voices) ? ui.value(`flex-row items-center gap-2`) : `flex min-w-0 items-center gap-2`"
+                        :class="choosable(line.voices) ? ui.value(`flex-row items-baseline gap-2 text-2xs`) : `flex min-w-0 items-baseline gap-2 text-2xs`"
                         :aria-haspopup="choosable(line.voices) ? `dialog` : undefined"
                         :aria-expanded="choosable(line.voices) ? choosing && language === line.language : undefined"
                         :aria-label="choosable(line.voices) ? t(`sandbox.agentVoice.voiceIn`, { language: line.label, voice: line.voices.now?.name ?? `` }) : undefined"
                         @click="choosable(line.voices) && choose(line.language)"
                     >
-                        <span class="flex min-w-0 items-baseline gap-2">
-                            <span class="truncate text-sm leading-tight text-content">{{ line.voices.now?.name }}</span>
-                            <span class="min-w-0 truncate text-2xs text-subtle">{{ about(line.voices) }}</span>
-                        </span>
-                        <Icon v-if="choosable(line.voices)" name="chevron-down" class="shrink-0 text-2xs text-subtle" aria-hidden="true" />
+                        <span class="truncate text-sm leading-tight text-content">{{ line.voices.now?.name }}</span>
+                        <span class="min-w-0 truncate text-subtle">{{ about(line.voices) }}</span>
+                        <Icon v-if="choosable(line.voices)" name="chevron-down" class="shrink-0 text-subtle" aria-hidden="true" />
                     </component>
                 </template>
             </Row>
