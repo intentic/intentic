@@ -23,7 +23,7 @@ export const osScenes = [
         tab: "Agents",
         shot: "os-agents",
         title: "Agents",
-        line: "Each job in a sandbox on this PC, waiting for your yes.",
+        line: "Jobs in sandboxes, here or on another PC, waiting for your yes.",
         alt: "A sandbox in its tab: six agents' jobs in columns for attention, active and finished, and one agent's plan beside them with a button to approve it.",
     },
     {
@@ -57,6 +57,14 @@ export const osScenes = [
         title: "SuperTuxKart",
         line: "A game, in a tab or filling the screen.",
         alt: "SuperTuxKart in a tab: a red kart racing over cobblestones at night.",
+    },
+    {
+        id: "pc",
+        tab: "Another PC",
+        shot: "os-other-pc",
+        title: "Another PC",
+        line: "Your other computer's screen, to watch or to use.",
+        alt: "A Windows PC's screen in a tab: a code editor in front of a shop's prices, over that PC's own taskbar.",
     },
 ] as const;
 export type OsScene = (typeof osScenes)[number]["id"];

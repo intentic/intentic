@@ -99,22 +99,23 @@ const pageOf = async ({ height = SCREEN.height, scale = SCALE, dressed = true } 
 
 const SHELL = "__TAURI_INTERNALS__";
 
-/** The window with `tab` in front, as its system would tell it. */
-const windowOn = async (origin, tab, options) => {
+/** The window with `tab` in front, as its system would tell it, or its sandbox's own, saying `says` of itself. */
+const windowOn = async (origin, tab, options, says = {}) => {
     const page = await pageOf(options);
     await page.goto(`${origin}/files/browser?os&boxes=3&apps=8&room=failed`);
     await page.waitForFunction((shell) => window[shell] !== undefined, SHELL);
     await wait(4_000);
     await page.evaluate(
-        async ([front, shell]) => {
+        async ([front, shell, change]) => {
             const { invoke } = window[shell];
             const said = await invoke("browser_state");
             const own = said.tabs.find((each) => each.drawn === "editor");
+            Object.assign(own, change);
             const tabs = front === undefined ? said.tabs : [...said.tabs, { id: 101, loading: false, back: true, forward: false, ...front }];
             const active = front === undefined ? own.id : 101;
             await invoke("plugin:event|emit", { event: "browser://state", payload: { ...said, tabs, active, laid: [active] } });
         },
-        [tab, SHELL],
+        [tab, SHELL, says],
     );
     await wait(700);
     await page.evaluate(() => document.activeElement?.blur());
@@ -131,6 +132,27 @@ const under = async (bar, body) =>
         .png()
         .toBuffer();
 
+/** The bar over the demo sandbox's tab, which is on its board unless `says` is of another page. */
+const shopBar = async (origin, says) => {
+    const page = await windowOn(origin, undefined, undefined, says);
+    await page.evaluate(() => {
+        const words = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+        while (words.nextNode()) {
+            words.currentNode.data = words.currentNode.data.replace(/Bright Harbor|Quiet Meadow/u, "acme-shop");
+        }
+    });
+    return taken(page, page, { clip: BAR_CLIP });
+};
+
+// What the board's page puts on the bar is not over its devices, where the search over everything is in the middle (web, shell/browserBar.ts).
+const DEVICES = {
+    title: "Devices",
+    bar: [
+        { id: "search", icon: "search", label: "Search", centre: true },
+        { id: "settings", icon: "sliders-h", label: "Settings" },
+    ],
+};
+
 const pictures = {
     // The home screen: what a new tab is, and what the PC starts on.
     "os-home": async ({ demo, origin }) => {
@@ -143,16 +165,6 @@ const pictures = {
     },
     // A sandbox in its tab. Its page draws no header there: the bar has what it would say (barControls.ts).
     "os-agents": async ({ demo, origin }) => {
-        const bar = async () => {
-            const page = await windowOn(origin);
-            await page.evaluate(() => {
-                const words = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-                while (words.nextNode()) {
-                    words.currentNode.data = words.currentNode.data.replace(/Bright Harbor|Quiet Meadow/u, "acme-shop");
-                }
-            });
-            return taken(page, page, { clip: BAR_CLIP });
-        };
         const board = async () => {
             const page = await pageOf({ height: SCREEN.height - TABS - BAR });
             await page.addInitScript(() => {
@@ -165,7 +177,28 @@ const pictures = {
             await settled(page);
             return taken(page);
         };
-        return under(...(await Promise.all([bar(), board()])));
+        return under(...(await Promise.all([shopBar(origin), board()])));
+    },
+    // Another computer's screen in the sandbox's tab: the demo's Windows PC, as its stream is drawn. The chat is in a window of
+    // its own, or it would be over that PC's taskbar.
+    "os-other-pc": async ({ demo, origin }) => {
+        const screen = async () => {
+            const page = await pageOf({ height: SCREEN.height - TABS - BAR });
+            await page.addInitScript(() => {
+                window.__INTENTIC_DESKTOP__ = { inBrowser: true, pageBar: true, pageControls: true, os: "linux" };
+                sessionStorage.setItem("intentic.demo.mode", "minimal");
+            });
+            const chat = await page.context().newPage();
+            await chat.goto(`${demo}/s/demo/floating/chat`);
+            await settled(chat);
+            await page.goto(`${demo}/s/demo/devices?device=ada-pc&screen=ada-pc`);
+            await page.getByText("Watching").first().waitFor({ timeout: 60_000 });
+            await settled(page);
+            // The first pictures of a stream are its blurred ones.
+            await wait(3_000);
+            return taken(page);
+        };
+        return under(...(await Promise.all([shopBar(origin, DEVICES), screen()])));
     },
     // A website, in the dark as the bar's own button asks sites to be.
     "os-site": async ({ origin }) => {

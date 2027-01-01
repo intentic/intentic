@@ -1,6 +1,7 @@
 ---
-/* THE SCREEN (/os/'s first one): Intentic OS with six things open, and the reader turns to any of them. The strip along the
-   top is the system's own, which is why it is also the control: a tab here is a tab there. Under it stands a photograph of
+/* THE SCREEN (/os/'s first one): Intentic OS with seven things open, and the reader turns to any of them. The strip along the
+   top is the system's own, which is why it is also the control: a tab here is a tab there, and it is as tall as there, 40
+   of the 1600 pixels the photographs are wide, until a finger or an eye could not use it. Under it stands a photograph of
    what the tab holds (scripts/shots/os.mjs), so nothing on the screen is a drawing of a product.
 
    The tabs are radio buttons, so the screen turns with a keyboard, a finger and without a script; the script adds the race
@@ -14,10 +15,10 @@ import ProductShot from "../../ProductShot.astro";
 
 const SIZES = "(min-width: 80rem) 1280px, calc(100vw - 2rem)";
 const icon = (id: (typeof osScenes)[number]["id"]): string => {
-    const line = { home: "home", agents: "agents", site: "globe", game: "gamepad" } as const satisfies Record<string, DiagramGlyphName>;
+    const line = { home: "home", agents: "agents", site: "globe", game: "gamepad", pc: "desktop" } as const satisfies Record<string, DiagramGlyphName>;
     return id === "linux" || id === "windows"
-        ? `<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path fill="currentColor" d="${APP_MARKS[id === "linux" ? "blender" : "notepad"]}"/></svg>`
-        : glyphSvg(line[id], "", 16);
+        ? `<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><path fill="currentColor" d="${APP_MARKS[id === "linux" ? "blender" : "notepad"]}"/></svg>`
+        : glyphSvg(line[id], "", 14);
 };
 for (const scene of osScenes) {
     held("label", scene.tab, "OsScreen");
@@ -28,34 +29,36 @@ for (const scene of osScenes) {
 
 <figure class="os-screen" data-os-screen>
     <div class="os-bezel">
-        <div class="os-strip">
-            <fieldset class="os-tabs">
-                <legend class="sr-only">What is open on this screen</legend>
+        <div class="os-glass">
+            <div class="os-strip">
+                <fieldset class="os-tabs">
+                    <legend class="sr-only">What is open on this screen</legend>
+                    {
+                        osScenes.map((scene, at) => (
+                            <label class="os-tab" data-id={scene.id}>
+                                <input type="radio" name="os-screen" value={scene.id} checked={at === 0} class="sr-only" />
+                                <span class="os-tab-icon" set:html={icon(scene.id)} />
+                                <span>{scene.tab}</span>
+                            </label>
+                        ))
+                    }
+                </fieldset>
+                <span class="os-status" aria-hidden="true">
+                    <span set:html={glyphSvg("wifi", "", 14)} />
+                    <span set:html={glyphSvg("volume", "", 14)} />
+                    <span>14:20</span>
+                </span>
+            </div>
+            <div class="os-panes">
                 {
                     osScenes.map((scene, at) => (
-                        <label class="os-tab" data-id={scene.id}>
-                            <input type="radio" name="os-screen" value={scene.id} checked={at === 0} class="sr-only" />
-                            <span class="os-tab-icon" set:html={icon(scene.id)} />
-                            <span>{scene.tab}</span>
-                        </label>
+                        <div class="os-pane" data-id={scene.id}>
+                            <ProductShot name={scene.shot} alt={scene.alt} sizes={SIZES} priority={at === 0} class="os-picture" />
+                            {scene.id === "game" && <video class="os-race" data-os-race src={race} width="1280" height="688" muted playsinline preload="none" aria-hidden="true" tabindex="-1" />}
+                        </div>
                     ))
                 }
-            </fieldset>
-            <span class="os-status" aria-hidden="true">
-                <span set:html={glyphSvg("wifi", "", 15)} />
-                <span set:html={glyphSvg("volume", "", 15)} />
-                <span>14:20</span>
-            </span>
-        </div>
-        <div class="os-panes">
-            {
-                osScenes.map((scene, at) => (
-                    <div class="os-pane" data-id={scene.id}>
-                        <ProductShot name={scene.shot} alt={scene.alt} sizes={SIZES} priority={at === 0} class="os-picture" />
-                        {scene.id === "game" && <video class="os-race" data-os-race src={race} width="1280" height="688" muted playsinline preload="none" aria-hidden="true" tabindex="-1" />}
-                    </div>
-                ))
-            }
+            </div>
         </div>
     </div>
     <figcaption class="os-captions">
@@ -101,57 +104,71 @@ for (const scene of osScenes) {
     }
     /* A screen's edge: dark in every look, as the glass of a switched-on one is. */
     .os-bezel {
-        overflow: hidden;
-        padding: clamp(0.3rem, 0.7vw, 0.6rem);
+        padding: clamp(0.25rem, 0.5vw, 0.4rem);
         background: var(--role-window-fill);
         border: 1px solid var(--color-line-strong);
-        border-radius: clamp(0.9rem, 1.6vw, 1.4rem);
+        border-radius: clamp(0.9rem, 1.4vw, 1.2rem);
         box-shadow: var(--role-stage-shadow);
+    }
+    .os-glass {
+        container-type: inline-size;
+        overflow: hidden;
+        background: var(--color-canvas);
+        border-radius: clamp(0.65rem, 0.9vw, 0.8rem);
     }
     .os-strip {
         display: flex;
-        align-items: center;
         gap: 1rem;
-        padding: 0 0.4rem clamp(0.25rem, 0.5vw, 0.4rem);
+        height: max(2.25rem, 2.5cqw);
+        padding-inline: 0.35rem;
     }
     .os-tabs {
         display: flex;
         flex: 1;
-        gap: 0.15rem;
         min-width: 0;
         margin: 0;
-        padding: 0.15rem 0.1rem;
+        padding: 0;
         overflow-x: auto;
         border: 0;
         scrollbar-width: none;
     }
+    /* As high as the strip, so a pointer anywhere in it is on a tab; its plate is a little less. */
     .os-tab {
         position: relative;
+        isolation: isolate;
         display: inline-flex;
         align-items: center;
-        gap: 0.55rem;
+        gap: 0.5rem;
         flex: none;
-        min-height: 2.5rem;
-        padding: 0 0.95rem;
-        font-size: 0.9375rem;
+        padding: 0 0.8rem;
+        font-size: 0.8125rem;
         color: var(--color-muted);
         white-space: nowrap;
-        border-radius: 0.75rem;
         cursor: pointer;
-        transition:
-            color var(--motion-quick) var(--ease-smooth),
-            background-color var(--motion-quick) var(--ease-smooth);
+        transition: color var(--motion-quick) var(--ease-smooth);
+    }
+    .os-tab::before {
+        content: "";
+        position: absolute;
+        inset: 11% 0.1rem;
+        z-index: -1;
+        border-radius: 0.6rem;
+        transition: background-color var(--motion-quick) var(--ease-smooth);
     }
     .os-tab:hover {
         color: var(--color-content);
+    }
+    .os-tab:hover::before {
         background: var(--ui-hover-wash);
     }
     .os-tab:has(:checked) {
         color: var(--color-content);
+    }
+    .os-tab:has(:checked)::before {
         background: var(--color-overlay);
         box-shadow: var(--ui-edge);
     }
-    .os-tab:has(:focus-visible) {
+    .os-tab:has(:focus-visible)::before {
         outline: 2px solid var(--color-gold-bright);
         outline-offset: -2px;
     }
@@ -162,9 +179,9 @@ for (const scene of osScenes) {
     .os-status {
         display: none;
         align-items: center;
-        gap: 0.9rem;
-        padding-right: 0.6rem;
-        font-size: 0.875rem;
+        gap: 0.8rem;
+        padding-right: 0.5rem;
+        font-size: 0.8125rem;
         font-variant-numeric: tabular-nums;
         color: var(--color-muted);
     }
@@ -176,8 +193,6 @@ for (const scene of osScenes) {
         display: grid;
         overflow: hidden;
         aspect-ratio: 1600 / 860;
-        border-radius: clamp(0.5rem, 1vw, 0.85rem);
-        background: var(--color-canvas);
     }
     .os-pane {
         position: relative;
@@ -226,13 +241,25 @@ for (const scene of osScenes) {
     .os-screen:has([value="site"]:checked) [data-id="site"],
     .os-screen:has([value="linux"]:checked) [data-id="linux"],
     .os-screen:has([value="windows"]:checked) [data-id="windows"],
-    .os-screen:has([value="game"]:checked) [data-id="game"] {
+    .os-screen:has([value="game"]:checked) [data-id="game"],
+    .os-screen:has([value="pc"]:checked) [data-id="pc"] {
         visibility: visible;
     }
     .os-screen:has([value="game"]:checked) .os-race[data-shown] {
         visibility: visible;
     }
 
+    @media (min-width: 48rem) {
+        .os-strip {
+            height: max(2rem, 2.5cqw);
+        }
+    }
+    /* All seven beside each other on a tablet. */
+    @media (min-width: 48rem) and (max-width: 63.999rem) {
+        .os-tab {
+            padding-inline: 0.6rem;
+        }
+    }
     @media (min-width: 64rem) {
         .os-status {
             display: flex;
@@ -254,6 +281,9 @@ for (const scene of osScenes) {
         }
         .os-pane[data-id="windows"] :global(.os-picture) {
             object-position: 0 0;
+        }
+        .os-pane[data-id="pc"] :global(.os-picture) {
+            object-position: 42% 0;
         }
     }
 </style>
