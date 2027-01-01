@@ -94,6 +94,13 @@ With nothing on, what comes out is what was sent, to the bit. With something on:
 - **Surround sound** on headphones: each band within about 1 dB of the original, and as loud within 0.6 dB. The room is 6.4 dB below the sound itself and gone after 40 ms. Chromium's six channels each came from their own side.
 - The limiter lets nothing past -0.3 dB, between two samples too, and is 5.1 ms late. All of it takes under 1% of one processor.
 
+On 1 January 2027 the laptop's own microphone heard its own speakers, left and right. Until then it was turned up all the way, which in this laptop is 60 dB, and recorded noise. A microphone nobody has set now starts at 30 dB at most ([the patch](../nix/wireplumber-microphone.patch)).
+
+| The laptop's microphone | At 60 dB, as before | At 30 dB, as it starts now |
+| --- | --- | --- |
+| A quiet room | -3 to -6 dBFS | -37 to -41 dBFS |
+| Three tones from its speakers, samples cut off | 13 to 52% | none |
+
 ## Microphone and camera
 
 Measured in a virtual machine of 4 processors, with a microphone and a camera that only exist as programs ([call.c](call.c)): each beep and each picture says when it was made. So a real microphone's and a real webcam's own delay, and the room's echo, are not in it. This is not on the page.
@@ -125,6 +132,12 @@ Counted on 1 January 2027 from [linux-hardware.org's device lists](https://githu
 - The way from the sensor is measured in a virtual machine of 4 processors, with the kernel's made-up sensors of 1932×1092. They give 10 pictures a second, of which 7 to 9 arrive in a page and in an app of a sandbox, at 1280×720. The sensor is off 1.2 seconds after the last look.
 - On the disk and in the download the drivers, their firmware and libcamera are 7 MB more. In memory a PC without such a camera has 2 MB more of kernel and 2.6 MB less of sound server, which loaded libcamera for nobody before. With such a camera it is 10 MB more while nobody looks.
 - Laptops with AMD's ISP4 came after these lists. The kernel knows one sensor of theirs, OV05C10 by the name `OMNI5C10`.
+
+## Sleep, and the way down
+
+On the laptop, 1 January 2027: it slept (S3) for 55 seconds, its own clock woke it, and Wi-Fi was back 5 seconds later. The sandbox it is connected to saw it again after 75.
+
+On the way down the disk is closed 3 seconds after the stop begins, 1.1 of them spent on programs that are slow to end. Before that day it did not wait for those, and each start had to repair the disk's journal. Nothing was lost by it.
 
 ## Memory
 

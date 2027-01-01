@@ -47,6 +47,11 @@ def status(vm):
     return vm.os("status")["Status"]
 
 
+def was_closed(vm):
+    """The last stop let the disk go, whatever ran then. On a real PC none did until 2027-01-01, and nothing here had looked."""
+    assert "ecovery" not in vm.run("dmesg | grep -E 'XFS.*(ecovery|unclean)' || true"), "the disk was not closed"
+
+
 def shares(vm):
     """The disk's time goes by weight and its queue is short. The kernel takes its brake on writes away as it begins to share.
     A stick is not among them, which it would hold back to next to nothing."""
@@ -685,6 +690,7 @@ def test_sandbox():
         vm.until(HEALTHY, 240, 0.2)
         note("sandbox healthy, on the machine's clock", float(vm.run("cut -d' ' -f1 /proc/uptime")))
         assert vm.run("docker exec intentic-sandbox-box cat /work/note") == "kept"
+        was_closed(vm)
         print(say(vm))
         vm.os("off")
         vm.ended(60)
@@ -4633,7 +4639,7 @@ def test_slow_disk():
     with VM(folder, [("main", folder / "disk.img", "nvme")]) as vm:
         started(vm)
         assert vm.run("sha256sum < /var/lib/os/large; rm /var/lib/os/large") == sent
-        assert "ecovery" not in vm.run("dmesg | grep -E 'XFS.*(ecovery|unclean)' || true"), "the disk was not closed"
+        was_closed(vm)
         off(vm)
 
 

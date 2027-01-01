@@ -56,7 +56,8 @@ fn Steps.replies(s: Steps) -> Vec<StepReply> {
     out
 }
 
-fn some_ms(v: [i64], at: u64) -> Option<i64> { let n = at_or_zero(v, at) / 1000; if n == 0 { .None } else { .Some(n) } }
+// compat(os<2027.1.1.1730): what those before this kept of an Intel card can be below zero, and no agent takes such an answer.
+fn some_ms(v: [i64], at: u64) -> Option<i64> { let n = at_or_zero(v, at) / 1000; if n <= 0 { .None } else { .Some(n) } }
 fn some_of(v: [i64], at: u64, times: i64) -> Option<i64> { let n = at_or_zero(v, at) * times; if n == 0 { .None } else { .Some(n) } }
 
 fn waited_reply(v: [i64]) -> WaitedReply {
@@ -87,7 +88,9 @@ fn step_reply(r: Row, at: u64, until: u64) -> StepReply {
     for p in r.p {
         let w = waited_reply(p.v)
         s.parts.push(PartReply {
-            part: p.n.clone(), cpuMs: at_or_zero(p.v, CPU) / 1000, memory: at_or_zero(p.v, MEMORY) * 1024
+            // `unexplained` is what is left of the machine, whose clock is not read at the same moment as its parts': a little too much
+            // in them is less than nothing here.
+            part: p.n.clone(), cpuMs: highest(at_or_zero(p.v, CPU), 0) / 1000, memory: highest(at_or_zero(p.v, MEMORY), 0) * 1024
             memoryPeak: some_of(p.v, PEAK, 1024), cache: some_of(p.v, CACHE, 1024)
             read: some_of(p.v, READ, 1), written: some_of(p.v, WRITTEN, 1), received: some_of(p.v, RECEIVED, 1), sent: some_of(p.v, SENT, 1)
             waited: if w.cpuMs + w.memoryMs + w.diskMs > 0 { .Some(w) } else { .None }

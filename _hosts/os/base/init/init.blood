@@ -363,26 +363,34 @@ priv fn release_display(hold: DisplayHold) needs { Kernel } {
     switch_terminal(tty, 1)
 }
 
-/// Gives processes just sent SIGKILL a brief moment to finish exiting in the kernel so their open files on /var and /data
-/// are released before `close_data` unmounts them.
+/// Waits until every process just sent SIGKILL has let go of its files, or the data would not come away. One that holds the
+/// graphics card takes a while over that.
 priv fn reap_after_kill() needs { Kernel } {
-    let until = now_ms() + 200
+    let until = now_ms() + 3000
     while now_ms() < until {
         while reap() is .Some(_) {}
-        if !any_other_user_process() { return () }
-        sleep_ms(5)
+        if still_ending() == "" { return () }
+        sleep_ms(2)
     }
     while reap() is .Some(_) {}
+    warn("init", "will not end: ${still_ending()}")
 }
 
-priv fn any_other_user_process() -> bool needs { Kernel } {
+/// The programs that have not ended, with the kernel's own threads left out.
+priv fn still_ending() -> str needs { Kernel } {
+    let names: Vec<str> = []
     for n in move list_dir("/proc") {
-        let pid = std.num.parse_u64(n) catch { std.Malformed { .. } => continue, std.Overflow { .. } => continue }
-        if pid <= 1 { continue }
-        let cmd = read_file("/proc/$n/cmdline") catch { std.os.Errno { .. } => continue }
-        if cmd.len() > 0 { return true }
+        let pid = std.num.parse_u64(n.clone()) catch { std.Malformed { .. } => continue, std.Overflow { .. } => continue }
+        if pid > 1 && is_program(read_text("/proc/$n/stat") ?? "") { names.push(read_text("/proc/$n/comm") ?? n.clone()) }
     }
-    false
+    std.text.join(names, ", ")
+}
+
+/// Of a line of `/proc/<pid>/stat`: not one of the kernel's own threads (PF_KTHREAD). Its command line does not tell: a program
+/// gives that up with its memory, before its files.
+pub fn is_program(stat: str) -> bool {
+    let f = after_name(stat)
+    f.len() > 6 && number_of(f[6].clone()) & 0x200000 == 0
 }
 
 /// Says how long a part of the stop took, in the kernel's log and in no file: the disk is on its way out. One that took long

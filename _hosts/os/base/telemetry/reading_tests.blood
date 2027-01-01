@@ -111,3 +111,22 @@ test "the processor's energy" {
     assert millijoules(7200 << 32) == 7_200_000
     assert millijoules(518_400_000 << 32) == 518_400_000_000
 }
+
+test "a card is never busy for less than nothing" {
+    let c = CardAt { name: "intel", at: "", idle: [] }
+    c.worked(5_000_000, 4_000_000)
+    assert c.busy == 0
+    c.worked(65_000_000, 54_000_000)
+    assert c.busy == 10_000_000
+    // Off for five minutes, which only its idle clock counted.
+    c.worked(66_000_000, 354_000_000)
+    assert c.busy == 10_000_000
+    c.worked(70_000_000, 356_000_000)
+    assert c.busy == 12_000_000
+    assert some_ms([0, -32_109_000], 1) is .None && some_ms([0, 32_109_000], 1) == .Some(32_109)
+}
+
+test "no part of an answer is below zero" {
+    let s = step_reply(Row { at: 60_000, ms: 60_000, m: [1000], p: [Counted { n: "unexplained", v: [-10_800_000, -5] }] }, 0, 60_000)
+    assert s.parts[0].cpuMs == 0 && s.parts[0].memory == 0
+}

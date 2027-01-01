@@ -21,7 +21,8 @@ let
     outputs = lib.subtractLists [ "doc" "man" "installedTests" ] was.outputs;
     patches = (was.patches or [ ]) ++ [ ./pipewire-channels.patch ];
   });
-  wireplumber = pkgs.wireplumber.override { inherit pipewire; };
+  # Our patch is about how loud a microphone is heard before anybody sets it.
+  wireplumber = (pkgs.wireplumber.override { inherit pipewire; }).overrideAttrs (was: { patches = (was.patches or [ ]) ++ [ ./wireplumber-microphone.patch ]; });
   sound = import ./sound.nix { inherit pkgs; };
   # Flatpak was looked at for what its own programs are called over D-Bus, and brought a picture library that reads H.265.
   xdg-desktop-portal = (pkgs.xdg-desktop-portal.override { inherit pipewire; }).overrideAttrs (was: {

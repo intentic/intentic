@@ -78,3 +78,10 @@ test "unmounting stops retrying once done or nothing is mounted there" {
     assert !umount_settled(.Err(std.os.Errno { code: EBUSY }))
     assert !umount_settled(.Err(std.os.Errno { code: EPERM }))
 }
+
+test "a program on its way out counts until it is gone, and the kernel's own threads never do" {
+    assert is_program("812 (node (a) b) R 1 812 812 0 -1 4194560 1 0")
+    assert is_program("812 (node) Z 1 812 812 0 -1 4228108 1 0")
+    assert !is_program("9 (kworker/0:0H-kblockd) I 2 0 0 0 -1 69238880 0 0")
+    assert !is_program("")
+}

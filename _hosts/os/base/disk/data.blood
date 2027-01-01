@@ -92,16 +92,18 @@ pub fn close_data() needs { Kernel } {
     let _ = Kernel.w6(162, 0, 0, 0, 0, 0, 0) catch { std.os.Errno { .. } => 0i64 }
     lift_older_card()
     for at in [SCREENS, "/var", DATA] {
+        let is_away = false
         for _ in 0..20 {
             let r: Result<(), std.os.Errno> = try { let _ = Kernel.p1(166, z(at), 0, 0, 0)? }
             // Done, or nothing is mounted there.
-            if umount_settled(r) || !exists(at) { break }
+            if umount_settled(r) || !exists(at) { is_away = true; break }
             sleep_ms(10)
         }
+        if !is_away { warn("data", "$at is still in use") }
     }
     // What would not come away is at least made read-only, which writes its log out.
     let _ = try mount("", DATA, "", MS_REMOUNT | MS_RDONLY, "")
-    let _ = try dm_remove("data")
+    dm_remove("data") catch { std.os.Errno { code } => warn("data", "the disk was not closed: ${errno_text(code)}") }
 }
 
 /// Whether `umount2`'s result means retrying cannot help: it unmounted, or nothing is mounted there.

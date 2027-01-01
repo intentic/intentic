@@ -18,8 +18,9 @@ pub struct Hardware {
     cards: Vec<CardAt>
 }
 
-/// `busy` is what it was at when it was last on.
-pub struct CardAt { name: str, at: str, idle: Vec<str>, busy: i64 }
+/// `on` and `idled` are what the kernel's two clocks were at when it was last on, and `busy` how long it has worked since this
+/// began to look, all in microseconds.
+pub struct CardAt { name: str, at: str, idle: Vec<str>, on: i64 = 0, idled: i64 = -1, busy: i64 = 0 }
 
 /// `energy` are the counters of the last time, which go on.
 pub fn find_hardware(energy: Vec<i32>) -> Hardware needs { Kernel } {
@@ -47,7 +48,7 @@ pub fn find_hardware(energy: Vec<i32>) -> Hardware needs { Kernel } {
         }
         let same: u64 = 0
         for c in h.cards { if c.name == name || c.name.starts_with("$name-") { same += 1 } }
-        h.cards.push(CardAt { name: if same == 0 { name } else { "$name-${same + 1}" }, at: "$PCI/$at", idle, busy: 0 })
+        h.cards.push(CardAt { name: if same == 0 { name } else { "$name-${same + 1}" }, at: "$PCI/$at", idle })
     }
     h
 }
@@ -99,11 +100,19 @@ priv fn card_now(mut c: CardAt) -> Measured needs { Kernel } {
     // One that never sleeps has no count of the time it was awake.
     v[CARD_ON] = if state == "unsupported" { clock_ns(1).to_i64() / 1000 } else { file_number("${c.at}/power/runtime_active_time") * 1000 }
     if state != "suspended" && c.idle.len() > 0 {
-        // Its first engine room draws. What is not idle there is busy.
-        c.busy = v[CARD_ON] - file_number(c.idle[0]) * 1000
+        // Its first engine room draws.
+        c.worked(v[CARD_ON], file_number(c.idle[0]) * 1000)
     }
     v[CARD_BUSY] = c.busy
     Measured { name: c.name.clone(), v }
+}
+
+/// What was not idle since it was last on was busy. Its idle clock also runs while it is off and the other does not, so that can
+/// come out as less than nothing.
+fn CardAt.worked(mut c: CardAt, on: i64, idled: i64) {
+    if c.idled >= 0 { c.busy += highest(on - c.on - (idled - c.idled), 0) }
+    c.on = on
+    c.idled = idled
 }
 
 /// What a battery holds in millijoules, and how full all of them are in percent, or none without one. It is asked once a

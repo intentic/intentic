@@ -1,0 +1,39 @@
+--- a/src/scripts/device/apply-routes.lua
++++ b/src/scripts/device/apply-routes.lua
+@@ -10,9 +10,27 @@
+ --
+ -- Set the Route param as part of the "select-routes" event run
+ 
++cutils = require ("common-utils")
+ devinfo = require ("device-info-cache")
+ log = Log.open_topic ("s-device")
+ 
++-- A microphone is heard at the most its amplifiers can do until somebody sets it. In many laptops that is 60 dB, at which
++-- an empty room is half as loud as it goes. 30 dB of it do for a voice; one that has less keeps all it has.
++local MOST_GAIN = 31.6
++
++function first_source_volume (device, device_id)
++  local most = Settings.get_float ("device.routes.default-source-volume")
++  for p in device:iterate_params ("Route") do
++    local route = cutils.parseParam (p, "Route")
++    -- The volume at which its amplifiers do nothing.
++    local base = route and tostring (route.device) == device_id and route.props and route.props.properties.volumeBase
++    if base and base > 0 then
++      return math.min (most, base * MOST_GAIN)
++    end
++  end
++  return most
++end
++
+ AsyncEventHook {
+   name = "device/apply-routes",
+   after = { "device/find-stored-routes",
+@@ -60,7 +78,7 @@
+             (is_input and tonumber(device.properties["device.routes.default-source-volume"]))
+             or tonumber(device.properties["device.routes.default-sink-volume"])
+             -- Otherwise we use the global default
+-            or (is_input and Settings.get_float ("device.routes.default-source-volume"))
++            or (is_input and first_source_volume (device, device_id))
+             or Settings.get_float ("device.routes.default-sink-volume")
+           }
+ 
