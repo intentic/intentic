@@ -76,7 +76,7 @@ test/system.py work images            # every test, or name some: stick keys upd
 
 ## Releases
 
-[os-release.yml](../../.github/workflows/os-release.yml), started by hand, builds the desktop edition from `main` with the newest released app, runs all system tests, signs the result, publishes it on a channel, `beta` or `stable`, and has the site built again, whose page offers it. [publish-os.sh](../../_tools/scripts/release/publish-os.sh) says where each file goes.
+[os-release.yml](../../.github/workflows/os-release.yml), started by hand, builds the desktop edition from `main` with the newest released app, runs the system tests except `sandbox`, `organisation`, `windows`, `rest` and `battery`, which fetch a sandbox image and are run by hand before it, signs the result, publishes it on a channel, `beta` or `stable`, and has the site built again, whose page offers it. [publish-os.sh](../../_tools/scripts/release/publish-os.sh) says where each file goes.
 
 - A machine asks `intentic.dev/os/system`, an address that is in every image. The site [sends it on](../../_site/site/src/lib/worker/os-releases.ts) to GitHub's releases, so it has to be deployed first.
 - Every release is signed twice, with RSA and with `hsig-root/1` ([pq-suite](../../_shared/pq-suite)), over `release.json`, and a machine asks for both. The public halves are in [keys](keys); the private ones are `OS_RELEASE_SIGNING_KEY` and `OS_RELEASE_PQ_SIGNING_SEED`.

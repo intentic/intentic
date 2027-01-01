@@ -108,10 +108,12 @@ jobs:
           . "$OS_WORK/inputs"
           python3 _hosts/os/test/system.py "$OS_WORK/vm" "$OS_WORK/images" release
 
+      # `sandbox`, `organisation`, `windows`, `rest` and `battery` are left out, because each fetches a released sandbox image into
+      # its machine. Run them by hand before a release: two of them had failed for days when somebody did (2027-01-01).
       - name: The desktop and the system, in virtual machines
         run: |
           . "$OS_WORK/inputs"
-          python3 _hosts/os/test/system.py "$OS_WORK/vm" "$OS_WORK/images" desktop vault backup apart passwords stick closed limits lost_screen bluetooth printers sign_in scanners cut keys disk slow_disk nvidia signed attest programs usage drives settings wifi controllers microvm update fetched early bad dead open passphrase welcome language repair recovery new_engine full_disk
+          python3 _hosts/os/test/system.py "$OS_WORK/vm" "$OS_WORK/images" desktop vault backup apart passwords stick closed limits lost_screen bluetooth printers sign_in scanners plugged notified cut keys disk slow_disk nvidia signed attest programs usage drives settings wifi stuck_wifi controllers microvm update fetched early bad dead open passphrase welcome language repair recovery new_engine full_disk enroll choices
 
       - name: What the machines said
         if: failure()
