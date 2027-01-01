@@ -8,19 +8,15 @@ import ActionBody from "../ActionBody.vue";
 import { host } from "../host";
 import ItemFacts from "../ItemFacts.vue";
 import PostBody from "../PostBody.vue";
+import RejectButton from "../RejectButton.vue";
 import RunLink from "../RunLink.vue";
-import ApprovalMark from "../rows/ApprovalMark.vue";
-import RejectButton from "../rows/RejectButton.vue";
-import { headlineOf as headline } from "../writes/bulkRun";
+import { headlineOf as headline } from "../writes/continueAll";
 import { t } from "../i18n.js";
-import AskCard from "./AskCard.vue";
+import CardLayout from "./CardLayout.vue";
 import ReasonStrip from "./ReasonStrip.vue";
 
-const { group, titleOf } = defineProps<{
+const { group } = defineProps<{
     group: readonly [ApprovalSummary, ...ApprovalSummary[]];
-    titleOf: (item: ApprovalSummary) => string;
-    platformOf: (item: ApprovalSummary) => string;
-    logoOf: (item: ApprovalSummary) => string | undefined;
     /** The chat that prepared the one it leads with. */
     maker?: ApprovalMaker | undefined;
     canShip: boolean;
@@ -35,8 +31,7 @@ const browsersLink = appLink(host().href(browsers), () => host().navigate(browse
 </script>
 
 <template>
-    <AskCard :title="alone ? titleOf(first) : t(`approvalsView.blockedTogether`, { count: group.length }, group.length)">
-        <template #lead="{ mark }"><ApprovalMark :item="first" :name="platformOf(first)" :logo="logoOf(first)" :size="mark" /></template>
+    <CardLayout>
         <template #facts><ItemFacts :item="first" :maker="alone ? maker : undefined" /></template>
 
         <ReasonStrip tone="warning">{{ first.error ?? t(`approvalsView.blockedNoReason`) }}</ReasonStrip>
@@ -45,7 +40,7 @@ const browsersLink = appLink(host().href(browsers), () => host().navigate(browse
             <ActionBody v-else :action="first" folded />
         </template>
         <!-- Each still its own to drop; clearing the one thing frees them all. -->
-        <ul v-else class="flex flex-col gap-1 text-sm">
+        <ul v-else class="flex flex-col gap-1 text-xs">
             <li v-for="item in group" :key="item.id" class="flex min-h-8 items-center gap-2">
                 <span class="min-w-0 flex-1 wrap-break-word text-content">{{ headline(item) }}</span>
                 <button
@@ -63,12 +58,11 @@ const browsersLink = appLink(host().href(browsers), () => host().navigate(browse
 
         <template v-if="first.conversationId" #when><RunLink :item="first" /></template>
         <template v-if="canShip" #actions>
-            <RejectButton v-if="alone" class="flex-auto" :item="first" @reject="emit(`reject`, first)" />
-            <Button as="a" v-bind="browsersLink" class="flex-auto" :label="t(`approvalsView.openBrowsers`)" size="small" thumb tier="boring">
+            <RejectButton v-if="alone" :item="first" @reject="emit(`reject`, first)" />
+            <Button as="a" v-bind="browsersLink" :label="t(`approvalsView.openBrowsers`)" size="small" thumb tier="boring">
                 <template #icon><Icon name="globe" /></template>
             </Button>
             <Button
-                class="flex-auto"
                 :label="alone ? t(`approvalsView.continue`) : t(`approvalsView.continueAll`, { count: group.length })"
                 :aria-label="t(`approvalsView.continueItem`, { item: headline(first) })"
                 size="small"
@@ -80,5 +74,5 @@ const browsersLink = appLink(host().href(browsers), () => host().navigate(browse
                 <template #icon><Icon name="play" /></template>
             </Button>
         </template>
-    </AskCard>
+    </CardLayout>
 </template>

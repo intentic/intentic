@@ -700,6 +700,7 @@
             "next": "Następne",
             "drafts": "Szkice",
             "routines": "Rutyny",
+            "settled": "Posty i działania",
             "firstIn": "pierwsze za {when}",
             "firstAt": "pierwsze {when}",
             "firstDue": "pierwsze już teraz"
@@ -1406,6 +1407,7 @@
             "checks": "sprawdzi {when}",
             "scheduled": "Zaplanowane uruchomienia",
             "scheduledCount": "{count} zaplanowane uruchomienie | {count} zaplanowane uruchomienia | {count} zaplanowanych uruchomień",
+            "aheadCount": "{count} zatwierdzony post lub działanie | {count} zatwierdzone posty i działania | {count} zatwierdzonych postów i działań",
             "openAutomations": "Otwórz Automatyzacje"
         },
         "findingsTime": {

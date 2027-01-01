@@ -1,7 +1,9 @@
 import { refuse } from "@intentic/contract-serve";
+import { APPROVAL_HOLD_MS } from "@intentic/sandbox-contract/policy/approvals-execution";
 import { type ApprovalSummary, pastLimit, type PostLimit } from "@intentic/sandbox-contract/schemas/approvals";
-import { demoApprovalFixes, demoApprovalMakers, demoApprovals, fixDemoApproval, removeDemoApproval, upsertDemoApproval } from "../../fixture/approvals";
+import { carryOutDemoApprovals, demoApprovalFixes, demoApprovalMakers, demoApprovals, fixDemoApproval, removeDemoApproval, upsertDemoApproval } from "../../fixture/approvals";
 import { capabilityList } from "../account/capabilities";
+import { pushRuntimeChanged } from "../broadcast";
 import { approveHooks, dismissHooks, hookRequests } from "./hooks";
 import { type Doors, okAfter } from "../doors";
 
@@ -34,6 +36,15 @@ const save = (item: ApprovalSummary): void => {
         refuse(`this post is past the ${held.limit} characters X takes: shorten it`, 412);
     }
     upsertDemoApproval(item);
+    if (item.status === `approved`) {
+        setTimeout(carryOut, APPROVAL_HOLD_MS);
+    }
+};
+// The run a yes starts once its hold is over, done as soon as it starts.
+const carryOut = (): void => {
+    if (carryOutDemoApprovals()) {
+        pushRuntimeChanged(`approvals`);
+    }
 };
 
 export const approvalsDoors = {

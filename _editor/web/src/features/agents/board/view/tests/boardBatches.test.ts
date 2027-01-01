@@ -15,6 +15,7 @@ jest.doMock(`../../../../../models/fleet/batches/useBacklogs`, () => ({ useBackl
 jest.doMock(`../../../../../models/fleet/batches/useFindings`, () => ({ useFindings: () => ({ findings }) }));
 jest.doMock(`../../../../../models/fleet/batches/useScheduledRuns`, () => ({ useScheduledRuns: () => ({ scheduled }) }));
 const { useBoardBatches } = await import("../boardBatches");
+const { registerAskSource } = await import("../../../../asks/askSources");
 
 const list = (id: string, over: Partial<BacklogSummary> = {}): BacklogSummary => ({
     id,
@@ -34,6 +35,29 @@ const ask = { key: `access:ann@example.com` } as BoardAsk;
 // SAFETY: as the asks, handed on; of a finding only whose move it is and how bad are read.
 const row = (key: string, severity: string) => ({ key, finding: { id: key, move: `you`, severity } }) as unknown as InboxRow;
 const found: readonly InboxRow[] = [row(`one`, `danger`), row(`two`, `warning`), row(`bump`, `info`)];
+
+it(`holds what came of a yes: what is still to happen as one row of Up next, soonest first, and what was done as one panel of Finished, newest first`, () => {
+    backlogs.value = [];
+    findings.value = undefined;
+    scheduled.value = [];
+    const rows = (...ats: readonly (number | undefined)[]) => ats.map((at, index) => ({ id: `${index}`, title: `Post ${index}`, at }));
+    const source = registerAskSource(`posts`, { asks: () => [], ahead: () => rows(now + 9 * HOUR, now + HOUR, undefined), settled: () => rows(undefined, now - HOUR, now - 9 * HOUR) });
+    const quiet = ref(false);
+    const effects = effectScope();
+    const batches = effects.run(() => useBoardBatches(quiet, ref([]), ref([])))!;
+    const keys = (read: typeof batches.ahead): readonly string[] => read.value.map(({ key }) => key);
+    try {
+        expect([keys(batches.ahead), keys(batches.settled)]).toEqual([[`posts:2`, `posts:1`, `posts:0`], [`posts:1`, `posts:2`, `posts:0`]]);
+        expect(batches.next.value).toEqual({ count: 1, goesAt: now + HOUR });
+        expect([batches.rowsIn(`attention`), batches.rowsIn(`active`), batches.rowsIn(`finished`), batches.asked.value]).toEqual([0, 1, 1, 0]);
+        // Neither is a match of a search.
+        quiet.value = true;
+        expect([batches.rowsIn(`active`), batches.rowsIn(`finished`)]).toEqual([0, 0]);
+    } finally {
+        effects.stop();
+        source.dispose();
+    }
+});
 
 it(`counts the asks, a list's questions and the findings' one card in Attention, and what comes next in Active, quiet or not`, () => {
     backlogs.value = [list(`videos`, { nextAt: now + 3 * HOUR, counts: { waiting: 3, working: 0, done: 0, nothing: 0, ask: 2 } })];

@@ -75,14 +75,6 @@ const VISIBLE_REQUESTS = new Map<string, Allowed>([
         },
     ],
     [
-        `daemon approvals.list`,
-        {
-            most: TEN_MINUTELY,
-            why: `Approvals' badge, its 10 min backstop: hook sets live off /work, where no file wake reaches (approvals/src/extension.ts); stops while hidden`,
-        },
-    ],
-    [`daemon approvals.hookRequests`, { most: TEN_MINUTELY, why: `the same backstop's second read` }],
-    [
         `daemon extensions.recordUsage`,
         {
             most: 6,

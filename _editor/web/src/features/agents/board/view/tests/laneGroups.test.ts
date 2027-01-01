@@ -10,12 +10,12 @@ const booked = (id: string, at: number): FleetAgent => fleetAgent(id, { status: 
 const draft = (id: string): FleetAgent => fleetAgent(id, { status: `draft` });
 const run = (id: string, over: Partial<FleetAgent> = {}): FleetAgent => fleetAgent(id, { origin: { automationId: id, provider: `watch` }, ...over });
 
-const boardOf = (lanes: Partial<Record<FleetLane, FleetAgent[]>>, folded: FoldKey[] = [], beside: { next?: BesideCards; asking?: number; wait?: number } = {}) => {
+const boardOf = (lanes: Partial<Record<FleetLane, FleetAgent[]>>, folded: FoldKey[] = [], beside: { next?: BesideCards; asking?: number; wait?: number; settled?: number } = {}) => {
     const filtering = ref(false);
     const archive = ref(false);
     const selected = ref<string | undefined>(undefined);
     const folds = shallowRef<ReadonlySet<FoldKey>>(new Set(folded));
-    const groups = useLaneGroups({ cardsFor: (lane) => lanes[lane] ?? [], filtering, selected, folds, archive, next: ref(beside.next ?? { count: 0, goesAt: Number.POSITIVE_INFINITY }), asking: ref(beside.asking ?? 0), wait: ref(beside.wait ?? 0), trayFor: () => undefined });
+    const groups = useLaneGroups({ cardsFor: (lane) => lanes[lane] ?? [], filtering, selected, folds, archive, next: ref(beside.next ?? { count: 0, goesAt: Number.POSITIVE_INFINITY }), asking: ref(beside.asking ?? 0), wait: ref(beside.wait ?? 0), settled: ref(beside.settled ?? 0), trayFor: () => undefined });
     const drawn = (lane: FleetLane) => groups.groupsFor(lane).map((group) => [group.key, group.headed, group.folded, idsOf(group.shown)]);
     return { ...groups, drawn, filtering, archive, selected };
 };
@@ -120,6 +120,21 @@ describe(`drafts under Attention`, () => {
     });
 });
 
+describe(`what was done on a person's yes`, () => {
+    it(`is the last panel of Finished, which nobody waits on, and no match of a query`, () => {
+        const board = boardOf({ finished: [fleetAgent(`a`), run(`x-studio`)] }, [`settled`], { settled: 12 });
+        expect(board.groupsFor(`finished`).map(({ key, beside, headed, folded }) => [key, beside, headed, folded])).toEqual([
+            [`lane`, 0, false, false],
+            [`routines`, 0, true, false],
+            [`settled`, 12, true, true],
+        ]);
+        expect(board.quietUnder(`finished`)).toBe(1);
+        expect(boardOf({}, [], { settled: 1 }).groupsFor(`finished`).map(({ key }) => key)).toEqual([`lane`, `settled`]);
+        board.filtering.value = true;
+        expect(board.drawn(`finished`).map(([key]) => key)).toEqual([`lane`]);
+    });
+});
+
 describe(`Finished's routines`, () => {
     it(`stand at the lane's foot under a head that folds them, but not under a query or in the archive`, () => {
         const job = fleetAgent(`job`, { extension: { id: `acme.docs`, job: `docs` } });
@@ -140,10 +155,10 @@ describe(`Finished's routines`, () => {
     });
 
     it(`start folded with what can wait, for a reader who folded other groups before too, and each stays open once opened`, () => {
-        expect([...readFolds(undefined)]).toEqual([`wait`, `routines`]);
-        expect([...readFolds(`draft`)]).toEqual([`draft`, `wait`, `routines`]);
+        expect([...readFolds(undefined)]).toEqual([`wait`, `routines`, `settled`]);
+        expect([...readFolds(`draft`)]).toEqual([`draft`, `wait`, `routines`, `settled`]);
         // What was kept before there was anything that can wait.
-        expect([...readFolds(`draft,routines:open`)]).toEqual([`draft`, `wait`]);
+        expect([...readFolds(`draft,routines:open`)]).toEqual([`draft`, `wait`, `settled`]);
         expect([...readFolds(writeFolds(new Set([`draft`])))]).toEqual([`draft`]);
         expect([...readFolds(writeFolds(new Set([`routines`])))]).toEqual([`routines`]);
         expect([...readFolds(writeFolds(new Set([`wait`])))]).toEqual([`wait`]);

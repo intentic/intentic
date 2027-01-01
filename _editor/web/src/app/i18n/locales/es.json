@@ -700,6 +700,7 @@
             "next": "A continuación",
             "drafts": "Borradores",
             "routines": "Rutinas",
+            "settled": "Publicaciones y acciones",
             "firstIn": "el primero en {when}",
             "firstAt": "el primero {when}",
             "firstDue": "el primero ya toca"
@@ -1406,6 +1407,7 @@
             "checks": "comprueba {when}",
             "scheduled": "Ejecuciones programadas",
             "scheduledCount": "{count} ejecución programada | {count} ejecuciones programadas",
+            "aheadCount": "{count} publicación o acción aprobada | {count} publicaciones y acciones aprobadas",
             "openAutomations": "Abrir Automatizaciones"
         },
         "findingsTime": {

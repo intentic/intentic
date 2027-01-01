@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import type { ComponentPublicInstance } from "vue";
 import { useT } from "@intentic/ui/i18n";
-import { describeError, type ReportFields, reportClient } from "../app/clientDiagnostics";
-import ViewBoundary from "../components/crash/ViewBoundary.vue";
-import { extensionStatuses } from "../workbench/views/extensionStatuses";
-import { registeredViews } from "../workbench/views/registry";
+import { describeError, type ReportFields, reportClient } from "../../app/clientDiagnostics";
+import ViewBoundary from "../../components/crash/ViewBoundary.vue";
+import { extensionStatuses } from "./extensionStatuses";
+import { registeredViews } from "./registry";
 
 const t = useT();
 

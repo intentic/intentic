@@ -1,16 +1,13 @@
-import type { ApprovalFix, ApprovalMaker, ApprovalSummary } from "@intentic/sandbox-contract/schemas/approvals";
+import { APPROVAL_HOLD_MS } from "@intentic/sandbox-contract/policy/approvals-execution";
+import { type ApprovalFix, type ApprovalMaker, type ApprovalSummary, waitsBehind } from "@intentic/sandbox-contract/schemas/approvals";
 import { freshEdition } from "../mode";
 import { demoState } from "../states";
 import { FEATURED_AGENT_ID } from "./fleet";
 
 // What the demo's agents prepared and may not do unasked (the Approvals queue, .intentic/config/approvals/): a launch
-// post, an action, and one stopped on a passcode, so Needs you shows an extension's asks beside the agents' own needs and the Approvals page has a
-// queue to draw. Answers move this store, as the daemon's files would.
+// post, an action, and one stopped on a passcode, so the board shows an extension's asks beside the agents' own needs. Answers move this store, as the daemon's files would.
 
 const minutes = (count: number): number => count * 60_000;
-
-// The daemon's own hold on a yes: approving schedules the item a minute out, which the page counts down.
-const HOLD_MS = 60_000;
 
 const seed = (now: number): ApprovalSummary[] => [
     {
@@ -232,11 +229,20 @@ export const demoApprovals = (): readonly ApprovalSummary[] => {
     return approvals;
 };
 
-// Upsert by id, as the daemon writes the file; a yes with no date starts the hold.
+// Upsert by id, as the daemon writes the file; a yes with no date starts the daemon's own hold, which the card counts down.
 export const upsertDemoApproval = (item: ApprovalSummary): void => {
-    const held: ApprovalSummary = item.status === `approved` && item.scheduledAt === undefined ? { ...item, scheduledAt: Date.now() + HOLD_MS } : item;
+    const held: ApprovalSummary = item.status === `approved` && item.scheduledAt === undefined ? { ...item, scheduledAt: Date.now() + APPROVAL_HOLD_MS } : item;
     const current = demoApprovals();
     approvals = current.some((existing) => existing.id === item.id) ? current.map((existing) => (existing.id === item.id ? held : existing)) : [...current, held];
+};
+
+/** What is due by now, carried out: every yes past its hold that waits behind no other. Whether there was any. */
+export const carryOutDemoApprovals = (): boolean => {
+    const now = Date.now();
+    const current = demoApprovals();
+    const due = current.filter((item) => item.status === `approved` && (item.scheduledAt ?? now) <= now && waitsBehind(item, current) === undefined);
+    approvals = current.map((item) => (due.includes(item) ? { ...item, status: `done`, finishedAt: now, result: item.kind === `post` ? `https://x.com/acme/status/2003481227361` : undefined } : item));
+    return due.length > 0;
 };
 
 export const removeDemoApproval = (id: string): void => {

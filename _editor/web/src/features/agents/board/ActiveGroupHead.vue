@@ -8,7 +8,7 @@ import { ANY_MOMENT } from "../../../models/fleet/board/activePhase";
 import type { LaneGroup } from "./view/laneGroups";
 
 // The head of a lane's group (LaneGroupBlock): up next, drafts (activePhase.ts), the findings that can wait
-// (inboxSources.canWait) or Finished's routines (laneGroups.isRoutine), as the words in the press that folds it (<Fold>):
+// (inboxSources.canWait), Finished's routines (laneGroups.isRoutine) or what was done on a yes, as the words in the press that folds it (<Fold>):
 // its name; folded, how many it holds, and Up next also says when the first of them goes: what the rows in sight would have
 // answered. Working has none (laneGroups.ts): it is always first, right under the lane's own header.
 
@@ -30,6 +30,8 @@ const label = computed(() => {
             return t(`inbox.move.wait`);
         case `routines`:
             return t(`agents.activeGroups.routines`);
+        case `settled`:
+            return t(`agents.activeGroups.settled`);
         default:
             return ``;
     }

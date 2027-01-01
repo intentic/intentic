@@ -3,8 +3,8 @@
 import type { ApprovalSummary } from "@intentic/sandbox-contract/schemas/approvals";
 import { ConfirmDialog } from "@intentic/extension-ui";
 import { computed } from "vue";
-import ApprovalMark from "./rows/ApprovalMark.vue";
-import { headlineOf } from "./writes/bulkRun";
+import ApprovalMark from "./ApprovalMark.vue";
+import { headlineOf } from "./writes/continueAll";
 import { t } from "./i18n.js";
 
 const { item, loading } = defineProps<{

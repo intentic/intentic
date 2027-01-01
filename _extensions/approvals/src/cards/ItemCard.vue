@@ -15,20 +15,15 @@ import ItemFacts from "../ItemFacts.vue";
 import { host } from "../host";
 import type { PostSize } from "../postText";
 import ScheduleControl from "../ScheduleControl.vue";
-import ApprovalMark from "../rows/ApprovalMark.vue";
-import RejectButton from "../rows/RejectButton.vue";
+import RejectButton from "../RejectButton.vue";
 import RunLink from "../RunLink.vue";
-import { headlineOf as headline } from "../writes/bulkRun";
+import { headlineOf as headline } from "../writes/continueAll";
 import { t } from "../i18n.js";
-import AskCard from "./AskCard.vue";
+import CardLayout from "./CardLayout.vue";
 import ReasonStrip from "./ReasonStrip.vue";
 
-const { item, title, canShip, length, fix, mendable = false } = defineProps<{
+const { item, canShip, length, fix, mendable = false } = defineProps<{
     item: ApprovalSummary;
-    /** What a yes does. */
-    title: string;
-    logo?: string | undefined;
-    platform: string;
     /** The chat that prepared it. */
     maker?: ApprovalMaker | undefined;
     canShip: boolean;
@@ -89,20 +84,19 @@ const footed = computed(() => length !== undefined || (item.status === `failed` 
 </script>
 
 <template>
-    <AskCard :title="title">
-        <template #lead="{ mark }"><ApprovalMark :item="item" :name="platform" :logo="logo" :size="mark" /></template>
+    <CardLayout>
         <template #facts><ItemFacts :item="item" :maker="maker" /></template>
 
         <template v-if="item.status === `failed`">
             <ReasonStrip v-if="mended && fix" tone="success">{{ t(`failure.mended`) }} <RunLink :item="fix">{{ t(`failure.seeFix`) }}</RunLink></ReasonStrip>
             <ReasonStrip v-else tone="danger">{{ told.words }}</ReasonStrip>
-            <p v-if="mended" class="max-w-read text-sm text-muted wrap-anywhere">{{ told.words }}</p>
+            <p v-if="mended" class="text-xs text-muted wrap-anywhere">{{ told.words }}</p>
         </template>
         <!-- A post is changed where it is read, a broken one too: retrying sends it as it now reads. -->
         <slot v-if="item.kind === `post`" name="words" />
         <ActionBody v-else-if="item.status !== `failed`" :action="item" />
         <FailureDetails v-if="item.status === `failed`" :item="item" />
-        <p v-if="note" class="max-w-read text-xs text-muted">
+        <p v-if="note" class="text-xs text-muted">
             <span class="font-medium">{{ t(`approvalsView.agentsNote`) }}</span> {{ note }}
         </p>
 
@@ -113,11 +107,10 @@ const footed = computed(() => length !== undefined || (item.status === `failed` 
             <a v-if="canShip && longer" v-bind="longer" :class="ui.textButton()">{{ t(`approvalsView.allowLonger`) }}</a>
         </template>
         <template v-if="canShip" #actions>
-            <RejectButton class="flex-auto" :item="item" @reject="emit(`reject`)" />
+            <RejectButton :item="item" @reject="emit(`reject`)" />
             <template v-for="step in steps" :key="step">
                 <AgentRunButton
                     v-if="step === `fix`"
-                    class="flex-auto"
                     :label="t(`failure.fix`)"
                     :picker="picker"
                     icon="sparkles"
@@ -129,7 +122,6 @@ const footed = computed(() => length !== undefined || (item.status === `failed` 
                 />
                 <Button
                     v-else
-                    class="flex-auto"
                     :label="t(`approvalsView.retry`)"
                     :aria-label="t(`approvalsView.retryItem`, { item: headline(item) })"
                     size="small"
@@ -143,5 +135,5 @@ const footed = computed(() => length !== undefined || (item.status === `failed` 
             </template>
             <ApproveControl v-if="item.status !== `failed`" :item="item" :label="headline(item)" :disabled="disabled || length?.refused === true" @approve="emit(`approve`)" @passkey="emit(`passkey`)" />
         </template>
-    </AskCard>
+    </CardLayout>
 </template>

@@ -67,7 +67,7 @@ import BacklogReads from "./BacklogReads.vue";
 import { AGENT_ACT, SESSION_ACT, useNativeActs } from "./nativeActs";
 import { earlierCard } from "./nativeEarlier";
 import { nativeMenuRows } from "./nativeMenu";
-import { askCard, backlogAskCard, backlogCard, heldCard, launchCard, owedCard, runCard, scheduledCard, tonightCard, waitCard } from "./nativeCards";
+import { aheadCard, askCard, backlogAskCard, backlogCard, heldCard, launchCard, owedCard, runCard, scheduledCard, settledCard, tonightCard, waitCard } from "./nativeCards";
 
 // How close two tellings of the board may follow each other, in ms.
 const TELL_APART_MS = 200;
@@ -176,7 +176,7 @@ const findingsHost = computed(() => ({
 
 // In the order LaneBatches.vue and the lanes draw them.
 const cards = computed((): readonly LiveCard[] => {
-    const { asks, owed, wait, asking, running, waiting, findings, scheduled } = batches;
+    const { asks, owed, wait, asking, running, waiting, findings, scheduled, ahead, settled } = batches;
     const standing = (id: string) => reads.get(id) ?? { next: [], asks: [] };
     const listCard = (underWay: boolean) => (backlog: (typeof running.value)[number]) =>
         backlogCard(backlog, { words: standingWords(standingOf(backlog, sandboxNow(now.value)), now.value), underWay, next: standing(backlog.id).next }, cardPage);
@@ -205,9 +205,11 @@ const cards = computed((): readonly LiveCard[] => {
             ),
         ),
         ...(wait.value.length === 0 ? [] : [waitCard(wait.value, findingsHost.value, cardPage)]),
+        ...(ahead.value.length === 0 ? [] : [aheadCard(ahead.value, (at) => goesAt(at, now.value), cardPage)]),
         ...(findings.value === undefined ? [] : [tonightCard(findings.value, (at) => goesAt(at, now.value), cardPage)]),
         ...waiting.value.map(listCard(false)),
         ...(scheduled.value.length === 0 ? [] : [scheduledCard(scheduled.value, goes, (at) => goesAt(at, now.value), cardPage)]),
+        ...(settled.value.length === 0 ? [] : [settledCard(settled.value, now.value, cardPage)]),
     ].map(withPress);
 });
 

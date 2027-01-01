@@ -157,7 +157,7 @@ const { connection, activeSandboxId } = useSandbox();
 const waiting = computed(() => !agents.rosterKnown.value && connection.value.phase !== `blocked` && !view.value.archive);
 const boardEl = ref<HTMLElement | undefined>(undefined);
 const anchored = computed(() => withCorner);
-const lanes = useBoardLanes({ view, scope, filter, drag, agents, roster, selected: highlightId, waiting, next: batches.next, asking: batches.asked, wait: computed(() => batches.wait.value.length), routineTitle });
+const lanes = useBoardLanes({ view, scope, filter, drag, agents, roster, selected: highlightId, waiting, next: batches.next, asking: batches.asked, wait: computed(() => batches.wait.value.length), settled: computed(() => batches.settled.value.length), routineTitle });
 const { boardLanes, quietUnder, cardsFor, runsFor, needingYou, archivedCards, archiveSize, archiveHidden, hiddenFinished, archivedHits, laneDropClass } = lanes;
 const { childrenOf, subagentsOf, callOf, familyOf, familyIds, held, keptIn, foundAs } = lanes;
 const { beyondVisible, beyondCount, beyondLabel, beyondOnly, noMatches, answered, clearable, first } = lanes;
@@ -669,7 +669,7 @@ onMounted(() => markHinted(`board`, `visited`));
                         class="relative flex flex-col gap-6 pb-2.5"
                     >
                         <LaneGroupBlock v-for="group in opening.groupsFor(lane.key)" :key="group.key" :group="group" :rows="rowFit" :spans="spans(lane.key)" :sheet="onSheet(lane.key)" :fill="fills[lane.key]">
-                            <template #beside><LaneBatches :part="group.key === `wait` ? `canWait` : lane.key === `attention` ? `asking` : `waiting`" :batches="batches" :fit="fit" :spans="spans(lane.key)" v-bind="marked" @open="openBatches" /></template>
+                            <template #beside><LaneBatches :part="group.key === `wait` ? `canWait` : group.key === `settled` ? `settled` : lane.key === `attention` ? `asking` : `waiting`" :batches="batches" :fit="fit" :spans="spans(lane.key)" v-bind="marked" @open="openBatches" /></template>
                             <LaneCards
                                 v-slot="{ card, card: { agent } }"
                                 :cards="(group.headed ? group.shown : fills[lane.key].drawn(group.shown)).map(cardIn(lane.key, group))"

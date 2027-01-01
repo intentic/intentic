@@ -8,15 +8,15 @@ import { registerInboxSource } from "../features/inbox/inboxSources";
 // page, for whom an extension talks with (2.112.0), whose rows open one of its side views. A source names
 // one of this extension's own declared views as where its rows are handled in depth, which an Inbox source's then leaves
 // the rail for (features/inbox/inboxSources.ts, features/asks/askSources.ts); one naming a view the manifest does not
-// declare is refused.
+// declare is refused. An ask's source may name none, where the board opens its asks in place (2.114.0).
 export const pageSourcesApi = (
     extensionId: string,
     declaredViews: ReadonlyMap<string, unknown>,
     declaredSideViews: ReadonlyMap<string, unknown>,
     track: (disposable: Disposable) => Disposable,
 ): Required<Pick<IntenticApi, `inbox` | `asks` | `contacts`>> => {
-    const ownView = <Source extends { readonly view: string }>(page: string, source: Source, [declared, point]: readonly [ReadonlyMap<string, unknown>, string] = [declaredViews, `views`]): Source => {
-        if (!declared.has(source.view)) {
+    const ownView = <Source extends { readonly view?: string | undefined }>(page: string, source: Source, [declared, point]: readonly [ReadonlyMap<string, unknown>, string] = [declaredViews, `views`]): Source => {
+        if (source.view !== undefined && !declared.has(source.view)) {
             throw new Error(`${page} source's view "${source.view}" is not declared in the manifest's contributes.${point}`);
         }
         return source;

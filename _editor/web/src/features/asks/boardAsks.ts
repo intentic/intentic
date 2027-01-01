@@ -60,7 +60,7 @@ export const extensionAsk = (entry: RegisteredAskSource, ask: Ask): BoardAsk => 
     source: `extension`,
     entry,
     ask,
-    key: `ext:${entry.owner}:${entry.source.view}:${ask.id}`,
+    key: [`ext`, entry.owner, ...(entry.source.view === undefined ? [] : [entry.source.view]), ask.id].join(`:`),
     icon: ask.icon !== undefined && isIconName(ask.icon) ? ask.icon : `check-square`,
     logo: ask.logo,
     kind: ask.kind,

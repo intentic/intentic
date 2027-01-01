@@ -11,8 +11,8 @@ import { type FleetAgent, finishedNeedsAction } from "../../../../models/fleet/u
 
 // THE RUNS OF CARDS A LANE DRAWS. A lane is one run in its own order, and what is not the work it is read for stands under
 // that as panels of rows, each under a head the reader can fold (LaneGroupBlock): what goes by itself (up next) under
-// Active, the findings that can wait and the drafts under Attention (draftsUnderAttention, below), and Finished's routines
-// (isRoutine, below). A lane of
+// Active, the findings that can wait and the drafts under Attention (draftsUnderAttention, below), and under Finished its
+// routines (isRoutine, below) and what was done on a person's yes (boardBatches.ts). A lane of
 // twenty is mostly one group they are not reading right now (eight messages booked for tonight, drafts from last week): as
 // rows it is a third of its height, and folded it gives the rest of the screen back to the turns under way. Working itself
 // is never a panel: it always leads, right under the lane's header.
@@ -71,8 +71,8 @@ export const draftsUnderAttention = (
 // The lanes left to right, which is also the order a Shift+click range walks.
 export const LANE_ORDER: readonly FleetLane[] = [`attention`, `active`, `finished`];
 
-// What a head folds: one of Active's waiting groups, the findings that can wait, or Finished's routines.
-export type FoldKey = ActivePhase | `wait` | `routines`;
+// What a head folds: one of Active's waiting groups, the findings that can wait, Finished's routines, or what was done on a yes.
+export type FoldKey = ActivePhase | `wait` | `routines` | `settled`;
 
 // What a group holds that is no agent's card (boardBatches.ts): how many rows, and when the first of them goes.
 export interface BesideCards {
@@ -83,7 +83,8 @@ export interface BesideCards {
 export interface LaneGroup {
     // `lane` for a lane drawn as one run (Attention's or Finished's own order, what stands under it aside); the phase for one
     // of Active's groups, its drafts under Attention; `wait` for the findings there that can wait (inboxSources.canWait), no
-    // card among them; `routines` for the stacks Finished draws as rows at its foot (isRoutine).
+    // card among them; `routines` for the stacks Finished draws as rows at its foot (isRoutine), and `settled` under those
+    // for the posts that went out and the actions carried out, no card among them either.
     readonly key: FoldKey | `lane`;
     // Every card in it, folded or not.
     readonly cards: readonly FleetAgent[];
@@ -103,9 +104,10 @@ export interface LaneGroup {
 // stays folded. One set for every board in the window.
 // ROUTINES START FOLDED (2026-12-31, the owner): they ask nothing, and the corner cuts Finished's own cards to make room for
 // their rows (cornerCut.ts), so a long list of them hid the results the lane is read for. So do the findings that can wait,
-// for the same reason: there is always one, and Attention is read for what cannot. What is kept is that the reader
+// for the same reason: there is always one, and Attention is read for what cannot. And so does what was done on a yes
+// (2027-01-01), a record somebody looks up once in a while. What is kept is that the reader
 // opened them, so folds kept from before, which never named them open, start folded too.
-const STARTS_FOLDED = [`wait`, `routines`] as const;
+const STARTS_FOLDED = [`wait`, `routines`, `settled`] as const;
 const openedAs = (key: (typeof STARTS_FOLDED)[number]): string => `${key}:open`;
 const KEY = settingKey(`intentic.board.activeFolds`);
 
@@ -145,6 +147,8 @@ export interface LaneGroupsHost {
     readonly asking?: Readonly<Ref<number>>;
     // The findings that can wait, how many, on a panel of their own under those; none when absent.
     readonly wait?: Readonly<Ref<number>>;
+    // What was done on a person's yes, how many, on a panel of its own at Finished's foot; none when absent.
+    readonly settled?: Readonly<Ref<number>>;
     // The folded groups; this browser's own when absent.
     readonly folds?: Readonly<Ref<ReadonlySet<FoldKey>>>;
     // Finished is the archive's page, a pile with no routines aside; never when absent.
@@ -216,18 +220,20 @@ export const useLaneGroups = (host: LaneGroupsHost) => {
             return [whole(all)];
         }
         const routines = all.filter(routine).toSorted(byRoutine);
-        if (routines.length === 0) {
-            return [whole(all)];
-        }
-        return [whole(all.filter((card) => !routine(card))), panel(`routines`, routines)];
+        const settled = host.settled?.value ?? 0;
+        return [
+            whole(routines.length === 0 ? all : all.filter((card) => !routine(card))),
+            ...(routines.length === 0 ? [] : [panel(`routines`, routines)]),
+            ...(settled === 0 ? [] : [panel(`settled`, [], { ...NONE_BESIDE, count: settled })]),
+        ];
     });
     const lanes = { attention, active, finished } satisfies Record<FleetLane, Readonly<Ref<readonly LaneGroup[]>>>;
     const groupsFor = (lane: FleetLane): readonly LaneGroup[] => lanes[lane].value;
 
-    // How much stands at Attention's foot that nobody waits on, under whatever asks something there: each draft, and what can
-    // wait as the one panel it is (boardBatches.rowsIn).
+    // How much stands at a lane's foot that it is not read for: each draft under Attention, and what can wait there and what was
+    // done under Finished, each as the one panel it is (boardBatches.rowsIn).
     const quietUnder = (lane: FleetLane): number =>
-        lane === `attention` ? attention.value.reduce((sum, { key, cards }) => sum + (key === `draft` ? cards.length : key === `wait` ? 1 : 0), 0) : 0;
+        groupsFor(lane).reduce((sum, { key, cards }) => sum + (key === `draft` && lane === `attention` ? cards.length : key === `wait` || key === `settled` ? 1 : 0), 0);
 
     // What is folded, as one value: in the render it turns in, the cards that come and go are the fold's (cardComings.useTurning).
     const activeFolded = computed(() => [...folded.value].join(`,`));

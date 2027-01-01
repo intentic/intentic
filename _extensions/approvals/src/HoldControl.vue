@@ -16,6 +16,7 @@ const emit = defineEmits<{ stop: []; now: [] }>();
     <Button
         :label="t(`approvalsView.holdBack`)"
         size="small"
+        thumb
         :tier="movement === `soon` ? `boring` : `quiet`"
         :disabled="disabled"
         :aria-label="t(`approvalsView.holdBackItem`, { item: label })"
@@ -26,6 +27,7 @@ const emit = defineEmits<{ stop: []; now: [] }>();
         v-if="movement === `soon` && passkeyCosignOf(item) !== `required`"
         :label="t(`approvalsView.startNow`)"
         size="small"
+        thumb
         tier="boring"
         :disabled="disabled"
         :aria-label="t(`approvalsView.startItem`, { item: label })"

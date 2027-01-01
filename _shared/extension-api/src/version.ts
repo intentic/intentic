@@ -473,4 +473,9 @@
 // glyph) and lists its facts on hover (`facts`), so no view draws a second bar to say either. Additive: an older host
 // ignores the two label members, and an extension that imports the part raises its `engines.intentic` floor to here. The
 // recorded surface grows `uiKitExports`.
-export const extensionApiVersion = "2.113.0";
+// 2.114.0 (2027-01-01) lets the Agents board hold all there is to an ask, so a source needs no page of its own: `card` on an
+// `AskSource` draws one opened in place, with its own presses, and `ahead` and `settled` hand over what was said yes to and
+// is still to happen (rows of Up next) and what was done (a panel at Finished's foot), each an `AnsweredAsk`. `view` and
+// `open` are optional beside them. An older host refuses a source that names no view and draws none of the three, so an
+// extension that leaves its view out raises its `engines.intentic` floor to here. The recorded surface is unchanged.
+export const extensionApiVersion = "2.114.0";

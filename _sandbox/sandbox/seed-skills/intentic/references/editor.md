@@ -24,7 +24,6 @@ while hands-off (**Accept** for Land, **Back up** for Push). The table is in
 | **Apps** (`/ext/run`) | every app the repositories declare and every server the sandbox runs, one icon each at the top; an icon's card has Run for each machine it can run on, and Stop, Preview, Screen, Share, its address, ports and log where it is up. Under them, the programs installed in the sandbox and on each computer |
 | **Inbox** (`/ext/inbox`) | problems found in the work, below |
 | **Automations**, **Workflows** | what starts by itself (`automations-and-extensions.md`). Workflows is an extension that designs chains of steps |
-| **Posts & actions** (`/ext/approvals`) | what agents prepared for the owner's yes: edit, schedule, look back (`automations-and-extensions.md`) |
 | Acceptance, Deployments, Documentation | extensions, there once installed |
 
 A tile that only signals (Contacts, Apps and the extensions') waits behind **More** until it has something to show, and

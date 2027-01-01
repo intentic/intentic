@@ -700,6 +700,7 @@
             "next": "Als Nächstes",
             "drafts": "Entwürfe",
             "routines": "Routinen",
+            "settled": "Beiträge & Aktionen",
             "firstIn": "erster in {when}",
             "firstAt": "erster {when}",
             "firstDue": "erster jetzt fällig"
@@ -1406,6 +1407,7 @@
             "checks": "prüft {when}",
             "scheduled": "Geplante Läufe",
             "scheduledCount": "{count} geplanter Lauf | {count} geplante Läufe",
+            "aheadCount": "{count} genehmigter Beitrag oder Aktion | {count} genehmigte Beiträge & Aktionen",
             "openAutomations": "Automationen öffnen"
         },
         "findingsTime": {

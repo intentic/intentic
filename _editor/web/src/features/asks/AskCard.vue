@@ -1,6 +1,7 @@
 <!-- Something that waits on a person and is no chat's (boardAsks.ts), as a card of the board's Attention lane. Its one press
-     opens it where it stands, to what is to be read before deciding, over the presses it offers; a person's request and an
-     extension's powers are answered on their own pages, which the press opens. A press that is refused says so in its words. -->
+     opens it where it stands: to its source's own card, where that is where it is read, changed and answered (AskWhole.vue), else
+     to what is to be read before deciding, over the presses it offers. A person's request and an extension's powers are
+     answered on their own pages, which the press opens. A press that is refused says so in its words. -->
 <script setup lang="ts">
 import type { ViewAskAction } from "@intentic/extension-api";
 import { BrandMark, Button, Fold, Icon, Markdown, Notice, ui } from "@intentic/ui";
@@ -10,11 +11,12 @@ import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import { useAccessRequests } from "../../client/sandbox/access/accessRequest";
 import MarkedText from "../../components/match/MarkedText.vue";
-import { here } from "../../lib/routes/links";
+import { here, page } from "../../lib/routes/links";
 import CardAsk from "../../parts/fleet/CardAsk.vue";
 import { navigation } from "../../workbench/navigation/navigation";
 import { useOperation } from "../../workbench/operations/operations";
 import type { CardFit } from "../agents/board/view/boardGrid";
+import AskWhole from "./AskWhole.vue";
 import { askLink, type BoardAsk } from "./boardAsks";
 
 const props = withDefaults(
@@ -37,16 +39,19 @@ const age = computed(() => (props.ask.since === undefined ? undefined : formatAg
 const about = computed(() => [props.ask.kind, props.ask.context].filter((part) => part !== undefined && part !== ``).join(` · `));
 const own = computed(() => (props.ask.source === `extension` ? props.ask.ask : undefined));
 
-// Where it is answered in full: its extension's own view, the person's panel, or the extension's powers read whole.
+// Drawn open by its source, which then needs no view of its own to open it in.
+const drawnWhole = computed(() => props.ask.source === `extension` && props.ask.entry.source.card !== undefined);
+const openView = computed(() => (props.ask.source === `extension` ? props.ask.entry.source.open : undefined));
+// Where it is answered in full: its extension's own view, the person's panel, or the extension's powers read whole. One with
+// no view opens as this card on a page of its own, which a board too narrow to open it in place leads to.
 const goThere = (): void => {
     const { ask } = props;
-    if (ask.source === `extension`) {
-        ask.entry.source.open(ask.ask.id);
+    if (ask.source === `extension` && openView.value !== undefined) {
+        openView.value(ask.ask.id);
         return;
     }
-    const link = askLink(ask);
-    if (link !== undefined) {
-        void navigation().push(here(link));
+    if (!props.alone) {
+        void navigation().push(here(askLink(ask) ?? page.boardCard(`ask:${ask.key}`)));
     }
 };
 const opened = ref(props.alone);
@@ -112,7 +117,8 @@ const dismissRequest = (): void => {
                     <CardAsk :verb="t(`agents.asks.review`)" @open="leads ? goThere() : turn.onClick()" />
                 </span>
             </div>
-            <template v-if="own && reading">
+            <div v-if="reading && drawnWhole && ask.source === `extension`" class="min-w-0 pl-7"><AskWhole :entry="ask.entry" :id="ask.ask.id" /></div>
+            <template v-else-if="own && reading">
                 <div v-if="own.body || own.note" class="flex min-w-0 flex-col gap-2 pl-7">
                     <!-- The thing itself, as its words will go out: kept whole, clamped by height rather than cut. -->
                     <div v-if="own.body" class="ui-softscroll max-h-80 select-text overflow-y-auto text-xs leading-relaxed text-content">
@@ -123,7 +129,7 @@ const dismissRequest = (): void => {
                     <span v-else-if="own.note" class="text-2xs text-subtle">{{ own.note }}</span>
                 </div>
                 <div class="flex flex-wrap items-center justify-end gap-2 pl-7">
-                    <button type="button" :class="ui.textButton({ tone: `quiet`, size: `xs` }, `mr-auto`)" @click="goThere">{{ t(`agents.asks.openWhole`) }}</button>
+                    <button v-if="openView" type="button" :class="ui.textButton({ tone: `quiet`, size: `xs` }, `mr-auto`)" @click="goThere">{{ t(`agents.asks.openWhole`) }}</button>
                     <Button
                         v-for="{ action, icon } in presses"
                         :key="action.label"

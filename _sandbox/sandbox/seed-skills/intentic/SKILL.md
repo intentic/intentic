@@ -124,8 +124,7 @@ unreleased build), `/history/logs/` its logs. Every other path, and what a resta
 ## The editor
 
 A sandbox's rail holds **Chat**, **Agents** (the board: what waits on a person, what runs, what comes next), **Workspace**,
-**Messages**, **Apps**, **Inbox** (problems found in the work), **Automations**, **Posts & actions** and
-extension pages (`/ext/…`). At its foot the **Connections** page (Devices is a filter of it), the terminal and
+**Messages**, **Apps**, **Inbox** (problems found in the work), **Automations** and extension pages (`/ext/…`). At its foot the **Connections** page (Devices is a filter of it), the terminal and
 **Browsers**. **Sandbox** holds its settings, each page with one **Simple | Advanced** switch. **Settings** are the
 person's own. Read settings to answer. Change them only when asked. Every page: `references/editor.md`.
 

@@ -1,4 +1,4 @@
-import type { ApprovalSummary, PostApprovalSummary } from "@intentic/sandbox-contract/schemas/approvals";
+import type { PostApprovalSummary } from "@intentic/sandbox-contract/schemas/approvals";
 import { sandboxShallowRef } from "@intentic/extension-api";
 import type { NoticeModel } from "@intentic/extension-ui";
 import { type ComputedRef, computed, getCurrentScope, onScopeDispose, type WritableComputedRef } from "vue";
@@ -9,12 +9,12 @@ import { type PostEdit, postEdit } from "../postText";
 // A post's words under the caret (PostText.vue), saved as typed, with a baseline so reading never writes. Posts only: an
 // edited action would approve something never proposed, so a bad one is rejected instead.
 //
-// The words and their write are this window's, not the page's: held in the page, the last 700 ms of typing were sent by
-// a timer the page had already lost when the reader went to read the agent's chat, through a mutation the page had
+// The words and their write are this window's, not the card's: held in the card, the last 700 ms of typing were sent by
+// a timer the card had already lost when the reader went to read the agent's chat, through a mutation the card had
 // disposed, and a refusal was heard by nobody. So the post open for writing is module state of this sandbox, its waiting
 // write is the host's (`api.autosave`, under the approval's id), and every way out sends it at once: leaving the words,
-// opening another post, approving, the editor going with its row or its page, the page itself closing. A refusal keeps the
-// post open on the reader's words, said beside them, and as a receipt when no queue is open to say it.
+// opening another post, approving, the editor going with its card, the page itself closing. A refusal keeps the post open on
+// the reader's words, said on its card, and as a receipt when its card is not open to say it.
 
 // Long enough that typing is one write, not thirty; short enough Approve can't outrun the save.
 const SAVE_AFTER_MS = 700;
@@ -31,10 +31,10 @@ interface OpenPost {
 }
 const opened = sandboxShallowRef<OpenPost | undefined>(() => undefined);
 
-// how many queues are open in this window, so a refusal nobody can see is said as a receipt.
-let watching = 0;
+// The items with a card open in this window, and how many each, so a refusal nobody can see is said as a receipt.
+const carded = new Map<string, number>();
 
-// What the queue runs once a write landed: its re-read, captured where the words were typed. The cache outlives the page.
+// What the queue runs once a write landed: its re-read, captured where the words were typed. The cache outlives the card.
 type Reread = () => Promise<void>;
 
 // One write: the post whole, as it stood when the words were handed over, with the reader's changes on it.
@@ -52,7 +52,7 @@ const writeOf =
         try {
             await host().sandbox.rpc.approvals.upsert({ ...target, ...changes });
         } catch (error) {
-            if (watching === 0) {
+            if (!carded.has(target.id)) {
                 host().notify.queue({ tone: `problem`, title: t(`approvalsView.couldntSaveChanges`), detail: reasonOf(error instanceof Error ? error : undefined) });
             }
             throw error;
@@ -99,48 +99,52 @@ const send = async (reread: Reread): Promise<boolean> => {
 
 const nothing: Reread = () => Promise.resolve();
 
-/** Sends the words under the caret now, from outside the queue (an approve-all run): whether they are on disk. */
-export const flushOpenPost = (): Promise<boolean> => send(nothing);
-
 /**
- * The editor of post `id` going (its row or its page unmounting): what waits is sent now rather than after the debounce.
- * With no queue left open and the words on disk, the post is put down; a refused one stays open on the reader's words.
+ * The editor of post `id` going with its card: what waits is sent now rather than after the debounce. With no card of it
+ * left open and the words on disk, the post is put down; a refused one stays open on the reader's words.
  */
 export const leavePost = (id: string): void => {
     if (opened.value?.base.id !== id) {
         return;
     }
     void send(nothing).then((written) => {
-        if (written && watching === 0 && opened.value?.base.id === id) {
+        if (written && !carded.has(id) && opened.value?.base.id === id) {
             opened.value = undefined;
         }
     });
 };
 
 export interface PostEditState {
-    readonly isEditing: (item: ApprovalSummary) => boolean;
+    /** Its words are the ones under the caret. */
+    readonly editing: ComputedRef<boolean>;
     /** Open a post for editing, once whatever was open before it is on disk. */
     readonly open: (post: PostApprovalSummary) => Promise<void>;
     /** Write anything pending and close the editor; a refused write keeps it open. */
     readonly close: () => Promise<void>;
-    /** Write anything pending, leaving the editor open: whether it is on disk. Call before acting on a post's text. */
+    /** Write anything of this post's that is pending, leaving the editor open: whether it is on disk. Call before acting on its text. */
     readonly flush: () => Promise<boolean>;
     readonly content: WritableComputedRef<string>;
     readonly title: WritableComputedRef<string>;
     /** Restart the debounce, bound to the fields' input. */
     readonly touch: () => void;
-    /** The post's words as they stand, unsaved keystrokes included. */
-    readonly liveContent: (post: PostApprovalSummary) => string;
-    /** Why the open post's words are not on disk, kept until they are. */
+    /** Why this post's words are not on disk, kept until they are. */
     readonly refusal: ComputedRef<NoticeModel | undefined>;
 }
 
-/** The queue's door to the post under the caret; call where the page sets up. `reread` re-reads the queue once a write landed. */
-export const usePostEdit = (reread: Reread = nothing): PostEditState => {
+/** The door of item `id`'s card to the post under the caret; call where the card sets up. `reread` re-reads the queue once a write landed. */
+export const usePostEdit = (id: string, reread: Reread = nothing): PostEditState => {
     if (getCurrentScope() !== undefined) {
-        watching += 1;
-        onScopeDispose(() => (watching -= 1));
+        carded.set(id, (carded.get(id) ?? 0) + 1);
+        onScopeDispose(() => {
+            const left = (carded.get(id) ?? 1) - 1;
+            if (left === 0) {
+                carded.delete(id);
+            } else {
+                carded.set(id, left);
+            }
+        });
     }
+    const here = (): boolean => opened.value?.base.id === id;
     const field = (name: `content` | `title`): WritableComputedRef<string> =>
         computed({
             get: () => opened.value?.[name] ?? ``,
@@ -153,7 +157,7 @@ export const usePostEdit = (reread: Reread = nothing): PostEditState => {
         });
 
     return {
-        isEditing: (item) => opened.value?.base.id === item.id,
+        editing: computed(here),
         open: async (post) => {
             if (!(await send(reread))) {
                 return;
@@ -161,23 +165,18 @@ export const usePostEdit = (reread: Reread = nothing): PostEditState => {
             opened.value = { base: post, content: post.content, title: post.title ?? `` };
         },
         close: async () => {
-            const closing = opened.value?.base.id;
-            const written = await send(reread);
             // Leaving one post's words for another's runs this close and that open at once: the open must not be undone
             // by the close's write landing after it.
-            if (written && opened.value?.base.id === closing) {
+            if (here() && (await send(reread)) && here()) {
                 opened.value = undefined;
             }
         },
-        flush: () => send(reread),
+        flush: async () => !here() || (await send(reread)),
         content: field(`content`),
         title: field(`title`),
         touch: () => hand(reread, SAVE_AFTER_MS),
-        // Reads the live field, not the row, so the footer's count moves with each keystroke, not the last save.
-        liveContent: (post) => (opened.value?.base.id === post.id ? opened.value.content : post.content),
         refusal: computed(() => {
-            const post = opened.value;
-            const record = post === undefined ? undefined : host().autosave.of(keyOf(post.base.id));
+            const record = here() ? host().autosave.of(keyOf(id)) : undefined;
             return record?.state === `failed`
                 ? { tone: `danger`, title: t(`approvalsView.couldntSaveChanges`), detail: reasonOf(record.error) }
                 : undefined;

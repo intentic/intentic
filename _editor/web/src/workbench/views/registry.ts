@@ -110,10 +110,10 @@ export const INBOX_VIEW_ID = `inbox`;
 const judge = (): RailGroup => ({
     id: `judge`,
     label: t(`views.registry.judge`),
-    // Posts & actions (the approvals extension) leads the band and never badges: each decision it is owed is a card in the
-    // board's Attention lane, counted on Agents (features/asks/). An Asks page listed them, with everything else that
-    // waited on a person, from 2026-12-19 to 2026-12-31: a second place for what the board already held.
-    items: [signal(`approvals`), signal(`acceptance`), signal(`deployments`)],
+    // What an agent prepared for a yes is the board's (features/asks/): a card in Attention, a row in Up next, a row in
+    // Finished. Posts & actions was its tile here until 2027-01-01, and from 2026-12-19 to 2026-12-31 an Asks page listed it
+    // with everything else that waited on a person: second places for what the board already held.
+    items: [signal(`acceptance`), signal(`deployments`)],
 });
 // Authored once, then left alone. Automations never badges: a held wake is a card on the board, counted on Agents.
 // Workflows is a LISTED first-party extension like the judge band's (installed from the registry), declared here so an

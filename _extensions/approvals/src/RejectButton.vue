@@ -3,8 +3,8 @@
 import type { ApprovalSummary } from "@intentic/sandbox-contract/schemas/approvals";
 import { Button } from "@intentic/extension-ui";
 import { computed } from "vue";
-import { headlineOf } from "../writes/bulkRun";
-import { t } from "../i18n.js";
+import { headlineOf } from "./writes/continueAll";
+import { t } from "./i18n.js";
 
 const { item } = defineProps<{ item: ApprovalSummary }>();
 const emit = defineEmits<{ reject: [] }>();

@@ -21,7 +21,7 @@ const NO_WORDS: RouteWords = {};
  * The route pattern a browser path matches, with the regex parts of each param dropped: `/workspace/src/a.ts` is
  * `/workspace/:path*` and `/agents/cnv_1` is `/agents/:id`. A param holds a file path, a conversation or a sandbox, so
  * analytics reports the pattern and never the value, unless `words` names the value as one of the product's own:
- * `/ext/approvals` stays `/ext/approvals/:key?` while `/ext/my-client-portal` is `/ext/:ext/:key?`. Undefined when the
+ * `/ext/automations` stays `/ext/automations/:key?` while `/ext/my-client-portal` is `/ext/:ext/:key?`. Undefined when the
  * router cannot match the path at all.
  *
  * `path` is what the browser shows, base included. The router's own base is cut off first, since `resolve` expects a

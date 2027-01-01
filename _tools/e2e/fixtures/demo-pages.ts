@@ -26,13 +26,14 @@ const SETTINGS_TABS = [
     `data-protection`,
     `activity`,
 ] as const;
-const EXTENSION_VIEWS = [`approvals`, `workflows`, `pipelines`, `documentation`] as const;
+const EXTENSION_VIEWS = [`workflows`, `pipelines`, `documentation`] as const;
 
 /** Every screen the rail, the hub and the palette reach, the settings' sections included, each inside the demo's sandbox but Home. */
 export const DEMO_SCREENS: readonly string[] = [
     demoPage(pages.chat()),
     demoHome(),
     demoPage(pages.agents()),
+    demoPage(pages.boardCard(`ask:ext:intentic.approvals:appr-launch-post`)),
     demoPage(pages.workspace()),
     demoPage(pages.capabilities()),
     demoPage(pages.sandboxSettings()),

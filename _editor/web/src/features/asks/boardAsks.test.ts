@@ -27,6 +27,12 @@ it(`is found by what its card shows and what it opens to`, () => {
     expect(askMatches(access, `secrets`, false)).toBe(true);
 });
 
+it(`names an ask by its source and itself, and by the view it opens in where its source has one`, () => {
+    const ask: Ask = { id: `a`, facet: `actions`, kind: `Post`, title: `a` };
+    const keyOf = (from: AskSource): string => extensionAsk({ owner: `ext`, source: from }, ask).key;
+    expect([keyOf(source(`a`)), keyOf({ asks: () => [], card: () => Promise.reject(new Error(`unread`)) })]).toEqual([key(`a`), `ext:ext:a`]);
+});
+
 it(`draws an ask's own glyph where the app knows it, and a plain one otherwise`, () => {
     expect([post(`a`, { icon: `send` }).icon, post(`b`, { icon: `no-such-icon` }).icon, post(`c`).icon]).toEqual([`send`, `check-square`, `check-square`]);
 });

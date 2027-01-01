@@ -19,7 +19,7 @@ const bodyOf = (load: () => Promise<Component>): Component => {
 <script setup lang="ts">
 import type { SideViewInput } from "@intentic/extension-api";
 import { computed } from "vue";
-import ExtensionErrorBoundary from "./ExtensionErrorBoundary.vue";
+import ExtensionErrorBoundary from "../workbench/views/ExtensionErrorBoundary.vue";
 
 /* An extension's side view in its side panel tab: its component with the tab's input bound, inside the boundary that
    keeps a broken extension to its own tab. */

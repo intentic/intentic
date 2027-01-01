@@ -208,9 +208,9 @@ describe(`rail tiles`, () => {
     const resting = { pinned: false, active: false };
 
     it(`keeps a quiet queue off the rail, and tiles it the moment it owes the owner something`, () => {
-        // The whole complaint this table answers: Approvals was permanent, carrying a tile for an empty queue all day.
-        expect(onRail({ id: `approvals` }, resting)).toBe(false);
-        expect(onRail({ id: `approvals`, badge: { count: 3, tooltip: `3 waiting on you` } }, resting)).toBe(true);
+        // The whole complaint this table answers: a permanent tile for a queue that was empty all day.
+        expect(onRail({ id: `acceptance` }, resting)).toBe(false);
+        expect(onRail({ id: `acceptance`, badge: { count: 3, tooltip: `3 waiting on you` } }, resting)).toBe(true);
     });
 
     it(`never retires the section the reader is standing in`, () => {

@@ -3,6 +3,7 @@ import { waitFor } from "@intentic/testing/bun";
 import type { Ask, AskSource } from "@intentic/extension-api";
 import { VueQueryPlugin } from "@tanstack/vue-query";
 import PrimeVue from "primevue/config";
+import { defineComponent, h } from "vue";
 import { activeSandboxId } from "../../app/storage/activeSandbox";
 import { queryClient } from "../../lib/queryPersistence";
 import { mounting } from "../../testing/mounting";
@@ -53,6 +54,20 @@ it(`says a refused press on the card, in its own words`, async () => {
     await press(host, `Review`);
     await press(host, `Approve`);
     await waitFor(() => expect(host.textContent).toContain(`The post changed since.`));
+});
+
+it(`opens one its source draws whole to that, with the source's presses in place of the host's, and no view to open`, async () => {
+    const own: AskSource = { asks: () => [], card: async () => defineComponent({ props: { id: { type: String, required: true } }, setup: ({ id }) => () => h(`p`, `Whole ${id}`) }) };
+    const drawn = extensionAsk({ owner: `ext`, source: own }, { id: `a`, facet: `actions`, kind: `Post`, title: `Post a`, body: `Words of a.`, actions: [{ label: `Approve`, run: async () => undefined }] });
+    const host = mount({ asks: [drawn] });
+    await press(host, `Review`);
+    await waitFor(() => expect(host.textContent).toContain(`Whole a`));
+    expect(host.textContent).not.toContain(`Words of a.`);
+    expect([button(host, `Approve`), button(host, `Open in full`)]).toEqual([undefined, undefined]);
+    // A board too narrow to open it in place leads to its card on a page of its own.
+    const tile = mount({ asks: [drawn], fit: `tile` });
+    tile.querySelector(`button`)!.click();
+    expect(String(went.mock.calls.at(-1)?.[0])).toContain(`cards/ask:ext:ext:a`);
 });
 
 it(`sends a person's request to their access, or dismisses it on the card`, async () => {

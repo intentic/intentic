@@ -3,8 +3,8 @@
 import { computed, ref, useAttrs } from "vue";
 
 const { variant = `prose` } = defineProps<{
-    /** `heading` writes the `# Heading`; `prose` is everything else; `post` is the compact tier shown elsewhere too. */
-    variant?: `heading` | `prose` | `post`;
+    /** `heading` writes the `# Heading`; `prose` is everything else; `post` is the compact tier shown elsewhere too, `headline` the line over one. */
+    variant?: `heading` | `prose` | `post` | `headline`;
     placeholder?: string;
 }>();
 
@@ -26,6 +26,7 @@ const TAIL = `​`;
 const BOX = {
     heading: `[grid-area:1/1] min-w-0 whitespace-pre-wrap break-words px-2 py-0.5 text-lg font-semibold leading-snug tracking-tight`,
     prose: `[grid-area:1/1] min-w-0 whitespace-pre-wrap break-words px-2 py-1 text-sm leading-[1.7] max-md:text-base`,
+    headline: `[grid-area:1/1] min-w-0 whitespace-pre-wrap break-words px-2 py-0.5 text-base font-semibold leading-snug`,
     post: `[grid-area:1/1] min-w-0 whitespace-pre-wrap break-words px-2 py-1 text-sm leading-[1.7] max-md:text-base`,
 };
 
@@ -47,7 +48,7 @@ defineExpose({ field });
             :class="[
                 BOX[variant],
                 `field-bare ui-field-lit resize-none overflow-hidden rounded-md`,
-                variant === `heading` ? `placeholder:font-normal` : ``,
+                variant === `heading` || variant === `headline` ? `placeholder:font-normal` : ``,
             ]"
         />
     </div>

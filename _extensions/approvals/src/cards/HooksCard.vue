@@ -1,30 +1,28 @@
-<!-- A set of hooks and project MCP servers a turn found, held until the owner says yes to that exact set: what each one runs and when, then what a no means. -->
+<!-- A set of hooks and project MCP servers a turn found, held until the owner says yes to that exact set: what each one runs and when, then what a no means. One kept off can still be let run. -->
 <script setup lang="ts">
 import type { HookRequest } from "@intentic/sandbox-contract/schemas/approvals";
-import { Button, Icon, timeAgo } from "@intentic/extension-ui";
+import { Button, Icon } from "@intentic/extension-ui";
+import { computed } from "vue";
 import HookSetBody from "../HookSetBody.vue";
-import { hookSetAsk, hookSetNote } from "../hookSet.js";
+import { hookSetNote } from "../hookSet.js";
 import { t } from "../i18n.js";
-import KindMark from "../rows/KindMark.vue";
-import AskCard from "./AskCard.vue";
+import CardLayout from "./CardLayout.vue";
 
-const { request } = defineProps<{ request: HookRequest; canShip: boolean; dismissing: boolean; approving: boolean }>();
+const { request } = defineProps<{ request: HookRequest; canShip: boolean; busy: boolean }>();
 const emit = defineEmits<{ dismiss: []; approve: [] }>();
+
+const off = computed(() => request.dismissed === true);
 </script>
 
 <template>
-    <AskCard :title="hookSetAsk(request)">
-        <template #lead="{ mark }"><KindMark icon="shield" :size="mark" /></template>
-        <template #facts><span class="block truncate">{{ t(`approvalsView.hooksFound`) }} {{ timeAgo(request.seenAt) }}</span></template>
-
+    <CardLayout>
         <HookSetBody :request="request" />
-
-        <template #when>{{ hookSetNote(request) }}</template>
+        <template v-if="!off" #when>{{ hookSetNote(request) }}</template>
         <template v-if="canShip" #actions>
-            <Button class="flex-auto" :label="t(`approvalsView.keepOff`)" size="small" thumb tier="quiet" :disabled="dismissing" @click="emit(`dismiss`)" />
-            <Button class="flex-auto" :label="t(`approvalsView.letThemRun`)" size="small" thumb tier="accent" :disabled="approving" @click="emit(`approve`)">
+            <Button v-if="!off" :label="t(`approvalsView.keepOff`)" size="small" thumb tier="quiet" :disabled="busy" @click="emit(`dismiss`)" />
+            <Button :label="t(`approvalsView.letThemRun`)" size="small" thumb :tier="off ? `boring` : `accent`" :disabled="busy" @click="emit(`approve`)">
                 <template #icon><Icon name="check" /></template>
             </Button>
         </template>
-    </AskCard>
+    </CardLayout>
 </template>

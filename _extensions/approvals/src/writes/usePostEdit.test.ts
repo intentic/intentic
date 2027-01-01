@@ -12,8 +12,8 @@ import { manifest } from "../manifest";
 import { leavePost, usePostEdit } from "./usePostEdit";
 
 // Save-as-you-type; the debounce is faked. What matters: nothing leaves without the last keystroke, reading a post never
-// writes it, and the words are the window's, not the page's: a page gone within the debounce sends them at once, and a
-// refusal nobody was there to see is a receipt that keeps them for the next page.
+// writes it, and the words are the window's, not the card's: a card gone within the debounce sends them at once, and a
+// refusal nobody was there to see is a receipt that keeps them for the card opened next.
 
 await registerExtensionMessages(extensionIdOf(manifest), messages);
 
@@ -46,13 +46,13 @@ const upsert = jest.fn((approval: Upsert) => {
     return answer().then(() => ({ ok: true as const }));
 });
 
-// One queue page, as it sets up; `close` is it going, its open editor first.
-const openQueue = () => {
+// One item's card, as it sets up; `close` is it going, its open editor first.
+const openCard = (id = `d`) => {
     const scope = effectScope();
-    const edit = scope.run(() => usePostEdit())!;
+    const edit = scope.run(() => usePostEdit(id))!;
     return {
         edit,
-        close: (id = `d`): void => {
+        close: (): void => {
             leavePost(id);
             scope.stop();
         },
@@ -88,7 +88,7 @@ const answered = async (): Promise<void> => {
 
 describe("usePostEdit", () => {
     it("writes after the typing stops, not on every keystroke", async () => {
-        const { edit, close } = openQueue();
+        const { edit, close } = openCard();
         await edit.open(post());
         edit.content.value = `re`;
         edit.touch();
@@ -104,20 +104,23 @@ describe("usePostEdit", () => {
 
     // The gap between the last keystroke and the debounce is exactly where Approve lives.
     it("writes the last words on the way out, and on the way into another post", async () => {
-        const { edit, close } = openQueue();
+        const { edit, close } = openCard();
         await edit.open(post());
         edit.content.value = `closing`;
         edit.touch();
         await edit.close();
         expect(written).toHaveLength(1);
 
-        await edit.open(post({ id: `two` }));
-        edit.content.value = `switching`;
-        edit.touch();
-        await edit.open(post({ id: `three` }));
+        const [two, three] = [openCard(`two`), openCard(`three`)];
+        await two.edit.open(post({ id: `two` }));
+        two.edit.content.value = `switching`;
+        two.edit.touch();
+        await three.edit.open(post({ id: `three` }));
         expect(written).toHaveLength(2);
         expect(written[1]?.id).toBe(`two`);
-        close(`three`);
+        for (const card of [two, three, { close }]) {
+            card.close();
+        }
     });
 
     // Leaving one post's words for another's fires the first one's close and the second one's open together; the close's
@@ -125,23 +128,25 @@ describe("usePostEdit", () => {
     it("keeps the next post open when the last one's close lands after it", async () => {
         const landing = Promise.withResolvers<void>();
         answer = () => landing.promise;
-        const { edit, close } = openQueue();
+        const { edit, close } = openCard();
         await edit.open(post());
         edit.content.value = `left behind`;
         const closing = edit.close();
-        const opening = edit.open(post({ id: `next` }));
+        const next = openCard(`next`);
+        const opening = next.edit.open(post({ id: `next` }));
         landing.resolve();
         await closing;
         await opening;
-        expect(edit.isEditing(post({ id: `next` }))).toBe(true);
+        expect([edit.editing.value, next.edit.editing.value]).toEqual([false, true]);
         expect(contentOf(0)).toBe(`left behind`);
-        close(`next`);
+        next.close();
+        close();
     });
 
     // Opening a post to read it must not dirty the file, or a short debounce would flash the queue under someone who
     // only looked.
     it("never writes when nothing changed", async () => {
-        const { edit, close } = openQueue();
+        const { edit, close } = openCard();
         await edit.open(post());
         edit.touch();
         await runAllTimersAsync();
@@ -151,7 +156,7 @@ describe("usePostEdit", () => {
     });
 
     it("flushes on demand, so an approve cannot publish the word you just fixed, and sends it once", async () => {
-        const { edit, close } = openQueue();
+        const { edit, close } = openCard();
         await edit.open(post());
         edit.content.value = `once`;
         edit.touch();
@@ -164,10 +169,9 @@ describe("usePostEdit", () => {
         close();
     });
 
-    // The footer's count reads the live field, not the last save, since it decides whether the post can go out at all.
     it("leaves a note the platform does not publish alone", async () => {
         // On a reply, `title` is the agent's own note (postText.ts), not a headline.
-        const { edit, close } = openQueue();
+        const { edit, close } = openCard();
         await edit.open(post({ title: `why this reply` }));
         edit.content.value = `rewritten`;
         await edit.flush();
@@ -178,7 +182,7 @@ describe("usePostEdit", () => {
     it("carries a published headline, and never blanks one", async () => {
         // A titled, non-reply post: the shape where the editor draws a second box.
         const article = post({ target: `r/webdev`, title: `Ship it on Friday` });
-        const { edit, close } = openQueue();
+        const { edit, close } = openCard();
         await edit.open(article);
         edit.title.value = `Ship it on Monday`;
         await edit.flush();
@@ -192,15 +196,13 @@ describe("usePostEdit", () => {
         expect(written[1]).toMatchObject({ content: `body moved on`, title: `Ship it on Monday` });
         close();
     });
-
-    // An action row has no pencil, but the page still asks if it's the one open; the answer is always no.
 });
 
-describe("the words outlive the page", () => {
-    // The page going within the debounce: its editor's unmount used to restart the timer, so the write went out after the
-    // page was gone, through a mutation it had disposed.
+describe("the words outlive the card", () => {
+    // The card going within the debounce: its editor's unmount used to restart the timer, so the write went out after the
+    // card was gone, through a mutation it had disposed.
     it("sends the last words at once when the editor goes, not a debounce later", async () => {
-        const { edit, close } = openQueue();
+        const { edit, close } = openCard();
         await edit.open(post());
         edit.content.value = `typed, then off to the chat`;
         edit.touch();
@@ -211,9 +213,9 @@ describe("the words outlive the page", () => {
         expect(written).toHaveLength(1);
     });
 
-    it("says a refusal nobody saw as a receipt, and the page opened again is on the words with the reason", async () => {
+    it("says a refusal nobody saw as a receipt, and the card opened again is on the words with the reason", async () => {
         answer = () => Promise.reject(new Error(`The sandbox is offline.`));
-        const first = openQueue();
+        const first = openCard();
         await first.edit.open(post());
         first.edit.content.value = `the reader's words`;
         first.edit.touch();
@@ -221,8 +223,8 @@ describe("the words outlive the page", () => {
         await answered();
         expect(session.receipts).toEqual([{ tone: `problem`, title: `Could not save your changes.`, detail: `The sandbox is offline.` }]);
 
-        const again = openQueue();
-        expect(again.edit.isEditing(post())).toBe(true);
+        const again = openCard();
+        expect(again.edit.editing.value).toBe(true);
         expect(again.edit.content.value).toBe(`the reader's words`);
         expect(again.edit.refusal.value).toEqual({ tone: `danger`, title: `Could not save your changes.`, detail: `The sandbox is offline.` });
 
@@ -232,13 +234,30 @@ describe("the words outlive the page", () => {
         expect(await again.edit.flush()).toBe(true);
         expect(again.edit.refusal.value).toBeUndefined();
         expect(written.at(-1)?.content).toBe(`the reader's words`);
-        // Said once: the open page said the second refusal itself.
+        // Said once: the open card said the second refusal itself.
         expect(session.receipts).toHaveLength(1);
         again.close();
     });
 
+    // Several cards stand open on one board: each says its own refusal, and a press on one waits for no other's words.
+    it("says a refusal on its own card alone, and as a receipt when only another's is open", async () => {
+        answer = () => Promise.reject(new Error(`The sandbox is offline.`));
+        const [card, other] = [openCard(), openCard(`other`)];
+        await card.edit.open(post());
+        card.edit.content.value = `the reader's words`;
+        expect(await card.edit.flush()).toBe(false);
+        expect([card.edit.refusal.value?.detail, other.edit.refusal.value]).toEqual([`The sandbox is offline.`, undefined]);
+        expect(await other.edit.flush()).toBe(true);
+        expect(session.receipts).toEqual([]);
+
+        card.close();
+        await answered();
+        expect(session.receipts).toHaveLength(1);
+        other.close();
+    });
+
     it("sends what waits when the page itself is closed", async () => {
-        const { edit, close } = openQueue();
+        const { edit, close } = openCard();
         await edit.open(post());
         edit.content.value = `then the tab closed`;
         edit.touch();

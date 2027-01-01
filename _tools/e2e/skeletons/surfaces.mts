@@ -66,7 +66,6 @@ const VIEWS = [
     `forge-inbox`,
     `automations`,
     `pipelines`,
-    `approvals`,
 ];
 
 // The settings drawn for most owners hold a few answers each; Advanced draws the rest, and nobody had looked at those

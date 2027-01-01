@@ -22,7 +22,7 @@ const componentOf = (provider: RegisteredDocumentProvider): Component => {
 import { ui } from "@intentic/ui";
 import { computed } from "vue";
 import { documentProvider } from "../workbench/views/documentRegistry";
-import ExtensionErrorBoundary from "./ExtensionErrorBoundary.vue";
+import ExtensionErrorBoundary from "../workbench/views/ExtensionErrorBoundary.vue";
 import { useT } from "@intentic/ui/i18n";
 
 const t = useT();

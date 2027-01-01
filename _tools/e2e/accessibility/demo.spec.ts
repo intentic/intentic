@@ -95,7 +95,7 @@ const SCREEN_PATHS = {
     // The audit log is a part of Records, at its old tab (legacy.ts says since when).
     "sandbox/audit": demoPage(pages.sandboxSettings(`audit`)),
     capabilities: demoPage(pages.capabilities()),
-    "ext/approvals": demoPage(pages.extension(`approvals`)),
+    "cards/ask": demoPage(pages.boardCard(`ask:ext:intentic.approvals:appr-launch-post`)),
     "ext/workflows": demoPage(pages.extension(`workflows`)),
 } as const;
 type Screen = keyof typeof SCREEN_PATHS;
@@ -342,7 +342,7 @@ test(`system reduced motion and forced colours preserve keyboard focus`, async (
     await clean(page);
 });
 
-const TEXT_SIZE_SCREENS: readonly Screen[] = [`agents`, `sandbox/access`, `ext/approvals`];
+const TEXT_SIZE_SCREENS: readonly Screen[] = [`agents`, `sandbox/access`, `cards/ask`];
 for (const screen of TEXT_SIZE_SCREENS) {
     test(`200% text size: ${screen}`, async ({ page }) => {
         await open(page, screen);
@@ -402,7 +402,7 @@ const REFLOW_SCREENS: readonly Screen[] = [
     `settings/organisation`,
     `sandbox/access`,
     `sandbox/access?section=areas`,
-    `ext/approvals`,
+    `cards/ask`,
 ];
 for (const locale of [`en`, `pl`] as const) {
     for (const screen of REFLOW_SCREENS) {

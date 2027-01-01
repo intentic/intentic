@@ -135,9 +135,10 @@ and the job sends nothing and never calls `done`.
 
 What the owner says yes to before it happens: posts to publish (X, Reddit, Discord, YouTube…) and any outward-facing or
 irreversible action (a booking, a payment, a message sent as the owner, a deletion). Prepare one with the `approvals`
-skill, present in every sandbox: one JSON file per item in `.intentic/config/approvals/`. The owner answers it on
-its card in **Attention** on the Agents board, and edits, schedules and looks back on it on the **Posts & actions**
-page.
+skill, present in every sandbox: one JSON file per item in `.intentic/config/approvals/`. All of it is on the
+Agents board: one waiting is a card in **Attention**, where the owner reads, edits, schedules, approves or rejects it. An
+approved one counts down ten seconds on that card, with **Hold back**, and one with a later date is a row in **Up next**.
+What was done is the folded **Posts & actions** panel in **Finished**.
 
 ## Extensions
 

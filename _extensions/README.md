@@ -24,7 +24,7 @@ To try a change first, run `extension dev <name> _extensions/<name>`.
 | --- | --- |
 | [acp-agents](acp-agents) | Cards for OpenCode, Gemini CLI, Pi and any ACP agent. |
 | [activity](activity) | What reached the agent and how it went. |
-| [approvals](approvals) | Posts and actions waiting for your yes. |
+| [approvals](approvals) | Posts and actions waiting for your yes, on the Agents board. |
 | [automations](automations) | The Automations view. |
 | [browsers](browsers) | Cards connecting your own Chrome or Edge. |
 | [chatgpt](chatgpt) | ChatGPT tools for a browser. |

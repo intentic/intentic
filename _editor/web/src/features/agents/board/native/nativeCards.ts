@@ -12,6 +12,7 @@ import { leftOf } from "../../../../models/fleet/batches/backlogStanding";
 import { DRAFTS_AT_REST, findingDraft, itemDraft, type ScheduledRun, type UpcomingDraft } from "../../../../models/fleet/batches/upcoming";
 import type { AgentLaunch } from "../../../../models/fleet/launches/agentLaunches";
 import { laneOfRun, runningTitles, spentOn } from "../../../../models/fleet/useWorkflowRuns";
+import { AHEAD, type AnsweredRow, SETTLED } from "../../../asks/answeredAsks";
 import type { BoardAsk } from "../../../asks/boardAsks";
 import { FACET_ICONS } from "../../../inbox/inboxFacets";
 import { findingAbout, type InboxRow } from "../../../inbox/inboxSources";
@@ -195,6 +196,43 @@ export const scheduledCard = (runs: readonly ScheduledRun[], goes: (run: Schedul
     ...said(`end`, runs[0] === undefined ? undefined : goesAt(runs[0].at)),
     ...listed(runs.map((run) => draftRow(run, goes(run))), runs.length),
     path: page(SCHEDULED),
+});
+
+// Each line opens that one on the card's own page, where it is changed, held back or read.
+const answeredRow = ({ key, ask, icon }: AnsweredRow, end: string | undefined, id: string, page: CardPage): LiveCardRow => ({
+    id: key,
+    title: ask.title,
+    mark: mark(icon),
+    ...said(`end`, ask.says ?? end),
+    path: page(id, key),
+});
+
+/** What a person said yes to and is still to happen. */
+export const aheadCard = (rows: readonly AnsweredRow[], goesAt: (at: number) => string, page: CardPage): LiveCard => {
+    const [first] = rows;
+    return {
+        id: AHEAD,
+        lane: `active`,
+        at: `next`,
+        mark: mark(`approvals`),
+        title: t(`agents.batches.aheadCount`, { count: rows.length }, rows.length),
+        ...said(`end`, first === undefined ? undefined : (first.ask.says ?? goesAt(first.ask.at ?? 0))),
+        ...listed(rows.map((row) => answeredRow(row, goesAt(row.ask.at ?? 0), AHEAD, page)), rows.length),
+        path: page(AHEAD),
+    };
+};
+
+/** What was done on a person's yes, at Finished's foot: shut until a press shows it, as the web's panel of it starts folded. */
+export const settledCard = (rows: readonly AnsweredRow[], now: number, page: CardPage): LiveCard => ({
+    id: SETTLED,
+    lane: `finished`,
+    at: `under`,
+    mark: mark(`approvals`),
+    title: t(`agents.activeGroups.settled`),
+    end: String(rows.length),
+    ...listed(rows.map((row) => answeredRow(row, row.ask.at === undefined ? undefined : formatAge(row.ask.at, now), SETTLED, page)), rows.length),
+    rest: 0,
+    path: page(SETTLED),
 });
 
 export interface FindingPressed {

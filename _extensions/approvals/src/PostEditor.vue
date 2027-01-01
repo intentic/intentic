@@ -37,7 +37,8 @@ onBeforeUnmount(() => leavePost(post.id));
         <ProseField
             v-if="headlined"
             v-model="title"
-            variant="heading"
+            variant="headline"
+            class="mb-1"
             :aria-label="t(`postEditor.postTitle`)"
             @input="emit(`touch`)"
             @keydown.escape="emit(`close`)"

@@ -1,20 +1,15 @@
-import type { ApprovalsList, HookRequest, HookRequests, PostApprovalSummary } from "@intentic/sandbox-contract/schemas/approvals";
-import type { AutomationApproval } from "@intentic/sandbox-contract/schemas/automations";
-import type { AskSource, ExtensionContext, HostQuery, IntenticApi, PageLink, ViewRegistration } from "@intentic/extension-api";
-import { page } from "@intentic/sandbox-contract/app-routes";
+import type { ApprovalsList, ApprovalSummary, HookRequest, HookRequests, PostApprovalSummary } from "@intentic/sandbox-contract/schemas/approvals";
+import type { AskSource, IntenticApi } from "@intentic/extension-api";
+import { QueryClient, useQuery } from "@tanstack/vue-query";
 import { waitFor } from "@intentic/testing/bun";
 import { registerExtensionMessages } from "@intentic/extension-ui/i18n";
 import { extensionIdOf } from "@intentic/extension-manifest";
-import { activate, approvalsAttention } from "./extension";
-import { bindHost } from "./host";
+import { activate } from "./extension";
 import { messages } from "./i18n";
 import { manifest } from "./manifest";
-import { owedBadge } from "./owed/owed";
-import { waitingOf } from "./useHeldWakes";
 import { waitingHooksOf } from "./useHookRequests";
 
-// What the queue owes a person, as its tile's badge: proposals owing a yes, failures owing a retry, hook sets owing a yes
-// or a no, never anything already underway, and never a held wake, which the board draws and the Agents tile counts.
+// What the extension hands the host: the queue's asks and answered rows off reads that stand, and who sees which.
 
 // The host registers this before it calls `activate`; a test that calls `activate` itself has to, or every label it
 // asserts on reads as its own dotted key.
@@ -29,13 +24,6 @@ const post = (id: string, over: Partial<PostApprovalSummary> = {}): PostApproval
     ...over,
 });
 
-const wake = (id: string, over: Partial<AutomationApproval> = {}): AutomationApproval => ({
-    id,
-    automationId: `nightly`,
-    createdAt: 1,
-    ...over,
-});
-
 const hookSet = (digest: string, over: Partial<HookRequest> = {}): HookRequest => ({
     digest,
     seenAt: 1,
@@ -44,182 +32,105 @@ const hookSet = (digest: string, over: Partial<HookRequest> = {}): HookRequest =
     ...over,
 });
 
-// `hooks` absent reads as a reader below maintainer, whom the daemon refuses: the badge must not count what it can't read.
-// `withAsks`: a host from 2.82.0 on, which draws asks on its board; without it, an older one.
-const fakeHost = (approvals: ApprovalsList, held: AutomationApproval[], hooks?: HookRequests, unreadableWakes: string[] = [], withAsks = false) => {
-    const procedures: string[] = [];
-    const views: ViewRegistration[] = [];
-    const sources: AskSource[] = [];
-    const visited: PageLink[] = [];
-    const api = {
-        links: page,
-        navigate: (link: PageLink) => void visited.push(link),
-        ...(withAsks
-            ? {
-                  asks: {
-                      register: (source: AskSource) => {
-                          sources.push(source);
-                          return { dispose: () => undefined };
-                      },
-                  },
-              }
-            : {}),
-        sandbox: {
-            readKey: (procedure: string, input?: unknown) => [procedure, ...(input === undefined ? [] : [input]), `box`],
-            reachable: () => true,
-            role: () => (hooks === undefined ? `viewer` : `owner`),
-            rpc: {
-                approvals: {
-                    list: async () => approvals,
-                    upsert: async (item: { id: string; status: string }) => void procedures.push(`approvals.upsert ${item.id} ${item.status}`),
-                    hookRequests: async () => {
-                        if (hooks === undefined) {
-                            throw new Error(`requires the maintainer tier`);
-                        }
-                        return hooks;
-                    },
-                },
-                automations: {
-                    pendingList: async () => {
-                        procedures.push(`automations.pendingList`);
-                        return { approvals: held, unreadable: unreadableWakes };
-                    },
-                },
-            },
-            fetch: async <T>(query: HostQuery<T>): Promise<T> => query.queryFn(),
-        },
-        views: {
-            register: (view: ViewRegistration) => {
-                views.push(view);
-                return { dispose: () => undefined };
-            },
-        },
-    } as unknown as IntenticApi;
-    return { api, procedures, views, sources, visited };
-};
-
 const subscriptions: { dispose(): void }[] = [];
+const client = new QueryClient();
 afterEach(() => {
     for (const subscription of subscriptions.splice(0)) {
         subscription.dispose();
     }
-    jest.restoreAllMocks();
+    client.clear();
 });
 
-describe(`what the queue owes`, () => {
-    it(`counts proposals, failures and unreadable files, and nothing on its way or done`, () => {
-        const list: ApprovalsList = {
-            approvals: [post(`a`), post(`b`, { status: `approved` }), post(`c`, { status: `failed`, error: `Rate limited.` }), post(`d`, { status: `done` })],
-            invalid: [`typo.json`],
-        };
-        // What already broke sets the tone and leads the words, then what waits for a first yes.
-        expect(owedBadge({ list })).toEqual({ count: 3, tone: `danger`, tooltip: `1 failed · 1 file can't be read · 1 to approve` });
-        expect(owedBadge({ hooks: { requests: [hookSet(`h`), hookSet(`k`, { dismissed: true })], ledgerUnreadable: true } })).toMatchObject({ count: 2, tone: `danger` });
-        // Everything owed being a first yes is a warning, not a fault, and nothing owed or nothing read yet draws nothing.
-        expect(owedBadge({ list: { approvals: [post(`a`), post(`b`)], invalid: [] } })).toMatchObject({ count: 2, tone: `warning` });
-        expect(owedBadge({ list: { approvals: [post(`a`, { status: `approved` })], invalid: [] }, hooks: { requests: [] } })).toBeUndefined();
-        expect(owedBadge(undefined)).toBeUndefined();
-    });
+const refused = (): never => {
+    throw new Error(`requires the maintainer tier`);
+};
 
-    it(`counts hook sets waiting for a yes, and not one the owner chose to keep off`, () => {
-        expect(waitingHooksOf({ requests: [hookSet(`a`), hookSet(`b`, { dismissed: true })] }).map((request) => request.digest)).toEqual([`a`]);
-        expect(waitingHooksOf(undefined)).toEqual([]);
-    });
-
-    it(`counts only the held wakes that genuinely need a person`, () => {
-        // A hold with `autoRunAt` is a delay the scheduler releases itself; nobody is actually being asked.
-        expect(waitingOf([wake(`a`), wake(`b`, { autoRunAt: 2 }), wake(`c`)]).map((entry) => entry.id)).toEqual([`a`, `c`]);
-    });
-
-    // A file in the queue the daemon cannot read is a wake that never runs; the same entry carries its name to the page, which
-    // says so, instead of the wake simply not being there.
-});
-
-describe(`on a host that takes no asks, the board's own tile`, () => {
-    const activateWith = (...args: Parameters<typeof fakeHost>) => {
-        const fake = fakeHost(...args);
-        bindHost(fake.api);
-        activate(fake.api, { extensionId: `ext-approvals`, subscriptions } satisfies ExtensionContext);
-        return fake;
+// The host's own read over vue-query, without its gate on a sandbox that answers. `hooks` absent is a reader below
+// maintainer, whom the daemon refuses both reads floored there.
+const activateWith = (queue: () => ApprovalsList, hooks?: () => HookRequests, unreadable: readonly string[] = []): { readonly source: AskSource; readonly floored: ReturnType<typeof jest.fn> } => {
+    const sources: AskSource[] = [];
+    const floored = jest.fn();
+    const whose = <T>(read: () => T): T => {
+        floored();
+        return hooks === undefined ? refused() : read();
     };
+    const api = {
+        asks: {
+            register: (source: AskSource) => {
+                sources.push(source);
+                return { dispose: () => undefined };
+            },
+        },
+        sandbox: {
+            readKey: (procedure: string) => [procedure, `box`],
+            role: () => (hooks === undefined ? `viewer` : `owner`),
+            rpc: {
+                approvals: { list: async () => queue(), hookRequests: async () => whose(() => hooks?.()) },
+                automations: { pendingList: async () => whose(() => ({ approvals: [], unreadable })) },
+            },
+            query: (spec: Parameters<typeof useQuery>[0]) => ({ query: useQuery({ ...spec, retry: false } as Parameters<typeof useQuery>[0], client) }),
+        },
+    } as unknown as IntenticApi;
+    activate(api, { extensionId: `ext-approvals`, subscriptions });
+    return { source: sources[0]!, floored };
+};
+const ids = (rows: readonly { readonly id: string }[] | undefined): string[] | undefined => rows?.map(({ id }) => id);
+// The daemon's push for the queue, as the host hears it (its queryKeys.ts `approvals`): every read of it is asked again.
+const pushed = (): Promise<void> => client.invalidateQueries();
 
-    it(`badges every kind of yes the queue owes, and leaves held wakes to the board`, async () => {
-        const { views } = activateWith(
-            { approvals: [post(`a`), post(`b`, { status: `done` })], invalid: [] },
-            [wake(`w`), wake(`d`, { autoRunAt: 2 })],
-            { requests: [hookSet(`h`), hookSet(`k`, { dismissed: true })] },
-        );
-        const registered = views[0];
-        expect(registered?.id).toBe(`approvals`);
-        // Nothing for a host inbox to draw: the tile's badge is the whole of what the queue owes.
-        expect(registered?.asks).toBeUndefined();
-        // Waits for the badge's content, not just its existence, since a first poll could catch an empty value.
-        await waitFor(() => expect(registered?.badge?.({ key: `approvals`, title: `Approvals` })?.count).toBe(2));
-        // The queries the page reads, so it opens on data, not a spinner.
-        expect(registered?.warm?.().map((query) => query.queryKey)).toEqual([
-            [`approvals.list`, `box`],
-            [`automations.pendingList`, `box`],
-            [`approvals.hookRequests`, `box`],
-        ]);
-    });
+it(`hands the board what waits, what is ahead and what was done, each opened by its own card and no page of its own`, async () => {
+    const queue = { approvals: [post(`a`), post(`b`, { status: `done` }), post(`c`, { status: `approved`, scheduledAt: Date.now() + 3_600_000 })], invalid: [] };
+    const { source } = activateWith(() => queue, () => ({ requests: [hookSet(`h`), hookSet(`k`, { dismissed: true })] }), [`nightly.json`]);
+    await waitFor(() => expect(ids(source.asks())).toEqual([`a`, `unreadable`, `hooks:h`]));
+    expect(ids(source.ahead?.())).toEqual([`c`]);
+    expect(ids(source.settled?.())).toEqual([`b`, `hooks:k`]);
+    expect([source.view, source.open, typeof source.card]).toEqual([undefined, undefined, `function`]);
+    expect(manifest.contributes?.views).toBeUndefined();
+});
 
-    it(`badges nothing for a reader below maintainer, who has no yes to give, and warms no hook sets for them`, async () => {
-        const { views } = activateWith({ approvals: [post(`a`)], invalid: [] }, []);
-        await waitFor(() => expect(approvalsAttention.state.value?.list?.approvals.map((item) => item.id)).toEqual([`a`]));
-        expect(views[0]?.badge?.({ key: `approvals`, title: `Approvals` })).toBeUndefined();
-        expect(views[0]?.warm?.().map((query) => query.queryKey)).toEqual([
-            [`approvals.list`, `box`],
-            [`automations.pendingList`, `box`],
-        ]);
-    });
+it(`asks nothing of a reader below maintainer, whose presses the daemon refuses, and still shows what was answered`, async () => {
+    const { source, floored } = activateWith(() => ({ approvals: [post(`a`), post(`b`, { status: `done` })], invalid: [] }));
+    await waitFor(() => expect(ids(source.settled?.())).toEqual([`b`]));
+    expect(source.asks()).toEqual([]);
+    expect(floored).not.toHaveBeenCalled();
+});
 
-    /* COULD NOT READ IS NOT NOTHING THERE: a maintainer's hook sets that failed to load must not fall out of the badge. */
-    it(`keeps its last count when a maintainer's hook sets cannot be read, rather than dropping them`, async () => {
-        const { api, views } = fakeHost({ approvals: [post(`a`)], invalid: [] }, [], { requests: [hookSet(`h`)] });
-        let hookReads = 0;
-        let failing = false;
-        (api.sandbox.rpc.approvals as { hookRequests: () => Promise<HookRequests> }).hookRequests = async () => {
-            hookReads += 1;
+// An agent through with a failure writes none of the queue's files: the daemon only says the queue moved.
+it(`brings a failure's card back with the push that says its agent is through`, async () => {
+    const failed: ApprovalSummary = { id: `rel`, kind: `action`, summary: `Release`, instructions: `Release it.`, status: `failed` };
+    let ongoing = true;
+    const { source } = activateWith(
+        () => ({ approvals: [failed], invalid: [], fixes: { rel: { conversationId: `approval-fix-1`, ongoing, stance: ongoing ? `working` : `landed`, label: `Working`, hint: `` } } }),
+        () => ({ requests: [] }),
+    );
+    await waitFor(() => expect(ids(source.ahead?.())).toEqual([`rel`]));
+    expect(source.asks()).toEqual([]);
+    ongoing = false;
+    await pushed();
+    expect([ids(source.asks()), ids(source.ahead?.())]).toEqual([[`rel`], []]);
+});
+
+/* COULD NOT READ IS NOT NOTHING THERE: a maintainer's hook sets that failed to load must not fall off the board. */
+it(`keeps what it last saw when a maintainer's hook sets cannot be read, rather than dropping them`, async () => {
+    let failing = false;
+    const { source, floored } = activateWith(
+        () => ({ approvals: [post(`a`)], invalid: [] }),
+        () => {
             if (failing) {
                 throw new Error(`the daemon is restarting`);
             }
             return { requests: [hookSet(`h`)] };
-        };
-        bindHost(api);
-        activate(api, { extensionId: `ext-approvals`, subscriptions });
-        const count = () => views[0]?.badge?.({ key: `approvals`, title: `Approvals` })?.count;
-        await waitFor(() => expect(count()).toBe(2));
-
-        failing = true;
-        const before = hookReads;
-        approvalsAttention.refresh();
-        await waitFor(() => expect(hookReads).toBe(before + 1));
-        // Every step of a read is a settled promise here, so one macrotask later the failed read has finished.
-        await new Promise((resolve) => setTimeout(resolve, 0));
-        expect(count()).toBe(2);
-    });
-
+        },
+    );
+    await waitFor(() => expect(ids(source.asks())).toEqual([`a`, `hooks:h`]));
+    failing = true;
+    const before = floored.mock.calls.length;
+    await pushed();
+    expect(floored.mock.calls.length).toBeGreaterThan(before);
+    expect(ids(source.asks())).toEqual([`a`, `hooks:h`]);
 });
 
-describe(`on a host that draws asks`, () => {
-    it(`hands every decision to the host, leaves its own tile unbadged, and answers with the board's own write`, async () => {
-        const { api, views, sources, procedures } = fakeHost({ approvals: [post(`a`)], invalid: [] }, [wake(`w`)], { requests: [hookSet(`h`)] }, [], true);
-        bindHost(api);
-        activate(api, { extensionId: `ext-approvals`, subscriptions });
-        const [source] = sources;
-        expect(source?.view).toBe(`approvals`);
-        // Counted once, on the Agents tile: a badge here as well would be the same wait twice.
-        expect(views[0]?.badge).toBeUndefined();
-        await waitFor(() => expect(source?.asks().map((ask) => ask.id)).toEqual([`a`, `hooks:h`]));
-        await source?.asks()[0]?.actions?.[0]?.run();
-        expect(procedures).toContain(`approvals.upsert a approved`);
-    });
-
-    it(`asks nothing of a reader below maintainer, whose presses the daemon refuses`, async () => {
-        const { api, sources } = fakeHost({ approvals: [post(`a`)], invalid: [] }, [], undefined, [], true);
-        bindHost(api);
-        activate(api, { extensionId: `ext-approvals`, subscriptions });
-        await waitFor(() => expect(approvalsAttention.state.value?.list?.approvals.map((item) => item.id)).toEqual([`a`]));
-        expect(sources[0]?.asks()).toEqual([]);
-    });
+it(`waits for no answer on a hook set the owner chose to keep off`, () => {
+    expect(waitingHooksOf({ requests: [hookSet(`a`), hookSet(`b`, { dismissed: true })] }).map((request) => request.digest)).toEqual([`a`]);
+    expect(waitingHooksOf(undefined)).toEqual([]);
 });

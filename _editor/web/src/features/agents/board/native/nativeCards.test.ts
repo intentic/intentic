@@ -4,7 +4,8 @@ import type { WorkflowRun } from "@intentic/sandbox-contract/schemas/workflows";
 import { t } from "@intentic/ui/i18n";
 import { bareCard, keepCards, nativeCardPressed } from "../../../../app/environments/nativeCardPresses";
 import type { InboxRow } from "../../../inbox/inboxSources";
-import { backlogAskCard, backlogCard, heldCard, launchCard, owedCard, ROWS_TOLD, runCard, waitCard } from "./nativeCards";
+import type { AnsweredRow } from "../../../asks/answeredAsks";
+import { aheadCard, backlogAskCard, backlogCard, heldCard, launchCard, owedCard, ROWS_TOLD, runCard, settledCard, waitCard } from "./nativeCards";
 
 // Each card of the board that is no agent's, as the app is told of it: where it stands, its words, and which press does what.
 
@@ -70,6 +71,17 @@ it(`tells every card that waits on the reader to light what is at its end, and n
     const held = heldCard({ id: `h1`, automationId: `nightly`, title: `Nightly docs`, at: 0 } as unknown as AutomationApproval, 1, () => undefined, page);
     const waiting = backlogCard(list(), { words: `08:00`, underWay: false, next: [] }, page);
     expect([found, held, backlogAskCard(list(), [], undefined, page), waiting].map(({ loud }) => loud)).toEqual([`warning`, `warning`, `warning`, undefined]);
+});
+
+it(`tells what came of a yes as a row of Up next and a shut card under Finished, each line leading to its own`, () => {
+    const answered = (id: string, over: Partial<AnsweredRow[`ask`]> = {}) => ({ key: `posts:${id}`, icon: `send`, ask: { id, title: `Post ${id}`, ...over } }) as unknown as AnsweredRow;
+    const ahead = aheadCard([answered(`a`, { says: `Next in line` }), answered(`b`, { at: 60_000 })], (at) => `at ${at}`, page);
+    expect(ahead).toMatchObject({ lane: `active`, at: `next`, title: t(`agents.batches.aheadCount`, { count: 2 }, 2), end: `Next in line`, path: `/cards/ahead` });
+    expect(ahead.rows?.map(({ end, path }) => [end, path])).toEqual([[`Next in line`, `/cards/ahead?row=posts:a`], [`at 60000`, `/cards/ahead?row=posts:b`]]);
+    const done = settledCard([answered(`c`, { at: 0 }), answered(`d`)], 3_600_000, page);
+    expect(done).toMatchObject({ lane: `finished`, at: `under`, title: t(`agents.activeGroups.settled`), end: `2`, rest: 0, path: `/cards/settled` });
+    expect(done.rows?.map(({ end, path }) => [end !== undefined, path])).toEqual([[true, `/cards/settled?row=posts:c`], [false, `/cards/settled?row=posts:d`]]);
+    expect([ahead.loud, done.loud]).toEqual([undefined, undefined]);
 });
 
 it(`keeps a run in the lane that says what it is doing, with Stop while it runs and Archive after`, () => {

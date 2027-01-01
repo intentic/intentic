@@ -4,7 +4,6 @@
 
 import { formatCount, formatElapsed } from "@intentic/extension-ui/format";
 import { messageLimitOf } from "@intentic/sandbox-contract/message-limits";
-import { type ApprovalSummary, pastLimit, postLength, type PostLimit } from "@intentic/sandbox-contract/schemas/approvals";
 import { t } from "./i18n";
 import type { PlatformCatalogEntry } from "./usePlatformCatalog";
 
@@ -27,14 +26,6 @@ export interface PostSize {
 
 /** A length against its limit, as a reader sees it: "325 / 280". */
 export const outOf = (count: number, limit: number): string => `${formatCount(count)} / ${formatCount(limit)}`;
-
-/** What stands between a post and a yes when it is past the limit the daemon holds it to; undefined when nothing does. */
-export const refusedLength = (item: ApprovalSummary, limits: Readonly<Record<string, PostLimit>> | undefined): string | undefined => {
-    const held = limits?.[item.id];
-    return item.kind === `post` && held !== undefined && pastLimit(item.content, held)
-        ? t(`approvalsView.tooLong`, { length: outOf(postLength(item.content, held.count), held.limit) })
-        : undefined;
-};
 
 // On a titled platform, `title` is the headline; elsewhere, or on any reply, it's the agent's own note.
 const TITLED = new Set([`blog`, `devto`, `ghost`, `hackernews`, `linkedin`, `medium`, `reddit`, `substack`, `wordpress`, `youtube`]);
@@ -101,7 +92,7 @@ export const destinationOf = (target: string): Destination => {
     }
 };
 
-// What approving a post does, as its card's title: a post's own words are the thing under review, so they are read under it.
+// What approving a post does, on the line under its opening words.
 export const postAct = (platformName: string, target: string | undefined): string => {
     if (target === undefined) {
         return t(`act.post`, { platform: platformName });

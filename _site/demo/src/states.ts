@@ -64,7 +64,7 @@ export const DEMO_STATES = {
     approvals: {
         key: `intentic.demo.approvals`,
         values: [`every`, `failures`, `history`, `empty`],
-        what: `the Posts & actions board holding an item in every state it draws, only failures at each step of being put right, only what was done, or nothing at all (mode full, which has the board on)`,
+        what: `what agents prepared for a yes, on the Agents board: an item in every state it draws, only failures at each step of being put right, only what was done, or nothing at all (in mode full)`,
         at: `fixture/approvals.ts`,
     },
     batches: {

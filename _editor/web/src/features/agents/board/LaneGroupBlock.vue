@@ -1,6 +1,6 @@
 <!-- One run of a lane's cards (laneGroups.ts), the cards being its slot. The lane's own order leads: raised cards, or the
      rows of one sheet (`lane-sheet`, styles.css) in the lanes that ask nothing of the reader (AgentsView `onSheet`). Every
-     other group (Up next, Can wait, Drafts, Finished's routines) is ONE PANEL holding its name and its cards as rows (`ground-rows`,
+     other group (Up next, Can wait, Drafts, Finished's routines, Posts & actions) is ONE PANEL holding its name and its cards as rows (`ground-rows`,
      styles.css), so what belongs to it is said by what it stands on. Until 2026-12-26 a name on a hairline as wide as the
      lane parted Active's groups, one more edge between cards that are all edges. On a mini or tile board, whose cards are
      slimmer than a row, the name stands over them instead. -->
@@ -54,7 +54,7 @@ const run = computed(() => (props.sheet ? `lane-sheet ground-rows flex flex-col`
         :head="head"
         :body="body"
         data-lane-panel
-        :data-routines="group.key === `routines` ? `` : undefined"
+        :data-routines="group.key === `routines` || group.key === `settled` ? `` : undefined"
         @update:open="toggleFold(group.key)"
     >
         <template #head><ActiveGroupHead :group="group" :panel="rows" /></template>

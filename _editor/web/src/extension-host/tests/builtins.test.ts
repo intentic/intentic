@@ -70,6 +70,8 @@ const capture = (backend: Pick<IntenticApi[`backend`], `available`> = { availabl
         links: page,
         // The project scope a detect() may read; none open, which is every fresh sandbox.
         workspace: { project: () => undefined },
+        // A read an extension keeps from its activation on, as of a sandbox that has not answered yet.
+        sandbox: { role: () => `viewer`, readKey: (procedure: string) => [procedure], query: () => ({ query: { data: { value: undefined } } }) },
     } as unknown as IntenticApi;
     return { api, views, documents, sideViews };
 };

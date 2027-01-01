@@ -7,7 +7,7 @@ import { computed } from "vue";
 import ChunkLoadNotice from "../components/chunk/ChunkLoadNotice.vue";
 import { useChunkLoaded } from "../components/chunk/viewChunk";
 import { extensionChunk } from "./extensionChunks";
-import ExtensionErrorBoundary from "./ExtensionErrorBoundary.vue";
+import ExtensionErrorBoundary from "../workbench/views/ExtensionErrorBoundary.vue";
 import ExtensionViewOutline from "./ExtensionViewOutline.vue";
 
 const t = useT();

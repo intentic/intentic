@@ -36,7 +36,7 @@ const VIEWS: readonly AppView[] = [
     { name: `asks`, path: `/ext/asks`, about: `what waits for an answer` },
     { name: `inbox`, path: `/ext/inbox`, about: `the findings of every source` },
     { name: `automations`, path: `/ext/automations`, about: `the automations` },
-    { name: `approvals`, path: `/ext/approvals`, about: `the approvals` },
+    { name: `settled`, path: `/cards/settled`, about: `what was done on a yes` },
     { name: `sandbox`, path: `/sandbox`, about: `the sandbox's settings` },
     { name: `models`, path: `/sandbox/models`, about: `the sandbox's models` },
     { name: `environment`, path: `/sandbox/environment`, about: `the sandbox's environment` },

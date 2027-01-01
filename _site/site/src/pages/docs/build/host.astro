@@ -117,7 +117,7 @@ export const activateServer = (api: ExtensionServerApi, context: ExtensionServer
         </li>
         <li>
             <strong>Floor at the newest member.</strong> Set <code>engines.<wbr>intentic</code> to the version that added the newest member you
-            use. The current API is 2.113.0. Feature-detect the optional members.
+            use. The current API is 2.114.0. Feature-detect the optional members.
         </li>
         <li>
             <strong>Five modules come from the host.</strong> Mark <code>vue</code>, <code>@tanstack/<wbr>vue-query</code>,{" "}
@@ -924,8 +924,11 @@ export const activateServer = (api: ExtensionServerApi, context: ExtensionServer
                 <td>
                     Hands the Agents board what waits on a person's yes, a card each in its Attention lane, each ask with a <code>facet</code>, <code>kind</code>, <code>title</code>{" "}
                     and up to three <code>actions</code> answered in place. <code>source</code>: <code>view</code> (one of
-                    your views), <code>asks()</code> (each counted on the Agents tile), <code>open(<wbr>id)</code>. Optional:
-                    absent on older hosts. Since 2.82.0.
+                    your views), <code>asks()</code> (each counted on the Agents tile), <code>open(<wbr>id)</code>. Since 2.114.0
+                    a source can need no view: <code>card()</code> loads the component one opens to in place, given its{" "}
+                    <code>id</code>, and <code>ahead()</code> and <code>settled()</code> list what was said yes to and is still to
+                    happen (Up next) and what was done (Finished), each opening to the same card. Optional: absent on older hosts.
+                    Since 2.82.0.
                 </td>
             </tr>
             <tr>
@@ -1336,7 +1339,7 @@ export const activateServer = (api: ExtensionServerApi, context: ExtensionServer
     <h2>Versioning</h2>
     <p>
         <code>api.<wbr>apiVersion</code> is the host's extension API version, checked against your manifest's <code>engines.<wbr>intentic</code>{" "}
-        before your code is loaded. The current API is <strong>2.113.0</strong>. A new member is a minor version, a breaking change a major one.
+        before your code is loaded. The current API is <strong>2.114.0</strong>. A new member is a minor version, a breaking change a major one.
     </p>
     <ul>
         <li>

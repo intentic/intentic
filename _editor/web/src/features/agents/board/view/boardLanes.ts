@@ -131,6 +131,8 @@ export interface LanesHost {
     readonly asking?: Readonly<Ref<number>>;
     // How many findings that can wait stand under those, on a panel of their own.
     readonly wait?: Readonly<Ref<number>>;
+    // How many things done on a person's yes stand at Finished's foot, on a panel of their own.
+    readonly settled?: Readonly<Ref<number>>;
     // This sandbox's roster is neither heard nor remembered yet, so the lanes hold only this browser's drafts, and the
     // board is no first run either, lest a busy sandbox be greeted as new; a board that is never waiting when absent.
     readonly waiting?: Readonly<Ref<boolean>>;
@@ -175,6 +177,7 @@ const useBoardGroups = (
         next: host.next,
         asking: host.asking,
         wait: host.wait,
+        settled: host.settled,
         trayFor,
         scope: host.scope,
     });

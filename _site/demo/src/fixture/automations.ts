@@ -576,7 +576,7 @@ const quietly = (automation: AutomationSummary): AutomationSummary =>
     demoQuiet() && automation.runs !== undefined ? { ...automation, runs: automation.runs.filter((run) => run.outcome !== `error`) } : automation;
 
 const state = (now: number): AutomationSummary[] => (automations ??= seed(now).map(quietly));
-// One that asks first and one that starts by itself, for a Posts & actions board holding everything (states.ts `approvals`).
+// One that asks first and one that starts by itself, for a board holding everything that waits for a yes (states.ts `approvals`).
 const heldForBoard = (now: number): AutomationApproval[] => [
     { id: `held-triage`, automationId: `triage-issues`, title: `Triage #482: refund webhook fires twice`, payload: `{"action":"opened","issue":{"number":482,"title":"Refund webhook fires twice"}}`, actsAs: `support`, createdAt: now - 9 * 60_000 },
     { id: `held-uptime`, automationId: `uptime-probe`, title: `Check why /health answered 502`, createdAt: now - 20_000, autoRunAt: now + 100_000 },

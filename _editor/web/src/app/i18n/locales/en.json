@@ -700,6 +700,7 @@
             "next": "Up next",
             "drafts": "Drafts",
             "routines": "Routines",
+            "settled": "Posts & actions",
             "firstIn": "first in {when}",
             "firstAt": "first {when}",
             "firstDue": "first due now"
@@ -1406,6 +1407,7 @@
             "checks": "checks {when}",
             "scheduled": "Scheduled runs",
             "scheduledCount": "{count} scheduled run | {count} scheduled runs",
+            "aheadCount": "{count} approved post or action | {count} approved posts & actions",
             "openAutomations": "Open Automations"
         },
         "findingsTime": {

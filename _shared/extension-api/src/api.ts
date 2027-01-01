@@ -90,7 +90,7 @@ export interface ViewAsk {
     readonly createdAt?: number | undefined;
     // danger: it already tried and broke (a failed post), and waits on a person to retry or drop it.
     readonly tone?: "danger" | undefined;
-    // The app path it is handled at in depth ("/ext/approvals?scope=discord"): the inbox's "Open in …".
+    // The app path it is handled at in depth ("/ext/releases?channel=beta"): the inbox's "Open in …".
     readonly open: string;
     // Up to three presses the inbox offers in place, the yes first; none leaves the answer to `open`.
     readonly actions?: readonly ViewAskAction[] | undefined;

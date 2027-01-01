@@ -18,11 +18,15 @@ const board = {
     waiting: ref([{ id: `shops` }]),
     findings: ref<object | undefined>({ waiting: [] }),
     scheduled: ref([{ id: `nightly` }]),
+    ahead: ref([{ key: `posts:friday` }]),
+    settled: ref([{ key: `posts:launch` }]),
 };
 // SAFETY: the page hands each card's facts on as they are, to the stubs below.
 jest.doMock("../view/boardBatches", () => ({ ...batches, useBoardBatches: () => board as never }));
 const named = (name: string) => ({ default: defineComponent({ inheritAttrs: false, setup: (_props, { attrs }) => () => h(`p`, `${name} ${JSON.stringify(attrs)}`) }) });
 jest.doMock("../../../asks/AskCard.vue", () => named(`ask`));
+jest.doMock("../batches/AheadCard.vue", () => named(`ahead`));
+jest.doMock("../batches/SettledRows.vue", () => named(`settled`));
 jest.doMock("../batches/BacklogAskCard.vue", () => named(`list-asks`));
 jest.doMock("../batches/BacklogCard.vue", () => named(`list`));
 jest.doMock("../batches/FindingsCard.vue", () => named(`tonight`));
@@ -68,6 +72,16 @@ describe(`a board card's own page`, () => {
         expect(drawn[0]?.split(` `)[0]).toBe(card);
         expect(drawn[0]).toContain(holds);
         expect(drawn[0]).toContain(`"alone":""`);
+    });
+
+    it.each([
+        [`/cards/ahead?row=posts:friday`, `ahead`, `posts:friday`],
+        [`/cards/settled?row=posts:launch`, `settled`, `posts:launch`],
+    ])(`%s draws every one of them, open at the row it names`, async (address, card, row) => {
+        const drawn = [...(await showing(address)).querySelectorAll(`p`)].map((line) => line.textContent ?? ``);
+        expect(drawn.map((line) => line.split(` `)[0])).toEqual([card]);
+        expect(drawn[0]).toContain(`"rows":[{"key":"${row}"}]`);
+        expect(drawn[0]).toContain(`"row":"${row}"`);
     });
 
     it(`leads a finding on to its source's own board, once: coming back is no second press`, async () => {

@@ -240,7 +240,6 @@ const AREA_ICONS: Readonly<Record<string, IconName>> = {
     preview: `eye`,
     run: `apps`,
     inbox: `inbox`,
-    approvals: `approvals`,
     acceptance: `list-check`,
     pipelines: `pipelines`,
     deployments: `deployments`,
