@@ -291,9 +291,9 @@ catalog:
     "@tailwindcss/vite": 4.3.5
     "@tanstack/query-persist-client-core": 5.109.0
     "@tanstack/vue-query": 5.109.0
-    "@tauri-apps/api": 2.12.4
-    "@tauri-apps/cli": 2.12.3
-    "@tauri-apps/plugin-dialog": 2.8.3
+    "@tauri-apps/api": 2.12.5
+    "@tauri-apps/cli": 2.12.6
+    "@tauri-apps/plugin-dialog": 2.8.4
     "@types/bun": 1.5.0
     "@types/node": 26.6.12
     "@types/pg": 8.23.1
@@ -351,7 +351,7 @@ catalog:
     # here rather than @discordjs/opus, whose node-pre-gyp installer fetched a tarball over the network at install
     # time and dragged in a `tar` override to stay clear of a live path-traversal advisory.
     mediaplex: 1.0.0
-    mermaid: 12.2.0
+    mermaid: 12.4.1
     monaco-editor-core: 0.58.0
     # The daemon's pre-save test of a MySQL card signs in with it (capabilities/probe-databases.ts); the same version the
     # override below holds the tree on.
@@ -439,5 +439,5 @@ catalogs:
 
 patchedDependencies:
   primevue@4.5.5: _editor/ui/patches/primevue@4.5.5.patch
-  mermaid@12.2.0: _editor/ui/patches/mermaid@12.2.0.patch
+  mermaid@12.4.1: _editor/ui/patches/mermaid@12.4.1.patch
   monaco-editor-core@0.58.0: _editor/ui/patches/monaco-editor-core@0.58.0.patch

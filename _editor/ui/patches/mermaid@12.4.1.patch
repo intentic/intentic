@@ -1,19 +1,19 @@
-diff --git a/dist/chunks/mermaid.core/chunk-YZO67HFG.mjs b/dist/chunks/mermaid.core/chunk-YZO67HFG.mjs
-index 9a319f2b6cf95e28396cb9e6886e67679c582f27..dfe855386e4b8f2d977ee694079f964d31cc517a 100644
---- a/dist/chunks/mermaid.core/chunk-YZO67HFG.mjs
-+++ b/dist/chunks/mermaid.core/chunk-YZO67HFG.mjs
-@@ -1,98 +1,5 @@
+diff --git a/dist/chunks/mermaid.core/chunk-T47YP6PS.mjs b/dist/chunks/mermaid.core/chunk-T47YP6PS.mjs
+index d5f6c75c2a..c56bebd45f 100644
+--- a/dist/chunks/mermaid.core/chunk-T47YP6PS.mjs
++++ b/dist/chunks/mermaid.core/chunk-T47YP6PS.mjs
+@@ -1,100 +1,5 @@
 -import {
 -  getConfig,
 -  sanitizeText
--} from "./chunk-DSNLSHJZ.mjs";
+-} from "./chunk-QDWOWVBQ.mjs";
 -import {
 -  log
 -} from "./chunk-X3CZISLH.mjs";
 -import {
 -  __name
 -} from "./chunk-Y2CYZVJY.mjs";
-+import { getConfig, sanitizeText } from './chunk-DSNLSHJZ.mjs';
++import { getConfig, sanitizeText } from './chunk-QDWOWVBQ.mjs';
 +import { createIconRegistry } from '../../rendering-util/svgIcons.mjs';
  
 -// src/rendering-util/icons.ts
@@ -43,6 +43,7 @@ index 9a319f2b6cf95e28396cb9e6886e67679c582f27..dfe855386e4b8f2d977ee694079f964d
 -    }
 -  }
 -}, "registerIconPacks");
+-var isIconPackRegistered = /* @__PURE__ */ __name((name) => iconsStore.has(name) || loaderStore.has(name), "isIconPackRegistered");
 -var getRegisteredIconData = /* @__PURE__ */ __name(async (iconName, fallbackPrefix) => {
 -  const data = stringToIcon(iconName, true, fallbackPrefix !== void 0);
 -  if (!data) {
@@ -100,27 +101,28 @@ index 9a319f2b6cf95e28396cb9e6886e67679c582f27..dfe855386e4b8f2d977ee694079f964d
 -export {
 -  unknownIcon,
 -  registerIconPacks,
+-  isIconPackRegistered,
 -  isIconAvailable,
 -  getIconSVG
 -};
-+const { unknownIcon, registerIconPacks, isIconAvailable, getIconSVG } = createIconRegistry(svg => sanitizeText(svg, getConfig()));
-+export { unknownIcon, registerIconPacks, isIconAvailable, getIconSVG };
-diff --git a/dist/chunks/mermaid.esm/chunk-5QBFSAUC.mjs b/dist/chunks/mermaid.esm/chunk-5QBFSAUC.mjs
-index eae9d483850d33c7f3248aa370d8836523782b22..47fbffcd2fa2e45006d6df95d9bf74d5981639f6 100644
---- a/dist/chunks/mermaid.esm/chunk-5QBFSAUC.mjs
-+++ b/dist/chunks/mermaid.esm/chunk-5QBFSAUC.mjs
-@@ -1,417 +1,5 @@
++const { unknownIcon, registerIconPacks, isIconPackRegistered, isIconAvailable, getIconSVG } = createIconRegistry(svg => sanitizeText(svg, getConfig()));
++export { unknownIcon, registerIconPacks, isIconPackRegistered, isIconAvailable, getIconSVG };
+diff --git a/dist/chunks/mermaid.esm/chunk-7CML27B5.mjs b/dist/chunks/mermaid.esm/chunk-7CML27B5.mjs
+index b2059c1174..fb44e22118 100644
+--- a/dist/chunks/mermaid.esm/chunk-7CML27B5.mjs
++++ b/dist/chunks/mermaid.esm/chunk-7CML27B5.mjs
+@@ -1,419 +1,5 @@
 -import {
 -  getConfig,
 -  sanitizeText
--} from "./chunk-DLUCIBNR.mjs";
+-} from "./chunk-L2MXK2W4.mjs";
 -import {
 -  log
--} from "./chunk-OHNBJXQ2.mjs";
+-} from "./chunk-2RP5QIEU.mjs";
 -import {
 -  __name
--} from "./chunk-35ZOQMXA.mjs";
-+import { getConfig, sanitizeText } from './chunk-DLUCIBNR.mjs';
+-} from "./chunk-42YUCIBL.mjs";
++import { getConfig, sanitizeText } from './chunk-L2MXK2W4.mjs';
 +import { createIconRegistry } from '../../rendering-util/svgIcons.mjs';
  
 -// ../../node_modules/.pnpm/@iconify+utils@3.0.2/node_modules/@iconify/utils/lib/icon/defaults.js
@@ -469,6 +471,7 @@ index eae9d483850d33c7f3248aa370d8836523782b22..47fbffcd2fa2e45006d6df95d9bf74d5
 -    }
 -  }
 -}, "registerIconPacks");
+-var isIconPackRegistered = /* @__PURE__ */ __name((name) => iconsStore.has(name) || loaderStore.has(name), "isIconPackRegistered");
 -var getRegisteredIconData = /* @__PURE__ */ __name(async (iconName, fallbackPrefix) => {
 -  const data = stringToIcon(iconName, true, fallbackPrefix !== void 0);
 -  if (!data) {
@@ -526,13 +529,14 @@ index eae9d483850d33c7f3248aa370d8836523782b22..47fbffcd2fa2e45006d6df95d9bf74d5
 -export {
 -  unknownIcon,
 -  registerIconPacks,
+-  isIconPackRegistered,
 -  isIconAvailable,
 -  getIconSVG
 -};
-+const { unknownIcon, registerIconPacks, isIconAvailable, getIconSVG } = createIconRegistry(svg => sanitizeText(svg, getConfig()));
-+export { unknownIcon, registerIconPacks, isIconAvailable, getIconSVG };
++const { unknownIcon, registerIconPacks, isIconPackRegistered, isIconAvailable, getIconSVG } = createIconRegistry(svg => sanitizeText(svg, getConfig()));
++export { unknownIcon, registerIconPacks, isIconPackRegistered, isIconAvailable, getIconSVG };
 diff --git a/dist/diagrams/architecture/architectureIcons.d.ts b/dist/diagrams/architecture/architectureIcons.d.ts
-index 677f0397ff0e05785c01b7c16cdbdf7c1de5a617..1e3a34449265244eb6a1d06f13e3168d73f2fb93 100644
+index 677f0397ff..1e3a344492 100644
 --- a/dist/diagrams/architecture/architectureIcons.d.ts
 +++ b/dist/diagrams/architecture/architectureIcons.d.ts
 @@ -1,2 +1,2 @@
@@ -541,7 +545,7 @@ index 677f0397ff0e05785c01b7c16cdbdf7c1de5a617..1e3a34449265244eb6a1d06f13e3168d
 +import type { SvgIconPack } from '../../rendering-util/svgIcons.mjs';
 +export declare const architectureIcons: SvgIconPack;
 diff --git a/dist/diagrams/treeView/icons.d.ts b/dist/diagrams/treeView/icons.d.ts
-index 72fa6576cae77d4867340cd1ba603f04ab200697..246f75a012bd8afe2f8204a78282505d39187578 100644
+index 72fa6576ca..246f75a012 100644
 --- a/dist/diagrams/treeView/icons.d.ts
 +++ b/dist/diagrams/treeView/icons.d.ts
 @@ -1,4 +1,4 @@
@@ -560,10 +564,10 @@ index 72fa6576cae77d4867340cd1ba603f04ab200697..246f75a012bd8afe2f8204a78282505d
      /** Exact-filename → icon map used to pick file icons when `showIcons` is enabled */
      filenameIcons?: Record<string, string>;
 diff --git a/dist/rendering-util/icons.d.ts b/dist/rendering-util/icons.d.ts
-index 9345adfefe70fe0a83de3e237a3d31ad8f8ba2d8..dc04ea7bb91ba709840968d9e9fcecab6f64446a 100644
+index 7e2125e4ce..e1f09f38eb 100644
 --- a/dist/rendering-util/icons.d.ts
 +++ b/dist/rendering-util/icons.d.ts
-@@ -1,17 +1,16 @@
+@@ -1,18 +1,17 @@
 -import type { IconifyIcon, IconifyJSON } from '@iconify/types';
 -import type { IconifyIconCustomisations } from '@iconify/utils';
 +import type { SvgIcon, SvgIconPack, SvgIconOptions } from './svgIcons.mjs';
@@ -581,6 +585,7 @@ index 9345adfefe70fe0a83de3e237a3d31ad8f8ba2d8..dc04ea7bb91ba709840968d9e9fcecab
 -export declare const unknownIcon: IconifyIcon;
 +export declare const unknownIcon: SvgIcon;
  export declare const registerIconPacks: (iconLoaders: IconLoader[]) => void;
+ export declare const isIconPackRegistered: (name: string) => boolean;
  export declare const isIconAvailable: (iconName: string) => Promise<boolean>;
 -export declare const getIconSVG: (iconName: string, customisations?: IconifyIconCustomisations & {
 +export declare const getIconSVG: (iconName: string, customisations?: SvgIconOptions & {
@@ -588,10 +593,10 @@ index 9345adfefe70fe0a83de3e237a3d31ad8f8ba2d8..dc04ea7bb91ba709840968d9e9fcecab
  }, extraAttributes?: Record<string, string>) => Promise<string>;
 diff --git a/dist/rendering-util/svgIcons.d.mts b/dist/rendering-util/svgIcons.d.mts
 new file mode 100644
-index 0000000000000000000000000000000000000000..f1a3ab9377a04b4d44e54b2932d0857b3526908c
+index 0000000000..4cfd9a69c2
 --- /dev/null
 +++ b/dist/rendering-util/svgIcons.d.mts
-@@ -0,0 +1,29 @@
+@@ -0,0 +1,30 @@
 +export interface SvgTransform {
 +    width?: number;
 +    height?: number;
@@ -617,16 +622,17 @@ index 0000000000000000000000000000000000000000..f1a3ab9377a04b4d44e54b2932d0857b
 +export interface SvgRegistry {
 +    unknownIcon: SvgIcon;
 +    registerIconPacks(entries: ({name: string; icons: SvgIconPack} | {name: string; loader: () => Promise<SvgIconPack>})[]): void;
++    isIconPackRegistered(name: string): boolean;
 +    isIconAvailable(name: string): Promise<boolean>;
 +    getIconSVG(name: string, options?: SvgIconOptions & {fallbackPrefix?: string}, attributes?: Record<string, string>): Promise<string>;
 +}
 +export declare function createIconRegistry(sanitize: (svg: string) => string): SvgRegistry;
 diff --git a/dist/rendering-util/svgIcons.mjs b/dist/rendering-util/svgIcons.mjs
 new file mode 100644
-index 0000000000000000000000000000000000000000..1b54b068df259655d3843338458a7f1fed99bc59
+index 0000000000..fcbc18a161
 --- /dev/null
 +++ b/dist/rendering-util/svgIcons.mjs
-@@ -0,0 +1,121 @@
+@@ -0,0 +1,122 @@
 +// Native SVG icon registry. Diagram icons are local data, with no icon service or rendering package.
 +const NS = 'http://www.w3.org/2000/svg';
 +let serial = 0;
@@ -738,6 +744,7 @@ index 0000000000000000000000000000000000000000..1b54b068df259655d3843338458a7f1f
 +    }
 +    return drawing(pack, key);
 +  };
++  const isIconPackRegistered = (name) => packs.has(name) || loaders.has(name);
 +  const isIconAvailable = async (name) => {
 +    try { await load(name); return true; } catch { return false; }
 +  };
@@ -746,5 +753,5 @@ index 0000000000000000000000000000000000000000..1b54b068df259655d3843338458a7f1f
 +    try { icon = await load(name, options.fallbackPrefix); } catch { icon = unknownIcon; }
 +    return sanitize(svgOf(icon, options, attributes));
 +  };
-+  return { unknownIcon, registerIconPacks, isIconAvailable, getIconSVG };
++  return { unknownIcon, registerIconPacks, isIconPackRegistered, isIconAvailable, getIconSVG };
 +};

@@ -9,7 +9,7 @@
 # and its tests never ran, for every agent (TB 2.1's qemu-startup, 2026-12-15). apt-cacher-ng tries its next backend
 # only when one cannot be reached, never on a 404, so Debian's security suites go through nginx on the container's own
 # loopback (apt-cache-nginx.conf), which asks deb.debian.org and, where it has no such file, archive.debian.org.
-FROM debian:trixie@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2
+FROM debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends apt-cacher-ng nginx && rm -rf /var/lib/apt/lists/*
 COPY apt-cache-nginx.conf /etc/nginx/nginx.conf
 RUN printf 'http://mirrors.edge.kernel.org/ubuntu/\nhttp://archive.ubuntu.com/ubuntu/\n' > /etc/apt-cacher-ng/backends_ubuntu \

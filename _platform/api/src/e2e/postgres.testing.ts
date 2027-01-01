@@ -7,7 +7,7 @@ import { GenericContainer, Wait } from "testcontainers";
 const exec = promisify(execFile);
 
 // The pin the platform's own compose file and migrations job run, so a suite meets production's database.
-const POSTGRES_IMAGE = `postgres:18.6-alpine3.24`;
+const POSTGRES_IMAGE = `postgres:18.7-alpine3.24`;
 
 // A cold runner has to pull Postgres and replay the deployed migration history before any assertion can run.
 export const POSTGRES_START_MS = 240_000;

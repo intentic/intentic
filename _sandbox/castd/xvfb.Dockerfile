@@ -2,7 +2,7 @@
 # The sandbox image's Xvfb, whose XTEST pointer has scroll axes (patches/xorg-server-xtest-scroll.patch), compiled on the
 # image's own Debian release (trixie), whose libraries it links, and exported as opt/castd/bin/Xvfb beside castd
 # (_tools/scripts/image/build-castd.sh). The context is castd's own directory.
-FROM debian:trixie-20260918-slim@sha256:a99cfc517144bc59b1978475ec53b46ecabec7e43635402ee5b77cc54cd1b20a AS build
+FROM debian:trixie-20261218-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS build
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
     apt-get update && apt-get install -y --no-install-recommends \

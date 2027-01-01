@@ -3,7 +3,7 @@
 # (../scripts/image/build-blood.sh). The context is the repository's root, and build.Dockerfile.dockerignore keeps
 # everything out of it that no Blood package reads. The program links against glibc 2.28, so the release under it does
 # not matter to where it runs.
-FROM debian:trixie-20260918-slim@sha256:a99cfc517144bc59b1978475ec53b46ecabec7e43635402ee5b77cc54cd1b20a AS build
+FROM debian:trixie-20261218-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS build
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
     apt-get update && apt-get install -y --no-install-recommends \

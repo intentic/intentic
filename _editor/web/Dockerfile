@@ -16,12 +16,12 @@
 #    19.6% of the file against 22-24% from an edge encoding on the fly (Cloudflare), and a deploy with no such edge in
 #    front otherwise sends 23 MB uncompressed. index.html and env.js are rewritten at start (entrypoint.sh), so they are
 #    left out; nginx gzips index.html as it sends it.
-FROM nginx:1.30.5-alpine3.24@sha256:bf3201ab56f23e5954646379c775d511fc466e9f11376d9725361064ad07ed35 AS build
+FROM nginx:1.30.9-alpine3.24@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce AS build
 ARG NGX_BROTLI_COMMIT=a71f9312c2deb28875acc7bacfdd5695a111aa53
 RUN apk add --no-cache gcc libc-dev make pcre2-dev zlib-dev linux-headers brotli
 WORKDIR /src
 RUN wget -q "https://nginx.org/download/nginx-${NGINX_VERSION}.tar.gz" \
-    && echo "6c20565aa2325cb82216ae804f4a4ff1875179014759a381c42ddc8e11c4906d  nginx-${NGINX_VERSION}.tar.gz" | sha256sum -c - \
+    && echo "ac9d2bdee6da1f98e12eedf25775048dab2ca2253a4979f54f0402eaaf414039  nginx-${NGINX_VERSION}.tar.gz" | sha256sum -c - \
     && wget -q -O ngx_brotli.tar.gz "https://codeload.github.com/google/ngx_brotli/tar.gz/${NGX_BROTLI_COMMIT}" \
     && echo "1d21be34f3b7b6d05a8142945e59b3a47665edcdfe0f3ee3d3dbef121f90c08c  ngx_brotli.tar.gz" | sha256sum -c - \
     && tar xzf "nginx-${NGINX_VERSION}.tar.gz" && tar xzf ngx_brotli.tar.gz \
@@ -36,7 +36,7 @@ RUN cd /dist && find . -type f -size +1k \
         ! -path ./index.html ! -path ./assets/js/env.js -print0 \
     | xargs -0 -r -n 8 -P "$(nproc)" sh -c 'for f; do brotli -q 11 -k -f "$f" && gzip -9 -c "$f" > "$f.gz"; done' sh
 
-FROM nginx:1.30.5-alpine3.24@sha256:bf3201ab56f23e5954646379c775d511fc466e9f11376d9725361064ad07ed35
+FROM nginx:1.30.9-alpine3.24@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
 LABEL org.opencontainers.image.source=https://github.com/intentic/intentic
 COPY --from=build /src/ngx_http_brotli_static_module.so /usr/lib/nginx/modules/
 RUN sed -i '1i load_module modules/ngx_http_brotli_static_module.so;' /etc/nginx/nginx.conf

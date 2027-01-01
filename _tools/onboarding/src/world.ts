@@ -14,7 +14,7 @@ import { IMAGES } from "./images.js";
 
 // Pinned to match the self-hosted platform's own compose file.
 // SPA fronted by TLS here, not its own image, since the api is https and same-site includes scheme.
-const NGINX_IMAGE = `nginx:1.30.5-alpine3.24@sha256:bf3201ab56f23e5954646379c775d511fc466e9f11376d9725361064ad07ed35`;
+const NGINX_IMAGE = `nginx:1.30.9-alpine3.24@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce`;
 
 const TLS_FRONT_CONF = `server {
     listen 443 ssl;
@@ -28,7 +28,7 @@ const TLS_FRONT_CONF = `server {
 }
 `;
 
-const POSTGRES_IMAGE = `postgres:18.6-alpine3.24@sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873`;
+const POSTGRES_IMAGE = `postgres:18.7-alpine3.24@sha256:35e905948140421ac0f2eb620a4c387d3d9de12d20e6654f14917dbd2851e0df`;
 
 // Not secrets: this database exists for the length of one run, on a network of its own.
 const DB = { user: `app`, password: `app`, name: `app` } as const;

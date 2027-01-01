@@ -2,7 +2,7 @@
 # Only the AppImage tier adds libraries intentionally excluded from its bundle, so missing bundled libraries remain detectable.
 # Match the Debian release in _tools/ci-base/Dockerfile when bumping it; an older host can fail before the tested app starts.
 # verify-desktop-bundle.sh checks ELF imports and package metadata against the declared glibc floor.
-FROM debian:trixie-20260918-slim@sha256:a99cfc517144bc59b1978475ec53b46ecabec7e43635402ee5b77cc54cd1b20a
+FROM debian:trixie-20261218-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
 
 # Xvfb + dbus: a Tauri app is a GTK app, and GTK needs both a display and a session bus. xdg-utils carries
 # xdg-open and xdg-mime — the real OS path a deep link takes, and the thing the .desktop MIME entry feeds.

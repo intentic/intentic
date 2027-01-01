@@ -78,7 +78,7 @@ const SHOP_SERVICES = (tag: string) => [
 
 // A platform as one is really run: images pinned by digest beside a rolling `latest`, a helper named by its digest alone, a
 // migration that ran once and finished. What a digest looks like to a reader is the view's to solve.
-const PG_DIGEST = `sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873`;
+const PG_DIGEST = `sha256:35e905948140421ac0f2eb620a4c387d3d9de12d20e6654f14917dbd2851e0df`;
 const TUNNEL_DIGEST = `sha256:072c067d25ccbe61d46e18f0d0723255f2bb5304f7317caa95b27031520ff92c`;
 const SOCAT_DIGEST = `sha256:74a779f66fde2edfc94d0a310bf6d5605ebe24e2ef49997a8a78b69494be764d`;
 const PLATFORM_SERVICES = [
@@ -86,7 +86,7 @@ const PLATFORM_SERVICES = [
     service(`cloudflared`, `cloudflare/cloudflared:2026.9.3@${TUNNEL_DIGEST}`, { since: ago(21 * 24 * HOUR) }),
     service(`ingress`, `ghcr.io/acme/ingress:latest`, { ports: [`8080/tcp`], since: ago(8 * HOUR) }),
     service(`migrate`, `ghcr.io/acme/api:latest`, { state: `done`, status: `Exited (0) 8 hours ago`, restart: `no`, exitCode: 0, since: ago(8 * HOUR) }),
-    service(`postgres`, `postgres:18.6-alpine3.24@${PG_DIGEST}`, { ports: [`5432/tcp`], since: ago(21 * 24 * HOUR) }),
+    service(`postgres`, `postgres:18.7-alpine3.24@${PG_DIGEST}`, { ports: [`5432/tcp`], since: ago(21 * 24 * HOUR) }),
     service(`web`, `ghcr.io/acme/web:latest`, { ports: [`80/tcp`], since: ago(8 * HOUR) }),
 ];
 
