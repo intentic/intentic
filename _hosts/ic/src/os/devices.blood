@@ -1,7 +1,13 @@
-/// THE DEVICES THE OWNER HANDS A SANDBOX. Two powers beside leave to draw ([[ic.os.screen]]), each the owner's own switch,
-/// kept in devices-allowed.json (`{"controllers": [slug…], "kvm": [slug…]}`) and read by the run policy
+/// THE DEVICES THE OWNER HANDS A SANDBOX. Four powers beside leave to draw ([[ic.os.screen]]), each the owner's own switch,
+/// kept in devices-allowed.json (`{"controllers": [slug…], "kvm": [slug…], "microphone": [slug…], "camera": [slug…],
+/// "microphoneRefused": [slug…], "cameraRefused": [slug…]}`). The first two are read by the run policy
 /// ([[ic.os.policy.handed]]) when a sandbox's container is created, so either reaches a running sandbox at its next
-/// recreate, as the render nodes do:
+/// recreate, as the render nodes do. The other two hold from the moment they are given:
+///
+/// - THE MICROPHONE AND THE CAMERA: no device file of either ever reaches a sandbox. It hears a pipe and sees a camera made for
+///   it, which the session fills while a program in there records and the owner lets it ([[ic.os.recording]]). So these are
+///   asked about rather than switched on beforehand: the first time a program wants one, the system's own shell asks, and the
+///   answer is kept here, a no as well, so that nobody is asked twice. Who is in neither list is asked.
 ///
 /// - GAME CONTROLLERS: the gamepads and joysticks plugged in, and nothing else on the input bus. A keyboard's or a mouse's
 ///   device file read from a sandbox is a keylogger on the owner's session, and a sandbox that could create a virtual
@@ -73,12 +79,51 @@ pub struct Grants {
     controllers: std.BTreeSet<str> = std.BTreeSet.new<str>()
     /// The sandboxes that may use the processor's hardware virtualization.
     kvm: std.BTreeSet<str> = std.BTreeSet.new<str>()
+    /// The sandboxes that hear this computer's microphone while a program of theirs records, and those told no.
+    microphone: std.BTreeSet<str> = std.BTreeSet.new<str>()
+    microphone_refused: std.BTreeSet<str> = std.BTreeSet.new<str>()
+    /// The same of its camera.
+    camera: std.BTreeSet<str> = std.BTreeSet.new<str>()
+    camera_refused: std.BTreeSet<str> = std.BTreeSet.new<str>()
 }
+
+/// What the owner has said of a sandbox and the microphone, or the camera.
+@derive(Copy, Eq, Show)
+pub enum Leave {
+    Allowed,
+    Refused,
+    /// Nothing yet: asked the first time a program in there wants it.
+    Asks,
+}
+
+/// As the status says it.
+pub fn Leave.word(leave: Leave) -> str {
+    match leave {
+        .Allowed => "allowed",
+        .Refused => "refused",
+        .Asks => "asks",
+    }
+}
+
+/// A sandbox on both lists, which only somebody's hand can have made, was told no.
+fn leave_of(slug: str, allowed: std.BTreeSet<str>, refused: std.BTreeSet<str>) -> Leave {
+    if refused.contains(slug) { .Refused } else if allowed.contains(slug) { .Allowed } else { .Asks }
+}
+
+pub fn Grants.hears(grants: Grants, slug: str) -> Leave { leave_of(slug, grants.microphone, grants.microphone_refused) }
+pub fn Grants.sees(grants: Grants, slug: str) -> Leave { leave_of(slug, grants.camera, grants.camera_refused) }
 
 /// `.None` until the owner says so; a file that cannot be read grants nothing, and neither does a slug that is not one.
 fn grants_in(text: Option<std.json.Value>) -> Grants {
     let held = text.clone() ?? .Null
-    Grants { controllers: ic.os.screen.slugs_at(held, "/controllers"), kvm: ic.os.screen.slugs_at(held, "/kvm") }
+    Grants {
+        controllers: ic.os.screen.slugs_at(held, "/controllers"),
+        kvm: ic.os.screen.slugs_at(held, "/kvm"),
+        microphone: ic.os.screen.slugs_at(held, "/microphone"),
+        microphone_refused: ic.os.screen.slugs_at(held, "/microphoneRefused"),
+        camera: ic.os.screen.slugs_at(held, "/camera"),
+        camera_refused: ic.os.screen.slugs_at(held, "/cameraRefused"),
+    }
 }
 
 /// What devices-allowed.json holds for `grants`.
@@ -86,15 +131,23 @@ fn grants_text(grants: Grants) -> str {
     let body = ic.json.object([
         ("controllers", ic.json.strings(grants.controllers.to_vec_cloned())),
         ("kvm", ic.json.strings(grants.kvm.to_vec_cloned())),
+        ("microphone", ic.json.strings(grants.microphone.to_vec_cloned())),
+        ("microphoneRefused", ic.json.strings(grants.microphone_refused.to_vec_cloned())),
+        ("camera", ic.json.strings(grants.camera.to_vec_cloned())),
+        ("cameraRefused", ic.json.strings(grants.camera_refused.to_vec_cloned())),
     ])
     "${jsonx.encode(body)}\n"
 }
 
 pub fn grants(paths: ic.os.Paths) -> Grants needs { std.sys.Fs } { grants_in(ic.os.read_json(grants_file(paths))) }
 
-/// One of the two powers.
+/// One of the four powers.
 @derive(Copy, Eq, Show)
-pub enum Power { Controllers, Kvm }
+pub enum Power { Controllers, Kvm, Microphone, Camera }
+
+fn put(mut set: std.BTreeSet<str>, slug: str, on: bool) {
+    let _ = if on { set.insert(slug.clone()) } else { set.remove(slug) }
+}
 
 /// The grants after turning `powers` on or off for `slug`.
 fn granted(before: Grants, slug: str, powers: [Power], on: bool) -> Grants {
@@ -105,8 +158,25 @@ fn granted(before: Grants, slug: str, powers: [Power], on: bool) -> Grants {
             (.Controllers, false) => { let _ = after.controllers.remove(slug) },
             (.Kvm, true) => { let _ = after.kvm.insert(slug.clone()) },
             (.Kvm, false) => { let _ = after.kvm.remove(slug) },
+            (.Microphone, _) => {
+                put(mut after.microphone, slug, on)
+                put(mut after.microphone_refused, slug, !on)
+            },
+            (.Camera, _) => {
+                put(mut after.camera, slug, on)
+                put(mut after.camera_refused, slug, !on)
+            },
         }
     }
+    after
+}
+
+/// The grants once `slug` has to ask again for the microphone and the camera: what it has open of them ends, and so does what
+/// it was told of them. A no stays one.
+fn ended(before: Grants, slug: str) -> Grants {
+    let after = before.clone()
+    let _ = after.microphone.remove(slug)
+    let _ = after.camera.remove(slug)
     after
 }
 
@@ -190,17 +260,26 @@ fn rows(seen: [ic.sandbox.listing.Seen], grants: Grants) -> Vec<std.json.Value> 
             ("slug", ic.json.str(one.slug)),
             ("controllers", ic.json.bool(grants.controllers.contains(one.slug))),
             ("kvm", ic.json.bool(grants.kvm.contains(one.slug))),
+            ("microphone", ic.json.str(grants.hears(one.slug).word())),
+            ("camera", ic.json.str(grants.sees(one.slug).word())),
         ]) for one in seen
     ]
 }
 
 /// The whole answer of `ic os devices status --json`; `ntsync` is what a sandbox that may draw or is granted controllers
 /// gets beside them.
-fn body(controllers: Option<str>, kvm: Option<str>, ntsync: Option<str>, rows: [std.json.Value]) -> std.json.Value {
+fn body(
+    controllers: Option<str>,
+    kvm: Option<str>,
+    ntsync: Option<str>,
+    camera: Option<str>,
+    rows: [std.json.Value],
+) -> std.json.Value {
     ic.json.object([
         ("controllers", power(controllers)),
         ("kvm", power(kvm)),
         ("ntsync", power(ntsync)),
+        ("camera", power(camera)),
         ("sandboxes", ic.json.items(rows)),
     ])
 }
@@ -217,8 +296,9 @@ fn sentence(why: str) -> str {
     "$first${why[1..]}."
 }
 
-/// `ic os devices status [--json]`: `{"controllers": {"available", "reason"}, "kvm": {…}, "ntsync": {…}, "sandboxes":
-/// [{"slug", "controllers", "kvm"}]}` (the contract's IntenticOsDevicesStatusSchema), every sandbox on this machine.
+/// `ic os devices status [--json]`: `{"controllers": {"available", "reason"}, "kvm": {…}, "ntsync": {…}, "camera": {…},
+/// "sandboxes": [{"slug", "controllers", "kvm", "microphone", "camera"}]}` (the contract's IntenticOsDevicesStatusSchema),
+/// every sandbox on this machine.
 pub fn status(json: bool) needs { ic.Device } fails { ic.Fail } {
     if json { ic.ui.Screen.human_to_stderr() }
     let paths = ic.os.Paths.here()
@@ -227,8 +307,9 @@ pub fn status(json: bool) needs { ic.Device } fails { ic.Fail } {
     let controllers = controllers_reason(paths)
     let kvm: Option<str> = if kvm_group(paths) is .None { .Some(NO_KVM.clone()) } else { .None }
     let ntsync: Option<str> = if ntsync_group(paths) is .None { .Some(NO_NTSYNC.clone()) } else { .None }
+    let camera = ic.os.devices.cameras.reason(paths)
     if json {
-        ic.os.emit_json(body(controllers, kvm, ntsync, rows(seen, grants)))
+        ic.os.emit_json(body(controllers, kvm, ntsync, camera, rows(seen, grants)))
         return
     }
     ic.ui.Screen.note("Sandboxes that may read game controllers: ${named(grants.controllers)}.")
@@ -239,13 +320,17 @@ pub fn status(json: bool) needs { ic.Device } fails { ic.Fail } {
     )
     ic.ui.Screen.note("Sandboxes that may run virtual machines: ${named(grants.kvm)}.")
     if kvm is .Some(why) { ic.ui.Screen.note(why) }
+    ic.ui.Screen.note("Sandboxes that may use the microphone: ${named(grants.microphone)}. Told no: ${named(grants.microphone_refused)}.")
+    ic.ui.Screen.note("Sandboxes that may use the camera: ${named(grants.camera)}. Told no: ${named(grants.camera_refused)}.")
+    ic.ui.Screen.note("Any other asks the first time a program in it wants one of them.")
+    if camera is .Some(why) { ic.ui.Screen.note(why) }
 }
 
 fn named(slugs: std.BTreeSet<str>) -> str {
     if slugs.is_empty() { "none" } else { std.text.join(slugs.to_vec_cloned(), ", ") }
 }
 
-const OWNER_ONLY: str = "Only the owner can let a sandbox read game controllers or run virtual machines: in System settings, Windows, or with this command typed at the machine. This command came from an agent, so nothing was changed; ask the owner to turn it on themselves."
+const OWNER_ONLY: str = "Only the owner can let a sandbox read game controllers, run virtual machines or use the microphone or the camera: in System settings, Windows, or with this command typed at the machine. This command came from an agent, so nothing was changed; ask the owner to turn it on themselves."
 
 /// What this machine cannot give now, as [[told]] says it: `.None` for what it can.
 @derive(Eq, Show)
@@ -254,35 +339,59 @@ struct Unready {
     kvm: Option<str> = .None
     /// What comes with controllers, said apart: a sandbox can have either without the other.
     ntsync: Option<str> = .None
+    camera: Option<str> = .None
+}
+
+/// Whether `slug` had a power before.
+fn had(before: Grants, slug: str, power: Power) -> bool {
+    match power {
+        .Controllers => before.controllers.contains(slug),
+        .Kvm => before.kvm.contains(slug),
+        .Microphone => before.hears(slug) is .Allowed,
+        .Camera => before.sees(slug) is .Allowed,
+    }
+}
+
+/// What a power is, after "may".
+fn called(power: Power) -> str {
+    match power {
+        .Controllers => "read the game controllers plugged into this computer (gamepads and joysticks, never a keyboard or mouse) and use Wine's fast synchronization (/dev/ntsync)",
+        .Kvm => "run virtual machines with this computer's hardware virtualization",
+        .Microphone => "use this computer's microphone while a program in it records",
+        .Camera => "use this computer's camera while a program in it does",
+    }
 }
 
 /// What the owner is told after turning `powers` on or off for `slug`, given what held before.
 fn told(slug: str, before: Grants, powers: [Power], on: bool, unready: Unready) -> Vec<str> {
     let said: Vec<str> = []
     for power in powers {
-        let had = if power is .Controllers { before.controllers.contains(slug) } else { before.kvm.contains(slug) }
-        let name = if power is .Controllers {
-            "read the game controllers plugged into this computer (gamepads and joysticks, never a keyboard or mouse) and use Wine's fast synchronization (/dev/ntsync)"
-        } else {
-            "run virtual machines with this computer's hardware virtualization"
-        }
-        said.push(match (on, had, power) {
+        let name = called(power)
+        said.push(match (on, had(before, slug, power), power) {
             (true, true, _) => "$slug already may $name.",
+            (true, false, .Microphone) | (true, false, .Camera) => "$slug may $name. The bar shows when one does.",
             (true, false, _) => "$slug may $name. It gets that the next time it is created (ic sandbox update $slug).",
+            (false, _, .Microphone) | (false, _, .Camera) => "$slug may not $name, and does not ask again.",
             (false, false, _) => "$slug may not $name.",
             (false, true, .Controllers) => "$slug may no longer read game controllers; those it has are taken away within seconds. The /dev/ntsync that came with them stays until it is next created (ic sandbox update $slug).",
             (false, true, .Kvm) => "$slug may no longer run virtual machines. It keeps hardware virtualization, and any virtual machine it runs, until it is next created (ic sandbox update $slug).",
         })
         if !on { continue }
-        let missing = if power is .Controllers { unready.controllers.clone() } else { unready.kvm.clone() }
+        let missing: Option<str> = match power {
+            .Controllers => unready.controllers.clone(),
+            .Kvm => unready.kvm.clone(),
+            .Camera => unready.camera.clone(),
+            .Microphone => .None,
+        }
         if missing is .Some(why) { said.push("Not on this computer yet: $why") }
         if power is .Controllers && unready.ntsync is .Some(why) { said.push(why.clone()) }
     }
     said
 }
 
-/// `ic os devices allow|deny <slug> [--controllers] [--kvm]`: the owner's word on what a sandbox may reach. Read by the run
-/// line at the sandbox's next recreate; the controller service takes a change of controllers up within seconds.
+/// `ic os devices allow|deny <slug> [--controllers] [--kvm] [--microphone] [--camera]`: the owner's word on what a sandbox may
+/// reach. Controllers and virtualization are read by the run line at the sandbox's next recreate; the controller service takes
+/// a change of controllers up within seconds, and the screen service one of the microphone or the camera at once.
 pub fn set(slug: str, powers: [Power], on: bool) needs { ic.Device } fails { ic.Fail } {
     if !ic.sandbox.is_slug(slug) { fail ic.Fail { said: "${std.text.fmt_quoted(slug)} is not a sandbox slug." } }
     if on && ic.os.screen.from_an_agent() { fail ic.Fail { said: OWNER_ONLY } }
@@ -303,7 +412,21 @@ pub fn set(slug: str, powers: [Power], on: bool) needs { ic.Device } fails { ic.
         if ntsync_group(paths) is .None { unready.ntsync = .Some(NO_NTSYNC.clone()) }
     }
     if on && powers.any({ one => one is .Kvm }) && kvm_group(paths) is .None { unready.kvm = .Some(NO_KVM.clone()) }
+    if on && powers.any({ one => one is .Camera }) { unready.camera = ic.os.devices.cameras.reason(paths) }
     ic.os.screen.say(told(slug, before, powers, on, unready))
+}
+
+/// `ic os devices stop <slug>`: what the press on the bar does. The sandbox hears and sees nothing more from this moment, and
+/// the next time a program in it wants to, the owner is asked. Anybody may: it takes away and gives nothing.
+pub fn stop(slug: str) needs { ic.Device } fails { ic.Fail } {
+    if !ic.sandbox.is_slug(slug) { fail ic.Fail { said: "${std.text.fmt_quoted(slug)} is not a sandbox slug." } }
+    let paths = ic.os.Paths.here()
+    ic.os.changing(grants_file(paths), { =>
+        let before = grants(paths)
+        let after = ended(before, slug)
+        if after == before { .None } else { .Some(grants_text(after)) }
+    })?
+    ic.ui.Screen.done("$slug no longer uses the microphone or the camera, and asks the next time it wants to.")
 }
 
 /// `ic os devices serve`: [[ic.os.devices.mirror.serve]].

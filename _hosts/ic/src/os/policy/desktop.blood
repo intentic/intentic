@@ -17,6 +17,10 @@
 /// semaphores in. An open of it makes sync objects of its own and reaches nothing else, which is why the kernel makes it
 /// 0666, so it asks nothing of the owner that the GPU does not. ([[ic.os.policy.handed]] brings it to a sandbox that
 /// may not draw and was granted controllers.)
+///
+/// And the folder of the camera made for the sandbox ([[ic.os.devices.cameras]]), with the cgroup rule that lets it open video
+/// devices. Which of them it may is the kernel's to say, by a filter this rule cannot widen; where that filter is not in
+/// place, the line gets neither. The microphone needs nothing here: it is a pipe in the screen folder.
 namespace ic.os.policy.desktop
 
 /// Whether a `/dev/dri` entry is a render node (`renderD128`), never a primary node (`card0`).
@@ -115,6 +119,14 @@ fn with_screen(argv: [str], directory: str, machine: Hardware) -> Vec<str> {
     ic.sandbox.labels.into_run(argv, flags)
 }
 
+/// The line with the folder of the sandbox's own camera.
+fn with_camera(argv: [str], folder: str) -> Vec<str> {
+    ic.sandbox.labels.into_run(
+        argv,
+        ["--device-cgroup-rule=${ic.os.devices.cameras.CGROUP_RULE}", "-v", "$folder:/run/intentic/camera:ro"],
+    )
+}
+
 /// On the desktop edition every sandbox's run line carries its screen folder, empty while its owner keeps it from drawing
 /// ([[ic.os.screen]]): a sandbox let draw later gets its socket within seconds, with no recreate. /dev/shm comes with the
 /// folder; the GPU and /dev/ntsync only with the leave to draw, read when the line is built, so a sandbox let draw after
@@ -142,5 +154,12 @@ pub fn mount(move argv: Vec<str>, paths: ic.os.Paths) -> Vec<str>
     let machine = devices_for(slug, ic.os.screen.grants(paths), { =>
         Hardware { nodes: render_nodes(paths), ntsync: ic.os.devices.ntsync_group(paths) }
     })
-    with_screen(argv, directory, machine)
+    let run = with_screen(argv, directory, machine)
+    if ic.os.devices.cameras.reason(paths) is .Some(why) {
+        // Said only to an owner who wants it to have one.
+        if ic.os.devices.grants(paths).sees(slug) is .Allowed { ic.ui.Screen.warn("This sandbox gets no camera: $why") }
+        return run
+    }
+    let .Ok(folder) = try ic.os.devices.cameras.directory(paths, slug) else { return run }
+    with_camera(run, folder)
 }

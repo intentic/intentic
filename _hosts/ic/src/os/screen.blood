@@ -26,6 +26,9 @@
 /// or draw: it takes every sandbox window out of fullscreen and brings back the system's bar. Only the owner grants trust:
 /// no device tool asks for it, and a command marked as an agent's is refused here ([[set_allowed]]).
 ///
+/// THE MICROPHONE AND THE CAMERA. They come to a sandbox with a live socket while a program in it records and its owner lets it
+/// ([[ic.os.recording]]), through a pipe beside the socket and through a camera of its own.
+///
 /// SOUND. Each sandbox with a live socket also gets a FIFO beside it, `sound`, whose raw PCM one `pw-cat` plays into the
 /// owner's graph as one stream named after the sandbox; it comes and goes with the socket ([[ic.os.screen.sound]]). No
 /// sound socket of the owner's is ever served.
@@ -88,42 +91,40 @@ fn serve_session(paths: ic.os.Paths) needs { ic.Device } fails { ic.Fail } {
     defer ic.os.events.Events.close(move hub)
     let bell = ic.os.events.Events.bell(mut hub)?
     defer bell.release()
-    let sounds = ic.os.events.Events.open()?
-    let sound_bell = try { ic.os.events.Events.bell(mut sounds)? } catch {
-        e => {
-            ic.os.events.Events.close(move sounds)
-            fail e
-        },
-    }
-    defer sound_bell.release()
     // A task is handed what is its own through a channel.
-    let hubs = std.sync.Channel.unbounded<ic.os.events.Hub>()
-    match hubs.send(move sounds) {
-        .Ok(_) => {},
-        .Err(.Full { item }) => ic.os.events.Events.close(move item),
-        .Err(.Closed { item }) => ic.os.events.Events.close(move item),
-    }
-    defer hubs.close_drain({ move left => ic.os.events.Events.close(move left) })
+    let sound_hubs = std.sync.Channel.unbounded<ic.os.events.Hub>()
+    defer sound_hubs.close_drain({ move left => ic.os.events.Events.close(move left) })
+    let sound_bell = ic.os.events.handed(sound_hubs, true)?
+    defer sound_bell.release()
+    let recording_hubs = std.sync.Channel.unbounded<ic.os.events.Hub>()
+    defer recording_hubs.close_drain({ move left => ic.os.events.Events.close(move left) })
+    let recording_bell = ic.os.events.handed(recording_hubs, true)?
+    defer recording_bell.release()
     let looks = std.sync.Channel.unbounded<()>()
     let answers = std.sync.Channel.unbounded<Looked>()
-    let lives = std.sync.Channel.unbounded<Vec<str>>()
-    defer { looks.release(); answers.release(); lives.release() }
+    let played = std.sync.Channel.unbounded<Vec<str>>()
+    let recorded = std.sync.Channel.unbounded<Vec<str>>()
+    defer { looks.release(); answers.release(); played.release(); recorded.release() }
     let vars = std.sys.Env.snapshot()
     scope {
         let looker = fork { keep_looking(looks, answers, bell, vars.clone()) }
         defer { looks.close(); std.tasks.Task.join_ok(move looker) }
         // Each sandbox's sound lives exactly as long as its socket. Its FIFO sits in the socket's folder, which is watched,
         // so a FIFO removed is made again at once.
-        let player = fork { ic.os.screen.sound.keep_playing(hubs, sound_bell, paths, lives, vars.clone()) }
-        defer { lives.close(); sound_bell.ring(); std.tasks.Task.join_ok(move player) }
+        let player = fork { ic.os.screen.sound.keep_playing(sound_hubs, sound_bell, paths, played, vars.clone()) }
+        defer { played.close(); sound_bell.ring(); std.tasks.Task.join_ok(move player) }
+        let recorder = fork { ic.os.recording.keep_recording(recording_hubs, recording_bell, paths, recorded, vars.clone()) }
+        defer { recorded.close(); recording_bell.ring(); std.tasks.Task.join_ok(move recorder) }
         let s = Session { paths: paths.clone(), sway }
         let watch: Vec<ic.os.sway.Listening> = []
         defer { for one in move watch { ic.os.sway.Listening.stop(move one, mut hub) } }
         try {
             listen_to(paths, mut hub, link, looks)
             served(mut s, mut hub, mut link, mut watch, looks, answers, { live =>
-                let _over = lives.send(live.clone())
+                let _over = played.send(live.clone())
                 sound_bell.ring()
+                let _over = recorded.send(live.clone())
+                recording_bell.ring()
             })?
         } catch {
             e => {
@@ -367,7 +368,7 @@ fn Session.look_once(
         .Some(.Found { seen, inspected }) => {
             let whole = s.square(mut hub, mut link, wanted(seen, inspected, grants))
             let live = [one.slug.clone() for one in s.served]
-            let rows = rows(seen, grants, ic.os.devices.grants(s.paths), .None, { slug =>
+            let rows = rows(seen, grants, ic.os.devices.grants(s.paths), .None, in_microvms(seen, inspected), { slug =>
                 live.contains(slug) && stands(s.paths, slug)
             })
             record(s.paths, body(.None, rows))?

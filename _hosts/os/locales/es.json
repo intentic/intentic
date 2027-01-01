@@ -188,6 +188,9 @@
         "charging": "Cargando {percent} %",
         "battery": "Batería {percent} %",
         "updateReady": "Actualización lista",
+        "microphone": "{name}: micrófono",
+        "camera": "{name}: cámara",
+        "microphoneAndCamera": "{name}: micrófono y cámara",
         "days": {
             "sun": "dom",
             "mon": "lun",

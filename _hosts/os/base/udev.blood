@@ -13,8 +13,20 @@ const TOLD: [str; 6] = ["input", "drm", "sound", "video4linux", "backlight", "us
 /// Notes on everything there is, before a program can ask.
 pub fn note_devices() needs { Kernel } {
     let _ = try mkdir_all(NOTES, 0o755)
-    for kind in TOLD { for name in move list_dir("/sys/class/$kind") { note_device(kind, name, "/sys/class/$kind/$name") } }
+    for kind in TOLD {
+        for name in move list_dir("/sys/class/$kind") {
+            let at = "/sys/class/$kind/$name"
+            if !is_a_sandboxes(kind, read_text("$at/name") ?? "") { note_device(kind, name, at) }
+        }
+    }
 }
+
+/// What `ic` calls the camera it makes for a sandbox (../../ic/src/os/devices/cameras.blood).
+const SANDBOX_CAMERA: str = "Intentic camera"
+
+/// Whether a device is a sandbox's own camera. Nobody here is told of one, and its file in `/dev` stays root's: the owner's
+/// browser and the sound server would offer it beside the camera it shows.
+pub fn is_a_sandboxes(kind: str, called: str) -> bool { kind == "video4linux" && called.trim() == SANDBOX_CAMERA }
 
 /// A kernel event, passed on with what we know about the device.
 pub fn pass_on(events: i32, raw: [u8], e: Uevent) needs { Kernel } {
@@ -22,6 +34,7 @@ pub fn pass_on(events: i32, raw: [u8], e: Uevent) needs { Kernel } {
     for kind in TOLD { if e.subsystem == kind { wanted = true } }
     if !wanted { return () }
     let at = "/sys${e.path}"
+    if is_a_sandboxes(e.subsystem, read_text("$at/name") ?? "") { return () }
     let name = last_part(e.path)
     let facts: Vec<str> = []
     if e.action == "remove" {

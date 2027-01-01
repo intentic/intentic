@@ -1,0 +1,261 @@
+/// THE SANDBOXES' CAMERAS (desktop edition). A sandbox that may show windows gets a camera of its own: a video device that shows
+/// what the session writes to it ([[ic.os.recording]]), and nothing while no program in there looks or its owner has not said
+/// yes. The PC's own camera never reaches a sandbox as a device. Programs of every kind look for a camera in one way only,
+/// Linux's video4linux, so a device is what they get; the PC's own would show the room to whoever has it open, and could not be
+/// taken back.
+///
+/// The controller service makes the devices, as root, with the kernel's v4l2loopback (`../../../../os/kernel/build-camera.sh`),
+/// and puts the file of each into the sandbox's folder under /run/intentic/camera, by the kernel's own name for it: a program
+/// that reads the names in /sys looks for the same one in /dev. The container has that folder at the same place, read-only, and
+/// the cgroup rule that lets it open video devices, both on its run line ([[ic.os.policy.desktop]]).
+///
+/// That rule opens every video device to the container, and with CAP_SYS_ADMIN it can mount the kernel's devtmpfs and find the
+/// PC's own camera and the other sandboxes' there. So a filter of ours on the cgroup above every container lets each sandbox
+/// open the one device made for it, by the cgroup its programs run in, and refuses every other, and every sound card too
+/// ([[ic.os.kernel.Kernel.guard_recording]]). The base puts one there that refuses them all before the first container starts.
+/// A container's cgroup is a new one at every start, so until the service has heard of a start its sandbox has no camera.
+///
+/// Programs for Windows look no further than /dev/video9, and a camera plugged in gets the lowest number that is free, so a
+/// sandbox's is the highest one left up to 9.
+namespace ic.os.devices.cameras
+
+/// What programs call it, and how the base knows it for a sandbox's (`../../../../os/base/udev.blood`).
+pub const LABEL: str = "Intentic camera"
+
+/// The cgroup rule on the run line, as `docker inspect` reports it back.
+pub const CGROUP_RULE: str = "c 81:* rw"
+
+/// The last number Wine looks at.
+const BEST: u32 = 9
+/// The kernel has no more.
+const NUMBERS: u32 = 64
+
+/// The kernel makes no cameras here (the contract's golden says it too).
+pub const NO_MODULE: str = "This computer cannot make a camera for a sandbox: its kernel's v4l2loopback module is not loaded."
+/// The controller service holds no lock.
+pub const NOT_SERVING: str = "The device service that makes the sandboxes' cameras is not running."
+
+/// The tmpfs with a folder for each sandbox.
+pub fn root(paths: ic.os.Paths) -> str { paths.at("/run/intentic/camera") }
+
+/// The folder a sandbox finds its camera in. A slug can never name one outside the tmpfs.
+pub fn directory(paths: ic.os.Paths, slug: str) -> str fails { ic.Fail } {
+    if !ic.sandbox.is_slug(slug) {
+        fail ic.Fail { said: "${std.text.fmt_quoted(slug)} is not a sandbox slug; no camera folder is named for it." }
+    }
+    ic.files.join(root(paths), slug)
+}
+
+/// Where the service says whether the kernel keeps the sandboxes from every other camera and the sound cards:
+/// `{"guarded", "reason"}`.
+fn guard_file(paths: ic.os.Paths) -> str { paths.at("/run/intentic-os/camera-guard.json") }
+
+/// The sysfs folder of the kernel's video devices.
+fn class(paths: ic.os.Paths) -> str { paths.at("/sys/class/video4linux") }
+
+/// Why no sandbox has a camera on this machine now; `.None` when each can.
+pub fn reason(paths: ic.os.Paths) -> Option<str> needs { std.sys.Fs } {
+    if !ic.files.exists(paths.at("/sys/module/v4l2loopback")) { return .Some(NO_MODULE.clone()) }
+    if !ic.os.devices.serving(paths) { return .Some(NOT_SERVING.clone()) }
+    let said = ic.os.read_json(guard_file(paths))
+    unready(said, ic.os.devices.opens_devices(ic.files.text("/proc/self/mountinfo") ?? "", root(paths)))
+}
+
+/// The same from what the service said of the filter, and whether a device file opens in the cameras' folder.
+fn unready(guard: Option<std.json.Value>, mounted: bool) -> Option<str> {
+    let .Some(said) = guard else { return .Some(NOT_SERVING.clone()) }
+    if ic.json.flag(said, "/guarded") != .Some(true) {
+        let why = ic.json.text(said, "/reason") ?? "it does not say why"
+        return .Some("The kernel does not keep the sandboxes from this computer's own camera, so none gets one of its own: $why.")
+    }
+    if mounted { .None } else { .Some("The cameras' folder (/run/intentic/camera) is no tmpfs of its own in which a device file opens.") }
+}
+
+/// A camera made for a sandbox, as sysfs has it.
+@derive(Copy, Eq, Show)
+struct Camera {
+    number: u32
+    minor: u32
+}
+
+fn Camera.name(camera: Camera) -> str { "video${camera.number}" }
+
+/// The number in `video9`.
+fn number_of(name: str) -> Option<u32> {
+    let number = ic.util.number(name.strip_prefix("video") ?? "")?
+    if number < NUMBERS.to_u64() { .Some(number.to_u32()) } else { .None }
+}
+
+/// The numbers that are taken, and the cameras made for sandboxes among them.
+@derive(Eq, Show)
+struct There {
+    taken: Vec<u32> = []
+    made: Vec<Camera> = []
+}
+
+fn there(paths: ic.os.Paths) -> There needs { std.sys.Fs } {
+    let found = There {}
+    for one in ic.files.list(class(paths)) {
+        let .Some(number) = number_of(one.name) else { continue }
+        found.taken.push(number)
+        let at = ic.files.join(class(paths), one.name)
+        if (ic.files.text(ic.files.join(at, "name")) ?? "").trim() != LABEL { continue }
+        let .Ok(minor) = try (ic.files.text(ic.files.join(at, "dev")) ?? "").trim().strip_prefix("81:") else { continue }
+        if ic.util.number(minor) is .Some(minor) && minor <= 0xf_ffff { found.made.push(Camera { number, minor: minor.to_u32() }) }
+    }
+    found
+}
+
+/// The number for a new camera: 9 or the next one below it that is free, then the first free one above.
+fn free_number(taken: Vec<u32>) -> Option<u32> {
+    for below in 0..BEST + 1 { if !taken.contains(BEST - below) { return .Some(BEST - below) } }
+    for above in BEST + 1..NUMBERS { if !taken.contains(above) { return .Some(above) } }
+    .None
+}
+
+/// Whether a container was given the cameras' rule, from its `docker inspect`. A privileged one sees every device's file
+/// anyway, and gets no camera.
+fn is_lent(inspect: std.json.Value) -> bool {
+    ic.json.flag(inspect, "/HostConfig/Privileged") != .Some(true)
+        && ic.json.list(inspect, "/HostConfig/DeviceCgroupRules").any({ rule => rule.as_str() == .Some(CGROUP_RULE.clone()) })
+}
+
+/// The camera whose file is in a sandbox's folder. Every other file there is taken away.
+fn kept(dir: str, made: Vec<Camera>) -> Option<Camera> needs { ic.os.kernel.Kernel, std.sys.Fs } {
+    let found: Option<Camera> = .None
+    for file in ic.files.list(dir) {
+        let minor = ic.os.kernel.Kernel.camera_minor(dir, file.name)
+        let its = made.filter({ one => one.name() == file.name && minor == .Some(one.minor) })
+        if its.is_empty() || found is .Some(_) {
+            let _ = try std.sys.Fs.remove(ic.files.join(dir, file.name))
+        } else {
+            found = .Some(its[0])
+        }
+    }
+    found
+}
+
+/// The file of the camera made for a sandbox, while it has one.
+pub fn file_of(paths: ic.os.Paths, slug: str) -> Option<str> needs { ic.os.kernel.Kernel, std.sys.Fs } {
+    let dir = (try directory(paths, slug)).ok()?
+    for file in ic.files.list(dir) { if number_of(file.name) is .Some(_) { return .Some(ic.files.join(dir, file.name)) } }
+    .None
+}
+
+/// A new camera for the sandbox `slug`, its file in its folder. Answers why there is none.
+fn make(paths: ic.os.Paths, slug: str) -> Result<Camera, str> needs { ic.os.kernel.Kernel, std.sys.Fs } {
+    let before = there(paths)
+    let .Some(number) = free_number(before.taken) else { return .Err("this computer has no number left for one") }
+    if ic.os.kernel.Kernel.add_camera(number, LABEL) is .Some(why) { return .Err(why) }
+    // One plugged in at that moment took the number, and the kernel gave this one another.
+    let its = there(paths).made.filter({ one => one.number == number })
+    if its.is_empty() {
+        let _ = ic.os.kernel.Kernel.remove_camera(number)
+        return .Err("another camera came at that moment")
+    }
+    let camera = its[0]
+    if ic.os.kernel.Kernel.make_camera_file(root(paths), slug, camera.name(), camera.minor) is .Some(why) {
+        let _ = ic.os.kernel.Kernel.remove_camera(number)
+        return .Err(why)
+    }
+    .Ok(camera)
+}
+
+/// One look: a camera for each sandbox that runs and may have one, none for those that are gone, and the kernel told whose
+/// each is. False when it left something undone.
+fn pass(paths: ic.os.Paths, mut told: ic.os.passes.Told) -> bool
+    needs { ic.docker.Cli, ic.os.kernel.Kernel, ic.ui.Screen, std.sys.Fs }
+{
+    if !ic.files.exists(paths.at("/sys/module/v4l2loopback")) { told.warn(NO_MODULE) }
+    match (try ic.sandbox.listing.seen_inspected()) {
+        .Ok(sandboxes) => squared(paths, sandboxes, mut told),
+        .Err(e) => {
+            told.warn("Docker could not list the sandboxes, so their cameras stay as they are: ${e.said}")
+            false
+        },
+    }
+}
+
+/// [[pass]], once Docker has said what runs.
+fn squared(
+    paths: ic.os.Paths,
+    sandboxes: [(ic.sandbox.listing.Seen, Option<std.json.Value>)],
+    mut told: ic.os.passes.Told,
+) -> bool needs { ic.os.kernel.Kernel, ic.ui.Screen, std.sys.Fs } {
+    let whole = true
+    let lent: Vec<ic.os.kernel.Lent> = []
+    let used: Vec<u32> = []
+    let here: Vec<str> = []
+    for (seen, inspect) in sandboxes {
+        here.push(seen.slug.clone())
+        let .Ok(dir) = try directory(paths, seen.slug) else { continue }
+        let held = kept(dir, there(paths).made)
+        let body = inspect.clone() ?? .Null
+        let camera: Option<Camera> = if held is .Some(_) || !seen.running || !is_lent(body) { held } else {
+            match make(paths, seen.slug) {
+                .Ok(made) => .Some(made),
+                .Err(why) => {
+                    told.warn("Could not make a camera for ${seen.slug}: $why.")
+                    whole = false
+                    .None
+                },
+            }
+        }
+        let .Some(its) = camera else { continue }
+        used.push(its.number)
+        if !seen.running || !is_lent(body) { continue }
+        let cgroup = ic.os.cgroups.of_inspected(paths, body) ?? ""
+        // The kernel looks at the group right below the one of all containers.
+        let group: Option<u64> = if ic.os.cgroups.above(cgroup) == ["/", ic.os.cgroups.CONTAINERS.clone()] {
+            ic.os.kernel.Kernel.cgroup_number(ic.os.cgroups.on_disk(paths, cgroup))
+        } else {
+            .None
+        }
+        if group is .Some(number) {
+            lent.push(ic.os.kernel.Lent { minor: its.minor, group: number })
+        } else {
+            told.warn("${seen.slug} cannot open its camera: its cgroup could not be found.")
+            whole = false
+        }
+    }
+    for folder in ic.files.list(root(paths)) {
+        if folder.kind is .Dir && !here.contains(folder.name) { let _ = kept(ic.files.join(root(paths), folder.name), []) }
+    }
+    if !guard(paths, lent, mut told) { whole = false }
+    // Those of sandboxes that are gone, and one left half made.
+    for one in there(paths).made {
+        if !used.contains(one.number) && ic.os.kernel.Kernel.remove_camera(one.number) is .Some(why) {
+            told.warn("Could not take the camera ${one.name()} away: $why.")
+            whole = false
+        }
+    }
+    whole
+}
+
+/// Has the kernel let each of `lent` open its camera and nobody anything else that records, and writes down whether it does.
+fn guard(paths: ic.os.Paths, lent: Vec<ic.os.kernel.Lent>, mut told: ic.os.passes.Told) -> bool
+    needs { ic.os.kernel.Kernel, ic.ui.Screen, std.sys.Fs }
+{
+    let why = ic.os.kernel.Kernel.guard_recording(ic.os.cgroups.on_disk(paths, ic.os.cgroups.CONTAINERS), lent)
+    if why is .Some(said) { told.warn("The kernel does not keep the sandboxes from this computer's own camera: $said.") }
+    let record = ic.json.object([("guarded", ic.json.bool(why is .None)), ("reason", ic.json.maybe(why))])
+    let text = "${jsonx.encode(record)}\n"
+    if ic.files.text(guard_file(paths)) != .Some(text.clone()) {
+        if (try ic.os.write_atomic(guard_file(paths), std.bytes.of_str(text))) is .Err(e) { told.warn(e.said) }
+    }
+    why is .None
+}
+
+/// Keeps the cameras square with the sandboxes: a look each time one is asked for (Docker started a container, removed one or
+/// came back), until no more are.
+pub fn keep_made(paths: ic.os.Paths, asks: std.sync.Channel<()>, move vars: std.sys.EnvMap)
+    needs { ic.docker.Reach, ic.os.kernel.Kernel, ic.ui.Screen, std.sys.Fs }
+{
+    let told = ic.os.passes.Told.new()
+    let misses: u64 = 0
+    while ic.os.passes.asked(asks, ic.os.passes.next_try(misses)) {
+        let whole = provide { std.sys.Env.Fixed(vars.clone()) } { pass(paths, mut told) }
+        told.turn()
+        misses = if whole { 0 } else { misses + 1 }
+    }
+}

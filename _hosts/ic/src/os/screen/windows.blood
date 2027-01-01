@@ -26,10 +26,7 @@ priv struct Container {
 /// What is asked of `docker inspect` for each container: a line of its name, id and runtime.
 const INSPECTED: str = "{{.Name}}\t{{.Id}}\t{{.HostConfig.Runtime}}"
 
-/// The running primary containers whose sockets can cross the container boundary and that may draw, by slug. Docker's
-/// runtime is inspected rather than guessed from today's policy: containers started under yesterday's policy may still
-/// run.
-fn wanted(seen: [ic.sandbox.listing.Seen], inspected: str, grants: Grants) -> Vec<Sandbox> {
+priv fn containers(inspected: str) -> Vec<Container> {
     let containers: Vec<Container> = []
     for line in inspected.lines() {
         let fields = line.split("\t")
@@ -38,6 +35,23 @@ fn wanted(seen: [ic.sandbox.listing.Seen], inspected: str, grants: Grants) -> Ve
         while name.starts_with("/") { name = "${name[1..]}" }
         containers.push(Container { name, id: "${fields[1]}", runtime: "${fields[2]}" })
     }
+    containers
+}
+
+/// The sandboxes that run in a microVM, by slug: nothing of this screen, microphone or camera crosses into one.
+fn in_microvms(seen: [ic.sandbox.listing.Seen], inspected: str) -> Vec<str> {
+    let containers = containers(inspected)
+    [
+        one.slug.clone() for one in seen
+        if one.running && containers.any({ c => c.name == one.container && !shares_sockets(c.runtime) })
+    ]
+}
+
+/// The running primary containers whose sockets can cross the container boundary and that may draw, by slug. Docker's
+/// runtime is inspected rather than guessed from today's policy: containers started under yesterday's policy may still
+/// run.
+fn wanted(seen: [ic.sandbox.listing.Seen], inspected: str, grants: Grants) -> Vec<Sandbox> {
+    let containers = containers(inspected)
     let wanted: Vec<Sandbox> = []
     for one in seen {
         if !one.running || !grants.draws(one.slug) || wanted.any({ w => w.slug == one.slug }) { continue }

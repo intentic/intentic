@@ -16,7 +16,7 @@ struct Modules {
 }
 
 /// Wanted on every machine, and named by no device.
-const ALWAYS: [str; 8] = ["vhost_net", "vhost_vsock", "ntsync", "tcp_bbr", "wireguard", "tls", "loop", "uinput"]
+const ALWAYS: [str; 9] = ["vhost_net", "vhost_vsock", "ntsync", "tcp_bbr", "wireguard", "tls", "loop", "uinput", "v4l2loopback"]
 const LOADERS: u64 = 4
 
 /// Devices this machine must have to boot are built into the kernel, so nothing waits for this service.

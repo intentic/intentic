@@ -5,6 +5,8 @@ import {
     audioShellPrefix,
     createAudioPulse,
     LINGER_MS,
+    MICROPHONE_PIPE,
+    MICROPHONE_SOURCE,
     type PulseSeams,
     REOPEN_AFTER_MS,
     SCREEN_PIPE,
@@ -37,7 +39,10 @@ const fakePulse = () => {
     // What `pactl subscribe` is saying to, while something follows the server.
     let subscriber: { readonly heard: (line: string) => void; readonly ended: () => void } | undefined;
     let screenPipe: ScreenPipe | undefined;
+    let microphonePipe: ScreenPipe | undefined;
     let screenChanged: (() => void) | undefined;
+    // Which host pipe's microphone is being carried in now, and into where.
+    const carried: string[] = [];
     let pipesOpen = Promise.resolve();
     const named = (key: "source" | "sink"): string[] => [...modules.values()].flatMap((module) => module[key] ?? []);
     const table = (rows: readonly string[]): string => rows.map((row, index) => `${index}\t${row}`).join("\n");
@@ -48,7 +53,7 @@ const fakePulse = () => {
             case "list short modules":
                 return [...modules].map(([index, module]) => `${index}\t${module.name}\t`).join("\n");
             case "list short sources":
-                return table(named("source"));
+                return table(named("source").map((name) => `${name}\tmodule\tformat\t${recording.has(name) ? "RUNNING" : "IDLE"}`));
             case "list short sinks":
                 return table(named("sink"));
             case "list short source-outputs":
@@ -75,6 +80,12 @@ const fakePulse = () => {
     const seams: PulseSeams = {
         available: async () => true,
         screenPipe: async () => screenPipe,
+        microphonePipe: async () => microphonePipe,
+        carryMicrophone: (pipe, fifo) => {
+            const one = `${microphonePipe?.id} ${pipe} > ${fifo}`;
+            carried.push(one);
+            return () => void carried.splice(carried.indexOf(one), 1);
+        },
         watchScreen: (changed) => {
             screenChanged = changed;
             return () => {
@@ -121,6 +132,11 @@ const fakePulse = () => {
         // The host making (with a new identity each time) or removing the screen's FIFO, its folder saying so.
         setScreenPipe: (id: string | undefined, path = SCREEN_PIPE) => {
             screenPipe = id === undefined ? undefined : { path, id };
+            screenChanged?.();
+        },
+        carried,
+        setMicrophonePipe: (id: string | undefined) => {
+            microphonePipe = id === undefined ? undefined : { path: MICROPHONE_PIPE, id };
             screenChanged?.();
         },
         screenSinks: () => [...modules].filter(([, module]) => module.sink === SCREEN_SINK).map(([index, { name, args }]) => ({ index, name, args })),
@@ -176,7 +192,7 @@ test("a granted source is offered as a pipe source named for it, with a silent d
     expect(pulse.isUp()).toBe(true);
     expect(pulse.sourceNames()).toEqual(["intentic_silence", "rog.output"]);
     expect(pulse.defaults).toEqual(["set-default-source intentic_silence", "set-default-sink intentic_discard"]);
-    expect(audioShellPrefix()).toBe(`env PULSE_SERVER=unix:${DIR}/pulse.sock `);
+    expect(audioShellPrefix()).toBe(`env PULSE_SERVER=unix:${DIR}/pulse.sock PULSE_SOURCE=intentic_silence `);
     expect((await harness.broker.sources()).find((source) => source.ref === "rog:output")?.pulseSource).toBe("rog.output");
     await audio.recordersPass();
     expect(harness.remoted.opened).toEqual([]);
@@ -405,4 +421,47 @@ test("started, the screen's folder changing is what looks for its pipe, until it
     await waitFor(() => expect(pulse.screenSinks()).toHaveLength(1));
     stop();
     await waitFor(() => expect(pulse.isUp()).toBe(false));
+});
+
+test("the PC's microphone is the default source while the host offers it, and is carried in only while something records it", async () => {
+    const { pulse, audio } = setup(NOTHING);
+    const stop = audio.start();
+    await settle();
+    pulse.setMicrophonePipe("8:1");
+    await waitFor(() => expect(pulse.defaults.at(-1)).toBe(`set-default-source ${MICROPHONE_SOURCE}`));
+    expect([pulse.sourceNames(), audio.status().microphone]).toEqual([["intentic_silence", MICROPHONE_SOURCE], { name: MICROPHONE_SOURCE, recording: false }]);
+    expect(pulse.carried).toEqual([]);
+    pulse.recording.add(MICROPHONE_SOURCE);
+    pulse.say("Event 'new' on source-output #1");
+    const fifo = `${DIR}/${MICROPHONE_SOURCE}.fifo`;
+    await waitFor(() => expect(pulse.carried).toEqual([`8:1 ${MICROPHONE_PIPE} > ${fifo}`]));
+    expect(audio.status().microphone?.recording).toBe(true);
+    // The host's service began anew while a call runs: the call goes on, from the new pipe.
+    pulse.setMicrophonePipe("8:2");
+    await waitFor(() => expect(pulse.carried).toEqual([`8:2 ${MICROPHONE_PIPE} > ${fifo}`]));
+    // A program that holds its stream still, as an app does between two calls, records nothing.
+    pulse.recording.delete(MICROPHONE_SOURCE);
+    pulse.say("Event 'change' on source-output #1");
+    await waitFor(() => expect(pulse.carried).toEqual([]));
+    pulse.recording.add(MICROPHONE_SOURCE);
+    pulse.say("Event 'change' on source-output #1");
+    await waitFor(() => expect(pulse.carried).toHaveLength(1));
+    pulse.setMicrophonePipe(undefined);
+    await waitFor(() => expect(pulse.isUp()).toBe(false));
+    expect([pulse.carried, audio.status().microphone]).toEqual([[], undefined]);
+    stop();
+});
+
+test("the microphone goes from a server that stays, and the default is silence again", async () => {
+    const { pulse, audio } = setup(NOTHING);
+    pulse.setScreenPipe("8:1");
+    pulse.setMicrophonePipe("8:2");
+    await audio.screenPass();
+    pulse.recording.add(MICROPHONE_SOURCE);
+    await audio.recordersPass();
+    expect(pulse.carried).toHaveLength(1);
+    pulse.setMicrophonePipe(undefined);
+    await audio.screenPass();
+    expect([pulse.isUp(), pulse.sourceNames(), pulse.carried]).toEqual([true, ["intentic_silence"], []]);
+    expect(pulse.defaults.at(-1)).toBe("set-default-source intentic_silence");
 });

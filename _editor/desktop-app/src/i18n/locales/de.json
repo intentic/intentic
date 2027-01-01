@@ -690,6 +690,12 @@
             "controllersHint": "Hier angeschlossene Gamepads und Joysticks, ab dem nächsten Update der Sandbox",
             "machines": "Virtuelle Maschinen",
             "machinesHint": "Mit voller Geschwindigkeit, ab dem nächsten Update der Sandbox",
+            "microphone": "Mikrofon",
+            "camera": "Kamera",
+            "recordingAsks": "Fragt dich, wenn eine App darin zum ersten Mal zugreift",
+            "recordingRefused": "Aus, und fragt nicht mehr",
+            "recordingAllowed": "Die Leiste zeigt jede Benutzung an",
+            "microvm": "Läuft in einer virtuellen Maschine, die Bildschirm, Mikrofon und Kamera nicht verwenden kann",
             "own": "Gehört zu diesem Computer",
             "off": "Aus",
             "didntChange": "Das wurde nicht geändert"
@@ -1502,6 +1508,14 @@
             "outcome": "Ihre Agenten können hier Befehle ausführen und deine Dateien lesen.",
             "yes": "Erlauben"
         }
+    },
+    "recording": {
+        "microphone": "Darf {name} das Mikrofon verwenden?",
+        "camera": "Darf {name} die Kamera verwenden?",
+        "both": "Darf {name} Mikrofon und Kamera verwenden?",
+        "covers": "Das gilt für jede App und jeden Agenten darin.",
+        "refuse": "Nicht erlauben",
+        "allow": "Erlauben"
     },
     "newScreen": {
         "seesThis": "Siehst du das hier?",

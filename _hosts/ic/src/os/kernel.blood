@@ -27,6 +27,12 @@ pub shareable extern service Native {
     fn held_input(pid: i32, fd: i32) -> i64 = "ico_held_input";
     fn revoke_input(pin: i32, fd: i32, minor: u32) -> i32 fails { std.os.Errno } = "ico_revoke_input";
     fn guard_inputs(cgroup: [u8], minors: [u32]) -> i32 fails { std.os.Errno } = "ico_guard_inputs";
+    fn add_camera(number: u32, label: [u8], width: u32, height: u32) -> i32 fails { std.os.Errno } = "ico_add_camera";
+    fn remove_camera(number: u32) -> i32 fails { std.os.Errno } = "ico_remove_camera";
+    fn make_camera_file(at: i32, name: [u8], minor: u32) -> i32 fails { std.os.Errno } = "ico_make_camera_file";
+    fn camera_minor(at: i32, name: [u8]) -> i64 = "ico_camera_minor";
+    fn cgroup_number(path: [u8]) -> i64 fails { std.os.Errno } = "ico_cgroup_number";
+    fn guard_recording(cgroup: [u8], minors: [u32], groups: [u64]) -> i32 fails { std.os.Errno } = "ico_guard_recording";
     fn wire_read(path: [u8], address: u32, registers: [u8], mut out: [u8]) -> i32 fails { std.os.Errno } = "ico_wire_read";
     fn pin(pid: i32) -> i32 fails { std.os.Errno } = "ico_pin";
     fn pinned_runs(pin: i32) -> i32 = "ico_pinned_runs";
@@ -108,6 +114,17 @@ pub struct Taken {
     for_good: bool = false
 }
 
+/// A camera a sandbox may open: the camera's minor, and the cgroup of the sandbox's container as the kernel numbers it.
+@derive(Copy, Eq, Show)
+pub struct Lent {
+    minor: u32
+    group: u64
+}
+
+/// The largest picture a sandbox's camera shows (../../../os/capture/capture.c).
+const CAMERA_WIDTH: u32 = 1280
+const CAMERA_HEIGHT: u32 = 720
+
 /// Linux as the verbs use it one call at a time.
 pub shareable service Kernel {
     /// Makes each folder of `below`, one inside the other, in the folder `base` (which has to be there), private to
@@ -135,6 +152,21 @@ pub shareable service Kernel {
     /// the minors `keep`, whatever file it opens one through, and the two devices a program makes input devices with. It
     /// stays when this program ends, and takes the place of an earlier one at once. Answers its words when it could not.
     fn guard_inputs(cgroup: str, keep: [u32]) -> Option<str>;
+    /// Makes the camera `number` (`/dev/video9`), called `label`, which shows what a program writes to it. The kernel gives it
+    /// another number when that one is taken. Answers its words when it could not.
+    fn add_camera(number: u32, label: str) -> Option<str>;
+    /// Takes that camera away again. Answers the kernel's words when it could not: somebody has it open.
+    fn remove_camera(number: u32) -> Option<str>;
+    /// As [[make_input]], for the camera `minor`.
+    fn make_camera_file(base: str, below: str, name: str, minor: u32) -> Option<str>;
+    /// The minor of the camera file `name` in the folder `dir`. `.None` for anything else, a link to one included.
+    fn camera_minor(dir: str, name: str) -> Option<u32>;
+    /// The number by which the kernel knows the cgroup at `cgroup`, which no later one gets.
+    fn cgroup_number(cgroup: str) -> Option<u64>;
+    /// Has the kernel refuse every process in the cgroup at `cgroup`, and in those below it, each sound card and each camera,
+    /// whatever file it opens one through, but for the camera lent to the child of that cgroup it is in. It stays and takes
+    /// an earlier one's place as [[guard_inputs]] does.
+    fn guard_recording(cgroup: str, lent: [Lent]) -> Option<str>;
     /// What the registers `registers` of the device `address` say on the I2C bus at `bus`, a file such as `/dev/i2c-7`: the
     /// wires on which a screen says what it is and what it makes of the signal. `.None` when any of them cannot be read.
     fn wire(bus: str, address: u32, registers: [u8]) -> Option<Vec<u8>>;
@@ -176,8 +208,47 @@ pub layer Kernel.Live: Kernel needs { Native, std.os.Libc, std.sys.Fs } {
 
     fn make_input(base: str, below: str, name: str, minor: u32) -> Option<str> {
         if !(std.os.target() is .Linux) { return .Some(worded(std.os.ENOSYS)) }
-        let made = try put_input(base, below, name, minor)
+        let made = try put_device(base, below, name, minor, false)
         if made is .Err(e) { .Some(worded(e.code)) } else { .None }
+    }
+
+    fn make_camera_file(base: str, below: str, name: str, minor: u32) -> Option<str> {
+        if !(std.os.target() is .Linux) { return .Some(worded(std.os.ENOSYS)) }
+        let made = try put_device(base, below, name, minor, true)
+        if made is .Err(e) { .Some(worded(e.code)) } else { .None }
+    }
+
+    fn camera_minor(dir: str, name: str) -> Option<u32> {
+        if !(std.os.target() is .Linux) { return .None }
+        let at = (try Native.folder(std.bytes.of_str(dir))).ok()?
+        defer std.os.close_quiet(move std.os.from_raw(at))
+        let minor = Native.camera_minor(at, std.bytes.of_str(name))
+        if minor < 0 { .None } else { .Some(minor.to_u32()) }
+    }
+
+    fn add_camera(number: u32, label: str) -> Option<str> {
+        if !(std.os.target() is .Linux) { return .Some(worded(std.os.ENOSYS)) }
+        let added = try Native.add_camera(number, std.bytes.of_str(label), CAMERA_WIDTH, CAMERA_HEIGHT)
+        if added is .Err(e) { .Some(worded(e.code)) } else { .None }
+    }
+
+    fn remove_camera(number: u32) -> Option<str> {
+        if !(std.os.target() is .Linux) { return .Some(worded(std.os.ENOSYS)) }
+        let removed = try Native.remove_camera(number)
+        if removed is .Err(e) { .Some(worded(e.code)) } else { .None }
+    }
+
+    fn cgroup_number(cgroup: str) -> Option<u64> {
+        if !(std.os.target() is .Linux) { return .None }
+        .Some((try Native.cgroup_number(std.bytes.of_str(cgroup))).ok()?.to_u64())
+    }
+
+    fn guard_recording(cgroup: str, lent: [Lent]) -> Option<str> {
+        if !(std.os.target() is .Linux) { return .Some(worded(std.os.ENOSYS)) }
+        let minors: Vec<u32> = [one.minor for one in lent]
+        let groups: Vec<u64> = [one.group for one in lent]
+        let guarded = try Native.guard_recording(std.bytes.of_str(cgroup), minors, groups)
+        if guarded is .Err(e) { .Some(worded(e.code)) } else { .None }
     }
 
     fn input_minor(dir: str, name: str) -> Option<u32> {
@@ -270,7 +341,10 @@ priv fn step_into(at: i32, name: str, path: str, hand: Hand) -> i32 needs { Nati
     fd
 }
 
-priv fn put_input(base: str, below: str, name: str, minor: u32) needs { Native, std.os.Libc } fails { std.os.Errno } {
+/// A device file, of a camera or of an input device, in the folder `below` of `base`, which is made when it is not there.
+priv fn put_device(base: str, below: str, name: str, minor: u32, camera: bool)
+    needs { Native, std.os.Libc } fails { std.os.Errno }
+{
     let root = Native.folder(std.bytes.of_str(base))?
     defer std.os.close_quiet(move std.os.from_raw(root))
     let _ = Native.make_folder(root, std.bytes.of_str(below), 0o755)?
@@ -278,7 +352,11 @@ priv fn put_input(base: str, below: str, name: str, minor: u32) needs { Native, 
     defer std.os.close_quiet(move std.os.from_raw(at))
     // Set after, since the umask trims what a folder is made with.
     let _ = Native.mode(at, 0o755)?
-    let _ = Native.make_input(at, std.bytes.of_str(name), minor)?
+    let _ = if camera {
+        Native.make_camera_file(at, std.bytes.of_str(name), minor)?
+    } else {
+        Native.make_input(at, std.bytes.of_str(name), minor)?
+    }
 }
 
 /// What a file that cannot be taken back says of the call: joysticks' own interface (`js0`) and mice's know nothing of

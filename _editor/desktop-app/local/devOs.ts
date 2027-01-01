@@ -19,7 +19,8 @@ import { type Computer, type UsageGiven, usageVerbs } from "./devUsage";
    the machine (shell/status.rs), so the signs and the clock on the strip can be looked at, and the settings under them
    (os_settings.rs) read and changed. A link for the app is dropped here, where a browser would stop at asking what to open
    it with. `?os=wired` is a computer with a cable and no Wi-Fi or Bluetooth, `?os=update` one with an update staged and a battery nearly
-   empty, whose shutdown fails. `?sleep=no` is one that cannot sleep. A restart says it began and nothing comes back. `?usage=` is what
+   empty, whose shutdown fails. `?recording=Chat,Studio` has those sandboxes hear whoever is at it, and all but the first see
+   them. `?sleep=no` is one that cannot sleep. A restart says it began and nothing comes back. `?usage=` is what
    uses it (devUsage.ts), `?printers=` what it prints on (devPrinters.ts), `?scanners=` what it scans with (devScanners.ts). */
 
 const search = new URLSearchParams(location.search);
@@ -53,6 +54,10 @@ const stopped = async (verb: `reboot` | `shutdown`, reason?: string): Promise<un
     };
 };
 
+const recording: IntenticOsBarStatus[`recording`] = (search.get(`recording`) ?? ``)
+    .split(`,`)
+    .filter((name) => name !== ``)
+    .map((name, at) => ({ slug: name.toLowerCase(), name, microphone: `open`, camera: at === 0 ? null : `open` }));
 let sound: IntenticOsSoundStatus = { volume: 40, muted: false, output: `Built-in speakers` };
 let outputs: IntenticOsSoundOutputs = {
     outputs: [{ id: 41, name: `Built-in speakers`, default: true }, ...(isWired ? [] : [{ id: 52, name: `Harbor Headphones`, default: false }])],
@@ -134,6 +139,7 @@ const status = (): IntenticOsBarStatus => ({
     sound,
     power: isWired ? { battery: false, percent: null, charging: null } : { battery: true, percent: isWaiting ? 9 : 82, charging: false },
     updateStaged: isWaiting,
+    recording,
     bluetooth: bluetooth.adapter ? { enabled: bluetooth.enabled, connected: bluetooth.devices.filter((one) => one.connected) } : null,
     brightness: isWired ? null : brightness,
 });

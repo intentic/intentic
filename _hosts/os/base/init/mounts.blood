@@ -20,6 +20,8 @@ pub fn mount_kernel_views() needs { Kernel } {
         // Where `ic os devices serve` makes the files of the game controllers a sandbox gets. A device opens here, as it does
         // nowhere else outside /dev.
         Mount { kind: "tmpfs", at: "/run/intentic/input", flags: MS_NOSUID | MS_NOEXEC, options: "mode=755,size=1m" }
+        // And where it makes the file of each sandbox's own camera.
+        Mount { kind: "tmpfs", at: "/run/intentic/camera", flags: MS_NOSUID | MS_NOEXEC, options: "mode=755,size=1m" }
         Mount { kind: "efivarfs", at: "/sys/firmware/efi/efivars", flags: quiet, options: "" }
     ] {
         if m.at == "/run/intentic/input" { let _ = try mkdir("/run/intentic", 0o755) }

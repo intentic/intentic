@@ -76,7 +76,7 @@ export const osScreenAllow = (slug: string, allowed: boolean, trusted = false): 
     invoke(`os_screen_allow`, { slug, allowed, trusted: allowed && trusted });
 /** A device of this computer the owner hands one sandbox: its game controllers, or its hardware virtualization to run
  *  whole virtual machines. */
-export type OsScreenDevice = `controllers` | `kvm`;
+export type OsScreenDevice = `controllers` | `kvm` | `microphone` | `camera`;
 /** Grant one sandbox `power` or withdraw it (`ic os devices allow|deny`), then the screen's status after, whose rows carry
  *  both grants. It reaches the sandbox when its container is next created. Only the owner's card calls it. */
 export const osScreenDevice = (slug: string, power: OsScreenDevice, on: boolean): Promise<OsScreenStatus | null> =>

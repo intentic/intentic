@@ -27,10 +27,12 @@ test "screen and device commands parse and allow names at least one device" {
             ("screen deny work", .Screen(.Deny { slug: "work" })),
             ("devices serve", .Devices(.Serve)),
             ("devices status --json", .Devices(.Status { json: true })),
-            ("devices allow games --controllers", .Devices(.Allow { slug: "games", controllers: true, kvm: false })),
-            ("devices allow winvm --kvm --controllers", .Devices(.Allow { slug: "winvm", controllers: true, kvm: true })),
-            ("devices deny games", .Devices(.Deny { slug: "games", controllers: false, kvm: false })),
-            ("devices deny games --kvm", .Devices(.Deny { slug: "games", controllers: false, kvm: true })),
+            ("devices allow games --controllers", .Devices(.Allow { slug: "games", which: Devices { controllers: true } })),
+            ("devices allow winvm --kvm --controllers", .Devices(.Allow { slug: "winvm", which: Devices { controllers: true, kvm: true } })),
+            ("devices deny games", .Devices(.Deny { slug: "games", which: Devices {} })),
+            ("devices allow calls --microphone --camera", .Devices(.Allow { slug: "calls", which: Devices { microphone: true, camera: true } })),
+            ("devices stop calls", .Devices(.Stop { slug: "calls" })),
+            ("devices deny games --kvm", .Devices(.Deny { slug: "games", which: Devices { kvm: true } })),
         ]) == ""
         assert accepted([
             "os screen deny home --trusted",

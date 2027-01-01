@@ -1,0 +1,7 @@
+{
+    "$schema": "../gen/schemas/desktop-schema.json",
+    "identifier": "recording",
+    "description": "Whether a sandbox on Intentic OS may have the microphone or the camera (shell/recording.rs): the question on a card of the app's own bundle. Local content that reads what is asked and answers it.",
+    "windows": ["recording"],
+    "permissions": ["core:default", "allow-recording-now", "allow-recording-answer"]
+}

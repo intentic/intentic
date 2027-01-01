@@ -42,6 +42,9 @@ NVIDIA's driver: its kernel modules are built from the source _hosts/os/nix/nvid
 _hosts/os/kernel/build-nvidia.sh, and are under the MIT licence and the GPL. Its libraries and firmware are NVIDIA's, have
 no source, are not changed, and come under NVIDIA's licence, which is in the image: /usr/share/licenses/nvidia/LICENSE.
 
+The sandboxes' cameras: v4l2loopback, under the GPL, from the source of Nixpkgs' "linuxPackages.v4l2loopback.src" with the
+patches in _hosts/os/kernel/camera, by _hosts/os/kernel/build-camera.sh.
+
 The packages of the desktop, with their versions:
 
 T

@@ -690,6 +690,12 @@
             "controllersHint": "Los mandos y joysticks conectados aquí, desde su próxima actualización",
             "machines": "Máquinas virtuales",
             "machinesHint": "A toda velocidad, desde su próxima actualización",
+            "microphone": "Micrófono",
+            "camera": "Cámara",
+            "recordingAsks": "Te pregunta la primera vez que una de sus apps pide acceso",
+            "recordingRefused": "Sin acceso, y no pregunta",
+            "recordingAllowed": "La barra muestra cuándo se usa",
+            "microvm": "Funciona en una máquina virtual, que no puede usar esta pantalla, el micrófono ni la cámara",
             "own": "Viene con este ordenador",
             "off": "Desactivado",
             "didntChange": "No ha cambiado nada"
@@ -1502,6 +1508,14 @@
             "outcome": "Sus agentes podrán ejecutar comandos aquí y leer tus archivos.",
             "yes": "Permitir"
         }
+    },
+    "recording": {
+        "microphone": "¿Permitir que {name} use el micrófono?",
+        "camera": "¿Permitir que {name} use la cámara?",
+        "both": "¿Permitir que {name} use el micrófono y la cámara?",
+        "covers": "Vale para todas sus apps y todos sus agentes.",
+        "refuse": "No permitir",
+        "allow": "Permitir"
     },
     "newScreen": {
         "seesThis": "¿Ves esto?",

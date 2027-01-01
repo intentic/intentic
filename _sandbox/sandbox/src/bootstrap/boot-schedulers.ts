@@ -57,6 +57,7 @@ import { whileHostsConnected } from "../hosts/connected/while-hosts.js";
 import { readCgroupMemoryBytes, readReclaimCgroup } from "../system/resources/cgroup.js";
 import { BACKUP_CARE_EVERY_MS, BACKUP_CARE_WARMUP_MS } from "../hosts/backup-care/backup-care.js";
 import { CI_DISK_EVERY_MS } from "../hosts/ci-disk/ci-disk-watch.js";
+import { keepCameras } from "../hosts/camera/screen-camera.js";
 import { startGpuWatch } from "../hosts/gpu/gpu-watch.js";
 import { batchMatters, gitMatters } from "../workspace/watch/batch-relevance.js";
 import { subscribeRepoChanges } from "../workspace/watch/repo-watch.js";
@@ -353,6 +354,8 @@ const startAudio = (services: BootPhase["services"], shutdown: BootPhase["shutdo
     // session the last daemon left running marked stopped.
     services.watching.useWake((ask) => wakeConversation({ profileOf, turns: services.turns }, "watching", ask));
     void services.watching.recover().catch((error: Error) => services.logger.warn({ err: error }, "watching: sessions left running could not be marked stopped"));
+    // The camera of the computer this sandbox runs on, for the apps on its screen (hosts/camera/screen-camera.ts).
+    shutdown.push(inBackground("screen-camera", () => keepCameras(services.logger)));
 };
 
 // "I'm leaving", on the Agents board, ends as the owner is back at the editor (agent/away/owner-back.ts). Only the

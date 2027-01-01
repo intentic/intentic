@@ -32,6 +32,7 @@ cp -f "$WPA_CLI" "$out/tools/wpa_cli"
 cp -f "$STUCK_ROUTER" "$out/tools/router"
 cp -f "$TEST_PAD" "$out/tools/pad"
 cp -f "$TEST_CARD" "$out/tools/card"
+cp -f "$TEST_CALL" "$out/tools/call"
 # The address a virtual machine reaches system.py's server by.
 export OS_REPOSITORY=http://10.0.2.2:18780
 # The one channel laid out there, whichever a release is being made for (.github/workflows/os-release.yml sets OS_CHANNEL).

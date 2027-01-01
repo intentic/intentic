@@ -271,6 +271,18 @@ export const IntenticOsPowerStatusSchema = z.object({
 });
 export type IntenticOsPowerStatus = z.infer<typeof IntenticOsPowerStatusSchema>;
 
+// THE MICROPHONE AND THE CAMERA IN A SANDBOX (2027-01-01, ic's os/recording.blood). One row of `recording` in `ic os watch`:
+// a sandbox in which a program hears or sees the person now (`open`), or wants to and the owner has not said yet (`asks`,
+// which the system's shell answers with a question of its own). Null for the sense nobody there uses. A sandbox told no is
+// not listed: its programs hear silence and see a dark picture.
+export const IntenticOsRecordingSchema = z.object({
+    slug: z.string(),
+    name: z.string(),
+    microphone: z.enum(["open", "asks"]).nullable(),
+    camera: z.enum(["open", "asks"]).nullable(),
+});
+export type IntenticOsRecording = z.infer<typeof IntenticOsRecordingSchema>;
+
 // What the desktop app hands the pages on Intentic OS's screen as the DOM event `intentic-os-status` (its
 // shell/status.rs): the network, the sound and the battery as the system bar reads them, each null where its read failed,
 // and whether an OS update waits for the next restart. The bar (the web's shell/os/osStatus.ts) and the panels under
@@ -284,6 +296,8 @@ export const IntenticOsBarStatusSchema = z.object({
     bluetooth: IntenticOsBarBluetoothSchema.nullable(),
     // The built-in screen's level: null without one.
     brightness: IntenticOsBrightnessLevelSchema.nullable(),
+    // None from an app from before there were any: the page that draws the bar comes without it.
+    recording: z.array(IntenticOsRecordingSchema).default([]),
 });
 export type IntenticOsBarStatus = z.infer<typeof IntenticOsBarStatusSchema>;
 
@@ -396,7 +410,9 @@ export const IntenticOsScaleSchema = z.number().min(0.5).max(4);
 // reads exactly this (the desktop app's shell/screen.rs). Only the owner sets `trusted`: no agent's tool runs the
 // verb that does (policy/sandbox-power.ts `screenTrustCommands`). Each row also carries the sandbox's device grants
 // (2026-12-07, `controllers` and `kvm`, as IntenticOsDevicesSandboxSchema below says them), so the section's one
-// read shows its switches too.
+// read shows its switches too, and the owner's word on the microphone and the camera (2027-01-01, `microphone` and
+// `camera`, likewise). `microvm` is whether it runs in a microVM, which no window, microphone or camera of this computer's
+// reaches: false while it does not run.
 //
 // THE SCREEN'S SHARE OF GRAPHICS MEMORY (2026-12-07, ic's os/devices/gpu_memory.blood). `gpuMemory` beside `sandboxes`:
 // whether the machine keeps graphics memory for the screen through the kernel's device memory controller (`available`,
@@ -422,12 +438,19 @@ export const IntenticOsSandboxGpuMemorySchema = z.object({
     max: z.number().int().nonnegative().nullable(),
     used: z.number().int().nonnegative().nullable(),
 });
+// The owner's word on a sandbox and the microphone, or the camera: said yes, said no, or not asked yet, which happens the
+// first time a program in it wants one.
+export const IntenticOsLeaveSchema = z.enum(["allowed", "refused", "asks"]);
+export type IntenticOsLeave = z.infer<typeof IntenticOsLeaveSchema>;
 export const IntenticOsScreenSandboxSchema = z.object({
     slug: IntenticOsSandboxSlugSchema,
     allowed: z.boolean(),
     trusted: z.boolean(),
     controllers: z.boolean(),
     kvm: z.boolean(),
+    microphone: IntenticOsLeaveSchema,
+    camera: IntenticOsLeaveSchema,
+    microvm: z.boolean(),
     socket: z.boolean(),
     /** The one this computer came with (ic's os/own_sandbox.blood). */
     own: z.boolean(),
@@ -449,11 +472,14 @@ export type IntenticOsScreenStatus = z.infer<typeof IntenticOsScreenStatusSchema
 // reaches a sandbox's container when it is next created. Only the owner grants them: no agent's tool runs the verb
 // that does (policy/sandbox-power.ts `deviceGrantCommands`). `ntsync` (2026-12-07) is whether this machine has
 // /dev/ntsync, Wine's fast Windows synchronization, which a sandbox granted controllers gets with them, as one that
-// may show windows does.
+// may show windows does. `microphone` and `camera` on a row (2027-01-01) are the owner's word on those two, which hold at
+// once, and `camera` beside `kvm` whether this machine can make cameras for its sandboxes.
 export const IntenticOsDevicesSandboxSchema = z.object({
     slug: IntenticOsSandboxSlugSchema,
     controllers: z.boolean(),
     kvm: z.boolean(),
+    microphone: IntenticOsLeaveSchema,
+    camera: IntenticOsLeaveSchema,
 });
 export type IntenticOsDevicesSandbox = z.infer<typeof IntenticOsDevicesSandboxSchema>;
 export const IntenticOsDevicePowerSchema = z.object({
@@ -464,6 +490,7 @@ export const IntenticOsDevicesStatusSchema = z.object({
     controllers: IntenticOsDevicePowerSchema,
     kvm: IntenticOsDevicePowerSchema,
     ntsync: IntenticOsDevicePowerSchema,
+    camera: IntenticOsDevicePowerSchema,
     sandboxes: z.array(IntenticOsDevicesSandboxSchema),
 });
 export type IntenticOsDevicesStatus = z.infer<typeof IntenticOsDevicesStatusSchema>;

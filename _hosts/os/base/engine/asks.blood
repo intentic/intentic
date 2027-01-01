@@ -232,8 +232,9 @@ priv fn host_refused(mut h: Fields) -> Option<Option<str>> {
         if unknown_field(one).is_some() { return .None }
     }
     for rule in as_texts(said_of(mut h, "DeviceCgroupRules"))? {
-        // Game controllers. Which of the input devices those are, the guard over all containers knows.
-        if rule != "c 13:* rw" { return .Some(.Some("$PC_STAYS: --device-cgroup-rule $rule would open more than containers get")) }
+        // Game controllers, and the camera made for a sandbox. Which of the input devices and the cameras those are, the
+        // guards over all containers know.
+        if rule != "c 13:* rw" && rule != "c 81:* rw" { return .Some(.Some("$PC_STAYS: --device-cgroup-rule $rule would open more than containers get")) }
     }
 
     for bind in as_texts(said_of(mut h, "Binds"))? { if bind_refused(bind) is .Some(why) { return .Some(.Some(why)) } }

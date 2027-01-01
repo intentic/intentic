@@ -140,7 +140,7 @@ it(`has the private tabs a press away while there are any, and the way back in t
 
 describe(`the machine's end of the bar`, () => {
     const wifi = { connected: true, kind: `wifi`, name: `Harbor`, signal: 80 };
-    const bare = { network: wifi, bluetooth: null, sound: null, brightness: null, power: null, updateStaged: false };
+    const bare = { network: wifi, bluetooth: null, sound: null, brightness: null, power: null, updateStaged: false, recording: [] };
     const running = async (more: object = {}) => {
         const { place } = await mount();
         const status = { ...bare, sound: { volume: 40, muted: false, output: null }, ...more };
@@ -166,6 +166,30 @@ describe(`the machine's end of the bar`, () => {
         window.dispatchEvent(new CustomEvent(`intentic-os-status`, { detail: bare }));
         await nextTick();
         expect(other.place.querySelector(`[data-os-sign]`)).toBeNull();
+    });
+
+    it(`names a sandbox that hears or sees for as long as it does, before the system's signs, and its press ends that`, async () => {
+        const told: string[] = [];
+        window.__INTENTIC_TELL__ = (link) => told.push(link) > 0;
+        const { place, panel } = await running({
+            recording: [
+                { slug: `chat`, name: `Chat`, microphone: `open`, camera: `open` },
+                { slug: `lab`, name: `Lab`, microphone: `asks`, camera: null },
+            ],
+        });
+        const shown = () => [...place.querySelectorAll<HTMLElement>(`[data-os-recording]`)];
+        expect(shown().map((one) => [one.textContent.trim(), one.getAttribute(`aria-label`)])).toEqual([
+            [`Chat`, `Chat is using the microphone and camera. Press to stop it`],
+        ]);
+        expect(shown()[0]?.nextElementSibling).toBe(place.querySelector(`[data-os-sign]`));
+        shown()[0]?.click();
+        // Behind whatever link the page said just before it, where one still waits its turn (desktop.ts `openDesktopLink`).
+        await waitFor(() => expect(told.at(-1)).toBe(`intentic://shell?stop=chat`));
+        expect(panel()).toBeNull();
+        delete window.__INTENTIC_TELL__;
+        window.dispatchEvent(new CustomEvent(`intentic-os-status`, { detail: bare }));
+        await nextTick();
+        expect(shown()).toEqual([]);
     });
 
     it(`draws the battery as full as it is, with a bolt on the charger, and its number in words only`, async () => {

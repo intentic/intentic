@@ -49,6 +49,10 @@ extern char **environ;
 #define UHID_MINOR 239
 // _IOW('E', 0x91, int)
 #define REVOKE_INPUT 0x40044591
+#define VIDEO_MAJOR 81
+#define SOUND_MAJOR 116
+// What is plugged in, past the driver that has it: a webcam's pictures can be asked of the webcam itself.
+#define USB_MAJOR 189
 
 // A name of the caller's as C wants one. What holds a NUL names something else to the kernel than to the caller.
 struct name {
@@ -224,33 +228,45 @@ static int set_mode(int at, const char *name, mode_t type, dev_t device, mode_t 
   return 0;
 }
 
-int32_t ico_make_input(int32_t at, const uint8_t *name, size_t name_len, uint32_t minor_number) {
+static int make_device(int at, const uint8_t *name, size_t name_len, dev_t device) {
   struct name known;
   if (named(&known, name, name_len) < 0) return -1;
-  if (mknodat(at, known.text, S_IFCHR | 0600, makedev(INPUT_MAJOR, minor_number)) < 0) return -1;
+  if (mknodat(at, known.text, S_IFCHR | 0600, device) < 0) return -1;
   // Its mode is set after, since the umask trims what mknod is given.
-  return set_mode(at, known.text, S_IFCHR, makedev(INPUT_MAJOR, minor_number), 0666);
+  return set_mode(at, known.text, S_IFCHR, device, 0666);
 }
 
-static int64_t input_minor(int64_t got, const struct statx *now) {
+int32_t ico_make_input(int32_t at, const uint8_t *name, size_t name_len, uint32_t minor_number) {
+  return make_device(at, name, name_len, makedev(INPUT_MAJOR, minor_number));
+}
+
+int32_t ico_make_camera_file(int32_t at, const uint8_t *name, size_t name_len, uint32_t minor_number) {
+  return make_device(at, name, name_len, makedev(VIDEO_MAJOR, minor_number));
+}
+
+static int64_t minor_of(int64_t got, const struct statx *now, uint32_t major_number) {
   if (got < 0) return -1;
-  if (S_ISCHR(now->stx_mode) && now->stx_rdev_major == INPUT_MAJOR) return (int64_t)now->stx_rdev_minor;
+  if (S_ISCHR(now->stx_mode) && now->stx_rdev_major == major_number) return (int64_t)now->stx_rdev_minor;
   errno = 0;
   return -1;
 }
 
-int64_t ico_input_minor(int32_t at, const uint8_t *name, size_t name_len) {
+static int64_t file_minor(int at, const uint8_t *name, size_t name_len, uint32_t major_number) {
   struct name known;
   if (named(&known, name, name_len) < 0) return -1;
   struct statx now;
-  return input_minor(statx(at, known.text, AT_SYMLINK_NOFOLLOW, STATX_TYPE, &now), &now);
+  return minor_of(statx(at, known.text, AT_SYMLINK_NOFOLLOW, STATX_TYPE, &now), &now, major_number);
 }
+
+int64_t ico_input_minor(int32_t at, const uint8_t *name, size_t name_len) { return file_minor(at, name, name_len, INPUT_MAJOR); }
+
+int64_t ico_camera_minor(int32_t at, const uint8_t *name, size_t name_len) { return file_minor(at, name, name_len, VIDEO_MAJOR); }
 
 int64_t ico_held_input(int32_t pid, int32_t fd) {
   char path[64];
   struct statx now;
   snprintf(path, sizeof path, "/proc/%d/fd/%d", pid, fd);
-  return input_minor(statx(AT_FDCWD, path, AT_STATX_DONT_SYNC, STATX_TYPE, &now), &now);
+  return minor_of(statx(AT_FDCWD, path, AT_STATX_DONT_SYNC, STATX_TYPE, &now), &now, INPUT_MAJOR);
 }
 
 static void *let_go(void *fd) {
@@ -297,11 +313,14 @@ int32_t ico_revoke_input(int32_t pin, int32_t fd, uint32_t minor_number) {
 // its number and changed by any sandbox with CAP_SYS_ADMIN, and a link could be let go the same way. Taking this away
 // needs the cgroup's own folder, which is outside what a sandbox's cgroup namespace shows.
 
-// The base puts one of this name there before the first container starts, which refuses every input device
-// (../../os/base/kernel/guard.blood). It is found by the name and replaced.
-#define GUARD_NAME "intentic_input"
+// The base puts one of each name there before the first container starts, which refuses every input device, and every camera
+// and sound card (../../os/base/kernel/guard.blood). Each is found by its name and replaced.
+#define INPUT_GUARD "intentic_input"
+#define RECORDING_GUARD "intentic_record"
 // More controllers than have ever been plugged into one machine.
 #define GUARD_MOST 256
+// More sandboxes with a camera than the kernel has numbers for.
+#define CAMERAS_MOST 64
 
 static int bpf(int command, union bpf_attr *how) { return (int)syscall(SYS_bpf, command, how, sizeof *how); }
 
@@ -325,7 +344,26 @@ static void field(struct code *c, uint8_t reg, size_t at) {
   c->all[c->len - 1].off = (int16_t)at;
 }
 
-static int guard_program(const uint32_t *minors, size_t count) {
+static void answers(struct code *c) {
+  add(c, BPF_ALU64 | BPF_MOV | BPF_K, BPF_REG_0, 0, 0);
+  add(c, BPF_JMP | BPF_EXIT, 0, 0, 0);
+  add(c, BPF_ALU64 | BPF_MOV | BPF_K, BPF_REG_0, 0, 1);
+  add(c, BPF_JMP | BPF_EXIT, 0, 0, 0);
+}
+
+static int load_guard(const struct code *c, const char *name) {
+  union bpf_attr how;
+  memset(&how, 0, sizeof how);
+  how.prog_type = BPF_PROG_TYPE_CGROUP_DEVICE;
+  how.expected_attach_type = BPF_CGROUP_DEVICE;
+  how.insns = (uintptr_t)c->all;
+  how.insn_cnt = (uint32_t)c->len;
+  how.license = (uintptr_t)"";
+  memcpy(how.prog_name, name, strlen(name));
+  return bpf(BPF_PROG_LOAD, &how);
+}
+
+static int input_program(const uint32_t *minors, size_t count) {
   struct code c = {.len = 0};
   if (count > GUARD_MOST) {
     errno = E2BIG;
@@ -344,23 +382,42 @@ static int guard_program(const uint32_t *minors, size_t count) {
   go(&c, BPF_JEQ, BPF_REG_4, UHID_MINOR, refuse);
   go(&c, BPF_JA, 0, 0, allow);
   for (size_t i = 0; i < count; i++) go(&c, BPF_JEQ, BPF_REG_4, (int32_t)minors[i], allow);
-  add(&c, BPF_ALU64 | BPF_MOV | BPF_K, BPF_REG_0, 0, 0);
-  add(&c, BPF_JMP | BPF_EXIT, 0, 0, 0);
-  add(&c, BPF_ALU64 | BPF_MOV | BPF_K, BPF_REG_0, 0, 1);
-  add(&c, BPF_JMP | BPF_EXIT, 0, 0, 0);
-  union bpf_attr how;
-  memset(&how, 0, sizeof how);
-  how.prog_type = BPF_PROG_TYPE_CGROUP_DEVICE;
-  how.expected_attach_type = BPF_CGROUP_DEVICE;
-  how.insns = (uintptr_t)c.all;
-  how.insn_cnt = (uint32_t)c.len;
-  how.license = (uintptr_t)"";
-  memcpy(how.prog_name, GUARD_NAME, sizeof GUARD_NAME);
-  return bpf(BPF_PROG_LOAD, &how);
+  answers(&c);
+  return load_guard(&c, INPUT_GUARD);
 }
 
-// The guard that is on the cgroup now: -1 with errno 0 when there is none.
-static int guard_there(int cgroup) {
+static int recording_program(const uint32_t *minors, const uint64_t *groups, size_t count) {
+  struct code c = {.len = 0};
+  if (count > CAMERAS_MOST) {
+    errno = E2BIG;
+    return -1;
+  }
+  // Ten say what kind of device it is and whose the process is, four follow for each camera, then the two answers.
+  const size_t refuse = 10 + 4 * count, allow = refuse + 2;
+  field(&c, BPF_REG_2, offsetof(struct bpf_cgroup_dev_ctx, access_type));
+  add(&c, BPF_ALU64 | BPF_AND | BPF_K, BPF_REG_2, 0, 0xffff);
+  go(&c, BPF_JNE, BPF_REG_2, BPF_DEVCG_DEV_CHAR, allow);
+  field(&c, BPF_REG_3, offsetof(struct bpf_cgroup_dev_ctx, major));
+  field(&c, BPF_REG_7, offsetof(struct bpf_cgroup_dev_ctx, minor));
+  go(&c, BPF_JEQ, BPF_REG_3, SOUND_MAJOR, refuse);
+  go(&c, BPF_JEQ, BPF_REG_3, USB_MAJOR, refuse);
+  go(&c, BPF_JNE, BPF_REG_3, VIDEO_MAJOR, allow);
+  // The container a process is in, however deep below its group: the root is 0, the group of all of them 1.
+  add(&c, BPF_ALU64 | BPF_MOV | BPF_K, BPF_REG_1, 0, 2);
+  add(&c, BPF_JMP | BPF_CALL, 0, 0, BPF_FUNC_get_current_ancestor_cgroup_id);
+  for (size_t i = 0; i < count; i++) {
+    go(&c, BPF_JNE, BPF_REG_7, (int32_t)minors[i], c.len + 4);
+    add(&c, BPF_LD | BPF_DW | BPF_IMM, BPF_REG_1, 0, (int32_t)(uint32_t)groups[i]);
+    add(&c, 0, 0, 0, (int32_t)(uint32_t)(groups[i] >> 32));
+    add(&c, BPF_JMP | BPF_JEQ | BPF_X, BPF_REG_0, BPF_REG_1, 0);
+    c.all[c.len - 1].off = (int16_t)(allow - c.len);
+  }
+  answers(&c);
+  return load_guard(&c, RECORDING_GUARD);
+}
+
+// The guard of this name that is on the cgroup now: -1 with errno 0 when there is none.
+static int guard_there(int cgroup, const char *name) {
   uint32_t ids[64];
   union bpf_attr how;
   memset(&how, 0, sizeof how);
@@ -381,19 +438,19 @@ static int guard_there(int cgroup) {
     how.info.bpf_fd = (uint32_t)one;
     how.info.info_len = sizeof said;
     how.info.info = (uintptr_t)&said;
-    if (bpf(BPF_OBJ_GET_INFO_BY_FD, &how) == 0 && strncmp(said.name, GUARD_NAME, sizeof said.name) == 0) return one;
+    if (bpf(BPF_OBJ_GET_INFO_BY_FD, &how) == 0 && strncmp(said.name, name, sizeof said.name) == 0) return one;
     closed(one);
   }
   errno = 0;
   return -1;
 }
 
-int32_t ico_guard_inputs(const uint8_t *cgroup, size_t cgroup_len, const uint32_t *minors, size_t count) {
+// Puts `guard` on the cgroup in the place of the one there of its name.
+static int32_t put_guard(const uint8_t *cgroup, size_t cgroup_len, int guard, const char *name) {
+  if (guard < 0) return -1;
   const int at = ico_folder(cgroup, cgroup_len);
-  if (at < 0) return -1;
-  const int guard = guard_program(minors, count);
-  if (guard < 0) return closed(at);
-  const int before = guard_there(at);
+  if (at < 0) return closed(guard);
+  const int before = guard_there(at, name);
   int done = -1;
   if (before >= 0 || errno == 0) {
     union bpf_attr how;
@@ -415,6 +472,58 @@ int32_t ico_guard_inputs(const uint8_t *cgroup, size_t cgroup_len, const uint32_
   closed(at);
   return done < 0 ? -1 : 0;
 }
+
+int32_t ico_guard_inputs(const uint8_t *cgroup, size_t cgroup_len, const uint32_t *minors, size_t count) {
+  return put_guard(cgroup, cgroup_len, input_program(minors, count), INPUT_GUARD);
+}
+
+int32_t ico_guard_recording(const uint8_t *cgroup, size_t cgroup_len, const uint32_t *minors, size_t count, const uint64_t *groups, size_t groups_len) {
+  if (count != groups_len) {
+    errno = EINVAL;
+    return -1;
+  }
+  return put_guard(cgroup, cgroup_len, recording_program(minors, groups, count), RECORDING_GUARD);
+}
+
+int64_t ico_cgroup_number(const uint8_t *path, size_t path_len) {
+  const int at = ico_folder(path, path_len);
+  if (at < 0) return -1;
+  struct stat now;
+  // The kernel gives a cgroup's folder the number it has itself (kernfs).
+  const int done = fstat(at, &now);
+  closed(at);
+  return done < 0 ? -1 : (int64_t)now.st_ino;
+}
+
+// Of v4l2loopback (../../os/kernel/build-camera.sh), whose own header is not among the kernel's.
+struct loopback {
+  int32_t number, unused;
+  char label[32];
+  uint32_t min_width, max_width, min_height, max_height;
+  int32_t buffers, openers, debug, announce_all;
+};
+#define LOOPBACK_ADD _IOW('~', 1, struct loopback)
+#define LOOPBACK_REMOVE _IOW('~', 2, uint32_t)
+
+static int32_t ask_loopback(unsigned long what, unsigned long with) {
+  const int control = open("/dev/v4l2loopback", O_RDWR | O_CLOEXEC);
+  if (control < 0) return -1;
+  const int done = ioctl(control, what, with);
+  closed(control);
+  return done < 0 ? -1 : done;
+}
+
+int32_t ico_add_camera(uint32_t number, const uint8_t *label, size_t label_len, uint32_t width, uint32_t height) {
+  struct loopback camera = {.number = (int32_t)number, .unused = (int32_t)number, .max_width = width, .max_height = height, .buffers = 4, .openers = 64};
+  if (label_len == 0 || label_len >= sizeof camera.label) {
+    errno = EINVAL;
+    return -1;
+  }
+  memcpy(camera.label, label, label_len);
+  return ask_loopback(LOOPBACK_ADD, (unsigned long)&camera) < 0 ? -1 : 0;
+}
+
+int32_t ico_remove_camera(uint32_t number) { return ask_loopback(LOOPBACK_REMOVE, number) < 0 ? -1 : 0; }
 
 int32_t ico_pin(int32_t pid) {
   int fd = (int)syscall(SYS_pidfd_open, pid, 0);
@@ -791,6 +900,12 @@ int64_t ico_input_minor(int32_t at, const uint8_t *name, size_t name_len) NOT_HE
 int64_t ico_held_input(int32_t pid, int32_t fd) NOT_HERE
 int32_t ico_revoke_input(int32_t pin, int32_t fd, uint32_t minor) NOT_HERE
 int32_t ico_guard_inputs(const uint8_t *cgroup, size_t cgroup_len, const uint32_t *minors, size_t count) NOT_HERE
+int32_t ico_add_camera(uint32_t number, const uint8_t *label, size_t label_len, uint32_t width, uint32_t height) NOT_HERE
+int32_t ico_remove_camera(uint32_t number) NOT_HERE
+int32_t ico_make_camera_file(int32_t at, const uint8_t *name, size_t name_len, uint32_t minor) NOT_HERE
+int64_t ico_camera_minor(int32_t at, const uint8_t *name, size_t name_len) NOT_HERE
+int64_t ico_cgroup_number(const uint8_t *path, size_t path_len) NOT_HERE
+int32_t ico_guard_recording(const uint8_t *cgroup, size_t cgroup_len, const uint32_t *minors, size_t count, const uint64_t *groups, size_t groups_len) NOT_HERE
 int32_t ico_wire_read(const uint8_t *path, size_t path_len, uint32_t address, const uint8_t *registers, size_t count, uint8_t *out, size_t out_len) NOT_HERE
 int32_t ico_pin(int32_t pid) NOT_HERE
 int32_t ico_pinned_runs(int32_t pin) NOT_HERE

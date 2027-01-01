@@ -25,6 +25,15 @@ pub shareable service Script {
     fn looked() -> Vec<str>;
     /// Every guard put on a cgroup, oldest first: `<cgroup> but <minors>`. [[refuse_write]] of the cgroup refuses it.
     fn guarded() -> Vec<str>;
+    /// The guard over what records that a cgroup has: `<cgroup> but <minor>@<group> ...`. [[refuse_write]] of the cgroup
+    /// refuses it, and that of `/dev/v4l2loopback` the making of cameras.
+    fn recording_guard() -> Option<str>;
+    /// The sysfs folder in which the cameras made here show, with the first free minor.
+    fn cameras_at(class: str, minor: u32);
+    /// Somebody has the camera `number` open, or no longer.
+    fn hold_camera(number: u32, held: bool);
+    /// The kernel knows the cgroup at `path` by `number`.
+    fn number_cgroup(path: str, number: u64);
 }
 
 priv struct Book {
@@ -39,6 +48,12 @@ priv struct Book {
     looked: Vec<str> = []
     guarded: Vec<str> = []
     wires: Vec<(str, u32, u8, u8)> = []
+    cameras: Vec<(str, u32)> = []
+    recording: Option<str> = .None
+    class: str = ""
+    next_camera: u32 = 0
+    held_cameras: Vec<u32> = []
+    cgroups: Vec<(str, u64)> = []
 }
 
 priv fn Book.refusal(mut b: Book, step: Step, path: str) -> Option<Unmade> {
@@ -72,6 +87,20 @@ pub layer Kernel.Scripted: Kernel, Script needs { std.sys.Fs } {
             b.wires.push((bus.clone(), address, register, value))
         }
     }
+    fn recording_guard() -> Option<str> { book.with_mutex { b => b.recording.clone() } }
+    fn cameras_at(class: str, minor: u32) {
+        book.with_mutex { mut b =>
+            b.class = class.clone()
+            b.next_camera = minor
+        }
+    }
+    fn hold_camera(number: u32, held: bool) {
+        book.with_mutex { mut b =>
+            b.held_cameras.retain({ one => one != number })
+            if held { b.held_cameras.push(number) }
+        }
+    }
+    fn number_cgroup(path: str, number: u64) { book.with_mutex { mut b => b.cgroups.push((path.clone(), number)) } }
     fn show(time: Option<LocalTime>) { book.with_mutex { mut b => b.time = time } }
     fn handed() -> Vec<str> { book.with_mutex { b => b.handed.clone() } }
     fn wrote() -> Vec<str> { book.with_mutex { b => b.wrote.clone() } }
@@ -136,6 +165,61 @@ pub layer Kernel.Scripted: Kernel, Script needs { std.sys.Fs } {
         if closed(book, cgroup) is .Some(why) { return .Some(why) }
         let kept: Vec<str> = ["$minor" for minor in keep]
         book.with_mutex { mut b => b.guarded.push("$cgroup but ${std.text.join(kept, " ")}") }
+        .None
+    }
+
+    fn add_camera(number: u32, label: str) -> Option<str> {
+        if closed(book, "/dev/v4l2loopback") is .Some(why) { return .Some(why) }
+        let (class, minor) = book.with_mutex { mut b =>
+            b.next_camera += 1
+            (b.class.clone(), b.next_camera - 1)
+        }
+        ic.fake.file("$class/video$number/name", "$label\n")
+        ic.fake.file("$class/video$number/dev", "81:$minor\n")
+        .None
+    }
+
+    fn remove_camera(number: u32) -> Option<str> {
+        let (class, held) = book.with_mutex { b => (b.class.clone(), b.held_cameras.contains(number)) }
+        if held { return .Some(worded(std.os.EBUSY)) }
+        let _ = try std.sys.Fs.remove_tree("$class/video$number")
+        .None
+    }
+
+    fn make_camera_file(base: str, below: str, name: str, minor: u32) -> Option<str> {
+        let path = ic.files.join(ic.files.join(base, below), name)
+        if closed(book, path) is .Some(why) { return .Some(why) }
+        if ic.files.exists(path) { return .Some(worded(std.os.EEXIST)) }
+        ic.fake.file(path, "")
+        book.with_mutex { mut b =>
+            b.cameras.retain({ one => one.0 != path })
+            b.cameras.push((path.clone(), minor))
+        }
+        .None
+    }
+
+    fn camera_minor(dir: str, name: str) -> Option<u32> {
+        let path = ic.files.join(dir, name)
+        if !ic.files.exists(path) { return .None }
+        book.with_mutex { b =>
+            let minor: Option<u32> = .None
+            for one in b.cameras { if one.0 == path { minor = .Some(one.1) } }
+            minor
+        }
+    }
+
+    fn cgroup_number(cgroup: str) -> Option<u64> {
+        book.with_mutex { b =>
+            let number: Option<u64> = .None
+            for one in b.cgroups { if one.0 == cgroup { number = .Some(one.1) } }
+            number
+        }
+    }
+
+    fn guard_recording(cgroup: str, lent: [Lent]) -> Option<str> {
+        if closed(book, cgroup) is .Some(why) { return .Some(why) }
+        let all: Vec<str> = ["${one.minor}@${one.group}" for one in lent]
+        book.with_mutex { mut b => b.recording = .Some("$cgroup but ${std.text.join(all, " ")}") }
         .None
     }
 

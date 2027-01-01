@@ -440,12 +440,15 @@
           "trusted": true,
           "controllers": true,
           "kvm": false,
+          "microphone": "allowed",
+          "camera": "refused",
+          "microvm": false,
           "socket": true,
           "own": false,
           "gpuMemory": [{ "region": "drm/0000:03:00.0/vram", "max": 7516192768, "used": 1073741824 }]
         },
-        { "slug": "lab", "allowed": false, "trusted": false, "controllers": false, "kvm": true, "socket": false, "own": false, "gpuMemory": null },
-        { "slug": "held", "allowed": true, "trusted": false, "controllers": false, "kvm": false, "socket": false, "own": true, "gpuMemory": null }
+        { "slug": "lab", "allowed": false, "trusted": false, "controllers": false, "kvm": true, "microphone": "asks", "camera": "asks", "microvm": false, "socket": false, "own": false, "gpuMemory": null },
+        { "slug": "held", "allowed": true, "trusted": false, "controllers": false, "kvm": false, "microphone": "asks", "camera": "asks", "microvm": true, "socket": false, "own": true, "gpuMemory": null }
       ],
       "gpuMemory": {
         "available": true,
@@ -463,7 +466,7 @@
       "available": true,
       "reason": null,
       "sandboxes": [
-        { "slug": "work", "allowed": true, "trusted": false, "controllers": false, "kvm": false, "socket": true, "own": false, "gpuMemory": null }
+        { "slug": "work", "allowed": true, "trusted": false, "controllers": false, "kvm": false, "microphone": "asks", "camera": "asks", "microvm": false, "socket": true, "own": false, "gpuMemory": null }
       ],
       "gpuMemory": {
         "available": false,
@@ -527,15 +530,20 @@
       "sandbox": null
     }
   ],
+  "recording": [
+    { "slug": "chat", "name": "Chat", "microphone": "open", "camera": "asks" },
+    { "slug": "lab", "name": "lab", "microphone": null, "camera": "open" }
+  ],
   "devicesStatus": [
     {
       "controllers": { "available": true, "reason": null },
       "kvm": { "available": true, "reason": null },
       "ntsync": { "available": true, "reason": null },
+      "camera": { "available": true, "reason": null },
       "sandboxes": [
-        { "slug": "games", "controllers": true, "kvm": false },
-        { "slug": "lab", "controllers": false, "kvm": false },
-        { "slug": "winvm", "controllers": false, "kvm": true }
+        { "slug": "games", "controllers": true, "kvm": false, "microphone": "allowed", "camera": "asks" },
+        { "slug": "lab", "controllers": false, "kvm": false, "microphone": "refused", "camera": "refused" },
+        { "slug": "winvm", "controllers": false, "kvm": true, "microphone": "asks", "camera": "asks" }
       ]
     },
     {
@@ -547,6 +555,10 @@
       "ntsync": {
         "available": false,
         "reason": "This computer has no /dev/ntsync (its kernel's ntsync module is not loaded), so Windows programs in Wine synchronize through wineserver, more slowly."
+      },
+      "camera": {
+        "available": false,
+        "reason": "This computer cannot make a camera for a sandbox: its kernel's v4l2loopback module is not loaded."
       },
       "sandboxes": []
     }

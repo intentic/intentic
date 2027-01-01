@@ -11,6 +11,7 @@
 #                          name are taken (left out: none). SOUND_LICENSES has the licences of Intel's for sound
 # NVIDIA, NVIDIA_MODULES   NVIDIA's driver: what is laid over the root, and its modules for this kernel (../nix/nvidia.nix,
 #                          ../kernel/build-nvidia.sh; left out: nouveau drives what it can of every NVIDIA card)
+# CAMERA_MODULES           with OS_EDITION=desktop, the sandboxes' cameras for this kernel (../kernel/build-camera.sh)
 # IC                       the `ic` program (left out: a machine that runs containers and knows nothing of sandboxes)
 # OS_EDITION, OS_VERSION, OS_CHANNEL, OS_REPOSITORY
 # DESKTOP, DESKTOP_PATHS   with OS_EDITION=desktop, its programs and the list of everything they need (../nix/desktop.nix)
@@ -94,6 +95,10 @@ fi
 [ -z "${OS_TRACE:-}" ] || touch "$root/usr/lib/os/tracing-kernel"
 version=$(ls "$KERNEL_OUT/mods/lib/modules")
 cp -a "$KERNEL_OUT/mods/lib/modules/$version" "$root/usr/lib/modules/"
+if [ "${OS_EDITION:-server}" = desktop ]; then
+  install -D -m 0644 -t "$root/usr/lib/modules/$version/kernel/drivers/media" "$CAMERA_MODULES"/*.ko
+  depmod -b "$root" "$version"
+fi
 if [ -n "${NVIDIA:-}" ]; then
   install -D -m 0644 -t "$root/usr/lib/modules/$version/kernel/drivers/nvidia" "$NVIDIA_MODULES"/*.ko
   depmod -b "$root" "$version"

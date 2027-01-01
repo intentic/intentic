@@ -1,5 +1,6 @@
 import "@intentic/testing/dom";
 import {
+    type IntenticOsBarStatus,
     type IntenticOsDisplayList,
     type IntenticOsKeyboardLayouts,
     type IntenticOsKeyboardStatus,
@@ -233,7 +234,8 @@ it(`paints a bar panel from the bar's own reading at once, never over a sound ch
         brightness: null,
         power: null,
         updateStaged: false,
-    } as const;
+        recording: [],
+    } satisfies IntenticOsBarStatus;
     settings.takeBarReading(reading);
     expect(settings.network.value?.kind).toBe(`ethernet`);
     expect(settings.sound.value?.volume).toBe(25);

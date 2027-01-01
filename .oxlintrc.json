@@ -98,6 +98,8 @@
                     "__INTENTIC_LINK__",
                     // The window asks whether a screen just plugged in has a picture (desktop-app src-tauri/src/shell/new_screen.rs).
                     "__INTENTIC_NEW_SCREEN__",
+                    // The window asks whether a sandbox may have the microphone or the camera (src-tauri/src/shell/recording.rs).
+                    "__INTENTIC_RECORDING__",
                     "__INTENTIC_CAPTURE__",
                     // The window is the system bar's panel on Intentic OS's screen (desktop-app src-tauri/src/windows/os_panel.rs).
                     "__INTENTIC_OS_PANEL__",

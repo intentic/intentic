@@ -258,7 +258,7 @@ fn drawing(
     for (seen, inspect) in sandboxes {
         let .Some(body) = inspect else { continue }
         if !seen.running || !draws(body) { continue }
-        if cgroup_of(paths, body) is .Some(cgroup) {
+        if ic.os.cgroups.of_inspected(paths, body) is .Some(cgroup) {
             capped.push(Capped { slug: seen.slug.clone(), cgroup })
         } else {
             told.warn(
@@ -267,12 +267,6 @@ fn drawing(
         }
     }
     capped
-}
-
-priv fn cgroup_of(paths: ic.os.Paths, inspect: std.json.Value) -> Option<str> needs { std.sys.Fs } {
-    let pid = ic.json.count(inspect, "/State/Pid")?
-    let init = ic.os.cgroups.unified(ic.files.text(paths.at("/proc/$pid/cgroup"))?)?
-    ic.os.cgroups.of_container(init, ic.json.text(inspect, "/Id") ?? "")
 }
 
 /// One look: the reserve and every drawing sandbox's cap squared with the card's regions, and the record written. False
@@ -305,17 +299,6 @@ fn pass(paths: ic.os.Paths, mut told: ic.os.passes.Told) -> bool
     if (try ic.os.write_atomic(record_file(paths), std.bytes.of_str(written))) is .Err(e) { told.warn(e.said) }
     whole
 }
-
-/// Docker's container starts, the one event that leaves a cgroup with no cap: each one a line, nothing of it read.
-pub const STARTS: [str; 7] = [
-    "events",
-    "--filter",
-    "type=container",
-    "--filter",
-    "event=start",
-    "--format",
-    "{{.Actor.ID}}",
-]
 
 /// Keeps the screen's reserve and each drawing sandbox's cap: a look each time one is asked for (Docker started a
 /// container, or came back), until no more are.

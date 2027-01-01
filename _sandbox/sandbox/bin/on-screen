@@ -16,6 +16,9 @@ if [ "$#" -eq 0 ] || [ "$1" = "--help" ]; then
     echo "       pack): it gets an X display of its own, which ends with the command, so run the app in the foreground."
     echo "Check the app on your own desktop first: you cannot see or screenshot it on the owner's screen."
     echo "On Windows it is a Windows window like any other, drawn through WSLg."
+    echo "On Intentic OS it has the PC's microphone and camera like any app there, for a call in it: recording from the default"
+    echo "microphone (intentic_microphone) or opening /dev/video* asks the owner, who says yes or no on the screen. Until then,"
+    echo "and after a no, there is silence and a dark picture. Only the owner can allow it: wait for their answer, or ask them."
     echo "It draws on this computer's GPU when the sandbox has one, with OpenGL or Vulkan (on Windows, OpenGL alone)."
     echo "A Chromium-family browser (on-screen chromium, google-chrome, brave, microsoft-edge) gets a profile of its own and a"
     echo "DevTools port on this sandbox's loopback: on-screen --devtools prints it, and the web tools' browser_connect drives"
@@ -146,6 +149,10 @@ fi
 # the rest of the sandbox keeps the server's discarding default.
 if { [ -p /run/intentic/screen/sound ] || [ -p /run/intentic/screen-sound/sound ]; } && [ -S /run/intentic/audio/pulse.sock ]; then
     export PULSE_SERVER=unix:/run/intentic/audio/pulse.sock PULSE_SINK=intentic_screen
+    # The PC's microphone (src/hosts/audio/pulse/audio-pulse-microphone.ts). An agent's own commands are told to record
+    # silence, which an app it starts here must not be.
+    unset PULSE_SOURCE
+    if [ -p /run/intentic/screen/microphone ]; then export PULSE_SOURCE=intentic_microphone; fi
 fi
 
 # THE AGENT DRIVES ITS OWN BROWSER ON THE OWNER'S SCREEN (2026-12-07). A Chromium-family browser gets a profile of its own

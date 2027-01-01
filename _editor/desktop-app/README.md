@@ -19,6 +19,7 @@ The main window holds two webviews: the local editor, built into the app, and th
 - There is no This computer there: the main window shows one page at a time, in a tab (`TAB_PAGES` in `windows.rs`), and the PC's sandboxes are in System settings. Repair must open with every sandbox broken.
 - The Print Screen key is Intentic OS's alone: sway names the press (`sway.conf`), `shell/capture.rs` takes the screen, `src/capture` draws. Its windows lie on a layer of the compositor's, so nothing under them moves or loses the keyboard.
 - Whether a screen just plugged in there has a picture is asked on two cards, one on it and one on another screen (`shell/new_screen.rs`, `src/newScreen`). They take no keyboard: somebody may be typing.
+- Whether a sandbox may use the microphone or the camera is asked on a card over everything, a full-screen game too (`shell/recording.rs`, `src/recording`). `ic` says when to ask and keeps the answer. The app never decides that itself.
 - What a page has on the browser's bar (`browser/bar.rs`) it says in words; the browser draws it. A page never draws there.
 - The bar folds into the tab in front over an app or a pinned site (`browser/fold.rs`). The app decides it, so a page is laid right from its first frame.
 - A tab sleeps (`browser/rest.rs`) only if it can come back as it was.

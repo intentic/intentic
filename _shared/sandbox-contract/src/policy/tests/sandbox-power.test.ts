@@ -161,6 +161,7 @@ describe("what only the owner may grant", () => {
         ["echo 'run ic os screen allow home --trusted yourself'", screenTrustCommands, NONE],
         ["ic os devices allow home --controllers", deviceGrantCommands, VERB],
         ["IC=1 '/usr/bin/ic' os devices allow --controllers --kvm home", deviceGrantCommands, VERB],
+        ["ic os devices allow home --microphone --camera", deviceGrantCommands, VERB],
         ['printf \'{"kvm":["home"]}\' > /var/lib/intentic-os/devices-allowed.json', deviceGrantCommands, FILE],
         ["ic os devices deny home --kvm", deviceGrantCommands, NONE],
         ["ic os devices status --json", deviceGrantCommands, NONE],

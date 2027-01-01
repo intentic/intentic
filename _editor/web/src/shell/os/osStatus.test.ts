@@ -1,4 +1,4 @@
-import { type OsMark, type OsSignWords, type OsStatus, osSignsOf, osStatusOf } from "./osStatus";
+import { type OsMark, osRecordingsOf, type OsSignWords, type OsStatus, osSignsOf, osStatusOf } from "./osStatus";
 
 const words: OsSignWords = {
     update: `Update ready`,
@@ -14,7 +14,7 @@ const words: OsSignWords = {
 };
 const POWER: OsMark = { id: `power`, icon: `power`, label: `Power` };
 
-const quiet: OsStatus = { network: null, bluetooth: null, sound: null, brightness: null, power: null, updateStaged: false };
+const quiet: OsStatus = { network: null, bluetooth: null, sound: null, brightness: null, power: null, updateStaged: false, recording: [] };
 
 describe(`osStatusOf`, () => {
     it(`reads what the app pushes, and nothing of any other shape`, () => {
@@ -25,6 +25,7 @@ describe(`osStatusOf`, () => {
             brightness: null,
             power: { battery: true, percent: 80, charging: false },
             updateStaged: true,
+            recording: [{ slug: `chat`, name: `Chat`, microphone: `open`, camera: null }],
         };
         expect(osStatusOf(new CustomEvent(`intentic-os-status`, { detail: status }))).toEqual(status);
         expect(osStatusOf(new CustomEvent(`intentic-os-status`, { detail: { network: `up` } }))).toBeUndefined();
@@ -81,5 +82,27 @@ describe(`osSignsOf`, () => {
         const of = (battery: number | null) => marksOf({ ...quiet, bluetooth: { enabled: true, connected: [{ name: `Buds`, kind: `headphones`, battery }] } });
         expect([of(80), of(null)]).toEqual([[POWER], [POWER]]);
         expect(of(10)).toEqual([{ id: `bluetooth`, icon: `bluetooth`, label: `Bluetooth Buds 10`, warn: true }]);
+    });
+});
+
+describe(`osRecordingsOf`, () => {
+    const said = { hears: (name: string) => `${name} hears`, sees: (name: string) => `${name} sees`, hearsAndSees: (name: string) => `${name} does both` };
+
+    it(`names each sandbox that hears or sees now, and none that only wants to`, () => {
+        expect(osRecordingsOf(undefined, said)).toEqual([]);
+        const status: OsStatus = {
+            ...quiet,
+            recording: [
+                { slug: `chat`, name: `Chat`, microphone: `open`, camera: `asks` },
+                { slug: `lab`, name: `lab`, microphone: `asks`, camera: null },
+                { slug: `zoom`, name: `Zoom`, microphone: `open`, camera: `open` },
+                { slug: `obs`, name: `OBS`, microphone: null, camera: `open` },
+            ],
+        };
+        expect(osRecordingsOf(status, said)).toEqual([
+            { slug: `chat`, name: `Chat`, icons: [`microphone`], label: `Chat hears` },
+            { slug: `zoom`, name: `Zoom`, icons: [`microphone`, `video`], label: `Zoom does both` },
+            { slug: `obs`, name: `OBS`, icons: [`video`], label: `OBS sees` },
+        ]);
     });
 });

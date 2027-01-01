@@ -1,6 +1,6 @@
 # Put Intentic OS on a PC
 
-Turn a spare 64-bit Intel or AMD PC with UEFI into a host for your sandboxes. [What it is made of](intentic-os-parts.md).
+Turn a spare 64-bit Intel or AMD PC with UEFI into a host for your sandboxes. [Its parts](intentic-os-parts.md).
 
 ## Install it
 
@@ -28,7 +28,9 @@ If the PC refuses the stick, allow Microsoft's **third-party CA** in its setup (
 
 The first sign-in creates its sandbox. Write to it on the desktop or by **Super+Space**; **Super+0** opens it. It sees Downloads until you invite somebody, and can [file them](downloads.md). [Copy apps and tools](copy-sandbox.md) from another.
 
-With two screens, drag a tab past the edge or press **Super+Shift+←** or **→** to move it. **Ctrl+P** [prints](intentic-os-printers.md). It [scans](intentic-os-scanners.md), too.
+With two screens, drag a tab past the edge, or press **Super+Shift+←** or **→**. **Ctrl+P** [prints](intentic-os-printers.md). It [scans](intentic-os-scanners.md).
+
+Apps [ask first](intentic-os-microphone.md) to use the microphone or camera.
 
 **Passwords** saves your sign-ins, fills them in and lends them to sandboxes. **Secure**, in its settings, asks first.
 
@@ -43,7 +45,7 @@ Updates download daily and start with the next restart. If one fails, the old ve
 ## Good to know
 
 - On each network the PC asks `intentic.dev` for a page, to open a Wi-Fi's sign-in.
-- **System settings ▸ Usage** figures stay on the PC.
+- **System settings ▸ Usage** stays on the PC.
 - **System settings ▸ Sound** has effects for thin speakers, quiet speech and surround.
-- A TPM 2.0 chip opens the encrypted disk. Without one, only a passphrase encrypts it.
-- NVIDIA cards work from the GTX 16 and RTX 20 on, also for [games](intentic-os-games.md). `ic os trust <sandbox>` and **GPU access** in its Docker capability give a sandbox the card instead of Docker.
+- A TPM 2.0 chip opens the encrypted disk. Without one, only a passphrase does.
+- NVIDIA cards work from GTX 16 and RTX 20 on, [games](intentic-os-games.md) too. `ic os trust <sandbox>` and **GPU access** in its Docker capability give a sandbox the card instead of Docker.

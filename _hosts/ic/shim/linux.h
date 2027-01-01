@@ -51,6 +51,24 @@ int32_t ico_revoke_input(int32_t pin, int32_t fd, uint32_t minor);
 // earlier call put there, whichever process made that, with no moment between them.
 int32_t ico_guard_inputs(const uint8_t *cgroup, size_t cgroup_len, const uint32_t *minors, size_t count);
 
+// Cameras.
+
+// Makes the camera `number` (/dev/video9), called `label`, which shows what a program writes to it, no larger than `width` by
+// `height`. The kernel gives it another number when that one is taken.
+int32_t ico_add_camera(uint32_t number, const uint8_t *label, size_t label_len, uint32_t width, uint32_t height);
+// Takes it away again, unless somebody has it open.
+int32_t ico_remove_camera(uint32_t number);
+// Makes the file `name` in the folder `at` for the camera `minor`, which every user may read and write.
+int32_t ico_make_camera_file(int32_t at, const uint8_t *name, size_t name_len, uint32_t minor);
+// The minor of the camera a file is, without following a link: -1 with errno 0 for anything else.
+int64_t ico_camera_minor(int32_t at, const uint8_t *name, size_t name_len);
+// The number by which the kernel knows the cgroup at `path`, which no later one gets.
+int64_t ico_cgroup_number(const uint8_t *path, size_t path_len);
+// Has the kernel refuse every process in the cgroup at `cgroup`, and in those below it, each sound card and each camera. A
+// process in the child `groups[i]` of that cgroup, or below it, may open the camera `minors[i]`. It takes the place of what an
+// earlier call put there, as ico_guard_inputs does.
+int32_t ico_guard_recording(const uint8_t *cgroup, size_t cgroup_len, const uint32_t *minors, size_t count, const uint64_t *groups, size_t groups_len);
+
 // Screens.
 
 // Reads the registers `registers` of the device `address` on the I2C bus at `path`, the two wires of a screen's cable that

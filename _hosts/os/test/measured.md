@@ -94,6 +94,22 @@ With nothing on, what comes out is what was sent, to the bit. With something on:
 - **Surround sound** on headphones: each band within about 1 dB of the original, and as loud within 0.6 dB. The room is 6.4 dB below the sound itself and gone after 40 ms. Chromium's six channels each came from their own side.
 - The limiter lets nothing past -0.3 dB, between two samples too, and is 5.1 ms late. All of it takes under 1% of one processor.
 
+## Microphone and camera
+
+Measured in a virtual machine of 4 processors, with a microphone and a camera that only exist as programs ([call.c](call.c)): each beep and each picture says when it was made. So a real microphone's and a real webcam's own delay, and the room's echo, are not in it. This is not on the page.
+
+| 1 January 2027 | Microphone | Camera |
+| --- | --- | --- |
+| Until a program in a sandbox has it, over 20 seconds | 44 to 63 ms, half of them by 54 | 1 to 5 ms |
+| The same, a program of the PC's own | 44 to 84 ms | not measured |
+| The same in a call in the sandbox's Chromium or Electron, for X11 and for Wayland | not measured | 2 to 9 ms |
+| Pictures a second, of 30 | | 30, every second |
+| Ended by a press in the bar, four times | 12 to 42 ms | the same |
+
+- Nearly all of the microphone's delay is the PC's sound server at work. It takes sound in pieces of 21 ms in a virtual machine and of 11 ms on a PC. Outside a virtual machine, in a bench with such short pieces, it was 31 ms with our way and 34 ms with the PC's own recorder.
+- In the published sandbox with this tree's server Chromium, Electron 45, OBS 30.2, ffmpeg, and a Windows program in Wine 10 found both by themselves, or had them in their list, and recorded at 30 pictures a second with sound.
+- The camera takes one program at a time, as a real one does.
+
 ## Memory
 
 [limits.json](limits.json), which every release is held to: what each part takes with nobody at the PC, without the file cache. The part without the desktop leaves out everything of the `session`.

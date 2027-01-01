@@ -33,7 +33,7 @@ class Port:
     def __init__(self, path):
         self.path, self.data, self.marks, self.lock = str(path), b"", [], threading.Condition()
 
-    def connect(self, until):
+    def connect(self, until, heard=True):
         while True:
             self.sock = socket.socket(socket.AF_UNIX)
             try:
@@ -44,7 +44,8 @@ class Port:
                 if time.time() > until:
                     raise
                 time.sleep(0.002)
-        threading.Thread(target=self.pump, daemon=True).start()
+        if heard:
+            threading.Thread(target=self.pump, daemon=True).start()
 
     def pump(self):
         while True:
@@ -147,13 +148,14 @@ class VM:
             raise RuntimeError((self.folder / "qemu.log").read_text())
         self.seq = self.mark = 0
         self.talking = threading.Lock()
-        # QEMU makes this one last, on a busy host a moment after the others.
-        until = time.time() + 15
-        while not (self.folder / "qmp").exists() and time.time() < until:
-            time.sleep(0.002)
-        s = socket.socket(socket.AF_UNIX)
-        s.connect(str(self.folder / "qmp"))
-        self.monitor = s.makefile("rw")
+        # QEMU makes this one last, on a busy host a moment after the others. There as a file it does not answer yet.
+        monitor = Port(self.folder / "qmp")
+        try:
+            monitor.connect(time.time() + 15, heard=False)
+        except OSError:
+            self.stop()
+            raise RuntimeError((self.folder / "qemu.log").read_text())
+        self.monitor = monitor.sock.makefile("rw")
         self.monitor.readline()
         self.qmp("qmp_capabilities")
         if chip:

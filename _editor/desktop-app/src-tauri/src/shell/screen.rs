@@ -2,7 +2,7 @@
 //! settings' Sandbox windows, through the OS's own `ic os screen` (ic's os/screen.blood holds the rules and serves the sockets).
 //! Off for every sandbox until the owner turns one on; the running service takes a change up within seconds. The same
 //! section hands a sandbox this computer's game controllers or its virtual machines (`ic os devices`, ic's os/devices.blood),
-//! which reach it when its container is next created. Only a local window calls these (capabilities/local.json): the
+//! which reach it when its container is next created, and the microphone and the camera, which it has at once. Only a local window calls these (capabilities/local.json): the
 //! workspace's remote page has no way to them.
 
 use std::time::Duration;
@@ -31,7 +31,18 @@ fn run(args: &[&str]) -> Result<Ran, String> {
     Ok(ran)
 }
 
-/// `{"available", "reason", "sandboxes": [{"slug", "allowed", "trusted", "controllers", "kvm", "socket", "own"}]}` from
+/// An `ic os devices` verb, which nobody reads the answer of (recording.rs).
+pub(super) fn devices(args: &[&str]) -> Result<(), String> {
+    let ran = run(args)?;
+    if ran.success() {
+        Ok(())
+    } else {
+        Err(ran.why("ic os devices"))
+    }
+}
+
+/// `{"available", "reason", "sandboxes": [{"slug", "allowed", "trusted", "controllers", "kvm", "microphone", "camera",
+/// "microvm", "socket", "own"}]}` from
 /// ic's last JSON line (the contract's IntenticOsScreenStatusSchema), or None for an answer this app cannot read. Pure.
 pub fn status_from(stdout: &str) -> Option<Value> {
     let line = stdout
@@ -41,9 +52,20 @@ pub fn status_from(stdout: &str) -> Option<Value> {
     let value: Value = serde_json::from_str(line).ok()?;
     let rows_read = value["sandboxes"].as_array()?.iter().all(|row| {
         row["slug"].as_str().is_some_and(crate::setup_link::is_slug)
-            && ["allowed", "trusted", "controllers", "kvm", "socket", "own"]
+            && [
+                "allowed",
+                "trusted",
+                "controllers",
+                "kvm",
+                "microvm",
+                "socket",
+                "own",
+            ]
+            .iter()
+            .all(|key| row[key].is_boolean())
+            && ["microphone", "camera"]
                 .iter()
-                .all(|key| row[key].is_boolean())
+                .all(|key| matches!(row[key].as_str(), Some("allowed" | "refused" | "asks")))
     });
     (rows_read
         && value["available"].is_boolean()
@@ -107,11 +129,14 @@ pub async fn os_screen_allow(
 }
 
 /// The `ic os devices` verb that grants one sandbox a device of this computer or withdraws it: `controllers` (its game
-/// controllers) or `kvm` (its hardware virtualization), or None for a power the card does not have. Pure.
+/// controllers), `kvm` (its hardware virtualization), the `microphone` or the `camera`, or None for a power the card does not
+/// have. Pure.
 fn device_args<'a>(slug: &'a str, power: &str, on: bool) -> Option<Vec<&'a str>> {
     let flag = match power {
         "controllers" => "--controllers",
         "kvm" => "--kvm",
+        "microphone" => "--microphone",
+        "camera" => "--camera",
         _ => return None,
     };
     Some(vec![
@@ -123,8 +148,7 @@ fn device_args<'a>(slug: &'a str, power: &str, on: bool) -> Option<Vec<&'a str>>
     ])
 }
 
-/// Grant one sandbox this computer's game controllers or its virtual machines, or withdraw them, then the screen's status
-/// after (its rows carry both grants). The person at this screen pressed the card's switch: that is the owner's yes, and
+/// Grant one sandbox a device of this computer, or withdraw it, then the screen's status after (its rows carry every grant). The person at this screen pressed the card's switch: that is the owner's yes, and
 /// ic takes it from nobody else.
 #[tauri::command]
 pub async fn os_screen_device(
@@ -178,6 +202,10 @@ mod tests {
             device_args("winvm", "kvm", false).unwrap(),
             ["os", "devices", "deny", "winvm", "--kvm"]
         );
+        assert_eq!(
+            device_args("chat", "camera", true).unwrap(),
+            ["os", "devices", "allow", "chat", "--camera"]
+        );
         for power in ["", "gpu", "--kvm", "privileged"] {
             assert!(device_args("games", power, true).is_none(), "{power}");
         }
@@ -197,7 +225,7 @@ mod tests {
 
     #[test]
     fn a_status_is_read_from_ics_last_json_line_and_nothing_malformed_passes() {
-        let good = r#"{"available":true,"reason":null,"sandboxes":[{"slug":"work","allowed":true,"trusted":true,"controllers":true,"kvm":false,"socket":true,"own":false},{"slug":"lab","allowed":false,"trusted":false,"controllers":false,"kvm":false,"socket":false,"own":true}]}"#;
+        let good = r#"{"available":true,"reason":null,"sandboxes":[{"slug":"work","allowed":true,"trusted":true,"controllers":true,"kvm":false,"microphone":"allowed","camera":"asks","microvm":false,"socket":true,"own":false},{"slug":"lab","allowed":false,"trusted":false,"controllers":false,"kvm":false,"microphone":"asks","camera":"refused","microvm":true,"socket":false,"own":true}]}"#;
         assert_eq!(
             status_from(&format!("fetching ic…\n{good}\n")).unwrap()["sandboxes"][1]["slug"],
             "lab"
@@ -219,6 +247,8 @@ mod tests {
             (r#""allowed":true"#, r#""allowed":"yes""#),
             (r#""trusted":true"#, r#""trusted":"yes""#),
             (r#""controllers":true"#, r#""controllers":1"#),
+            (r#""microphone":"allowed""#, r#""microphone":true"#),
+            (r#","microvm":false"#, ""),
             (r#","socket":true"#, ""),
             (r#","own":false"#, ""),
         ] {

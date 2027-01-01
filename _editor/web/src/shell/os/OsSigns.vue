@@ -2,6 +2,8 @@
      (osStatus.ts `osSignsOf` says what else, and when), and beside it an update's own while one waits. Each opens its small
      panel right under it, lit while that is up. The system's has the lot, sound and brightness to slide at once, and behind it
      the network, Bluetooth, where the sound plays and the ways this computer stops, each with the way back.
+     Before them, for as long as it lasts, each sandbox that has the microphone or the camera, by name: its press ends that and
+     opens nothing (2027-01-01).
      Drawn at the right end of the bar (OsBarEnd.vue); nothing until the app has said any. The panels are the bar's they stand
      in (local/browser/strip/barPanels.ts): one up at a time, the pointer moving a pressed one from mark to mark.
      Each is the kit's overlay as its neighbours' are (2026-12-25, the owner: the panels were bare rectangles that did not
@@ -17,7 +19,7 @@ import { openSystemSettings } from "../../app/environments/osScreen";
 import { joinBar } from "../../local/browser/strip/barPanels";
 import BatteryMark from "./BatteryMark.vue";
 import { useBatteryNotice } from "./batteryNotice";
-import { batteryMarkOf, type OsSign, osSignsOf, type OsSignWords, useOsStatus } from "./osStatus";
+import { batteryMarkOf, osRecordingsOf, type OsSign, osSignsOf, type OsSignWords, stopRecording, useOsStatus } from "./osStatus";
 
 const { panel } = defineProps<{
     /** What a panel holds, by who hosts this page (localBrowserHost.ts `systemPanel`). */
@@ -53,6 +55,13 @@ const words = computed<OsSignWords>(() => ({
 }));
 useBatteryNotice(status);
 const signs = computed(() => osSignsOf(status.value, words.value));
+const recordings = computed(() =>
+    osRecordingsOf(status.value, {
+        hears: (name) => t(`shell.os.hears`, { name }),
+        sees: (name) => t(`shell.os.sees`, { name }),
+        hearsAndSees: (name) => t(`shell.os.hearsAndSees`, { name }),
+    }),
+);
 const battery = computed(() => batteryMarkOf(status.value?.power, words.value));
 /** What a sign says, a reading after another: a line each in its hint, a sentence to who hears it. */
 const saidOf = ({ marks }: OsSign, between: string): string => marks.map((mark) => mark.label).join(between);
@@ -119,6 +128,21 @@ const arrivals = { update: arrive(`update`), system: arrive(`system`) };
 
 <template>
     <div v-if="signs.length > 0" ref="row" class="flex items-center" role="group" :aria-label="t(`sandbox.sandboxSwitcher.thisComputer`)">
+        <button
+            v-for="recording in recordings"
+            :key="recording.slug"
+            type="button"
+            :class="ui.textButton({ tone: `danger`, flush: true }, `h-(--icon-rail-tile-size) shrink-0 rounded-md px-2 hover:bg-overlay`)"
+            :aria-label="`${recording.label}. ${t(`shell.os.stopsRecording`)}`"
+            v-tooltip.bottom="{ title: recording.label, note: t(`shell.os.stopsRecording`) }"
+            :data-os-recording="recording.slug"
+            @click="stopRecording(recording.slug)"
+        >
+            <span class="flex items-center gap-1.5 text-sm">
+                <Icon v-for="icon in recording.icons" :key="icon" :name="icon" aria-hidden="true" />
+                <span class="max-w-32 truncate text-xs">{{ recording.name }}</span>
+            </span>
+        </button>
         <button
             v-for="sign in signs"
             :key="sign.id"

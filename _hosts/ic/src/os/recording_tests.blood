@@ -1,0 +1,160 @@
+namespace ic.os.recording
+
+test "what the owner said decides and nothing starts while the screen is locked" {
+    for before in [Option<Stage>.None, .Some(Stage.Asks), .Some(Stage.Open), .Some(Stage.Stopped), .Some(Stage.Waits)] {
+        assert stage(before, .Refused, false) is .Silent && stage(before, .Refused, true) is .Silent
+        assert stage(before, .Allowed, false) is .Open
+    }
+    assert stage(.None, .Asks, false) is .Asks
+    assert stage(.None, .Asks, true) is .Waits && stage(.None, .Allowed, true) is .Waits
+    // A call that runs goes on.
+    assert stage(.Some(.Open), .Allowed, true) is .Open
+    // Ended by a press: the same use is not asked about again, until the owner allows it after all.
+    assert stage(.Some(.Open), .Asks, false) is .Stopped && stage(.Some(.Stopped), .Asks, false) is .Stopped
+    assert stage(.Some(.Stopped), .Allowed, false) is .Open
+}
+
+fn grants(text: str) needs { std.sys.Fs } { ic.fake.file("/os/var/lib/intentic-os/devices-allowed.json", text) }
+
+fn rows(r: Recorder) -> str needs { std.sys.Env, std.sys.Fs } { (ic.files.text(state_file(r.paths)) ?? "").trim() }
+
+/// The desk of somebody who has said nothing yet, with the sandboxes `chat` and `lab` on the screen.
+fn ready() -> (Recorder, ic.os.events.Hub)
+    needs { ic.os.events.Events, ic.os.kernel.Kernel, ic.os.screen.pipes.Pipes, ic.os.screen.pipes.Said, ic.ui.Screen, std.os.Libc, std.sys.Env, std.sys.Fs }
+    fails { ic.Fail }
+{
+    let r = Recorder.new(ic.os.Paths { root: "/os" })?
+    let hub = ic.os.events.Events.open()?
+    assert r.keep(["chat", "lab"]) == ["chat", "lab"]
+    r.named(mut hub, "chat", "My Chat")
+    r.named(mut hub, "lab", "lab")
+    let _ = ic.os.screen.pipes.Said.said()
+    (move r, move hub)
+}
+
+test "a program that records is asked about then heard and a press ends it" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        provide { ic.os.screen.pipes.Pipes.Kept } {
+            let (r, hub) = ready()?
+            defer ic.os.events.Events.close(move hub)
+            assert rows(r) == "[]"
+            r.heard("wants chat microphone")
+            assert ic.os.screen.pipes.Said.said().is_empty()
+            assert rows(r) == r#"[{"camera":null,"microphone":"asks","name":"My Chat","slug":"chat"}]"#
+            grants(r#"{"microphone": ["chat"]}"#)
+            r.settle()
+            assert ic.os.screen.pipes.Said.said() == ["open chat microphone\n"]
+            assert rows(r) == r#"[{"camera":null,"microphone":"open","name":"My Chat","slug":"chat"}]"#
+            // The press: it ends at once, and this use is not asked about again.
+            grants("{}")
+            r.settle()
+            assert ic.os.screen.pipes.Said.said() == ["shut chat microphone\n"]
+            assert rows(r) == "[]"
+            // The program lets go of it and takes it again: asked about once nothing recorded for a second.
+            r.heard("rests chat microphone")
+            r.heard("wants chat microphone")
+            assert rows(r) == "[]"
+            r.heard("rests chat microphone")
+            std.sys.Clock.sleep(std.time.seconds(1))
+            r.settle()
+            r.heard("wants chat microphone")
+            assert rows(r).contains("asks")
+        }
+    }
+}
+
+test "a sandbox told no is silent and nobody is asked" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        provide { ic.os.screen.pipes.Pipes.Kept } {
+            let (r, hub) = ready()?
+            defer ic.os.events.Events.close(move hub)
+            grants(r#"{"camera": ["lab"], "cameraRefused": ["chat"]}"#)
+            r.heard("wants chat camera")
+            r.heard("wants lab camera")
+            assert ic.os.screen.pipes.Said.said() == ["open lab camera\n"]
+            assert rows(r) == r#"[{"camera":"open","microphone":null,"name":"lab","slug":"lab"}]"#
+            // Nothing the program says of somebody it was not told of, or of something else, counts.
+            for odd in ["wants gone camera", "wants chat screen", "wants chat", "", "wants chat microphone now"] { r.heard(odd) }
+            assert r.uses.len() == 2
+        }
+    }
+}
+
+test "a program opened again is told again and a new one is told everything" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        provide { ic.os.screen.pipes.Pipes.Kept } {
+            let (r, hub) = ready()?
+            defer ic.os.events.Events.close(move hub)
+            grants(r#"{"microphone": ["chat"]}"#)
+            r.heard("wants chat microphone")
+            r.heard("rests chat microphone")
+            let _ = ic.os.screen.pipes.Said.said()
+            // At once, as when a person picks another microphone in the program.
+            r.heard("wants chat microphone")
+            assert ic.os.screen.pipes.Said.said() == ["open chat microphone\n"]
+            r.started()
+            let room = "/os/run/user/1000/intentic/screen"
+            assert ic.os.screen.pipes.Said.said()
+                == ["serve chat $room/chat My Chat\n", "camera chat -\n", "serve lab $room/lab lab\n", "camera lab -\n"]
+            assert rows(r) == "[]"
+            // Its camera is made, and then it is off the screen.
+            ic.fake.file("/os/run/intentic/camera/chat/video9", "")
+            r.settle()
+            assert ic.os.screen.pipes.Said.said() == ["camera chat /os/run/intentic/camera/chat/video9\n"]
+            let none = r.keep(["lab"])
+            assert none.is_empty() && ic.os.screen.pipes.Said.said() == ["end chat\n"]
+        }
+    }
+}
+
+test "nothing starts while the screen is locked and the question waits for its owner" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        provide { ic.os.screen.pipes.Pipes.Kept } {
+            let (r, hub) = ready()?
+            defer ic.os.events.Events.close(move hub)
+            let locked = ic.files.join(ic.os.rest.room(r.paths), "locked")
+            ic.fake.file(locked, "locked\n")
+            grants(r#"{"microphone": ["chat"]}"#)
+            r.heard("wants chat microphone")
+            r.heard("wants lab microphone")
+            assert ic.os.screen.pipes.Said.said().is_empty() && rows(r) == "[]"
+            ic.fake.file(locked, "")
+            r.settle()
+            assert ic.os.screen.pipes.Said.said() == ["open chat microphone\n"]
+            assert rows(r).contains("asks")
+            // Locked again: what runs goes on.
+            ic.fake.file(locked, "locked\n")
+            r.settle()
+            assert ic.os.screen.pipes.Said.said().is_empty() && rows(r).contains("open")
+        }
+    }
+}
+
+test "what records is shown as the contract has it" {
+    provide { std.sys.Host } {
+        let golden = ic.json.list(ic.fake.shared("_shared/sandbox-contract/golden/intentic-os.json"), "/recording")
+        let r = Recorder {
+            paths: ic.os.Paths { root: "/os" },
+            commands: ic.os.screen.pipes.Fifo { fd: -1, itself: ic.os.screen.pipes.Identity { dev: 0, inode: 0 } },
+            served: [Served { slug: "chat", shown: "Chat" }, Served { slug: "idle", shown: "Idle" }, Served { slug: "lab", shown: "lab" }],
+            uses: [
+                Use { slug: "chat", sense: .Microphone, stage: .Some(.Open) },
+                Use { slug: "chat", sense: .Camera, stage: .Some(.Asks) },
+                Use { slug: "lab", sense: .Microphone, stage: .Some(.Stopped) },
+                Use { slug: "lab", sense: .Camera, stage: .Some(.Open) },
+            ],
+            told: ic.os.passes.Told.new(),
+        }
+        assert r.state() == ic.json.items(golden)
+    }
+}
+
+test "two sandboxes by one name are told apart" {
+    let r = Recorder {
+        paths: ic.os.Paths { root: "/os" },
+        commands: ic.os.screen.pipes.Fifo { fd: -1, itself: ic.os.screen.pipes.Identity { dev: 0, inode: 0 } },
+        served: [Served { slug: "chat", shown: "Chat" }, Served { slug: "lab", shown: "CHAT" }, Served { slug: "home", shown: "Home" }],
+        told: ic.os.passes.Told.new(),
+    }
+    assert [r.called(one) for one in r.served] == ["Chat (chat)", "CHAT (lab)", "Home"]
+}

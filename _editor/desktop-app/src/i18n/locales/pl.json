@@ -690,6 +690,12 @@
             "controllersHint": "Podłączone tu gamepady i joysticki, od jego następnej aktualizacji",
             "machines": "Maszyny wirtualne",
             "machinesHint": "Z pełną prędkością, od jego następnej aktualizacji",
+            "microphone": "Mikrofon",
+            "camera": "Kamera",
+            "recordingAsks": "Zapyta, gdy aplikacja w środku pierwszy raz zechce dostępu",
+            "recordingRefused": "Bez dostępu, nie pyta",
+            "recordingAllowed": "Pasek pokazuje każde użycie",
+            "microvm": "Działa w maszynie wirtualnej, która nie może używać tego ekranu, mikrofonu ani kamery",
             "own": "Należy do tego komputera",
             "off": "Wyłączone",
             "didntChange": "Nic się nie zmieniło"
@@ -1502,6 +1508,14 @@
             "outcome": "Jego agenci będą mogli uruchamiać tu polecenia i czytać twoje pliki.",
             "yes": "Pozwól"
         }
+    },
+    "recording": {
+        "microphone": "Czy {name} może używać mikrofonu?",
+        "camera": "Czy {name} może używać kamery?",
+        "both": "Czy {name} może używać mikrofonu i kamery?",
+        "covers": "Dotyczy to każdej aplikacji i każdego agenta w środku.",
+        "refuse": "Nie zezwalaj",
+        "allow": "Zezwól"
     },
     "newScreen": {
         "seesThis": "Widzisz to?",

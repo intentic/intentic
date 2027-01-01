@@ -22,6 +22,7 @@ const laptop: IntenticOsBarStatus = {
     brightness: 59,
     power: { battery: true, percent: 82, charging: false },
     updateStaged: false,
+    recording: [],
 };
 const speakers = { id: 41, name: `Speakers`, default: true };
 const headphones = { id: 52, name: `Buds`, default: false };

@@ -13,6 +13,8 @@ import NewScreen from "./newScreen/NewScreen.vue";
 import FilePicker from "./picker/FilePicker.vue";
 import { readPick } from "./picker/picker";
 import QuitCard from "./quit/QuitCard.vue";
+import { asksAboutRecording } from "./recording/recording";
+import RecordingAsks from "./recording/RecordingAsks.vue";
 import "./styles.css";
 import PinQuestion from "./systemSettings/PinQuestion.vue";
 import SystemSettings from "./systemSettings/SystemSettings.vue";
@@ -23,7 +25,8 @@ import { asksForPin, isSystemSettings } from "./systemSettings/systemSettings";
 // picker, when the app hands this window a pick (windows/picker_card.rs), and System settings (windows/system_settings.rs),
 // which also asks the first person at the screen for its PIN; and on Intentic OS's screen the link card's strip, over a web
 // page a link opened there (windows/link_card.rs). It also draws what the Print Screen key does there (shell/capture.rs), and
-// asks whether a screen just plugged in has a picture (shell/new_screen.rs).
+// asks whether a screen just plugged in has a picture (shell/new_screen.rs) and whether a sandbox may have the microphone or
+// the camera (shell/recording.rs).
 // Everything else the app shows is the editor, on this computer's folders (local/main.ts, the local face) or on the
 // hosted workspace; This device, where the launcher's card used to be, is a page of the former.
 
@@ -52,7 +55,7 @@ const app = isCapture()
             ? createApp({ render: () => h(LinkCard, { initial: link }) })
             : newScreen !== undefined
               ? createApp({ render: () => h(NewScreen, { there: newScreen.there }) })
-              : createApp(QuitCard);
+              : createApp(asksAboutRecording() ? RecordingAsks : QuitCard);
 app.config.errorHandler = (error, _instance, info) => {
     console.error(`[vue] ${info}:`, error);
 };

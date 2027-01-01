@@ -237,7 +237,7 @@ fn served(move news: Vec<ic.os.events.News>) needs { ic.Device, ic.os.events.Hap
     let sweeps = std.sync.Channel.unbounded<()>()
     let shares = std.sync.Channel.unbounded<()>()
     defer { sweeps.release(); shares.release() }
-    mirrored(mut hub, here(), true, sweeps, shares)
+    mirrored(mut hub, here(), true, sweeps, { => ic.os.passes.ask(shares) })
     ic.ui.Screen.note("${sweeps.len()} sweeps, ${shares.len()} shares")
 }
 
@@ -259,7 +259,7 @@ test "a controller plugged in reaches each granted sandbox and is gone when it g
             "folder /os/dev/input",
             "folder /os/run/udev/data",
             "folder /os/var/lib/intentic-os",
-            "follow docker events --filter type=container --filter event=start --format {{.Actor.ID}}",
+            "follow docker events --filter type=container --filter event=start --filter event=destroy --format {{.Actor.ID}}",
         ]
         // Every container is kept to that one controller, and before there was a file for it.
         assert ic.os.kernel.Script.guarded() == ["/os/sys/fs/cgroup/work but 81"]

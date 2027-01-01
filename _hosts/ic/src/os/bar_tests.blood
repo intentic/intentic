@@ -220,6 +220,21 @@ test "the bar draws what each source says" {
     }
 }
 
+test "what a sandbox hears and sees is on the bar and a press ends it" {
+    let files = provide { std.sys.Host } { ic.os.language.shipped(["en"]) }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        desk(files, WORK)
+        let state = r#"{"updateStaged":false,"recording":[{"slug":"chat","name":"Chat","microphone":"open","camera":"open"},{"slug":"lab","name":"Lab","microphone":"asks","camera":null},{"slug":"radio","name":"Radio","microphone":"open","camera":null}]}"#
+        for news in [
+            ic.os.events.News.Line { tag: WATCH, text: state },
+            .Line { tag: CLICKS, text: ",{\"name\":\"recording:chat\",\"button\":1}" },
+        ] { ic.os.events.Happenings.happens(news.clone()) }
+        run()?
+        assert last().0 == ["work's window", "Chat: microphone and camera", "Radio: microphone", "Fri 12:34"].to_vec()
+        assert ic.os.events.Happenings.asked().any({ one => one.ends_with(" os devices stop chat") })
+    }
+}
+
 test "the keyboard is followed while sway runs and its window forgotten when it goes" {
     let files = provide { std.sys.Host } { ic.os.language.shipped(["en"]) }
     provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {

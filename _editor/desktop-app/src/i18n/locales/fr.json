@@ -690,6 +690,12 @@
             "controllersHint": "Les manettes et joysticks branchés ici, dès sa prochaine mise à jour",
             "machines": "Machines virtuelles",
             "machinesHint": "À pleine vitesse, dès sa prochaine mise à jour",
+            "microphone": "Micro",
+            "camera": "Caméra",
+            "recordingAsks": "Vous demande la première fois qu’une de ses applications en a besoin",
+            "recordingRefused": "Sans accès, et ne demande plus",
+            "recordingAllowed": "La barre indique chaque utilisation",
+            "microvm": "Fonctionne dans une machine virtuelle, qui ne peut utiliser ni cet écran, ni le micro, ni la caméra",
             "own": "Fourni avec cet ordinateur",
             "off": "Désactivée",
             "didntChange": "Rien n’a changé"
@@ -1502,6 +1508,14 @@
             "outcome": "Ses agents pourront exécuter des commandes ici et lire vos fichiers.",
             "yes": "Autoriser"
         }
+    },
+    "recording": {
+        "microphone": "Autoriser {name} à utiliser le micro ?",
+        "camera": "Autoriser {name} à utiliser la caméra ?",
+        "both": "Autoriser {name} à utiliser le micro et la caméra ?",
+        "covers": "Cela vaut pour toutes ses applications et tous ses agents.",
+        "refuse": "Ne pas autoriser",
+        "allow": "Autoriser"
     },
     "newScreen": {
         "seesThis": "Voyez-vous ceci ?",

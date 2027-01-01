@@ -115,6 +115,18 @@ if [ -z "${OS_NO_NVIDIA:-}" ]; then
   fi
 fi
 
+# ---- the sandboxes' cameras, for this kernel and signed with its key
+export CAMERA_MODULES=$work/camera$trace
+if [ "${OS_EDITION:-}" = desktop ]; then
+  want=$(cat "$work/kernel$trace.built")-$(sum "$here/kernel/build-camera.sh" "$here"/kernel/camera/*.patch <(echo "$CAMERA_SOURCE"))
+  if [ "$(cat "$work/camera$trace.built" 2> /dev/null)" != "$want" ]; then
+    rm -f "$work/camera$trace.built"
+    "$here/kernel/build-camera.sh" "$CAMERA_SOURCE" "$KERNEL_SRC" "$KERNEL_OUT" "$work/camera-src" "$CAMERA_MODULES" \
+      > "$work/camera.log" 2>&1 || { tail -30 "$work/camera.log"; exit 1; }
+    echo "$want" > "$work/camera$trace.built"
+  fi
+fi
+
 # ---- the base
 export BASE=$work/base
 # Blood keeps what it built in the home of whoever builds; that belongs in the work folder. Said by --db, because it takes
@@ -127,7 +139,7 @@ echo 'Workspace { members: [".", "program"] }' > "$work/base-src/workspace.blood
 [ -z "${OS_NO_FIRMWARE:-}" ] || OS_FIRMWARE=""
 if [ "${OS_ONLY:-}" = inputs ]; then
   { cat "$work/env"; [ -n "${OS_NO_NVIDIA:-}" ] || { cat "$work/nvidia-env"; echo "export NVIDIA_MODULES=$NVIDIA_MODULES"; }
-    [ "${OS_EDITION:-}" != desktop ] || { cat "$work/desktop-env"; echo "export OS_KEYRING=$OS_KEYRING"; }; echo "export OS_TRACE=${OS_TRACE:-}"; printf 'export KERNEL_SRC=%s KERNEL_OUT=%s BASE=%s OS_FIRMWARE=%s\n' "$KERNEL_SRC" "$KERNEL_OUT" "$BASE" "$OS_FIRMWARE"; } > "$work/inputs"
+    [ "${OS_EDITION:-}" != desktop ] || { cat "$work/desktop-env"; echo "export OS_KEYRING=$OS_KEYRING CAMERA_MODULES=$CAMERA_MODULES"; }; echo "export OS_TRACE=${OS_TRACE:-}"; printf 'export KERNEL_SRC=%s KERNEL_OUT=%s BASE=%s OS_FIRMWARE=%s\n' "$KERNEL_SRC" "$KERNEL_OUT" "$BASE" "$OS_FIRMWARE"; } > "$work/inputs"
   exit 0
 fi
 "$here/image/assemble.sh" "$1"

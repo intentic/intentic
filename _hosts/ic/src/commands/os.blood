@@ -532,16 +532,36 @@ pub fn OsScreen.read(m: ic.cli.Matches, at: u64) -> OsScreen fails { Unread } {
 pub enum OsDevices {
     Serve,
     Status { json: bool },
-    Allow { slug: str, controllers: bool, kvm: bool },
-    Deny { slug: str, controllers: bool, kvm: bool },
+    Allow { slug: str, which: Devices },
+    Deny { slug: str, which: Devices },
+    Stop { slug: str },
+}
+
+/// The devices a command names.
+@derive(Copy, Eq, Show)
+pub struct Devices {
+    controllers: bool = false
+    kvm: bool = false
+    microphone: bool = false
+    camera: bool = false
+}
+
+fn Devices.read(m: ic.cli.Matches) -> Devices {
+    Devices {
+        controllers: m.on("controllers"),
+        kvm: m.on("kvm"),
+        microphone: m.on("microphone"),
+        camera: m.on("camera"),
+    }
 }
 
 pub fn OsDevices.read(m: ic.cli.Matches, at: u64) -> OsDevices fails { Unread } {
     match m.word(at) {
         "serve" => .Serve,
         "status" => .Status { json: m.on("json") },
-        "allow" => .Allow { slug: m.must("slug"), controllers: m.on("controllers"), kvm: m.on("kvm") },
-        "deny" => .Deny { slug: m.must("slug"), controllers: m.on("controllers"), kvm: m.on("kvm") },
+        "allow" => .Allow { slug: m.must("slug"), which: Devices.read(m) },
+        "deny" => .Deny { slug: m.must("slug"), which: Devices.read(m) },
+        "stop" => .Stop { slug: m.must("slug") },
         word => fail Unread { word: word.clone() }
     }
 }

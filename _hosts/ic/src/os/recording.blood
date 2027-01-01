@@ -1,0 +1,377 @@
+/// WHAT A SANDBOX HEARS AND SEES OF THE PC (desktop edition): the microphone and the camera, for a call in Discord, Zoom or OBS
+/// in a sandbox. The reverse of its sound ([[ic.os.screen.sound]]), with one difference: what comes in here is the owner's, so
+/// nothing does until a program in the sandbox records and the owner has said that this sandbox may.
+///
+/// No socket of the owner's sound server is given to a sandbox, for the reasons the sound's own way out has, and no device of
+/// the PC's. One program in the session, `intentic-capture` (`../../../os/capture/capture.c`), is PipeWire's client for all of
+/// them, and what it hands on is samples in a pipe and pictures in a camera made for that one sandbox
+/// ([[ic.os.devices.cameras]]). It says when a program in a sandbox wants either, and opens nothing of the PC's by itself: this
+/// module tells it to, and decides by the owner's word ([[ic.os.devices]]):
+///
+/// - allowed: open for as long as the program records, and the bar shows the sandbox ([[now]] through `ic os watch`);
+/// - told no: the program hears silence and sees a dark picture, and nobody is asked;
+/// - neither: the system's shell asks, with the program on silence meanwhile. Its answer is `ic os devices allow` or `deny`,
+///   which no agent may give, and is heard here the moment it is written.
+///
+/// Ending it (`ic os devices stop`, a press in the bar) takes the yes back. What records then stays on silence until it has let
+/// go of the microphone, and is asked about the next time, so the press is not answered with a question.
+///
+/// Nothing starts while the screen is locked: nobody would see the bar, nor the question. A call that runs goes on.
+namespace ic.os.recording
+
+/// What is recorded.
+@derive(Copy, Eq, Show)
+enum Sense { Microphone, Camera }
+
+fn Sense.word(sense: Sense) -> str {
+    match sense {
+        .Microphone => "microphone",
+        .Camera => "camera",
+    }
+}
+
+fn sense_of(word: str) -> Option<Sense> {
+    match word {
+        "microphone" => .Some(.Microphone),
+        "camera" => .Some(.Camera),
+        _ => .None,
+    }
+}
+
+/// How it stands with something a program in a sandbox records.
+@derive(Copy, Eq, Show)
+enum Stage {
+    /// The screen is locked.
+    Waits,
+    /// The owner is asked.
+    Asks,
+    /// It hears, or sees.
+    Open,
+    /// The owner said no.
+    Silent,
+    /// The owner ended it, and is not asked again about the same use.
+    Stopped,
+}
+
+/// The next stage from the owner's word now. `before` is `.None` for what has just begun.
+fn stage(before: Option<Stage>, leave: ic.os.devices.Leave, locked: bool) -> Stage {
+    match leave {
+        .Refused => .Silent,
+        .Allowed => if before == .Some(.Open) || !locked { .Open } else { .Waits },
+        .Asks => if before == .Some(.Open) || before == .Some(.Stopped) {
+            .Stopped
+        } else if locked {
+            .Waits
+        } else {
+            .Asks
+        },
+    }
+}
+
+/// Something a program in a sandbox records.
+@derive(Eq, Show)
+struct Use {
+    slug: str
+    sense: Sense
+    stage: Option<Stage> = .None
+    /// When the last program let go of it.
+    rested: Option<u64> = .None
+}
+
+/// A use is over once nothing has recorded for this long: a program that changes the microphone, or looks a camera over before
+/// it uses it, lets go of it and takes it again at once.
+const LINGER: u64 = 1_000_000_000
+
+/// A sandbox the program knows of: what it is called there and the camera made for it.
+@derive(Eq, Show)
+struct Served {
+    slug: str
+    shown: str
+    camera: Option<str> = .None
+}
+
+/// The program that records, by the name the image has it under.
+const PROGRAM: str = "intentic-capture"
+
+/// Its commands come through a FIFO with this name in the screen's own folder. No slug begins with a dot.
+const COMMANDS: str = ".recording"
+/// More than every sandbox's commands at once.
+const COMMANDS_HELD: u64 = 65536
+
+fn state_file(paths: ic.os.Paths) -> str needs { std.sys.Env, std.sys.Fs } {
+    ic.files.join(ic.os.screen.root(paths), ".recording.json")
+}
+
+/// The sources in this task's hub.
+const CAPTURE: u32 = 1
+const FOLDERS: u32 = 2
+
+pub struct Recorder {
+    priv paths: ic.os.Paths
+    priv commands: ic.os.screen.pipes.Fifo
+    /// Whether the program was started.
+    priv runs: bool = false
+    /// Those with a screen socket now.
+    priv live: Vec<str> = []
+    priv served: Vec<Served> = []
+    priv uses: Vec<Use> = []
+    /// What the state file says.
+    priv said: str = ""
+    priv told: ic.os.passes.Told
+}
+
+/// Nothing recorded, and nothing left standing of a service that ended without cleaning up.
+fn Recorder.new(paths: ic.os.Paths) -> Recorder
+    needs { ic.os.screen.pipes.Pipes, ic.ui.Screen, std.sys.Env, std.sys.Fs } fails { ic.Fail }
+{
+    let commands = try { ic.os.screen.pipes.Pipes.fifo(ic.os.screen.root(paths), COMMANDS, COMMANDS_HELD.to_i32())? } catch {
+        unmade => fail ic.Fail { said: "No sandbox can use the microphone or the camera: ${unmade.path} could not be made (${unmade.why()})." },
+    }
+    let r = Recorder { paths: paths.clone(), commands, told: ic.os.passes.Told.new() }
+    r.write()
+    r
+}
+
+fn Recorder.say(r: Recorder, command: str) needs { ic.os.screen.pipes.Pipes, ic.ui.Screen } {
+    let fed = ic.os.screen.pipes.Fed { pid: 0, feed: r.commands.fd }
+    if !(ic.os.screen.pipes.Pipes.feed(fed, std.bytes.of_str("$command\n"), COMMANDS_HELD) is .Took) {
+        ic.ui.Screen.warn("what records for the sandboxes takes no commands: $command")
+    }
+}
+
+/// A sandbox as the program is told of it.
+fn Recorder.introduce(r: Recorder, one: Served) needs { ic.os.screen.pipes.Pipes, ic.ui.Screen, std.sys.Env, std.sys.Fs } {
+    let .Ok(dir) = try ic.os.screen.directory(r.paths, one.slug) else { return }
+    r.say("serve ${one.slug} $dir ${one.shown}")
+    r.say("camera ${one.slug} ${one.camera ?? "-"}")
+}
+
+/// The sandboxes with a screen socket now. Answers the new ones, which are served once they have a name ([[Recorder.named]]).
+fn Recorder.keep(mut r: Recorder, live: Vec<str>) -> Vec<str>
+    needs { ic.os.screen.pipes.Pipes, ic.ui.Screen, std.sys.Env, std.sys.Fs }
+{
+    let new = live.filter({ slug => !r.live.contains(slug) })
+    for one in r.served { if !live.contains(one.slug) { r.say("end ${one.slug}") } }
+    r.served.retain({ one => live.contains(one.slug) })
+    r.uses.retain({ one => live.contains(one.slug) })
+    r.live = live.clone()
+    r.write()
+    new
+}
+
+fn Recorder.named(mut r: Recorder, mut hub: ic.os.events.Hub, slug: str, shown: str)
+    needs { ic.os.events.Events, ic.os.kernel.Kernel, ic.os.screen.pipes.Pipes, ic.ui.Screen, std.os.Libc, std.sys.Env, std.sys.Fs }
+{
+    if !r.live.contains(slug) || r.served.any({ one => one.slug == slug }) { return }
+    if !r.runs {
+        r.runs = true
+        let cmd = ic.os.tool.in_session(PROGRAM, [ic.files.join(ic.os.screen.root(r.paths), COMMANDS)])
+        ic.os.events.Events.follow(mut hub, CAPTURE, PROGRAM, cmd, true)
+    }
+    if (try ic.os.devices.cameras.directory(r.paths, slug)) is .Ok(dir) {
+        let _ = ic.os.events.Events.folder(mut hub, FOLDERS, dir)
+    }
+    let one = Served { slug: slug.clone(), shown: shown.clone(), camera: ic.os.devices.cameras.file_of(r.paths, slug) }
+    r.introduce(one)
+    r.served.push(one)
+}
+
+/// The program started, and knows nothing. What was recorded before is asked for anew.
+fn Recorder.started(mut r: Recorder) needs { ic.os.screen.pipes.Pipes, ic.ui.Screen, std.sys.Env, std.sys.Fs } {
+    r.uses.clear()
+    for one in r.served { r.introduce(one) }
+    r.write()
+}
+
+/// A line of the program's: `wants <slug> <sense>` once a program in the sandbox records, `rests …` once none does.
+fn Recorder.heard(mut r: Recorder, line: str)
+    needs { ic.os.kernel.Kernel, ic.os.screen.pipes.Pipes, ic.ui.Screen, std.sys.Clock, std.sys.Env, std.sys.Fs }
+{
+    let words = line.trim().split_whitespace()
+    if words.len() != 3 || !r.served.any({ one => one.slug == words[1] }) { return }
+    let .Some(sense) = sense_of(words[2]) else { return }
+    let at = r.uses.find_index({ one => one.slug == words[1] && one.sense == sense })
+    match (words[0], at) {
+        ("wants", .Some(i)) => {
+            r.uses[i].rested = .None
+            // It was told of the use before this one.
+            if r.uses[i].stage == .Some(.Open) { r.say("open ${words[1]} ${sense.word()}") }
+        },
+        ("wants", .None) => r.uses.push(Use { slug: words[1].clone(), sense }),
+        ("rests", .Some(i)) => r.uses[i].rested = .Some(std.sys.Clock.now()),
+        _ => {},
+    }
+    r.settle()
+}
+
+/// Squares everything recorded with the owner's word and the lock, and each sandbox with its camera.
+fn Recorder.settle(mut r: Recorder)
+    needs { ic.os.kernel.Kernel, ic.os.screen.pipes.Pipes, ic.ui.Screen, std.sys.Clock, std.sys.Env, std.sys.Fs }
+{
+    for i in 0..r.served.len() {
+        let camera = ic.os.devices.cameras.file_of(r.paths, r.served[i].slug)
+        if camera == r.served[i].camera { continue }
+        r.served[i].camera = camera.clone()
+        r.say("camera ${r.served[i].slug} ${camera ?? "-"}")
+    }
+    let now = std.sys.Clock.now()
+    r.uses.retain({ one => !(one.rested is .Some(at) && now >= at + LINGER) })
+    let grants = ic.os.devices.grants(r.paths)
+    let locked = ic.os.rest.is_locked(ic.os.rest.room(r.paths))
+    for i in 0..r.uses.len() {
+        let one = r.uses[i].clone()
+        let leave = if one.sense is .Microphone { grants.hears(one.slug) } else { grants.sees(one.slug) }
+        let next = stage(one.stage, leave, locked)
+        if one.stage == .Some(next) { continue }
+        r.uses[i].stage = .Some(next)
+        if next is .Open { r.say("open ${one.slug} ${one.sense.word()}") }
+        if one.stage == .Some(.Open) { r.say("shut ${one.slug} ${one.sense.word()}") }
+    }
+    r.write()
+}
+
+/// How long until [[Recorder.settle]] has something to do by itself.
+fn Recorder.wait(r: Recorder, now: u64) -> Option<std.time.Duration> {
+    let soonest: Option<u64> = .None
+    for one in r.uses { if one.rested is .Some(at) { soonest = .Some(std.num.min(soonest ?? at, at)) } }
+    .Some(std.time.nanos((soonest? + LINGER).saturating_sub(now)))
+}
+
+/// How [[Recorder.state]] has one of the two: `null` where there is nothing to show.
+fn Recorder.shown(r: Recorder, slug: str, sense: Sense) -> std.json.Value {
+    let .Some(one) = r.uses.find({ one => one.slug == slug && one.sense == sense }) else { return .Null }
+    match one.stage {
+        .Some(.Open) => ic.json.str("open"),
+        .Some(.Asks) => ic.json.str("asks"),
+        _ => .Null,
+    }
+}
+
+/// The name the owner is asked about a sandbox under, and the bar has: its own word for itself, which its daemon writes, with
+/// its slug beside it where another sandbox here goes by the same, so that none gets a yes meant for the other.
+fn Recorder.called(r: Recorder, one: Served) -> str {
+    let word = one.shown.clone().lower()
+    let is_shared = r.served.any({ other => other.slug != one.slug && other.shown.clone().lower() == word })
+    if is_shared { "${one.shown} (${one.slug})" } else { one.shown.clone() }
+}
+
+/// What the bar and the shell show: each sandbox that hears or sees now, or about which the owner is asked.
+fn Recorder.state(r: Recorder) -> std.json.Value {
+    let rows: Vec<std.json.Value> = []
+    for one in r.served {
+        let (microphone, camera) = (r.shown(one.slug, .Microphone), r.shown(one.slug, .Camera))
+        if microphone is .Null && camera is .Null { continue }
+        rows.push(ic.json.object([
+            ("slug", ic.json.str(one.slug)),
+            ("name", ic.json.str(r.called(one))),
+            ("microphone", microphone),
+            ("camera", camera),
+        ]))
+    }
+    ic.json.items(rows)
+}
+
+fn Recorder.write(mut r: Recorder) needs { ic.ui.Screen, std.sys.Env, std.sys.Fs } {
+    let text = "${jsonx.encode(r.state())}\n"
+    if text == r.said { return }
+    r.said = text.clone()
+    if (try ic.os.write_atomic(state_file(r.paths), std.bytes.of_str(text))) is .Err(e) { r.told.warn(e.said) }
+}
+
+/// Nothing is recorded any more: the program ends with the hub.
+fn Recorder.end(mut r: Recorder) needs { ic.os.screen.pipes.Pipes, std.sys.Env, std.sys.Fs } {
+    for path in [state_file(r.paths), ic.files.join(ic.os.screen.root(r.paths), COMMANDS)] { let _ = try std.sys.Fs.remove(path) }
+    ic.os.screen.pipes.Pipes.close(r.commands)
+}
+
+/// Who records now and who asks to, as [[Recorder.state]] has it: nobody while the screen service does not run.
+pub fn now(paths: ic.os.Paths) -> std.json.Value needs { std.sys.Env, std.sys.Fs } {
+    if ic.os.screen.serving(paths) && ic.os.read_json(state_file(paths)) is .Some(rows) && rows.is_array() { return rows }
+    ic.json.items([])
+}
+
+/// The folder whose news says that [[now]] is another.
+pub fn folder(paths: ic.os.Paths) -> str needs { std.sys.Env, std.sys.Fs } { ic.os.screen.root(paths) }
+
+/// Keeps the microphone and the camera of the sandboxes with a screen socket, as [[ic.os.screen.sound.keep_playing]] keeps
+/// their sound.
+pub fn keep_recording(
+    hubs: std.sync.Channel<ic.os.events.Hub>,
+    bell: ic.os.events.Bell,
+    paths: ic.os.Paths,
+    lives: std.sync.Channel<Vec<str>>,
+    move vars: std.sys.EnvMap,
+)
+    needs {
+        ic.docker.Reach,
+        ic.os.events.Events,
+        ic.os.kernel.Kernel,
+        ic.os.screen.pipes.Pipes,
+        ic.ui.Screen,
+        std.os.Libc,
+        std.sys.Clock,
+        std.sys.Fs,
+        std.tasks.Tasks,
+    }
+{
+    let .Ok(hub) = try hubs.recv() else { return }
+    defer ic.os.events.Events.close(move hub)
+    let asks = std.sync.Channel.unbounded<str>()
+    let names = std.sync.Channel.unbounded<(str, str)>()
+    defer { asks.release(); names.release() }
+    provide { std.sys.Env.Fixed(vars.clone()) } {
+        let r = try { Recorder.new(paths)? } catch {
+            e => {
+                ic.ui.Screen.warn(e.said)
+                return
+            },
+        }
+        scope {
+            let namer = fork { ic.os.screen.sound.keep_naming(asks, names, bell, vars.clone()) }
+            defer { asks.close(); std.tasks.Task.join_ok(move namer) }
+            recorded(mut hub, mut r, lives, asks, names)
+        }
+        r.end()
+    }
+}
+
+/// The one loop of it.
+fn recorded(
+    mut hub: ic.os.events.Hub,
+    mut r: Recorder,
+    lives: std.sync.Channel<Vec<str>>,
+    asks: std.sync.Channel<str>,
+    names: std.sync.Channel<(str, str)>,
+)
+    needs {
+        ic.os.events.Events,
+        ic.os.kernel.Kernel,
+        ic.os.screen.pipes.Pipes,
+        ic.ui.Screen,
+        std.os.Libc,
+        std.sys.Clock,
+        std.sys.Env,
+        std.sys.Fs,
+    }
+{
+    for dir in [ic.os.devices.grants_folder(r.paths), ic.os.rest.room(r.paths)] {
+        let _ = ic.os.events.Events.folder(mut hub, FOLDERS, dir)
+    }
+    while true {
+        match ic.os.events.next(mut hub, r.wait(std.sys.Clock.now())) {
+            .Over => return,
+            .Started { tag: CAPTURE } => r.started(),
+            .Line { tag: CAPTURE, text } => r.heard(text),
+            .Missing { tag: CAPTURE } => ic.ui.Screen.warn("$PROGRAM is not here, so no sandbox can use the microphone or the camera"),
+            .Changed { .. } | .Late => r.settle(),
+            .Rung => {
+                while names.try_recv() is .Ok(one) { r.named(mut hub, one.0, one.1) }
+                let told: Vec<Vec<str>> = []
+                let _ = lives.drain(mut told)
+                if lives.is_closed() { return }
+                if (try told.pop()) is .Ok(live) { for slug in r.keep(live) { let _over = asks.send(slug.clone()) } }
+            },
+            _ => {},
+        }
+    }
+}

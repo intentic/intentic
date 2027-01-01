@@ -1,0 +1,28 @@
+The room for pictures came with whatever was in that memory before, and any program that opens a camera can map it before
+the first picture is there. Every sandbox has a camera.
+
+And whoever began to look got the last picture first, from before they came and with the time of then. ffmpeg, which goes by
+those times, took the next one for hours later.
+
+--- a/v4l2loopback.c
++++ b/v4l2loopback.c
+@@ -2076,6 +2076,9 @@
+ 			return -EIO;
+ 		if (dev->stream_tokens & token) {
+ 			acquire_token(dev, opener, stream, token);
++			spin_lock_bh(&dev->lock);
++			opener->read_position = dev->write_position;
++			spin_unlock_bh(&dev->lock);
+ 			client_usage_queue_event(dev->vdev);
+ 		}
+ 		return 0;
+@@ -2610,8 +2613,7 @@
+ 		free_buffers(dev);
+ 	}
+ 
+-	/* FIXME: set buffers to 0 */
+-	dev->image = vmalloc(image_size);
++	dev->image = vzalloc(image_size);
+ 	if (dev->image == NULL) {
+ 		dev->buffer_size = dev->image_size = 0;
+ 		return -ENOMEM;

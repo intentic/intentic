@@ -690,6 +690,12 @@
             "controllersHint": "Gamepads and joysticks plugged in here, from its next update",
             "machines": "Virtual machines",
             "machinesHint": "At full speed, from its next update",
+            "microphone": "Microphone",
+            "camera": "Camera",
+            "recordingAsks": "Asks you the first time an app in it wants it",
+            "recordingRefused": "Off, and it doesn't ask",
+            "recordingAllowed": "The bar shows when it's in use",
+            "microvm": "Runs in a virtual machine, which can't use this screen, the microphone or the camera",
             "own": "Came with this computer",
             "off": "Off",
             "didntChange": "That didn't change"
@@ -1502,6 +1508,14 @@
             "outcome": "Its agents can run commands here and read your files.",
             "yes": "Allow"
         }
+    },
+    "recording": {
+        "microphone": "Let {name} use the microphone?",
+        "camera": "Let {name} use the camera?",
+        "both": "Let {name} use the microphone and camera?",
+        "covers": "This goes for every app and agent in it.",
+        "refuse": "Don't allow",
+        "allow": "Allow"
     },
     "newScreen": {
         "seesThis": "Do you see this?",

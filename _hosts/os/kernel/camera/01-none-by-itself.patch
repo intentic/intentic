@@ -1,0 +1,13 @@
+No camera until somebody asks for one: the module is loaded at every start, and made one by itself that showed nothing.
+
+--- a/v4l2loopback.c
++++ b/v4l2loopback.c
+@@ -205,7 +205,7 @@
+ 	"how many users can open the loopback device [DEFAULT: " __stringify(
+ 		V4L2LOOPBACK_DEFAULT_MAX_OPENERS) "]");
+ 
+-static int devices = -1;
++static int devices;
+ module_param(devices, int, 0);
+ MODULE_PARM_DESC(devices, "how many devices should be created");
+ 

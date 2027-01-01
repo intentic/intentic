@@ -30,7 +30,7 @@ An update goes into the spare of two slots and starts once. It becomes permanent
 - Names in `base/` are global: two functions with the same name in different files do not compile.
 - It is proven on one real PC, a laptop with a security chip and two graphics chips. Secure Boot is proven there too. No other PC has it, so there is one form of every key, file and message, and none is kept for an older version.
 - Losing a release key ends updates: machines take new keys only from a release signed with the old ones ([Releases](#releases)).
-- No microphone for sandboxes or SSH server.
+- No SSH server.
 - A stick's root has another partition id than the same root on a disk, and a kernel of its own that looks for it ([image/assemble.sh](image/assemble.sh)). With one id for both, a stick with the version a PC has would start the PC's copy.
 - Bluetooth is proven with emulated devices ([test/bluetooth.py](test/bluetooth.py)), not with real ones. The base runs BlueZ and a message bus of its own only while the machine has an adapter and Bluetooth is on.
 - Printing is proven with CUPS' own emulated printer and an old laser made of its USB messages ([test/printers.py](test/printers.py)), and each driver family by what it sends for a known model, not by paper. CUPS and `ipp-usb` are in an account of their own and run only while there is something to print ([base/printing.blood](base/printing.blood)). [nix/printing.nix](nix/printing.nix) mends CUPS' raster functions: without that some drivers send a page without a dot. After an update of CUPS or a driver, print on one of each family again.
@@ -184,6 +184,21 @@ A dark or locked screen stops nothing. Asleep, the hardware stops, and every san
 - The session's programs may ask to go before others ([base/session.blood](base/session.blood)). Without that the sound server and sway were refused it, and a busy processor made both stutter.
 - What we checked by measurement is in [measured](test/measured.md#sound).
 
+## Microphone and camera
+
+An app in a sandbox with a window on the screen uses the PC's microphone and camera as an app of the PC would: it finds one of each and nothing is set up. The first time it wants one, the shell asks on a card, and the answer holds for that sandbox until it is changed in **System settings ▸ Sandbox windows** or with `ic os devices allow|deny <sandbox> --microphone --camera`. While one is used the bar says which sandbox it is. A press there ends it, and the next use asks again.
+
+- No sandbox gets a device of the PC's or a way to its sound server. One program of the session, [capture](capture/capture.c), opens the PC's own through PipeWire, and only while an app records and may. It hands samples into a pipe of the sandbox's and pictures into a camera made for that sandbox. Which sandbox may is [ic's recording.blood](../ic/src/os/recording.blood) to say.
+- Until somebody answers, and after a no, the app gets silence and a dark picture, not an error. So no app has to be started again after a yes, a sleep, or a change of microphone or camera.
+- The camera is a device of the kernel's module `v4l2loopback` ([kernel/build-camera.sh](kernel/build-camera.sh)), since apps for X11, Wine and Electron look for nothing else. Our own two patches are in [kernel/camera](kernel/camera); both have to apply to a newer version of it.
+- A sandbox may mount (`SYS_ADMIN`), and with the kernel's own device folder it has the file of every camera and sound card. [A guard](base/kernel/guard.blood) on the group of all containers refuses to open them, and what is plugged in at USB. Once `ic` has made a sandbox its camera, it puts its own in that place, which lets each open its own and no other.
+- Every picture goes in at 1280×720. A camera that is read through PipeWire alone, with no file in `/dev`, needs nothing more here.
+- In the sandbox its sound server has the microphone as `intentic_microphone`, the default source. The commands of agents record silence unless they name it, so that none of them asks the owner by accident.
+- A sandbox in a microVM gets neither: a pipe does not reach into another kernel. Its row in the settings says so.
+- While the screen is locked nobody is asked and nothing begins. What already ran goes on, as a call should.
+
+The `call` test does all of it with a made-up microphone and camera ([test/call.c](test/call.c)), and tries from inside a sandbox to get past it. What it takes is in [measured](test/measured.md#microphone-and-camera).
+
 ## Games
 
 All options in **System settings ▸ Games** and the gaming options in **Displays** start off. The desktop uses the sandbox window to decide when to apply them. Any app in a trusted sandbox can go full screen. A window filling a browser tab still counts as windowed.
@@ -224,5 +239,6 @@ The `controllers` VM test uses a virtual gamepad. No physical controller has bee
 - [base/printing.blood](base/printing.blood) and [ic's printers](../ic/src/os/printers.blood): what starts printing, and what finds printers and prints. [ic's scanners](../ic/src/os/scanners.blood) scan.
 - [base/control/wire.blood](base/control/wire.blood): every request a machine accepts.
 - [base/engine/asks.blood](base/engine/asks.blood): what a program may ask of Docker.
+- [capture/capture.c](capture/capture.c): what a sandbox hears and sees of the PC.
 - [test/system.py](test/system.py): what is known to work.
 - [metal/rescue-start.sh](metal/rescue-start.sh): how a test PC always comes back.

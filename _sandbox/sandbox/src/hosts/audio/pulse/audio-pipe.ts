@@ -1,4 +1,5 @@
 import { constants, open } from "node:fs";
+import { open as openFile } from "node:fs/promises";
 import { Socket } from "node:net";
 
 // A writer more than this far behind drops what it would write, rather than holding sound nobody reads.
@@ -30,3 +31,20 @@ export const openPipe = (path: string): Promise<PipeWriter | undefined> =>
             });
         });
     });
+
+/** What waits in a FIFO is thrown away, for whoever reads it next would take it for what is said now. */
+export const emptyPipe = async (path: string): Promise<void> => {
+    const file = await openFile(path, constants.O_RDONLY | constants.O_NONBLOCK).catch(() => undefined);
+    if (file === undefined) {
+        return;
+    }
+    const piece = Buffer.alloc(65_536);
+    try {
+        // As many pieces as a FIFO can hold at most, so that one still written to ends too.
+        for (let at = 0; at < 16 && (await file.read(piece, 0, piece.length)).bytesRead > 0; at += 1) {}
+    } catch {
+        // EAGAIN: nothing is left.
+    } finally {
+        await file.close();
+    }
+};

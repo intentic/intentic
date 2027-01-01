@@ -11,6 +11,7 @@ import { nudgedPass } from "../../../workload/nudged-pass.js";
 import { spawnAs } from "../../../workload/workload-class.js";
 import type { AudioBroker, AudioReader } from "../audio-broker.js";
 import { openPipe, type PipeWriter } from "./audio-pipe.js";
+import { carryMicrophone, createScreenMicrophone, MICROPHONE_PIPE, MICROPHONE_SOURCE, type ScreenMicrophone } from "./audio-pulse-microphone.js";
 import { pulseSourceName } from "../audio-listing.js";
 import {
     fifoAt,
@@ -25,6 +26,7 @@ import {
 } from "./audio-pulse-screen.js";
 
 export type { PipeWriter } from "./audio-pipe.js";
+export { MICROPHONE_PIPE, MICROPHONE_SOURCE } from "./audio-pulse-microphone.js";
 export { SCREEN_PIPE, SCREEN_SINK, type ScreenPipe, SURROUND_PIPE } from "./audio-pulse-screen.js";
 
 /* THE OWNER'S COMPUTERS AS PULSEAUDIO SOURCES (2026-12-01): any program in the sandbox records `rog.output` (or
@@ -54,7 +56,8 @@ export { SCREEN_PIPE, SCREEN_SINK, type ScreenPipe, SURROUND_PIPE } from "./audi
    after a second and the host's stream ends; a server offering only sources keeps the behaviour above. The pipe is
    looked for whenever its folder changes, with no timer: the host makes the FIFO in that folder, and a sandbox with no
    such folder has no screen to play on. A FIFO made anew (the host's service started again) gets the sink again.
-   Nothing about the sink records anything: the default source stays the silent one. */
+   Nothing about the sink records anything. The microphone of that same computer is another pipe and a source of its own,
+   while the host offers one (audio-pulse-microphone.ts). */
 
 export const AUDIO_DIR = "/run/intentic/audio";
 const PACTL = "/usr/bin/pactl";
@@ -73,14 +76,17 @@ const serverOf = (dir: string): string => `unix:${soundSocketOf(dir)}`;
 // The server's address while it runs, for every agent command; read synchronously as each command line is built.
 let runningServer: string | undefined;
 
-/** What goes in front of an agent's command so its programs find the sandbox's audio server: nothing while it is down. */
-export const audioShellPrefix = (): string => (runningServer === undefined ? "" : `env PULSE_SERVER=${runningServer} `);
+/** What goes in front of an agent's command so its programs find the sandbox's audio server: nothing while it is down. They
+ * record silence unless they name a source, also while the owner's microphone is the default one. */
+export const audioShellPrefix = (): string => (runningServer === undefined ? "" : `env PULSE_SERVER=${runningServer} PULSE_SOURCE=${SILENT_SOURCE} `);
 
 export interface PulseSeams {
     // Whether PulseAudio is installed here (the browser image pack carries it).
     readonly available: () => Promise<boolean>;
     // The screen's FIFO when the host offers one; undefined while this sandbox may not draw (or there is no screen).
     readonly screenPipe: () => Promise<ScreenPipe | undefined>;
+    // The FIFO of the computer's microphone beside it, when the host offers one.
+    readonly microphonePipe: () => Promise<ScreenPipe | undefined>;
     // `changed` whenever the screen folder changes, until the answer is called.
     readonly watchScreen: (changed: () => void) => () => void;
     readonly start: () => Promise<boolean>;
@@ -91,6 +97,8 @@ export interface PulseSeams {
     // answer is called; `ended` hears it stop by itself (the server went away).
     readonly subscribe: (heard: (line: string) => void, ended: () => void) => () => void;
     readonly openPipe: (path: string) => Promise<PipeWriter | undefined>;
+    // The host's microphone into that FIFO of the server's, until the answer is called.
+    readonly carryMicrophone: (pipe: string, fifo: string) => () => void;
 }
 
 export interface AudioPulseDeps {
@@ -111,6 +119,8 @@ export interface AudioPulseStatus {
     readonly sources: readonly { readonly ref: string; readonly name: string; readonly recording: boolean }[];
     // The sink whose sound plays on the owner's screen, while the host offers one.
     readonly screenSink?: string;
+    // The source of the owner's microphone while the host offers it, and whether a program records from it.
+    readonly microphone?: { readonly name: string; readonly recording: boolean };
 }
 
 export interface AudioPulse {
@@ -152,6 +162,8 @@ interface PulseState {
     wantsSources: boolean;
     screenPipe: ScreenPipe | undefined;
     screen: ScreenSink | undefined;
+    microphonePipe: ScreenPipe | undefined;
+    readonly microphone: ScreenMicrophone;
     // The passes that bring the server up or down run one after another.
     turn: Promise<void>;
 }
@@ -224,6 +236,7 @@ const forgetServer = (state: PulseState): void => {
     }
     state.offered.clear();
     state.screen = undefined;
+    state.microphone.forget();
     state.running = false;
     runningServer = undefined;
     state.deps.broker.usePulse(undefined);
@@ -235,9 +248,9 @@ const bringDown = async (state: PulseState): Promise<void> => {
     state.deps.logger.info("audio: no source is granted and no screen plays this sandbox's sound; the sandbox's audio server is down");
 };
 
-// The server up while a granted source or the screen's pipe needs it, and down once neither does: whether it runs now.
+// The server up while a granted source or one of the screen's pipes needs it, and down once neither does: whether it runs now.
 const serveAsNeeded = async (state: PulseState): Promise<boolean> => {
-    if (!state.wantsSources && state.screenPipe === undefined) {
+    if (!state.wantsSources && state.screenPipe === undefined && state.microphonePipe === undefined) {
         if (state.running) {
             await bringDown(state);
         }
@@ -261,8 +274,8 @@ const offerScreen = async (state: PulseState): Promise<void> => {
 };
 
 const screenPass = async (state: PulseState): Promise<void> => {
-    const { screenPipe, pactl } = state.deps.seams;
-    state.screenPipe = await screenPipe();
+    const { screenPipe, microphonePipe, pactl } = state.deps.seams;
+    [state.screenPipe, state.microphonePipe] = await Promise.all([screenPipe(), microphonePipe()]);
     if (state.screen !== undefined && state.screen.id !== state.screenPipe?.id) {
         if (state.screenPipe === undefined) {
             await dropScreen(state);
@@ -274,12 +287,17 @@ const screenPass = async (state: PulseState): Promise<void> => {
         return;
     }
     await offerScreen(state);
+    await state.microphone.offer(state.microphonePipe);
 };
 
 // The screen's pipe looked for on its folder's events alone, with no timer: the host makes the FIFO in that folder, and a
 // sandbox with no folder has no screen. Answers the stop.
-const followScreen = (state: PulseState, failed: (error: Error) => void): (() => void) => {
-    const screen = nudgedPass(() => inTurn(state, () => screenPass(state)), { failed });
+const followScreen = (state: PulseState, passed: () => void, failed: (error: Error) => void): (() => void) => {
+    const look = async (): Promise<void> => {
+        await inTurn(state, () => screenPass(state));
+        passed();
+    };
+    const screen = nudgedPass(look, { failed });
     screen.start();
     void screen.run().catch(failed);
     const unwatch = state.deps.seams.watchScreen(screen.nudge);
@@ -344,8 +362,9 @@ const sourcesPass = async (state: PulseState): Promise<void> => {
     if (changed || state.indices.size === 0) {
         await refreshIndices(state);
     }
-    // A server this pass had to start again has no screen sink yet.
+    // A server this pass had to start again has no screen sink yet, nor a microphone.
     await offerScreen(state);
+    await state.microphone.offer(state.microphonePipe);
 };
 
 // The reader's sound into the source's pipe until it ends; one that ended by itself is not reopened at once.
@@ -396,7 +415,8 @@ const recordersPass = async (state: PulseState): Promise<void> => {
     if (!state.running) {
         return;
     }
-    const recorded = new Set(lines(await state.deps.seams.pactl("list", "short", "source-outputs")).map(([, source = ""]) => source));
+    const [outputs] = await Promise.all([state.deps.seams.pactl("list", "short", "source-outputs"), state.microphone.recorders()]);
+    const recorded = new Set(lines(outputs).map(([, source = ""]) => source));
     const now = state.now();
     const taking: Promise<void>[] = [];
     for (const [ref, offered] of state.offered) {
@@ -469,9 +489,20 @@ export const createAudioPulse = (deps: AudioPulseDeps): AudioPulse => {
         wantsSources: false,
         screenPipe: undefined,
         screen: undefined,
+        microphonePipe: undefined,
+        microphone: createScreenMicrophone({
+            pactl: deps.seams.pactl,
+            carry: deps.seams.carryMicrophone,
+            fifo: join(deps.dir, `${MICROPHONE_SOURCE}.fifo`),
+            silence: SILENT_SOURCE,
+        }),
         turn: Promise.resolve(),
     };
     const warn = (what: string) => (error: Error) => deps.logger.warn({ err: error }, `audio: ${what} failed; the next pass tries again`);
+    const microphoneStatus = (): AudioPulseStatus["microphone"] => {
+        const recording = state.microphone.recording();
+        return recording === undefined ? undefined : { name: MICROPHONE_SOURCE, recording };
+    };
     return {
         status: () => ({
             running: state.running,
@@ -479,6 +510,7 @@ export const createAudioPulse = (deps: AudioPulseDeps): AudioPulse => {
             ...opt("reason", state.reason),
             sources: [...state.offered].map(([ref, offered]) => ({ ref, name: offered.name, recording: state.leases.has(ref) })),
             ...opt("screenSink", state.screen === undefined ? undefined : SCREEN_SINK),
+            ...opt("microphone", microphoneStatus()),
         }),
         sourcesPass: () => inTurn(state, () => sourcesPass(state)),
         recordersPass: () => recordersPass(state),
@@ -544,7 +576,7 @@ export const createAudioPulse = (deps: AudioPulseDeps): AudioPulse => {
             if (!startedLooking) {
                 sources();
             }
-            const stopScreen = followScreen(state, warn("looking for the screen's sound pipe"));
+            const stopScreen = followScreen(state, follow, warn("looking for the screen's pipes"));
             return () => {
                 stopping = true;
                 stopLooking();
@@ -568,7 +600,11 @@ const exists = (path: string): Promise<boolean> =>
     );
 
 /** The real server (browser/media/sound-server.ts), in `dir`. */
-export const pulseSeams = (dir: string = AUDIO_DIR, screenPipes: readonly string[] = SCREEN_PIPES): PulseSeams => {
+export const pulseSeams = (
+    dir: string = AUDIO_DIR,
+    screenPipes: readonly string[] = SCREEN_PIPES,
+    microphone: string = MICROPHONE_PIPE,
+): PulseSeams => {
     const server = serverOf(dir);
     const pactl = (...args: string[]): Promise<string | undefined> => probe([PACTL, "--server", server, ...args]);
     const answers = async (): Promise<boolean> => (await pactl("info")) !== undefined;
@@ -578,8 +614,9 @@ export const pulseSeams = (dir: string = AUDIO_DIR, screenPipes: readonly string
             return pa && ctl;
         },
         screenPipe: async () => (await Promise.all(screenPipes.map(fifoAt))).find((pipe) => pipe !== undefined),
+        microphonePipe: () => fifoAt(microphone),
         watchScreen: (changed) => {
-            const stops = screenPipes.map((pipe) => watchScreenFolder(pipe, changed));
+            const stops = [...screenPipes, microphone].map((pipe) => watchScreenFolder(pipe, changed));
             return () => {
                 for (const stop of stops) {
                     stop();
@@ -617,5 +654,6 @@ export const pulseSeams = (dir: string = AUDIO_DIR, screenPipes: readonly string
             };
         },
         openPipe,
+        carryMicrophone,
     };
 };

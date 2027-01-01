@@ -738,7 +738,8 @@ priv fn os_screen_spec() -> ic.cli.Spec {
 /// `ic os devices`: its commands and arguments, and what the help says of them.
 priv fn os_devices_spec() -> ic.cli.Spec {
     ic.cli.family("devices", """
-        Hand a sandbox this computer's game controllers or its hardware virtualization (Linux only; either edition)
+        Hand a sandbox this computer's game controllers, its hardware virtualization, its microphone or its camera (Linux
+        only; the last two on the desktop edition)
         """, [
         ic.cli.command("serve", """
             Keep every sandbox granted game controllers supplied with the ones plugged in; root, run by the system
@@ -749,22 +750,37 @@ priv fn os_devices_spec() -> ic.cli.Spec {
             ic.cli.flag("json", ""),
         ]),
         ic.cli.command("allow", """
-            Grant a sandbox a device, from its next recreate on. Only the owner grants these; a command an agent
-            started is refused
+            Grant a sandbox a device: the microphone and the camera at once, the others from its next recreate on. Only the
+            owner grants these; a command an agent started is refused
             """, [
             ic.cli.operand("slug", "The sandbox, by its slug").must(),
             ic.cli.flag("controllers", "The gamepads and joysticks plugged in, never a keyboard or mouse"),
             ic.cli.flag("kvm", """
                 The processor's hardware virtualization (/dev/kvm), for virtual machines at full speed
                 """),
+            ic.cli.flag("microphone", "What the microphone hears, while a program in the sandbox records"),
+            ic.cli.flag("camera", "What the camera sees, while a program in the sandbox looks"),
         ])
-            .grouped(ic.cli.Group { id: "power", members: ["controllers", "kvm"], required: true, several: true }),
+            .grouped(ic.cli.Group {
+                id: "power",
+                members: ["controllers", "kvm", "microphone", "camera"],
+                required: true,
+                several: true,
+            }),
         ic.cli.command("deny", """
-            Take a device grant away (both without a flag): controllers at once, virtualization at the next recreate
+            Take a device grant away (all of them without a flag): virtualization at the next recreate, the others at once.
+            A sandbox told no to the microphone or the camera does not ask again
             """, [
             ic.cli.operand("slug", "The sandbox, by its slug").must(),
             ic.cli.flag("controllers", ""),
             ic.cli.flag("kvm", ""),
+            ic.cli.flag("microphone", ""),
+            ic.cli.flag("camera", ""),
+        ]),
+        ic.cli.command("stop", """
+            End a sandbox's use of the microphone and the camera at once, and have it ask the next time
+            """, [
+            ic.cli.operand("slug", "The sandbox, by its slug").must(),
         ]),
     ])
 }

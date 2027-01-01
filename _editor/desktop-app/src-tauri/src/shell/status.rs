@@ -2,7 +2,9 @@
 //! system's bar, and swaybar's text bar is only the fallback for when no page draws it (places.rs puts it away
 //! at a page's first hello, the session's `keep` docks it again when the app exits). The page cannot run `ic`, so this
 //! thread follows for it what the text bar follows: the network, the sound, the battery, whether an OS update is staged,
-//! and Bluetooth and the brightness beside them, from one `ic os watch --json` (_hosts/ic/src/os/watch.blood) started once and kept for as long as the app runs.
+//! Bluetooth and the brightness beside them, and which sandbox hears or sees this computer (recording.rs asks for the
+//! question some have), from one `ic os watch --json` (_hosts/ic/src/os/watch.blood) started once and kept for as long as
+//! the app runs.
 //! ic prints the whole state as it starts and a line each time it changes, reading each part again only on the system's
 //! own events, so an idle machine starts nothing for the bar and a change shows at once. One that ends is started again,
 //! at once after a long run and backing off while it keeps failing. It keeps the last reading and tells the pages each
@@ -19,6 +21,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use tauri::AppHandle;
 
+use super::recording::Recording;
 use crate::browser::view;
 use crate::os::Image;
 use crate::os_settings::bluetooth::BarBluetooth;
@@ -49,6 +52,8 @@ pub struct OsStatus {
     pub bluetooth: Option<BarBluetooth>,
     /// None without a screen whose light this computer can set.
     pub brightness: Option<u8>,
+    /// The sandboxes that hear or see this computer now, and those that want to (recording.rs).
+    pub recording: Vec<Recording>,
     /// Whoever sits here is still to be asked for a PIN (`ic os lock`). The app's to ask ([`ask_pin`]), so no page is told.
     #[serde(skip)]
     pub ask_pin: bool,
@@ -120,6 +125,7 @@ fn keep(app: &AppHandle, next: OsStatus) {
     if news {
         tell(app, &next);
         super::captive::heard(app, next.network.as_ref());
+        super::recording::heard(app, &next.recording);
         ask_pin(app);
     }
 }
@@ -151,6 +157,7 @@ fn reading_of(line: &str) -> Option<OsStatus> {
         update_staged: line["updateStaged"] == true,
         bluetooth: os_settings::watched(&line["bluetooth"]),
         brightness: brightness::watched(&line["brightness"]),
+        recording: serde_json::from_value(line["recording"].clone()).unwrap_or_default(),
         ask_pin: line["lock"]["ask"] == true,
     })
 }
@@ -245,6 +252,7 @@ pub fn start(app: &AppHandle) {
 mod tests {
     use super::*;
     use crate::os_settings::NetworkKind;
+    use crate::shell::recording::Use;
 
     fn reading() -> OsStatus {
         OsStatus {
@@ -270,6 +278,12 @@ mod tests {
                 connected: Vec::new(),
             }),
             brightness: Some(59),
+            recording: vec![Recording {
+                slug: "chat".into(),
+                name: "Chat".into(),
+                microphone: Some(Use::Open),
+                camera: None,
+            }],
             ask_pin: true,
         }
     }
@@ -285,7 +299,8 @@ mod tests {
                 "power": {"battery": true, "percent": 80, "charging": false},
                 "updateStaged": true,
                 "bluetooth": {"enabled": true, "connected": []},
-                "brightness": 59
+                "brightness": 59,
+                "recording": [{ "slug": "chat", "name": "Chat", "microphone": "open", "camera": null }]
             })
         );
         let failed = OsStatus {
@@ -295,11 +310,12 @@ mod tests {
             update_staged: false,
             bluetooth: None,
             brightness: None,
+            recording: Vec::new(),
             ask_pin: false,
         };
         assert_eq!(
             serde_json::to_value(failed).unwrap(),
-            serde_json::json!({"network": null, "sound": null, "power": null, "updateStaged": false, "bluetooth": null, "brightness": null})
+            serde_json::json!({"network": null, "sound": null, "power": null, "updateStaged": false, "bluetooth": null, "brightness": null, "recording": []})
         );
     }
 
@@ -326,7 +342,7 @@ mod tests {
             ),
             "{script}"
         );
-        assert!(script.ends_with("\"brightness\":59} }));"), "{script}");
+        assert!(script.ends_with("\"camera\":null}]} }));"), "{script}");
         assert!(
             script.contains("\"name\":\"x'); alert(1); (\\\"\\u2028</script>\""),
             "{script}"
@@ -350,9 +366,9 @@ mod tests {
     /// bar's parts is none of the bar's.
     #[test]
     fn a_watch_line_is_read_part_by_part_and_a_bad_part_is_null() {
-        let line = r#"{"network":{"connected":true,"kind":"wifi","name":"Home Fiber","signal":72},"sound":{"volume":40,"muted":false,"output":null},"power":{"battery":true,"percent":80,"charging":false},"updateStaged":true,"bluetooth":{"enabled":true,"connected":[]},"brightness":59,"lock":{"enabled":false,"ask":true}}"#;
+        let line = r#"{"network":{"connected":true,"kind":"wifi","name":"Home Fiber","signal":72},"sound":{"volume":40,"muted":false,"output":null},"power":{"battery":true,"percent":80,"charging":false},"updateStaged":true,"bluetooth":{"enabled":true,"connected":[]},"brightness":59,"recording":[{"slug":"chat","name":"Chat","microphone":"open","camera":null}],"lock":{"enabled":false,"ask":true}}"#;
         assert_eq!(reading_of(line), Some(reading()));
-        let odd = r#"{"network":{"connected":true,"kind":"wifi","name":"x","signal":180},"sound":null,"power":{"battery":"yes"},"updateStaged":"true","bluetooth":{"enabled":true},"brightness":0}"#;
+        let odd = r#"{"network":{"connected":true,"kind":"wifi","name":"x","signal":180},"sound":null,"power":{"battery":"yes"},"updateStaged":"true","bluetooth":{"enabled":true},"brightness":0,"recording":[{"slug":"chat","microphone":"loud"}]}"#;
         assert_eq!(
             reading_of(odd),
             Some(OsStatus {
@@ -362,6 +378,7 @@ mod tests {
                 update_staged: false,
                 bluetooth: None,
                 brightness: None,
+                recording: Vec::new(),
                 ask_pin: false,
             })
         );

@@ -4,6 +4,7 @@ mod captive;
 pub(crate) mod cover;
 mod left_behind;
 pub mod lock;
+pub mod recording;
 pub mod screen;
 pub mod status;
 

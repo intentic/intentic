@@ -1,3 +1,4 @@
+import type { IntenticOsLeave } from "@intentic/sandbox-contract/schemas/intentic-os";
 import { ref } from "vue";
 import { sandboxList } from "../../../desktop";
 import { osScreenAllow, osScreenDevice, osScreenStatus, type OsScreenDevice, type OsScreenStatus } from "../../../osSettings";
@@ -14,6 +15,8 @@ import { readInto } from "../reading";
 // (2026-12-07) Under every sandbox, whether or not it may draw, two more: this computer's game controllers, and running
 // whole virtual machines at full speed (`ic os devices`). They are separate from drawing, reach a running sandbox when it
 // is next updated, and, like trust, only the owner grants them.
+// (2027-01-01) And the microphone and the camera, which a sandbox is asked about on a card of its own the first time an app
+// in it wants them (../../../recording/): here is where that answer is seen and changed, which holds at once.
 
 export const screenStatus = ref<OsScreenStatus | undefined>(undefined);
 /** The sandbox whose switch is being changed: one at a time, and its switches hold still meanwhile. */
@@ -71,6 +74,11 @@ export interface WindowRow {
     readonly controllers: boolean;
     /** Granted the processor's virtualization, to run whole virtual machines, whether or not it may draw. */
     readonly kvm: boolean;
+    /** The owner's word on the microphone, and on the camera: not asked yet until an app in it wants one. */
+    readonly microphone: IntenticOsLeave;
+    readonly camera: IntenticOsLeave;
+    /** It runs in a virtual machine of its own, which neither its windows nor these two get out of. */
+    readonly microvm: boolean;
     /** The one this computer came with. */
     readonly own: boolean;
 }
@@ -92,6 +100,9 @@ export const windowRowsOf = (status: OsScreenStatus, sandboxes: readonly ListedS
             trusted: row.allowed && row.trusted,
             controllers: row.controllers,
             kvm: row.kvm,
+            microphone: row.microphone,
+            camera: row.camera,
+            microvm: row.microvm,
             own: row.own,
         }))
         .sort((one, other) => one.name.localeCompare(other.name));

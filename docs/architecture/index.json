@@ -8112,6 +8112,11 @@
       "title": "Play games on Intentic OS"
     },
     {
+      "id": "intentic-os-microphone",
+      "oneLiner": "Call from an app in a sandbox, such as Discord, Zoom or OBS, with the microphone and camera of your PC.",
+      "title": "Use the microphone and camera on Intentic OS"
+    },
+    {
       "id": "intentic-os-parts",
       "oneLiner": "Intentic OS is a Linux kernel, one program of ours and Docker Engine, with a browser as its screen.",
       "title": "What Intentic OS is made of"

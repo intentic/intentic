@@ -106,6 +106,25 @@ pub fn Bell.release(move bell: Bell) {
     }
 }
 
+/// Puts a hub in `hubs` for the task that takes it from there, and answers its bell. Where such a task is not `wanted`, it
+/// finds none and ends at once.
+fn handed(hubs: std.sync.Channel<Hub>, wanted: bool) -> Bell needs { Events } fails { ic.Fail } {
+    let hub = Events.open()?
+    let bell = try { Events.bell(mut hub)? } catch {
+        e => {
+            Events.close(move hub)
+            fail e
+        },
+    }
+    if !wanted { hubs.close() }
+    match hubs.send(move hub) {
+        .Ok(_) => {},
+        .Err(.Full { item }) => Events.close(move item),
+        .Err(.Closed { item }) => Events.close(move item),
+    }
+    bell
+}
+
 /// The next thing that happens, waiting at most `within`, or for as long as it takes. A monitor that does not start is
 /// said to the person here, and waited for like any other silence.
 pub fn next(mut hub: Hub, within: Option<std.time.Duration>) -> News needs { Events, ic.ui.Screen } {

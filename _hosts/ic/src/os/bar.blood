@@ -33,6 +33,8 @@ const PLAIN: str = "#efe3cd"
 const AMBER: str = "#d8b27a"
 /// The frame of an ordinary sandbox's windows.
 const FRAME: str = "#ffca68"
+/// What a sandbox hears or sees of the person now.
+const RED: str = "#f0806c"
 
 /// The sandbox whose window has the keyboard, and how far its owner trusts it.
 @derive(Eq, Show)
@@ -49,6 +51,7 @@ struct Snapshot {
     sound: std.json.Value = .Null
     power: std.json.Value = .Null
     update_staged: bool = false
+    recording: std.json.Value = .Null
     clock: str = ""
 }
 
@@ -69,6 +72,11 @@ fn blocks(s: Snapshot, words: base.Phrases) -> std.json.Value {
         // An ordinary sandbox's in its frames' amber; a trusted one's plain, as its windows are.
         let color = if focus.tier is .Trusted { PLAIN } else { FRAME }
         blocks.push(block("focus", words.filled("bar.window", [("name", focus.slug.clone())]), color))
+    }
+    for row in ic.json.list(s.recording, "") {
+        let .Some(words_) = recording_words(row) else { continue }
+        let (slug, name) = (ic.json.text(row, "/slug") ?? "", ic.json.text(row, "/name") ?? "")
+        blocks.push(block("$RECORDING$slug", words.filled(words_, [("name", name)]), RED))
     }
     let needs_you = ic.json.count(s.attention, "/needsYou") ?? 0
     if needs_you > 0 { blocks.push(block("attention", words.filled("bar.needYou", [("count", "$needs_you")]), AMBER)) }
@@ -91,6 +99,20 @@ fn blocks(s: Snapshot, words: base.Phrases) -> std.json.Value {
     if s.update_staged { blocks.push(block("update", words.text("bar.updateReady"), "#e5c489")) }
     blocks.push(block("clock", s.clock, PLAIN))
     ic.json.items(blocks)
+}
+
+/// The name of a recording sandbox's block goes on with its slug.
+const RECORDING: str = "recording:"
+
+/// Which words say what a sandbox records. `.None` for one that records nothing yet.
+priv fn recording_words(row: std.json.Value) -> Option<str> {
+    let (hears, sees) = (ic.json.text(row, "/microphone") == .Some("open"), ic.json.text(row, "/camera") == .Some("open"))
+    match (hears, sees) {
+        (true, true) => .Some("bar.microphoneAndCamera"),
+        (true, false) => .Some("bar.microphone"),
+        (false, true) => .Some("bar.camera"),
+        (false, false) => .None,
+    }
 }
 
 priv fn network_said(network: std.json.Value, connected: bool, words: base.Phrases) -> str {
@@ -295,6 +317,7 @@ fn Bar.status(mut bar: Bar, line: str) -> bool {
     bar.now.sound = at(state, "/sound")
     bar.now.power = at(state, "/power")
     bar.now.update_staged = ic.json.flag(state, "/updateStaged") == .Some(true)
+    bar.now.recording = at(state, "/recording")
     true
 }
 
@@ -308,7 +331,13 @@ fn Bar.click(bar: Bar, mut hub: ic.os.events.Hub, line: str) needs { ic.os.event
     while text.starts_with(",") { text = text[1..].clone() }
     let .Some(click) = ic.json.parse(text) else { return }
     if ic.json.count(click, "/button") != .Some(1) { return }
-    let .Some(link) = click_link(bar.now, ic.json.text(click, "/name") ?? "") else { return }
+    let name = ic.json.text(click, "/name") ?? ""
+    if (try name.strip_prefix(RECORDING)) is .Ok(slug) {
+        // One press ends it.
+        ic.os.events.Events.run(mut hub, OPENED, bounded.cmd(bar.ic, ["os", "devices", "stop", "$slug"]), OPEN_LIMIT)
+        return
+    }
+    let .Some(link) = click_link(bar.now, name) else { return }
     ic.os.events.Events.run(mut hub, OPENED, bounded.cmd("xdg-open", [link]).reaching(.Tree), OPEN_LIMIT)
 }
 

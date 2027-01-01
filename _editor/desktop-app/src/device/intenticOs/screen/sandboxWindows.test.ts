@@ -9,6 +9,9 @@ const row = (slug: string, more: Partial<Row>): Row => ({
     trusted: false,
     controllers: false,
     kvm: false,
+    microphone: `asks`,
+    camera: `asks`,
+    microvm: false,
     socket: false,
     own: false,
     gpuMemory: null,
@@ -24,7 +27,10 @@ const rowOf = (sandbox: Row) => windowRowsOf(status(sandbox), [])[0];
 
 it(`lists every sandbox ic lists, by the app's name for it else its slug, in name order`, () => {
     const rows = windowRowsOf(
-        status(row(`work`, { trusted: true, controllers: true, socket: true }), row(`lab`, { allowed: false, kvm: true, own: true })),
+        status(
+            row(`work`, { trusted: true, controllers: true, socket: true, microphone: `allowed`, camera: `refused` }),
+            row(`lab`, { allowed: false, kvm: true, own: true }),
+        ),
         [
             { slug: `work`, name: `Website` },
             { slug: `lab`, name: `  ` },
@@ -32,8 +38,30 @@ it(`lists every sandbox ic lists, by the app's name for it else its slug, in nam
         ],
     );
     expect(rows).toEqual([
-        { slug: `lab`, name: `lab`, allowed: false, trusted: false, controllers: false, kvm: true, own: true },
-        { slug: `work`, name: `Website`, allowed: true, trusted: true, controllers: true, kvm: false, own: false },
+        {
+            slug: `lab`,
+            name: `lab`,
+            allowed: false,
+            trusted: false,
+            controllers: false,
+            kvm: true,
+            microphone: `asks`,
+            camera: `asks`,
+            microvm: false,
+            own: true,
+        },
+        {
+            slug: `work`,
+            name: `Website`,
+            allowed: true,
+            trusted: true,
+            controllers: true,
+            kvm: false,
+            microphone: `allowed`,
+            camera: `refused`,
+            microvm: false,
+            own: false,
+        },
     ]);
 });
 

@@ -37,6 +37,12 @@ pub fn of_container(init: str, id: str) -> Option<str> {
     .None
 }
 
+/// The cgroup of the container a `docker inspect` is of, while it runs.
+pub fn of_inspected(paths: ic.os.Paths, inspect: std.json.Value) -> Option<str> needs { std.sys.Fs } {
+    let pid = ic.json.count(inspect, "/State/Pid")?
+    of_container(unified(ic.files.text(paths.at("/proc/$pid/cgroup"))?)?, ic.json.text(inspect, "/Id") ?? "")
+}
+
 /// The cgroups from the root down to the one `cgroup` is in.
 pub fn above(cgroup: str) -> Vec<str> {
     let all: Vec<str> = []

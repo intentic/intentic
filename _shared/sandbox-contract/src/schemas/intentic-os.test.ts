@@ -25,6 +25,7 @@ import {
     IntenticOsKeyboardStatusSchema,
     IntenticOsNetworkStatusSchema,
     IntenticOsPowerStatusSchema,
+    IntenticOsRecordingSchema,
     IntenticOsSoundEffectsSchema,
     IntenticOsSoundInputsSchema,
     IntenticOsSoundOutputsSchema,
@@ -162,6 +163,7 @@ test("every settings answer in the golden reads back field for field", () => {
         screenStatus: IntenticOsScreenStatusSchema,
         gamesStatus: IntenticOsGamesSchema,
         devicesStatus: IntenticOsDevicesStatusSchema,
+        recording: IntenticOsRecordingSchema,
         recovery: IntenticOsRecoverySchema,
         usage: IntenticOsUsageSchema,
     } as const;

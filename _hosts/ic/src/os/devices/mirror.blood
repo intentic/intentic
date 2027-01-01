@@ -1,4 +1,6 @@
-/// THE CONTROLLER SERVICE: `ic os devices serve`, root, which the base runs on either edition. It keeps each folder
+/// THE CONTROLLER SERVICE: `ic os devices serve`, root, which the base runs on either edition. Beside the controllers it keeps
+/// the sandboxes' cameras ([[ic.os.devices.cameras]]) and the screen's graphics memory ([[ic.os.devices.gpu_memory]]), each in
+/// a task of its own. It keeps each folder
 /// under /run/intentic/input, which a sandbox granted controllers has as its /dev/input, holding a device file for every
 /// game controller plugged in now and nothing else, made with mknod under the kernel's own name and number (`event17`,
 /// 13:81).
@@ -300,6 +302,20 @@ fn keep_swept(paths: ic.os.Paths, asks: std.sync.Channel<()>, move vars: std.sys
 const FOLDERS: u32 = 1
 const STARTS: u32 = 2
 
+/// A line each time a container starts, whose cgroup then has no cap yet and its sandbox no camera, and each time one is
+/// gone and its camera is nobody's. Nothing of the line is read.
+const CONTAINERS: [str; 9] = [
+    "events",
+    "--filter",
+    "type=container",
+    "--filter",
+    "event=start",
+    "--filter",
+    "event=destroy",
+    "--format",
+    "{{.Actor.ID}}",
+]
+
 /// The loop's own memory.
 struct Mirror {
     paths: ic.os.Paths
@@ -385,17 +401,18 @@ pub fn serve() needs { ic.Device } fails { ic.Fail } {
     defer ic.os.events.Events.close(move hub)
     let sweeps = std.sync.Channel.unbounded<()>()
     let shares = std.sync.Channel.unbounded<()>()
-    defer { sweeps.release(); shares.release() }
+    let cameras = std.sync.Channel.unbounded<()>()
+    defer { sweeps.release(); shares.release(); cameras.release() }
     let screen = ic.os.has_screen(paths)
     // The game in front has a hub of its own, and so have the screens on HDMI: what sway says is nothing a controller waits
     // for.
     let hubs = std.sync.Channel.unbounded<ic.os.events.Hub>()
     defer hubs.close_drain({ move left => ic.os.events.Events.close(move left) })
-    let front_bell = handed(hubs, screen)?
+    let front_bell = ic.os.events.handed(hubs, screen)?
     defer front_bell.release()
     let link_hubs = std.sync.Channel.unbounded<ic.os.events.Hub>()
     defer link_hubs.close_drain({ move left => ic.os.events.Events.close(move left) })
-    let link_bell = handed(link_hubs, screen)?
+    let link_bell = ic.os.events.handed(link_hubs, screen)?
     defer link_bell.release()
     let stops = std.sync.Channel.unbounded<()>()
     defer stops.release()
@@ -406,42 +423,26 @@ pub fn serve() needs { ic.Device } fails { ic.Fail } {
         // The screen's share of the graphics card's memory, looked at each time Docker starts a container.
         let sharer = fork { ic.os.devices.gpu_memory.keep_shared(paths, shares, vars.clone()) }
         defer { shares.close(); std.tasks.Task.join_ok(move sharer) }
+        let filmer = fork { ic.os.devices.cameras.keep_made(paths, cameras, vars.clone()) }
+        defer { cameras.close(); std.tasks.Task.join_ok(move filmer) }
         let first = fork { ic.os.games.front.keep_first(hubs, paths, stops, vars.clone()) }
         defer { stops.close(); front_bell.ring(); std.tasks.Task.join_ok(move first) }
         let shown = fork { ic.os.display.link.keep_shown(link_hubs, paths, stops, vars.clone()) }
         defer { stops.close(); link_bell.ring(); std.tasks.Task.join_ok(move shown) }
-        mirrored(mut hub, paths, screen, sweeps, shares)
+        mirrored(mut hub, paths, screen, sweeps, { =>
+            ic.os.passes.ask(shares)
+            ic.os.passes.ask(cameras)
+        })
     }
 }
 
-/// Puts a hub in `hubs` for the task that takes it from there, and answers its bell. Without a `screen` there is nothing
-/// for such a task to do, and it ends at once.
-priv fn handed(hubs: std.sync.Channel<ic.os.events.Hub>, screen: bool) -> ic.os.events.Bell
-    needs { ic.os.events.Events } fails { ic.Fail }
-{
-    let hub = ic.os.events.Events.open()?
-    let bell = try { ic.os.events.Events.bell(mut hub)? } catch {
-        e => {
-            ic.os.events.Events.close(move hub)
-            fail e
-        },
-    }
-    if !screen { hubs.close() }
-    match hubs.send(move hub) {
-        .Ok(_) => {},
-        .Err(.Full { item }) => ic.os.events.Events.close(move item),
-        .Err(.Closed { item }) => ic.os.events.Events.close(move item),
-    }
-    bell
-}
-
-/// The service's one loop.
+/// The service's one loop. `started` is called when Docker starts a container or removes one, and when it comes back.
 fn mirrored(
     mut hub: ic.os.events.Hub,
     paths: ic.os.Paths,
     screen: bool,
     sweeps: std.sync.Channel<()>,
-    shares: std.sync.Channel<()>,
+    started: () -> (),
 ) needs { ic.docker.Cli, ic.os.events.Events, ic.os.kernel.Kernel, ic.ui.Screen, std.sys.Clock, std.sys.Fs } {
     let watching = true
     for dir in [paths.at("/dev/input"), paths.at("/run/udev/data"), ic.os.devices.grants_folder(paths)] {
@@ -453,8 +454,8 @@ fn mirrored(
         )
     }
     if screen {
-        let starts = ic.docker.command(ic.os.devices.gpu_memory.STARTS)
-        ic.os.events.Events.follow(mut hub, STARTS, "docker events", starts, false)
+        let news = ic.docker.command(CONTAINERS)
+        ic.os.events.Events.follow(mut hub, STARTS, "docker events", news, false)
     }
     let m = Mirror { paths: paths.clone(), root: ic.os.devices.input_root(paths), watching }
     let _first = m.look()
@@ -467,12 +468,12 @@ fn mirrored(
         for news in ic.os.events.burst(mut hub, move first, std.time.nanos(0), std.time.millis(50)) {
             match news {
                 .Over => return,
-                .Started { tag: STARTS } | .Line { tag: STARTS, .. } => ic.os.passes.ask(shares),
+                .Started { tag: STARTS } | .Line { tag: STARTS, .. } => started(),
                 .Missing { tag: STARTS } => {
                     ic.ui.Screen.warn(
-                        "docker is not here, so no sandbox is held to its share of the graphics card's memory",
+                        "docker is not here, so no sandbox is held to its share of the graphics card's memory or has a camera",
                     )
-                    ic.os.passes.ask(shares)
+                    started()
                 },
                 _ => look = true,
             }

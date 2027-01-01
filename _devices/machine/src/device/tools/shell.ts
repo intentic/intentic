@@ -218,14 +218,14 @@ export const assertNoScreenTrust = (commandLine: string, how: "command" | "typed
 // the list it writes says the same. Every `allow` grants, whatever its flags; the owner says yes in System
 // settings, Sandbox windows, or at the machine's console, and the same doors refuse it as refuse the screen's trust, with every switch on.
 
-/** Throws the refusal for a command that would grant a sandbox this computer's controllers or KVM, whatever the switches. */
+/** Throws the refusal for a command that would grant a sandbox this computer's controllers, KVM, microphone or camera, whatever the switches. */
 export const assertNoDeviceGrant = (commandLine: string, how: "command" | "typed" = "command"): void => {
     if (!deviceGrantCommands(commandLine).some((hit) => hit.live)) {
         return;
     }
     throw new ScopeError(
-        `Refused: ${how === "typed" ? "typed into a terminal, this" : "this command"} would let a sandbox read the game controllers plugged into this computer or run virtual machines on it, or change the list that says which may. ` +
-            `Only the owner grants that, in System settings, Sandbox windows, on this machine's own screen, and no switch on this device's card lets an agent do it. ` +
+        `Refused: ${how === "typed" ? "typed into a terminal, this" : "this command"} would let a sandbox read the game controllers plugged into this computer, run virtual machines on it, or hear and see whoever is at it, or change the list that says which may. ` +
+            `Only the owner grants that, in System settings, Sandbox windows, on this machine's own screen, or for the microphone and the camera when it asks them, and no switch on this device's card lets an agent do it. ` +
             `Ask the owner to turn it on there themselves. \`ic os devices status --json\` reads which sandboxes have them; \`ic os devices deny <slug>\` stays yours to run.`,
     );
 };

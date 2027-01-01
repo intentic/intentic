@@ -96,6 +96,22 @@ test "a sandbox that may draw gets the folder made for it and the graphics card"
     }
 }
 
+test "the line brings the folder of the sandboxs own camera where the kernel keeps it to that one" {
+    assert with_camera(argv("run img"), "/c/work") == argv("run --device-cgroup-rule=c&81:*&rw -v /c/work:/run/intentic/camera:ro img")
+        .map({ word => word.replace("&", " ") })
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let paths = ic.os.Paths { root: "/os" }
+        ic.fake.file(paths.release(), r#"{"edition":"desktop"}"#)
+        std.sys.Fs.make_dir_all("/os/run/user/1000")?
+        let line = argv("run --label dev.intentic.sandbox=work img")
+        assert !mount(line.clone(), paths).any({ word => word.contains("camera") || word.contains("81") })
+        assert std.sys.Stdio.Capture.stderr_text()? == ""
+        ic.fake.file("/os/var/lib/intentic-os/devices-allowed.json", r#"{"camera":["work"]}"#)
+        let _ = mount(line.clone(), paths)
+        assert std.sys.Stdio.Capture.stderr_text()? == "intentic: This sandbox gets no camera: ${ic.os.devices.cameras.NO_MODULE}\n"
+    }
+}
+
 test "only render nodes that are character devices are read" {
     provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
         let paths = ic.os.Paths { root: "/os" }

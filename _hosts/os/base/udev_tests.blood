@@ -41,3 +41,8 @@ test "a controller's touchpad does not move the pointer and a laptop's does" {
     assert !is_a_controllers("SYNA8004:00 06CB:CD8B Touchpad", touchpad)
     assert !is_a_controllers("Wireless Controller", ["ID_INPUT_JOYSTICK=1", "ID_INPUT=1"])
 }
+
+test "a sandbox's own camera is nobody else's to see" {
+    assert is_a_sandboxes("video4linux", "Intentic camera\n")
+    assert !is_a_sandboxes("video4linux", "Integrated Camera: Integrated C\n") && !is_a_sandboxes("sound", "Intentic camera\n")
+}

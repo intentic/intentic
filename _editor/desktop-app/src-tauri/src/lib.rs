@@ -408,6 +408,8 @@ pub fn run() {
             shell::new_screen::new_screen_now,
             #[cfg(target_os = "linux")]
             shell::new_screen::new_screen_answer,
+            shell::recording::recording_now,
+            shell::recording::recording_answer,
             #[cfg(target_os = "linux")]
             shell::capture::capture_scene,
             #[cfg(target_os = "linux")]

@@ -6,12 +6,15 @@
 /// written, and it lets through what a container has of its own: its network (`net/`) and its shared memory and message
 /// queues. Everything can still be read.
 ///
-/// Two more are asked about each device that is opened. One keeps this machine's disks from everything in the group. The
+/// Three more are asked about each device that is opened. One keeps this machine's disks from everything in the group. The
 /// engine lends no container a disk, but a container can make a file that stands for one, and the runtime of a virtual
 /// machine takes a file like that for a disk to put in there. That the folders it can be in open no such file (`nodev`) is
-/// what stops it first, and this is for where that is ever forgotten. The other keeps the keyboard and its like from every container,
+/// what stops it first, and this is for where that is ever forgotten. Another keeps the keyboard and its like from every container,
 /// from before the first one starts. Once `ic` knows which of them are game controllers it puts its own in that one's place,
-/// which it finds by the name (../../../ic/shim/linux.c).
+/// which it finds by the name (../../../ic/shim/linux.c). The third keeps every camera and every sound card from them, with
+/// those the microphones, and what is plugged in at USB, which can be asked past its driver. What a sandbox records with the
+/// owner's leave comes to it through a pipe and through a camera that `ic` makes for it, and `ic` puts its own in the third
+/// one's place to let each sandbox open the one that is its.
 ///
 /// Taking a guard away needs the group's own folder, which is outside what a container's view of the groups shows.
 namespace base
@@ -28,6 +31,9 @@ const CGROUP_DEVICE: u64 = 6
 /// What `ic` calls its guard over the input devices.
 const INPUT_GUARD: str = "intentic_input"
 
+/// And its guard over what records.
+const RECORDING_GUARD: str = "intentic_record"
+
 /// The room for a name. A longer one is cut, which these can tell apart long before.
 const NAME_ROOM: i64 = 64
 
@@ -42,7 +48,7 @@ pub fn guard_settings(group: str) needs { Kernel } fails { std.os.Errno } {
 pub fn guard_devices(group: str) needs { Kernel } fails { std.os.Errno } {
     let at = open(group, O_RDONLY | O_DIRECTORY, 0)?
     defer close(at)
-    for (name, code) in [("intentic_disks", disks_program()), (INPUT_GUARD, inputs_program())] {
+    for (name, code) in [("intentic_disks", disks_program()), (INPUT_GUARD, inputs_program()), (RECORDING_GUARD, recorders_program())] {
         let program = bpf_named_program(PROGRAM_CGROUP_DEVICE, code, CGROUP_DEVICE, name)?
         defer close(program)
         bpf_attach_for_good(program, at, CGROUP_DEVICE)?
@@ -74,6 +80,23 @@ pub fn inputs_program() -> Vec<u8> {
     c.if_not(3, 10, "fine")
     c.if_is(4, 223, "no")
     c.if_is(4, 239, "no")
+    c.label("fine")
+    c.end(1)
+    c.label("no")
+    c.end(0)
+    c.finished()
+}
+
+/// 0 for every camera (81, what the kernel calls video4linux), every sound card (116) and everything at USB as itself (189), 1
+/// for the rest.
+pub fn recorders_program() -> Vec<u8> {
+    let c = code()
+    c.load16(2, 1, 0)
+    c.if_not(2, 2, "fine")
+    c.load32(3, 1, 4)
+    c.if_is(3, 81, "no")
+    c.if_is(3, 116, "no")
+    c.if_is(3, 189, "no")
     c.label("fine")
     c.end(1)
     c.label("no")

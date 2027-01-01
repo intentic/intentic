@@ -941,6 +941,19 @@ fn is_status_hello(url: &url::Url) -> bool {
         .is_some_and(|pairs| pairs.len() == 1 && pairs[0].0 == "status" && pairs[0].1 == "hello")
 }
 
+/// `intentic://shell?stop=<slug>`, exactly: the press on the bar's sign that a sandbox on this computer hears or sees it
+/// (shell/recording.rs). It only ever takes something away. Pure.
+fn recording_stopped(url: &url::Url) -> Option<String> {
+    if !bare_shell(url) {
+        return None;
+    }
+    let mut pairs = url.query_pairs();
+    match (pairs.next(), pairs.next()) {
+        (Some((key, slug)), None) if key == "stop" && is_slug(&slug) => Some(slug.into_owned()),
+        _ => None,
+    }
+}
+
 /// A shell link can only navigate. Even an external link has no settings, command, URL or message to apply.
 fn shell_target(url: &url::Url) -> Option<ShellTarget> {
     let pairs = shell_query(url)?;
@@ -984,6 +997,11 @@ pub enum Link {
     /// [`is_status_hello`]). From the app's own pages, the workspace's and every local window's: from outside it would
     /// mean nothing.
     ShellStatus,
+    /// `intentic://shell?stop=<slug>`: no sandbox of that name hears or sees this computer any more (see
+    /// [`recording_stopped`]). From the same pages as the navigating shell links, and not from outside.
+    ShellStop {
+        slug: String,
+    },
     AnalyticsConsent(bool),
     /// `stay`: the page that asked keeps the window, and draws the run itself from the reports it hears
     /// (handed_setup/app.rs `hand_over`). Only the app's own window may ask it: a stranger's link that ran
@@ -1252,7 +1270,10 @@ pub fn parse_link(url: &str, source: Source) -> Option<Link> {
         "shell" if is_status_hello(&parsed) => {
             (!matches!(source, Source::External)).then_some(Link::ShellStatus)
         }
-        "shell" => shell_target(&parsed).map(Link::Shell),
+        "shell" => match recording_stopped(&parsed) {
+            Some(slug) => (!matches!(source, Source::External)).then_some(Link::ShellStop { slug }),
+            None => shell_target(&parsed).map(Link::Shell),
+        },
         "signin" => Some(Link::SignIn {
             switch_account: get("switch").is_some(),
         }),
@@ -1807,6 +1828,23 @@ mod tests {
             parse_link("intentic://shell?status=hello", strip),
             Some(Link::ShellStatus)
         );
+        let stop = "intentic://shell?stop=chat";
+        assert_eq!(
+            parse_link(stop, strip),
+            Some(Link::ShellStop {
+                slug: "chat".into()
+            })
+        );
+        assert_eq!(parse_link(stop, Source::External), None);
+        for link in [
+            "intentic://shell?stop=",
+            "intentic://shell?stop=../chat",
+            "intentic://shell?stop=chat&stop=lab",
+            "intentic://shell?stop=chat&open=settings",
+            "intentic://shell/x?stop=chat",
+        ] {
+            assert_eq!(parse_link(link, strip), None, "{link}");
+        }
         for link in ["intentic://badge?count=2", "intentic://roster?list=[]"] {
             assert_eq!(parse_link(link, strip), None, "{link}");
         }

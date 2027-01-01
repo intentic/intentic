@@ -149,9 +149,12 @@ let
     });
   };
 
+  # What a sandbox hears and sees of the PC's microphone and camera.
+  capture = import ./capture.nix { inherit pkgs pipewire; };
+
   programs = with pkgs; [
     seatd dbus sway swaybg swaylock mako grim clipboard recorder
-    pipewire wireplumber pulseaudio xdg-desktop-portal xdg-desktop-portal-wlr
+    pipewire wireplumber pulseaudio xdg-desktop-portal xdg-desktop-portal-wlr capture
     # What the app keeps the browser apart with (its browser/engine/container.rs), and WebKit the pages of its own.
     bubblewrap xdg-dbus-proxy
     app

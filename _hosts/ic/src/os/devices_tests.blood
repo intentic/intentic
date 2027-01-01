@@ -16,8 +16,10 @@ test "nothing is granted until the owner says and a file that cannot be read gra
 test "the file written reads back" {
     let grants = grant(["games", "lab"], ["winvm"])
     let text = grants_text(grants)
-    assert text == "{\"controllers\":[\"games\",\"lab\"],\"kvm\":[\"winvm\"]}\n"
+    assert text == "{\"camera\":[],\"cameraRefused\":[],\"controllers\":[\"games\",\"lab\"],\"kvm\":[\"winvm\"],\"microphone\":[],\"microphoneRefused\":[]}\n"
     assert held(text) == grants
+    let recording = granted(granted(grants, "games", [.Microphone], true), "lab", [.Microphone, .Camera], false)
+    assert held(grants_text(recording)) == recording
 }
 
 test "allow and deny change only their own sandbox and power" {
@@ -26,6 +28,22 @@ test "allow and deny change only their own sandbox and power" {
     assert granted(start, "games", [.Kvm], true) == grant(["games"], ["games", "winvm"])
     assert granted(start, "winvm", [.Controllers, .Kvm], false) == grant(["games"], [])
     assert granted(start, "games", [.Controllers], true) == start
+}
+
+test "the microphone and the camera are asked about until the owner has said and a no stays one" {
+    let none = Grants {}
+    assert none.hears("chat") is .Asks && none.sees("chat") is .Asks
+    let yes = granted(none, "chat", [.Microphone, .Camera], true)
+    assert yes.hears("chat") is .Allowed && yes.sees("chat") is .Allowed && yes.hears("lab") is .Asks
+    let no = granted(yes, "chat", [.Camera], false)
+    assert no.hears("chat") is .Allowed && no.sees("chat") is .Refused
+    assert granted(no, "chat", [.Camera], true) == yes
+    // The press on the bar takes back a yes, and leaves a no.
+    let over = ended(no, "chat")
+    assert over.hears("chat") is .Asks && over.sees("chat") is .Refused
+    assert ended(over, "chat") == over
+    // A hand that wrote both wrote a no.
+    assert held(r#"{"microphone": ["chat"], "microphoneRefused": ["chat"]}"#).hears("chat") is .Refused
 }
 
 test "a device folder is per sandbox and never traverses" {
@@ -65,6 +83,12 @@ test "the owner is told when a grant arrives and when one cannot" {
         == ["games already may run virtual machines with this computer's hardware virtualization."]
     assert told("lab", both, [.Kvm], false, Unready {})
         == ["lab may not run virtual machines with this computer's hardware virtualization."]
+    // These two hold at once, and a no is for good.
+    assert told("lab", both, [.Microphone], true, Unready {})
+        == ["lab may use this computer's microphone while a program in it records. The bar shows when one does."]
+    assert told("lab", both, [.Camera], false, Unready {})
+        == ["lab may not use this computer's camera while a program in it does, and does not ask again."]
+    assert told("lab", both, [.Camera], true, Unready { camera: .Some("No.") })[1] == "Not on this computer yet: No."
 }
 
 test "controllers need the kernels filter in place and the tmpfs" {
@@ -108,10 +132,12 @@ test "every sandbox is listed with its grants as the contract has it" {
     provide { std.sys.Host } {
         let golden = ic.fake.shared("_shared/sandbox-contract/golden/intentic-os.json")
         let examples = [jsonx.encode(one) for one in ic.json.list(golden, "/devicesStatus")]
-        let rows = rows([seen("games"), seen("lab"), seen("winvm")], grant(["games", "gone"], ["winvm"]))
-        assert examples.contains(jsonx.encode(body(.None, .None, .None, rows)))
+        let grants = granted(grant(["games", "gone"], ["winvm"]), "games", [.Microphone], true)
+        grants = granted(grants, "lab", [.Microphone, .Camera], false)
+        let rows = rows([seen("games"), seen("lab"), seen("winvm")], grants)
+        assert examples.contains(jsonx.encode(body(.None, .None, .None, .None, rows)))
         let none: Vec<std.json.Value> = []
-        let without = body(.Some(NOT_SERVING.clone()), .Some(NO_KVM.clone()), .Some(NO_NTSYNC.clone()), none)
+        let without = body(.Some(NOT_SERVING.clone()), .Some(NO_KVM.clone()), .Some(NO_NTSYNC.clone()), .Some(ic.os.devices.cameras.NO_MODULE.clone()), none)
         assert examples.contains(jsonx.encode(without))
     }
 }

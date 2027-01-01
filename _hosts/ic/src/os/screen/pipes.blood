@@ -148,6 +148,32 @@ pub layer Pipes.Live: Pipes needs { ic.os.kernel.Native, std.os.Libc, std.sys.Fs
 
 priv fn shut(fd: i32) needs { std.os.Libc } { if fd >= 0 { std.os.close_quiet(move std.os.from_raw(fd)) } }
 
+/// Reads back what a test's programs were fed.
+pub shareable service Said {
+    /// Every piece fed, oldest first. Nothing it says is said twice.
+    fn said() -> Vec<str>;
+}
+
+/// Pipes that keep what is fed to them, for a test.
+pub layer Pipes.Kept: Pipes, Said needs {} {
+    let fed: std.sync.Shared<std.sync.Mutex<Vec<str>>> = std.sync.Shared.new_mutex<Vec<str>>([])
+
+    fn said() -> Vec<str> { fed.with_mutex { mut all => std.mem.take(mut all) } }
+    fn fifo(dir: str, name: str, capacity: i32) -> Fifo fails { ic.os.kernel.Unmade } {
+        Fifo { fd: 9, itself: Identity { dev: 1, inode: 1 } }
+    }
+    fn take(fifo: Fifo, most: u64) -> Option<Vec<u8>> { .Some([]) }
+    fn close(fifo: Fifo) {}
+    fn start(cmd: bounded.Cmd) -> Fed fails { std.os.Errno } { Fed { pid: 1, feed: 9 } }
+    fn feed(fed_: Fed, piece: [u8], held: u64) -> Feeding {
+        fed.with_mutex { mut all => all.push(std.text.from_utf8_slice(piece) ?? "") }
+        .Took
+    }
+    fn hush(mut fed_: Fed) {}
+    fn ended(mut fed_: Fed) -> bool { true }
+    fn end(mut fed_: Fed) {}
+}
+
 /// A machine with no pipes: for a test of something else.
 pub layer Pipes.Nowhere: Pipes needs {} {
     fn fifo(dir: str, name: str, capacity: i32) -> Fifo fails { ic.os.kernel.Unmade } {

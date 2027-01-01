@@ -90,6 +90,8 @@ pub enum Keys {
 pub enum Spot {
     /// All of it.
     Cover,
+    /// As large as it is, in the middle.
+    Middle,
     /// This far from the corner at the right of its foot.
     Corner(i32),
     /// This far from its left and top.
@@ -130,6 +132,7 @@ pub(in crate::shell) fn lay_on(
     let raw: *mut gtk::ffi::GtkWindow = window.to_glib_none().0;
     let (edges, margins) = match spot {
         Spot::Cover => ([true; 4], [0; 4]),
+        Spot::Middle => ([false; 4], [0; 4]),
         Spot::Corner(off) => ([false, true, false, true], [0, off, 0, off]),
         Spot::At(x, y) => ([true, false, true, false], [x, 0, y, 0]),
     };

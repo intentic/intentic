@@ -14,8 +14,9 @@ fn os(verb: ic.commands.Os) needs { ic.Device } fails { ic.Fail } {
         .Devices(devices) => match devices {
             .Serve => ic.os.devices.serve()?,
             .Status { json } => ic.os.devices.status(json)?,
-            .Allow { slug, controllers, kvm } => ic.os.devices.set(named(slug)?, powers(controllers, kvm), true)?,
-            .Deny { slug, controllers, kvm } => ic.os.devices.set(named(slug)?, powers(controllers, kvm), false)?,
+            .Allow { slug, which } => ic.os.devices.set(named(slug)?, powers(which), true)?,
+            .Deny { slug, which } => ic.os.devices.set(named(slug)?, powers(which), false)?,
+            .Stop { slug } => ic.os.devices.stop(named(slug)?)?,
         },
         .Bar => ic.os.bar.run()?,
         .Watch { json } => ic.os.watch.run(json)?,
@@ -178,11 +179,14 @@ fn settings(verb: ic.commands.Os) needs { ic.Device } fails { ic.Fail } {
     }
 }
 
-/// The powers a command names: both for a `deny` that names none.
-fn powers(controllers: bool, kvm: bool) -> Vec<ic.os.devices.Power> {
+/// The powers a command names: all of them for a `deny` that names none.
+fn powers(which: ic.commands.Devices) -> Vec<ic.os.devices.Power> {
     let named: Vec<ic.os.devices.Power> = []
-    if controllers || !kvm { named.push(.Controllers) }
-    if kvm || !controllers { named.push(.Kvm) }
+    let all = which == ic.commands.Devices {}
+    if which.controllers || all { named.push(.Controllers) }
+    if which.kvm || all { named.push(.Kvm) }
+    if which.microphone || all { named.push(.Microphone) }
+    if which.camera || all { named.push(.Camera) }
     named
 }
 

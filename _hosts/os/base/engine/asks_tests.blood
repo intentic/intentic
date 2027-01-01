@@ -42,7 +42,7 @@ test "a container as every program asks for one" {
         "", r#""Binds":["/var/home/intentic/a:/a:ro","data:/b","/home/intentic/b:/c"]"#, r#""Privileged":false,"PidMode":"","IpcMode":"private","CgroupnsMode":"private""#
         r#""CapAdd":["SYS_ADMIN","CAP_SYS_PTRACE","net_admin"],"CapDrop":["ALL"]"#, r#""NetworkMode":"host","CapDrop":["ALL"],"CapAdd":["NET_ADMIN"]"#, r#""NetworkMode":"container:a","CapAdd":["NET_ADMIN"]"#, r#""NetworkMode":"mesh","CapAdd":["SYS_ADMIN"]"#
         r#""Devices":[{"PathOnHost":"/dev/dri/renderD128","PathInContainer":"/dev/dri/renderD128","CgroupPermissions":"rwm"},{"PathOnHost":"/dev/nvidia0","PathInContainer":"/dev/nvidia0","CgroupPermissions":"rw"}]"#
-        r#""DeviceRequests":[{"Driver":"","Count":-1,"DeviceIDs":null,"Capabilities":[["gpu"]],"Options":{}}]"#, r#""DeviceCgroupRules":["c 13:* rw"]"#
+        r#""DeviceRequests":[{"Driver":"","Count":-1,"DeviceIDs":null,"Capabilities":[["gpu"]],"Options":{}}]"#, r#""DeviceCgroupRules":["c 13:* rw","c 81:* rw"]"#
         r#""Mounts":[{"Type":"volume","Source":"a","Target":"/a","VolumeOptions":{"NoCopy":true}},{"Type":"bind","Source":"/run/intentic/pc-downloads","Target":"/b","BindOptions":{"Propagation":"rprivate"}},{"Type":"tmpfs","Target":"/c"}]"#
         r#""LogConfig":{"Type":"local","Config":{"max-size":"1m"}},"Memory":1,"MaskedPaths":null,"RestartPolicy":{"Name":"always","MaximumRetryCount":0},"Isolation":"""#
         // As scripts put paths together. The engine takes the dots out before it goes there.

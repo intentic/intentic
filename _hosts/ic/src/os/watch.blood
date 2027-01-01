@@ -2,11 +2,13 @@
 /// one line of JSON as it starts, then a line each time any of it changes:
 ///
 ///     {"network":{…},"sound":{…},"power":{…},"updateStaged":false,"lock":{"enabled":true,"ask":false},
-///      "bluetooth":{"enabled":true,"connected":[…]},"brightness":59}
+///      "bluetooth":{"enabled":true,"connected":[…]},"brightness":59,
+///      "recording":[{"slug":"chat","name":"Chat","microphone":"open","camera":null}]}
 ///
 /// `network`, `sound` and `power` are what `ic os network|sound|power status --json` print, `updateStaged` whether an OS
 /// update waits for the next boot, `lock` what `ic os lock status --json` prints, `bluetooth` what is connected (null
-/// without an adapter), `brightness` the built-in screen's level (null without one); a part whose read failed is null (and
+/// without an adapter), `brightness` the built-in screen's level (null without one), `recording` the sandboxes that hear or see the person now
+/// (`open`) or want to for the first time (`asks`, [[ic.os.recording]]); a part whose read failed is null (and
 /// said once on stderr). The desktop app's shell (shell/status.rs) runs one and draws the bar from it, and so does the
 /// text bar ([[ic.os.bar]]). Asking the status verbs every 5 s instead would start processes all day on a machine nobody
 /// touches, and a change would take up to 5 s to show.
@@ -20,6 +22,7 @@
 ///   nobody says when it is, so a sound without an output is looked at a few times more;
 /// - the battery on the kernel's power_supply uevents (a charger plugged in or out);
 /// - the lock on its folder (inotify), where `ic os lock` keeps the PIN;
+/// - what records on the screen service's folder;
 /// - the brightness and the Bluetooth switch on the base's files, and what is connected on BlueZ's own signals, over one
 ///   connection that is there while Bluetooth is on.
 ///
@@ -43,9 +46,9 @@ const LOOKS: u64 = 6
 
 /// A part of the state, read on its own.
 @derive(Copy, Eq, Show)
-enum Part { Network, Sound, Power, Update, Lock, Bluetooth, Brightness }
+enum Part { Network, Sound, Power, Update, Lock, Bluetooth, Brightness, Recording }
 
-const PARTS: [Part; 7] = [.Network, .Sound, .Power, .Update, .Lock, .Bluetooth, .Brightness]
+const PARTS: [Part; 8] = [.Network, .Sound, .Power, .Update, .Lock, .Bluetooth, .Brightness, .Recording]
 
 /// The sources in this program's hub.
 const PACTL: u32 = 1
@@ -56,6 +59,8 @@ const LOCK_FOLDER: u32 = 4
 /// Where the base says how the network is.
 const RUNNING: u32 = 5
 const RADIO: u32 = 6
+/// Where the screen service says who records.
+const SCREEN: u32 = 7
 
 /// Whether a line of `pactl subscribe` (`Event 'change' on sink #49`) is about what the sound status shows: a sink, the
 /// server (its default sink), a card (its port). A stream starting or a client connecting is not.
@@ -77,6 +82,7 @@ struct Reading {
     lock: Option<std.json.Value> = .None
     bluetooth: Option<std.json.Value> = .None
     brightness: Option<u64> = .None
+    recording: Option<std.json.Value> = .None
 }
 
 priv fn or_null(part: Option<std.json.Value>) -> std.json.Value { part.clone() ?? .Null }
@@ -88,6 +94,7 @@ fn Reading.value(reading: Reading) -> std.json.Value {
         ("lock", or_null(reading.lock)),
         ("network", or_null(reading.network)),
         ("power", or_null(reading.power)),
+        ("recording", reading.recording.clone() ?? ic.json.items([])),
         ("sound", or_null(reading.sound)),
         ("updateStaged", ic.json.bool(reading.update_staged)),
     ])
@@ -161,6 +168,7 @@ fn Watcher.read(mut w: Watcher) needs { ic.Device } {
             .Update => w.reading.update_staged = (try ic.os.base.status()) is .Ok(status) && status.waiting.len() > 0,
             .Lock => w.reading.lock = .Some(ic.os.lock.settings_value(ic.os.lock.settings(w.paths))),
             .Brightness => w.reading.brightness = ic.os.brightness.told(w.paths),
+            .Recording => w.reading.recording = .Some(ic.os.recording.now(w.paths)),
             // Asked over a connection of its own ([[Watcher.read_bluetooth]]).
             .Bluetooth => {},
         }
@@ -181,6 +189,7 @@ fn Watcher.heard(mut w: Watcher, news: ic.os.events.News) needs { ic.ui.Screen }
         },
         .Changed { tag: KEPT } => w.mark(.Update),
         .Changed { tag: LOCK_FOLDER } => w.mark(.Lock),
+        .Changed { tag: SCREEN } => w.mark(.Recording),
         .Changed { tag: RUNNING } => for part in [Part.Network, .Bluetooth, .Brightness] { w.mark(part) },
         _ => {},
     }
@@ -287,6 +296,7 @@ fn listen(mut hub: ic.os.events.Hub, w: Watcher)
     let followed = true
     for (tag, folder) in [
         (LOCK_FOLDER, ic.os.lock.folder(w.paths)), (KEPT, w.paths.at("/var/lib/os")), (RUNNING, w.paths.at("/run/os")),
+        (SCREEN, ic.os.recording.folder(w.paths)),
     ] {
         if !ic.os.events.Events.folder(mut hub, tag, folder) { followed = false }
     }

@@ -532,7 +532,7 @@ priv fn played(
 }
 
 /// Finds the name the owner keeps for each sandbox asked about, until no more are.
-priv fn keep_naming(
+fn keep_naming(
     asks: std.sync.Channel<str>,
     names: std.sync.Channel<(str, str)>,
     bell: ic.os.events.Bell,

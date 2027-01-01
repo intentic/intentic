@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { packageRoot } from "@intentic/constants/node";
 import { z } from "zod";
-import { SCREEN_SINK } from "../hosts/audio/pulse/audio-pulse.js";
+import { MICROPHONE_SOURCE, SCREEN_SINK } from "../hosts/audio/pulse/audio-pulse.js";
 
 // on-screen points the apps it starts at the sandbox's screen sink only while the host reads that sink's FIFO
 // (ic's os/screen/sound.blood, or on Windows its engine/screen.blood) and the sandbox's PulseAudio answers. A private fixture
@@ -15,6 +15,7 @@ const dir = mkdtempSync(join(tmpdir(), "on-screen-sound-test-"));
 const wayland = join(dir, "wayland-0");
 const fifo = join(dir, "sound");
 const windowsFifo = join(dir, "windows-sound");
+const microphone = join(dir, "microphone");
 const pulse = join(dir, "pulse.sock");
 const script = join(dir, "on-screen");
 writeFileSync(
@@ -22,6 +23,7 @@ writeFileSync(
     readFileSync(SCRIPT, "utf8")
         .replaceAll("/run/intentic/screen/wayland-0", wayland)
         .replaceAll("/run/intentic/screen/sound", fifo)
+        .replaceAll("/run/intentic/screen/microphone", microphone)
         .replaceAll("/run/intentic/screen-sound/sound", windowsFifo)
         .replaceAll("/run/intentic/audio/pulse.sock", pulse)
         .replaceAll("/dev/dri/", `${join(dir, "no-dri")}/`),
@@ -35,15 +37,21 @@ const listen = async (path: string): Promise<void> => {
 };
 
 // What an app started by on-screen finds in its environment.
-const appSees = (env: NodeJS.ProcessEnv = {}): { server?: string | undefined; sink?: string | undefined } => {
+const Seen = z.object({ server: z.string().optional(), sink: z.string().optional(), source: z.string().optional() });
+const appSees = (env: NodeJS.ProcessEnv = {}): z.infer<typeof Seen> => {
     const result = spawnSync(
         "sh",
-        [script, process.execPath, "-e", "console.log(JSON.stringify({ server: process.env.PULSE_SERVER, sink: process.env.PULSE_SINK }))"],
-        { env: { ...process.env, PULSE_SERVER: undefined, PULSE_SINK: undefined, ...env }, encoding: "utf8" },
+        [
+            script,
+            process.execPath,
+            "-e",
+            "console.log(JSON.stringify({ server: process.env.PULSE_SERVER, sink: process.env.PULSE_SINK, source: process.env.PULSE_SOURCE }))",
+        ],
+        { env: { ...process.env, PULSE_SERVER: undefined, PULSE_SINK: undefined, PULSE_SOURCE: undefined, ...env }, encoding: "utf8" },
     );
     expect(result.stderr).toBe("");
     expect(result.status).toBe(0);
-    return z.object({ server: z.string().optional(), sink: z.string().optional() }).parse(JSON.parse(result.stdout));
+    return Seen.parse(JSON.parse(result.stdout));
 };
 
 beforeAll(async () => {
@@ -71,4 +79,12 @@ test("apps on the owner's screen play to the screen sink only while the host rea
     // On Windows the pipe has a folder of its own, and counts the same.
     expect(spawnSync("mkfifo", [windowsFifo]).status).toBe(0);
     expect(appSees()).toEqual({ server: `unix:${pulse}`, sink: SCREEN_SINK });
+});
+
+// An agent's own commands are told to record silence (audioShellPrefix), and may be what starts the app.
+test("apps on the owner's screen record the PC's microphone where the host offers it, whoever starts them", () => {
+    const silence = { PULSE_SOURCE: "intentic_silence" };
+    expect(appSees(silence)).toEqual({ server: `unix:${pulse}`, sink: SCREEN_SINK });
+    expect(spawnSync("mkfifo", [microphone]).status).toBe(0);
+    expect(appSees(silence)).toEqual({ server: `unix:${pulse}`, sink: SCREEN_SINK, source: MICROPHONE_SOURCE });
 });

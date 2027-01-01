@@ -39,6 +39,14 @@ interface OsBatteryMark extends OsMark {
     readonly icon: BatteryCharge;
 }
 
+/** A sandbox on this computer that hears or sees whoever is at it now. Its press ends that. */
+export interface OsRecording {
+    readonly slug: string;
+    readonly name: string;
+    readonly icons: readonly IconName[];
+    readonly label: string;
+}
+
 /** One press on the bar, and what it opens: several marks are one press. */
 export interface OsSign {
     readonly id: `update` | `system`;
@@ -89,6 +97,26 @@ const networkMarkOf = (network: NonNullable<OsStatus[`network`]>, words: OsSignW
         ? { id: `network`, icon: `plug`, label: words.wired }
         : { id: `network`, icon: `wifi`, label: words.wifi(network.name) };
 };
+
+export interface OsRecordingWords {
+    readonly hears: (name: string) => string;
+    readonly sees: (name: string) => string;
+    readonly hearsAndSees: (name: string) => string;
+}
+
+/** The sandboxes that hear or see now. One that only wants to is asked about by the system itself. Pure. */
+export const osRecordingsOf = (status: OsStatus | undefined, words: OsRecordingWords): OsRecording[] =>
+    (status?.recording ?? []).flatMap(({ slug, name, microphone, camera }) => {
+        const [hears, sees] = [microphone === `open`, camera === `open`];
+        if (!hears && !sees) {
+            return [];
+        }
+        const label = hears && sees ? words.hearsAndSees(name) : hears ? words.hears(name) : words.sees(name);
+        return [{ slug, name, icons: [...(hears ? [`microphone` as const] : []), ...(sees ? [`video` as const] : [])], label }];
+    });
+
+/** The microphone and the camera taken back from a sandbox: its next app that wants one asks anew. */
+export const stopRecording = (slug: string): void => openDesktopLink(`intentic://shell?${new URLSearchParams({ stop: slug }).toString()}`);
 
 /**
  * What the corner draws: a staged update's sign while there is one, and the system's, one press for the network, the sound and

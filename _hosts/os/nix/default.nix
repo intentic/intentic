@@ -285,10 +285,11 @@ rec {
     touch $out
   '';
 
-  # For the tests: a router that gets stuck, a game controller, and a program that wants the graphics card.
+  # For the tests: a router that gets stuck, a game controller, a program that wants the graphics card, and both sides of a call.
   stuckRouter = static.runCommandCC "intentic-os-stuck-router" { } "$CC -static -Wall -Werror -O2 -o $out ${../test/router.c}";
   testPad = static.runCommandCC "intentic-os-test-pad" { } "$CC -static -Wall -Werror -O2 -o $out ${../test/pad.c}";
   testCard = static.runCommandCC "intentic-os-test-card" { } "$CC -static -Wall -Werror -O2 -o $out ${../test/card.c}";
+  testCall = static.runCommandCC "intentic-os-test-call" { } "$CC -static -Wall -Werror -O2 -o $out ${../test/call.c} -lm";
   room = import ./room.nix { inherit pkgs; scanner = desktop.scanning.testing; };
 
   # What a virtual machine starts with. KVM drops the signal that wakes a processor which is in system management mode just
@@ -333,6 +334,9 @@ rec {
     export ROOM=${room} TEST_PRINTER=${room.printer}/bin/ippeveprinter TEST_PYTHON=${room.python}/bin/python3
   '';
 
+  # The sandboxes' cameras (../kernel/build-camera.sh). Only its source: this kernel is not one of Nixpkgs'.
+  camera = pkgs.linuxPackages.v4l2loopback.src;
+
   nvidia = import ./nvidia.nix { inherit pkgs; };
 
   # Apart as well: half a gigabyte to fetch, which an image for virtual machines does without.
@@ -347,9 +351,9 @@ rec {
     export OS_HOSTLDFLAGS="${lib.concatMapStringsSep " " (p: "-L${lib.getLib p}/lib -Wl,-rpath,${lib.getLib p}/lib") headers}"
     export PKG_CONFIG_PATH=${lib.concatMapStringsSep ":" (p: "${lib.getDev p}/lib/pkgconfig") headers}
     export BLOOD_CC=${bloodCC} BLOOD_CPU=generic BLOOD_MUSL_SYSROOT=${muslSysroot}
-    export OS_FIRMWARE=${firmware} SOUND_LICENSES=${soundFirmware}/licenses OS_MICROCODE_FROM=${microcode} PARTS=${parts} CONSOLE_FONTS=${consoleFonts}
+    export OS_FIRMWARE=${firmware} SOUND_LICENSES=${soundFirmware}/licenses OS_MICROCODE_FROM=${microcode} CAMERA_SOURCE=${camera} PARTS=${parts} CONSOLE_FONTS=${consoleFonts}
     # For the tests: an access point is made with the first one's help, a firmware that trusts one key with the second's.
-    export WPA_CLI=${static.wpa_supplicant}/bin/wpa_cli STUCK_ROUTER=${stuckRouter} TEST_PAD=${testPad} TEST_CARD=${testCard} VIRT_FW_VARS=${pkgs.python3Packages.virt-firmware}/bin/virt-fw-vars
+    export WPA_CLI=${static.wpa_supplicant}/bin/wpa_cli STUCK_ROUTER=${stuckRouter} TEST_PAD=${testPad} TEST_CARD=${testCard} TEST_CALL=${testCall} VIRT_FW_VARS=${pkgs.python3Packages.virt-firmware}/bin/virt-fw-vars
     # How an image made for testing is reached over a network (../test/on-a-pc.sh).
     export DROPBEAR=${static.dropbear}
     export QEMU=${pkgs.qemu_kvm}/bin/qemu-system-x86_64 OVMF=${ovmf.fd}/FV

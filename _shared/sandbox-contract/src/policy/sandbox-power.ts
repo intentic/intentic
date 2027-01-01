@@ -360,13 +360,13 @@ export const screenTrustCommands = (command: string): ScreenTrustCommand[] =>
    command marked as an agent's. `deny` and `status` stay the shell's. Read as the screen's trust is: by name,
    over-including, so a mention of the list that only reads it is refused too. */
 
-/** One command that would grant a sandbox this computer's controllers or KVM, read as `ScreenTrustCommand` is. */
+/** One command that would grant a sandbox this computer's controllers, KVM, microphone or camera, read as `ScreenTrustCommand` is. */
 export type DeviceGrantCommand = ScreenTrustCommand;
 
 const IC_OS_DEVICES_ALLOW = /(?<![\w.$-])ic(?:\.exe)?["']?\s+os\s+devices\s+allow(?![\w-])/gi;
 const DEVICE_GRANTS_FILE = /devices-allowed\.json/gi;
 
-/** Every command in `command` that would grant a sandbox this computer's controllers or KVM, live or not, in the order written. */
+/** Every command in `command` that would grant a sandbox this computer's controllers, KVM, microphone or camera, live or not, in the order written. */
 export const deviceGrantCommands = (command: string): DeviceGrantCommand[] =>
     ownerGrants(command, IC_OS_DEVICES_ALLOW, DEVICE_GRANTS_FILE, () => true);
 

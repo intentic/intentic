@@ -1,0 +1,103 @@
+namespace ic.os.devices.cameras
+
+priv const ID: str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+test "a new camera has the highest number Windows programs look at" {
+    assert free_number([]) == .Some(9)
+    // A laptop's own, and another sandbox's.
+    assert free_number([0, 1, 9]) == .Some(8)
+    let low: Vec<u32> = [n for n in 0u32..10]
+    assert free_number(low) == .Some(10)
+    let all: Vec<u32> = [n for n in 0u32..64]
+    assert free_number(all) is .None
+}
+
+test "only a container given the rule gets a camera and never a privileged one" {
+    let ruled = r#"{"HostConfig": {"DeviceCgroupRules": ["c 13:* rw", "c 81:* rw"], "Privileged": false}}"#
+    assert is_lent(ic.fake.json(ruled))
+    assert !is_lent(ic.fake.json(ruled.replace("\"Privileged\": false", "\"Privileged\": true")))
+    assert !is_lent(ic.fake.json(r#"{"HostConfig": {"DeviceCgroupRules": ["c 13:* rw"]}}"#))
+    assert !is_lent(ic.fake.json("{}"))
+}
+
+test "it says why no sandbox has a camera" {
+    let guarded = ic.json.parse("{\"guarded\": true, \"reason\": null}")
+    assert unready(guarded, true) is .None
+    assert (unready(.None, true) ?? "") == NOT_SERVING
+    assert (unready(ic.json.parse("{\"guarded\": false, \"reason\": \"Operation not permitted\"}"), true) ?? "").contains("Operation not permitted")
+    assert (unready(guarded, false) ?? "").contains("/run/intentic/camera")
+}
+
+/// The machine with its own camera, and the cgroup of a container with the init process 42, which the kernel numbers 77.
+fn desk() -> ic.os.Paths needs { ic.os.kernel.Script, std.sys.Fs } {
+    ic.fake.file("/os/sys/class/video4linux/video0/name", "Integrated Camera: Integrated C\n")
+    ic.fake.file("/os/sys/class/video4linux/video0/dev", "81:0\n")
+    ic.os.kernel.Script.cameras_at("/os/sys/class/video4linux", 5)
+    ic.fake.file("/os/proc/42/cgroup", "0::/work/$ID/init\n")
+    ic.os.kernel.Script.number_cgroup("/os/sys/fs/cgroup/work/$ID", 77)
+    ic.os.Paths { root: "/os" }
+}
+
+fn sandbox(slug: str, running: bool, rule: str) -> (ic.sandbox.listing.Seen, Option<std.json.Value>) {
+    let seen = ic.sandbox.listing.Seen { slug: slug.clone(), container: "intentic-sandbox-$slug", running }
+    let pid: u64 = if running { 42 } else { 0 }
+    let inspect = "{\"Id\": \"$ID\", \"HostConfig\": {\"DeviceCgroupRules\": [\"$rule\"]}, \"State\": {\"Pid\": $pid}}"
+    (seen, .Some(ic.fake.json(inspect)))
+}
+
+fn names(paths: ic.os.Paths) -> Vec<str> needs { std.sys.Fs } { [one.name.clone() for one in ic.files.list(class(paths))] }
+
+test "a sandbox that starts gets a camera of its own and nobody else can open it" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let paths = desk()
+        let told = ic.os.passes.Told.new()
+        let chat = sandbox("chat", true, CGROUP_RULE)
+        assert squared(paths, [chat, sandbox("old", true, "c 13:* rw")], mut told)
+        assert file_of(paths, "chat") == .Some("/os/run/intentic/camera/chat/video9") && file_of(paths, "old") is .None
+        assert ic.os.kernel.Kernel.camera_minor("/os/run/intentic/camera/chat", "video9") == .Some(5)
+        assert ic.os.kernel.Script.recording_guard() == .Some("/os/sys/fs/cgroup/work but 5@77")
+        assert ic.json.flag(ic.fake.json(ic.files.text(guard_file(paths)) ?? ""), "/guarded") == .Some(true)
+        // The service started again, and the sandbox stopped: the camera is the one it was, and nobody may open it.
+        assert squared(paths, [sandbox("chat", false, CGROUP_RULE)], mut told)
+        assert names(paths) == ["video0", "video9"]
+        assert ic.os.kernel.Script.recording_guard() == .Some("/os/sys/fs/cgroup/work but ")
+        // Gone: so is the camera, and the PC's own stays. One that is open yet goes on the next look.
+        ic.os.kernel.Script.hold_camera(9, true)
+        assert !squared(paths, [], mut told)
+        assert file_of(paths, "chat") is .None
+        ic.os.kernel.Script.hold_camera(9, false)
+        assert squared(paths, [], mut told)
+        assert names(paths) == ["video0"]
+    }
+}
+
+test "what else is in a sandboxs folder goes" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let paths = desk()
+        let told = ic.os.passes.Told.new()
+        // The PC's own camera, and a file that is none.
+        assert ic.os.kernel.Kernel.make_camera_file(root(paths), "chat", "video0", 0) is .None
+        ic.fake.file("/os/run/intentic/camera/chat/video7", "")
+        assert squared(paths, [sandbox("chat", true, CGROUP_RULE)], mut told)
+        assert [one.name.clone() for one in ic.files.list("/os/run/intentic/camera/chat")] == ["video9"]
+    }
+}
+
+test "a kernel that will not is said once and tried again" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let paths = desk()
+        let told = ic.os.passes.Told.new()
+        ic.os.kernel.Script.refuse_write("/dev/v4l2loopback", "No such file or directory (os error 2)")
+        ic.os.kernel.Script.refuse_write("/os/sys/fs/cgroup/work", "Operation not permitted (os error 1)")
+        for _ in 0..2 {
+            assert !squared(paths, [sandbox("chat", true, CGROUP_RULE)], mut told)
+            told.turn()
+        }
+        assert std.sys.Stdio.Capture.stderr_text()? == """
+            intentic: Could not make a camera for chat: No such file or directory (os error 2).
+            intentic: The kernel does not keep the sandboxes from this computer's own camera: Operation not permitted (os error 1).
+
+            """
+        assert ic.json.flag(ic.fake.json(ic.files.text(guard_file(paths)) ?? ""), "/guarded") == .Some(false)
+    }
+}
