@@ -18,6 +18,9 @@ export interface OperatorFault {
     readonly key: string;
     readonly severity: OperatorProblem["severity"];
     readonly title: string;
+    // The title in two pieces, as the Inbox lists it: what it is about in a few words, and what is wrong with it.
+    readonly subject: string;
+    readonly state: string;
     readonly detail: string;
     // When it last moved, for a fault that counts several things: a later moment is a new occurrence.
     readonly movedAt?: Date | undefined;
@@ -50,10 +53,10 @@ const problemId = (source: string, key: string): string => `${source}:${key}`;
 export const problemsStanding = async (prisma: PrismaClient, source: string, faults: readonly OperatorFault[], now: number): Promise<void> => {
     const at = new Date(now);
     const held = new Map((await prisma.operatorProblem.findMany({ where: { source, expiresAt: null } })).map((row) => [row.id, row]));
-    for (const { key, severity, title, detail, movedAt } of faults) {
+    for (const { key, severity, title, subject, state, detail, movedAt } of faults) {
         const id = problemId(source, key);
         const row = held.get(id);
-        const said = { source, severity, title, detail, foundAt: at };
+        const said = { source, severity, title, subject, state, detail, foundAt: at };
         const fresh = { ...said, openedAt: movedAt ?? at, standsFrom: at, closedAt: null, mailedAt: null };
         if (row === undefined) {
             await prisma.operatorProblem.create({ data: { id, ...fresh } });
@@ -73,11 +76,13 @@ export const problemsStanding = async (prisma: PrismaClient, source: string, fau
 export const problemHappened = async (prisma: PrismaClient, source: string, fault: OperatorFault, now: number, mailed = false): Promise<void> => {
     const at = new Date(now);
     const id = problemId(source, fault.key);
-    const { severity, title, detail } = fault;
+    const { severity, title, subject, state, detail } = fault;
     const row = {
         source,
         severity,
         title,
+        subject,
+        state,
         detail,
         openedAt: at,
         standsFrom: at,
@@ -108,6 +113,8 @@ export const readProblems = async (prisma: PrismaClient, now: number): Promise<O
             id: row.id,
             severity: severityOf(row.severity),
             title: row.title,
+            // None on a row written before it was kept, until its watch finds it again.
+            ...(row.subject === null || row.state === null ? {} : { subject: row.subject, state: row.state }),
             detail: row.detail,
             since: row.openedAt.toISOString(),
         }))

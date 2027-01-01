@@ -296,6 +296,8 @@ const canaryFault = (result: CanaryResult): OperatorFault => ({
     key: `provision`,
     severity: `danger`,
     title: `A new hosted machine could not be set up`,
+    subject: `Hosted setup`,
+    state: `the sign-up test failed`,
     detail: `The test that takes the path of a new sign-up did not finish: ${result.detail}. Until it passes again, assume anyone choosing "start instantly" meets the same.`,
 });
 

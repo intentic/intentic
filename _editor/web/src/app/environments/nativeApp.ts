@@ -115,6 +115,8 @@ export interface NativePress {
 export interface NativeCardRow {
     readonly id: string;
     readonly title: string;
+    /** Drawn in place of its title, as an agent's short title is: what it is about strong, what about it quiet. */
+    readonly short?: { readonly subject: string; readonly detail?: string };
     readonly mark?: NativeMark;
     /** The line under its title, or after it on a draft's. */
     readonly says?: string;

@@ -80,7 +80,10 @@
         "didNotClear": "Agent napisał {when}, że to zniknie samo, a wciąż jest zgłaszane.",
         "nothingToDo": "Nic do zrobienia",
         "lastTime": "Poprzednio",
-        "stepBeforeHint": "To już się zdarzyło, a agent, który się tym zajmował, zostawił ten krok {when}."
+        "stepBeforeHint": "To już się zdarzyło, a agent, który się tym zajmował, zostawił ten krok {when}.",
+        "short": {
+            "outdated": "nieaktualny"
+        }
     },
     "row": {
         "fix": "Napraw z agentem",

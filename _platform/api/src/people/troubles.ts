@@ -121,6 +121,14 @@ const titleOf = (group: TroubleGroup): string => {
     return `${who} ${what[kind] ?? `hit a problem (${kind})`}${why}`;
 };
 
+// The same in two pieces, for a list: what failed, then how and for how many.
+const SUBJECTS: Readonly<Record<string, string>> = { turn: `Turns`, land: `Landing work`, crash: `Sandboxes` };
+const shortOf = (group: TroubleGroup): { readonly subject: string; readonly state: string } => {
+    const { kind, code, ours } = group;
+    const how = kind === `crash` && !ours ? `out of memory` : code === UNCODED ? `failing` : code;
+    return { subject: SUBJECTS[kind] ?? kind, state: `${how} for ${people(howMany(group))}` };
+};
+
 const detailOf = ({ kind, code, rows }: TroubleGroup): string => {
     const named = (values: readonly (string | null)[]): string => tally(values.filter((value) => value !== null));
     const [providers, runtimes] = [named(rows.map((row) => row.provider)), named(rows.map((row) => row.runtime))];
@@ -137,7 +145,7 @@ const detailOf = ({ kind, code, rows }: TroubleGroup): string => {
 
 /** The standing problems as anybody may read them: how many people, and none of who. */
 export const troubleFaults = (groups: readonly TroubleGroup[]): OperatorFault[] =>
-    groups.map((group) => ({ key: group.key, severity: group.ours ? `danger` : `warning`, title: titleOf(group), detail: detailOf(group) }));
+    groups.map((group) => ({ key: group.key, severity: group.ours ? `danger` : `warning`, title: titleOf(group), ...shortOf(group), detail: detailOf(group) }));
 
 /** The same for the admin panel, which may say who. */
 export const troubleAttention = (groups: readonly TroubleGroup[]): AdminAttentionItem[] =>

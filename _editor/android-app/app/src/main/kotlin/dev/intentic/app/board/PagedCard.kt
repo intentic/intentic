@@ -16,6 +16,7 @@ import android.widget.TextView
 import androidx.core.view.ViewCompat
 import dev.intentic.app.R
 import dev.intentic.app.core.CardGroup
+import dev.intentic.app.core.CardTitle
 import dev.intentic.app.shell.SectionGlyph
 import dev.intentic.app.ui.Tag
 import dev.intentic.app.ui.Tone
@@ -165,13 +166,16 @@ internal class PagedLine(private val ui: Ui, private val pad: Int = ui.dp(Ui.CAR
         val pressed = line.presses.isNotEmpty()
         val opens = line.path != null
         mark.show(line.mark ?: PageMark())
-        title.text = line.title
-        title.maxLines = if (pressed) 2 else 1
+        title.text = line.short?.let { ui.titled(CardTitle(it.subject, it.detail)) } ?: line.title
+        ui.style(title, if (line.short == null) Ui.Type.META else Ui.Type.META.weighted(600))
+        // One named in short is read down a list: always two lines, the second what it says.
+        val under = pressed || line.short != null
+        title.maxLines = if (pressed && line.short == null) 2 else 1
         // Beside what follows it, a line's title keeps the larger share of the row.
         title.layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
-        after.put(line.says.takeUnless { pressed })
+        after.put(line.says.takeUnless { under })
         after.maxWidth = ui.dp(AFTER_WIDTH)
-        says.put(line.says.takeIf { pressed })
+        says.put(line.says.takeIf { under })
         end.put(line.end)
         note.put(line.note)
         failure.put(line.failure)

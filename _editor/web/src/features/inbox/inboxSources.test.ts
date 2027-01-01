@@ -1,6 +1,6 @@
 import type { InboxFinding } from "@intentic/extension-api";
 import { inboxPlacesOf } from "./inboxArea";
-import { canWait, findingAbout, inboxRowsOf, inboxSectionsOf, inboxSources, owedBadgeOf, registerInboxSource } from "./inboxSources";
+import { canWait, inboxRowsOf, inboxSectionsOf, inboxSources, owedBadgeOf, registerInboxSource } from "./inboxSources";
 
 const finding = (id: string, patch: Partial<InboxFinding> = {}): InboxFinding => ({ id, facet: `forge`, title: id, move: `you`, severity: `info`, ...patch });
 const owed = (count: number): string => `${count} owed`;
@@ -50,12 +50,6 @@ it(`lets the reader's routine wait, but nothing worse, nor an agent that stands 
         finding(`theirs`, { move: `others` }),
     ]);
     expect(rows().filter(canWait).map((row) => row.finding.id)).toEqual([`bump`, `landed`]);
-});
-
-it(`says where a finding is and what is owed on one line, but leaves the step an agent left to be read whole`, () => {
-    const stepped = finding(`a`, { where: `web`, ref: `#12`, owes: `Add the DNS record.`, since: 0 });
-    expect(findingAbout(stepped, 60_000)).toStartWith(`web · #12 · Add the DNS record. · `);
-    expect(findingAbout({ ...stepped, outcome: { step: `Add the DNS record.` }, since: undefined }, 60_000, `Gave it back`)).toBe(`web · #12 · Gave it back`);
 });
 
 it(`files what a landed fix is about to clear apart, counted by nobody, and never the reader's own move`, () => {

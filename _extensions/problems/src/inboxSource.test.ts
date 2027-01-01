@@ -122,7 +122,7 @@ describe(`PostHog's findings`, () => {
 describe(`what a check or a feed told`, () => {
     test(`is the reader's until an agent works on it, and again when it stops`, () => {
         bindTier(`writer`);
-        expect(findingOf(watched(), NOW)).toMatchObject({ facet: `operations`, move: `you`, owes: `50 of 50.`, severity: `danger`, where: `platform`, fix: { label: `Investigate`, role: `operations-fix`, loud: true } });
+        expect(findingOf(watched(), NOW)).toMatchObject({ facet: `operations`, move: `you`, owes: `50 of 50.`, severity: `danger`, where: undefined, fix: { label: `Investigate`, role: `operations-fix`, loud: true } });
         expect(findingOf(watched({ severity: `warning` }), NOW)).toMatchObject({ severity: `warning`, fix: { loud: false } });
         expect(findingOf(watched({ agent: onOps({ stance: `working` }) }), NOW)).toMatchObject({ move: `agent`, fix: undefined });
         expect(findingOf(watched({ agent: onOps({ stance: `ended` }) }), NOW)).toMatchObject({ move: `you`, fix: { attempt: { continuable: true } } });
@@ -142,8 +142,10 @@ describe(`what a check or a feed told`, () => {
         expect(findingOf(watched({ before }), NOW).fix).toMatchObject({ label: `Investigate` });
     });
 
-    test(`names a check once when it is what the problem is called`, () => {
-        expect(findingOf(watched({ connection: `Status page`, title: `Status page` }), NOW).where).toBeUndefined();
+    test(`says where a check looked by the site it read, its name being what the problem is called`, () => {
+        const check = watched({ source: `check`, connection: `Status page`, title: `Status page` });
+        expect(findingOf(check, NOW).where).toBeUndefined();
+        expect(findingOf({ ...check, link: `https://status.acme.dev/health` }, NOW).where).toBe(`status.acme.dev`);
     });
 
     test(`says what takes it away once its fix landed, asks nobody meanwhile, and hands it back a day later`, () => {
@@ -168,8 +170,42 @@ test(`leaves out decisions, setup advice, quiet alerts and anything put away`, (
     expect(findingsOf(all, NOW).map((entry) => entry.id)).toEqual([`fix`, `working`, `ops-1`]);
 });
 
-test(`names the PostHog connection only where more than one has findings`, () => {
-    const where = (all: readonly Finding[]) => findingsOf(all, NOW).map((entry) => entry.where);
-    expect(where([finding(), watched()])).toEqual([undefined, `platform`]);
+test(`names what told a finding only where another could have`, () => {
+    const where = (all: readonly Finding[], ...kinds: readonly (`check` | `feed`)[]) => findingsOf(all, NOW, kinds.map((kind) => ({ kind }))).map((entry) => entry.where);
+    expect(where([finding(), watched()], `feed`, `check`)).toEqual([undefined, undefined]);
+    expect(where([watched()], `feed`, `feed`)).toEqual([`platform`]);
     expect(where([finding(), finding({ id: `d`, connection: `d` })])).toEqual([`c`, `d`]);
+});
+
+// 2027-01-01: a feed's "25 of 29 new people stopped before getting anything done in a sandbox that was up" was two lines of the board.
+describe(`its short form`, () => {
+    const shortOf = (each: Finding) => findingOf(each, NOW).short;
+
+    test.each<[string, Finding, ReturnType<typeof shortOf>]>([
+        [`an error, by its type`, finding({ summary: `Loading chunk 412 failed.` }), { subject: `TypeError`, detail: `Loading chunk 412 failed.` }],
+        [`an alert, by its insight`, finding({ source: `alert`, title: `Signups below 10` }), { subject: `Signups below 10`, detail: `firing` }],
+        [`an SDK behind its releases`, finding({ source: `health`, title: `web SDK is outdated` }), { subject: `web SDK`, detail: `outdated` }],
+        [`a check, by its name`, watched({ source: `check`, title: `Checkout`, summary: `Answered HTTP 502` }), { subject: `Checkout`, detail: `Answered HTTP 502` }],
+        [`what its feed named`, watched({ short: { subject: `New people`, detail: `25 of 29 stopped` } }), { subject: `New people`, detail: `25 of 29 stopped` }],
+    ])(`%s`, (_, each, short) => {
+        expect(shortOf(each)).toEqual(short);
+    });
+
+    test(`is none for a title in somebody's own words`, () => {
+        for (const each of [finding(), watched(), finding({ source: `report`, title: `Apple Pay does nothing on Safari` }), finding({ source: `health`, title: `No authorized URLs configured` })]) {
+            expect(shortOf(each)).toBeUndefined();
+        }
+    });
+
+    test(`says a time a check read as a person would, in the line too`, () => {
+        const { short, owes } = findingOf(watched({ source: `check`, title: `Website build`, summary: `buildId is 2026-12-29T20:31:04.000Z, too long ago` }), NOW);
+        expect(short?.detail).toMatch(/^buildId is Dec 29, .*, too long ago$/u);
+        expect(owes).toBe(short?.detail);
+    });
+});
+
+test(`dates a finding beside its title, and not again in its line`, () => {
+    expect(findingOf(finding({ summary: `Loading chunk 412 failed.`, impact: { occurrences: 642, users: 211 } }), NOW)).toMatchObject({ owes: `642 times · 211 users`, since: NOW - 60_000, ref: undefined });
+    const health = finding({ source: `health`, title: `No authorized URLs configured`, summary: `No authorized URLs configured. Some filters fail.` });
+    expect(findingOf(health, NOW)).toMatchObject({ owes: `Some filters fail.`, ref: `Health check` });
 });

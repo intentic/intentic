@@ -32,6 +32,7 @@ const findingOf = (state: State, open: Open, roster: readonly AgentSummary[]): F
         lane: `fix`,
         severity: open.severity === `danger` ? `critical` : open.severity,
         title: open.title,
+        short: open.short,
         summary: open.detail.split(`\n`)[0] ?? ``,
         since: open.since,
         link: open.url,

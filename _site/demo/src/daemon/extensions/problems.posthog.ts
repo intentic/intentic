@@ -17,6 +17,7 @@ export interface DemoFinding {
     readonly lane: string;
     readonly severity: string;
     readonly title: string;
+    readonly short?: { readonly subject: string; readonly detail?: string };
     readonly summary: string;
     readonly link?: string;
     readonly code: readonly { readonly repo: string; readonly path: string; readonly line?: number; readonly why: string }[];

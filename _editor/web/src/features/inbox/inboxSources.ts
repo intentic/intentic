@@ -1,5 +1,4 @@
 import type { InboxFinding, InboxSource, ViewBadge } from "@intentic/extension-api";
-import { timeAgo } from "@intentic/ui";
 import { type RegisteredSource, rowsOf, viewSources } from "../../workbench/views/viewSources";
 
 /* THE INBOX'S SOURCES (2026-12-19): what each extension handed `api.inbox.register`, and the one reading of them every
@@ -66,12 +65,6 @@ const sectionOf = (row: InboxRow): InboxSection => {
 /** The rows by section, in the page's order; one with none is left out. */
 export const inboxSectionsOf = (rows: readonly InboxRow[]): { readonly id: InboxSection; readonly rows: readonly InboxRow[] }[] =>
     SECTIONS.map((id) => ({ id, rows: rows.filter((row) => sectionOf(row) === id) })).filter((section) => section.rows.length > 0);
-
-/** The one line under a finding's title. The step an agent left is not on it: that is read whole, under the line. */
-export const findingAbout = ({ where, ref, owes, outcome, since }: InboxFinding, now: number, agent?: string): string =>
-    [where, ref, agent, outcome?.step === undefined ? owes : undefined, since === undefined ? undefined : timeAgo(since, { now, days: true })]
-        .filter((part) => part !== undefined && part !== ``)
-        .join(` · `);
 
 /**
  * How many of these are the reader's move and cannot wait, toned by the worst of them: what a place of the Inbox wears.

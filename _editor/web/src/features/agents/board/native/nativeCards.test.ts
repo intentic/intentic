@@ -60,7 +60,7 @@ it(`asks a list's questions one by one and all at once, and offers no answer to 
 });
 
 it(`tells every card that waits on the reader to light what is at its end, and no other`, () => {
-    const rows = [{ key: `f1`, owner: `forge`, source: {}, finding: { id: `f1`, facet: `ci`, title: `Release failed`, move: `you`, severity: `danger` } } as unknown as InboxRow];
+    const rows = [{ key: `f1`, owner: `forge`, source: {}, finding: { id: `f1`, facet: `ci`, title: `Release v2 failed`, short: { subject: `Release v2`, detail: `failed in web` }, where: `web`, ref: `webstore publish`, move: `you`, severity: `danger`, since: 1 } } as unknown as InboxRow];
     const findings = { now: 1, inbox: `/ext/inbox`, pressed: () => ({ busy: false }), fix: () => undefined, finish: () => undefined };
     const found = owedCard(rows, findings, page);
     // What can wait is told shut, and as lit by nothing as the list that waits for its hour.
@@ -68,6 +68,8 @@ it(`tells every card that waits on the reader to light what is at its end, and n
     expect(wait).toMatchObject({ title: t(`inbox.move.wait`), rest: 0, end: found.end, rows: [{ path: `/cards/can-wait?row=f1` }] });
     expect([wait.loud, wait.mark.tone]).toEqual([undefined, undefined]);
     expect(found).toMatchObject({ title: t(`inbox.title`), end: t(`agents.batches.findingsCount`, { count: 1 }, 1), mark: { tone: `warning` } });
+    // The row in the page's own words, with the short form beside the title for an app that draws it.
+    expect(found.rows?.[0]).toMatchObject({ title: `Release v2 failed`, short: { subject: `Release v2`, detail: `failed in web` }, says: `webstore publish` });
     const held = heldCard({ id: `h1`, automationId: `nightly`, title: `Nightly docs`, at: 0 } as unknown as AutomationApproval, 1, () => undefined, page);
     const waiting = backlogCard(list(), { words: `08:00`, underWay: false, next: [] }, page);
     expect([found, held, backlogAskCard(list(), [], undefined, page), waiting].map(({ loud }) => loud)).toEqual([`warning`, `warning`, `warning`, undefined]);

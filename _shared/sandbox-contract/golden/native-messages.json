@@ -103,6 +103,10 @@
                     {
                         "id": "line",
                         "title": "A line",
+                        "short": {
+                            "subject": "A line",
+                            "detail": "and what about it"
+                        },
                         "mark": {
                             "glyph": {
                                 "outline": "M4 4h16",
@@ -179,6 +183,10 @@
                     {
                         "id": "line",
                         "title": "A line",
+                        "short": {
+                            "subject": "A line",
+                            "detail": "and what about it"
+                        },
                         "mark": {
                             "glyph": {
                                 "outline": "M4 4h16",
@@ -228,6 +236,10 @@
                     {
                         "id": "line",
                         "title": "A line",
+                        "short": {
+                            "subject": "A line",
+                            "detail": "and what about it"
+                        },
                         "mark": {
                             "glyph": {
                                 "outline": "M4 4h16",
@@ -308,6 +320,10 @@
                 {
                     "id": "line",
                     "title": "A line",
+                    "short": {
+                        "subject": "A line",
+                        "detail": "and what about it"
+                    },
                     "mark": {
                         "glyph": {
                             "outline": "M4 4h16",

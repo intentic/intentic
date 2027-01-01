@@ -34,7 +34,15 @@
         "branchFails": "{branch} schlägt fehl",
         "workflowFails": "{workflow} schlägt auf {branch} fehl",
         "releaseFails": "Release {branch} fehlgeschlagen",
-        "runGone": "Dieser Lauf steht nicht mehr auf dem Board. Öffne Pipelines, um ihn dort zu reparieren."
+        "runGone": "Dieser Lauf steht nicht mehr auf dem Board. Öffne Pipelines, um ihn dort zu reparieren.",
+        "short": {
+            "queue": "CI-Warteschlange",
+            "stuck": "{count} Lauf hängt in {repo} | {count} Läufe hängen in {repo}",
+            "release": "Release {branch}",
+            "releaseFailed": "fehlgeschlagen in {repo}",
+            "branchFails": "schlägt in {repo} fehl",
+            "workflowFails": "schlägt auf {branch} in {repo} fehl"
+        }
     },
     "mainFailure": {
         "autoFixAgent": "Auto-Reparatur-Agent",

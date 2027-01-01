@@ -6,7 +6,7 @@ import { utcDayOf } from "@intentic/sandbox-contract/time/zone";
 import type { Config } from "../config.js";
 import { DAY_MS } from "../durations.js";
 import { internalAccountMatcher } from "../me/internal-accounts.js";
-import type { AdminDigestLine } from "./admin-digest.js";
+import type { SweptLine } from "./admin-digest.js";
 import { recentHostReports, upkeepConvergence } from "./upkeep-convergence.js";
 
 /* WHICH RELEASES THE SANDBOXES OUT THERE RUN (2026-12-21). Legacy branches kept for an older daemon can only go once no
@@ -83,7 +83,7 @@ export const strandedBy = (sandboxes: readonly VersionedSandbox[], candidate: st
 };
 
 /** The digest's line while a raise is planned: who it would strand, or that nobody active would be. Pure. */
-export const nextFloorDigestLines = (sandboxes: readonly VersionedSandbox[], next: string | undefined): AdminDigestLine[] => {
+export const nextFloorDigestLines = (sandboxes: readonly VersionedSandbox[], next: string | undefined): SweptLine[] => {
     if (next === undefined) {
         return [];
     }
@@ -93,6 +93,8 @@ export const nextFloorDigestLines = (sandboxes: readonly VersionedSandbox[], nex
             {
                 severity: `warning`,
                 title: `No sandbox heard from in 30 days runs below the planned daemon floor ${next}`,
+                subject: `Daemon floor ${next}`,
+                state: `nobody below it, ready to raise`,
                 detail: `OLDEST_SUPPORTED_DAEMON can move to it; _tools/scripts/release/compat-floor-plan.mjs lists the compat branches that retires.`,
             },
         ];
@@ -102,6 +104,8 @@ export const nextFloorDigestLines = (sandboxes: readonly VersionedSandbox[], nex
         {
             severity: `warning`,
             title: `${below.sandboxes} active ${below.sandboxes === 1 ? `sandbox runs` : `sandboxes run`} below the planned daemon floor ${next} (${below.ownMachine} on owners' machines, ${below.hosted} hosted)`,
+            subject: `Daemon floor ${next}`,
+            state: `${below.sandboxes} active below it`,
             detail: `${owners}${below.ownersTruncated ? `+` : ``} ${owners === 1 ? `owner` : `owners`}; who they are is admin.versions. Their editor already says support is ending.`,
         },
     ];

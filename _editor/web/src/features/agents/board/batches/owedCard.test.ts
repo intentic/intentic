@@ -86,10 +86,22 @@ it(`puts an agent on one or takes it away where it stands, and says a refused pr
     await waitFor(() => expect(refused.textContent).toContain(`That run is gone.`));
 });
 
-it(`shows the step an agent left, whole on a press`, async () => {
-    const host = mount({ rows: [row(`a`, { owes: `Add the DNS record at the registrar.`, outcome: { step: `Add the DNS record at the registrar.` } })] });
-    const step = button(host, `Add the DNS record`);
-    expect(step?.getAttribute(`aria-expanded`)).toBe(`false`);
-    step?.click();
-    await waitFor(() => expect(button(host, `Add the DNS record`)?.getAttribute(`aria-expanded`)).toBe(`true`));
+it(`shows the opening of the step an agent left, and the whole of it with why on a press`, async () => {
+    const step = `Add the DNS record at the registrar. It is the TXT one, under _acme.`;
+    const agent = { conversationId: `c`, stance: `needs-you`, label: `Your step` } as const;
+    const host = mount({ rows: [row(`a`, { where: `web`, owes: step, agent, outcome: { step, why: `The domain is new.` } })] });
+    const line = button(host, `Your step · Add the DNS record`);
+    expect(line?.getAttribute(`aria-expanded`)).toBe(`false`);
+    expect(host.textContent).not.toMatch(/under _acme|The domain is new/u);
+    line?.click();
+    await waitFor(() => expect(button(host, `Your step`)?.getAttribute(`aria-expanded`)).toBe(`true`));
+    expect(host.textContent).toMatch(/under _acme\..*The domain is new\./u);
+});
+
+it(`names a finding as a session is named, what it is about strong, and under a search by the words its source wrote`, () => {
+    const rows = [row(`a`, { title: `test fails on main`, short: { subject: `test`, detail: `fails on main in web` } })];
+    const named = (host: HTMLElement) => host.querySelector(`[data-title-short]`)?.textContent?.replaceAll(/\s+/gu, ` `).trim();
+    expect(named(mount({ rows }))).toBe(`test fails on main in web`);
+    const searched = mount({ rows, query: `fails` });
+    expect([named(searched), searched.textContent?.includes(`test fails on main`)]).toEqual([undefined, true]);
 });

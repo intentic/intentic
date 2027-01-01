@@ -176,7 +176,7 @@ const gatewayNote = (provider: keyof typeof GATEWAY_VARIABLES): string =>
 
 // How a step is handed to the owner. The Inbox and the board show that line and nothing of the message around it: "paste the
 // justification below" reached the owner with no justification under it (v1.504.0's store publish, 2027-01-01).
-const OWNER_STEP_LINE = `begin your final message with one line \`${CI_OWNER_STEP_MARK} <exactly what the owner has to do, and where>\`. That line is shown to them alone, without the rest of your message: write out in it everything the step needs, a text to paste included, in at most ${STEP_MAX} characters, and never point to something "below"`;
+const OWNER_STEP_LINE = `begin your final message with one line \`${CI_OWNER_STEP_MARK} <what the owner has to do, in under ten words>. <exactly how, and where>\`. That line is shown to them alone, without the rest of your message: write out in it everything the step needs, a text to paste included, in at most ${STEP_MAX} characters, and never point to something "below"`;
 
 // What no commit fixes (owner-steps.ts): a refusal that names a dashboard, a secret or an account. Said to every attempt,
 // fresh or continued, since a "fix it and commit" ask is what made three agents land a docs line as a store's fix. A step

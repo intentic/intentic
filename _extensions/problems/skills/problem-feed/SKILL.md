@@ -15,10 +15,10 @@ A problem leaves the list when the service stops reporting it. Nothing here mark
 ```json
 {
     "problems": [
-        { "id": "capacity", "severity": "danger", "title": "Out of machines", "detail": "50 of 50 are in use.", "since": "2026-12-28T09:00:00Z" }
+        { "id": "capacity", "severity": "danger", "title": "The fleet is out of machines", "subject": "Machines", "state": "50 of 50 in use", "detail": "Nobody new is given one.", "since": "2026-12-28T09:00:00Z" }
     ]
 }
 ```
 
-`id` and `title` are required. `severity` is `danger`, `warning`, or `info` for what can wait, which is listed and not counted. A new `since` on the same `id` is a new occurrence.
+`id` and `title` are required. `subject` (at most 40 characters) and `state` (at most 80) are the title in two pieces, what it is about and what is wrong with it, which the Inbox lists in its place. `severity` is `danger`, `warning`, or `info` for what can wait, which is listed and not counted. A new `since` on the same `id` is a new occurrence.
 The key goes as `Authorization: Bearer <key>`.

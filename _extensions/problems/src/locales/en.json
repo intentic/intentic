@@ -80,7 +80,10 @@
         "didNotClear": "An agent said {when} that this would clear by itself, and it is still reported.",
         "nothingToDo": "Nothing to do",
         "lastTime": "Last time",
-        "stepBeforeHint": "This went wrong before, and the agent on it left this step {when}."
+        "stepBeforeHint": "This went wrong before, and the agent on it left this step {when}.",
+        "short": {
+            "outdated": "outdated"
+        }
     },
     "row": {
         "fix": "Fix with agent",

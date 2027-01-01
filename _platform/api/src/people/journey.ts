@@ -168,6 +168,17 @@ const BEFORE: Record<Step, string> = {
     result: `a first message was answered to the end`,
 };
 
+// The same in the two or three words a list has room for.
+const UNDONE: Record<Step, string> = {
+    sandbox: `no sandbox made`,
+    command: `setup never run`,
+    connect: `sandbox never connected`,
+    use: `nothing done in the sandbox`,
+    model: `no model connected`,
+    message: `no first message`,
+    result: `first message unanswered`,
+};
+
 // Nobody but us could have brought it up.
 const hostedDown = (stop: Stop): boolean => stop.step === `connect` && stop.hosted;
 
@@ -185,6 +196,8 @@ export const journeyFaults = ({ stops, reached, accounts }: Journeys, now: numbe
                 key: step,
                 severity: `warning`,
                 title: `${here.length} of ${reached[step]} new people stopped before ${BEFORE[step]}`,
+                subject: `New people`,
+                state: `${here.length} of ${reached[step]} stopped, ${UNDONE[step]}`,
                 detail: `Of the ${accounts} who signed up in the last 7 days, ${reached[step]} got this far.${gaveUp === 0 ? `` : ` ${people(gaveUp)} had a sandbox and deleted it.`} Who they are is in the Platform admin panel.`,
             },
         ];
@@ -196,6 +209,8 @@ export const journeyFaults = ({ stops, reached, accounts }: Journeys, now: numbe
                   key: `hosted-unstarted`,
                   severity: `danger`,
                   title: `${people(unstarted.length)} got a hosted sandbox that never came up`,
+                  subject: `Hosted sandboxes`,
+                  state: `${unstarted.length} never came up`,
                   detail: `It had not connected ${HOSTED_CONNECT_MS / MINUTE_MS} minutes after it was made. Who it was is in the Platform admin panel.`,
               },
               ...steps,

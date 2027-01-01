@@ -32,6 +32,7 @@ export const watchedFindings = (now: number): DemoFinding[] => [
     }),
     told(`feed`, `warehouse`, `ops-disk`, {
         title: `Disk nearly full on db-2`,
+        short: { subject: `db-2 disk`, detail: `412 of 450 GB used` },
         summary: `412 GB of 450 GB used. It grows by about 6 GB a day.`,
         since: now - 5 * HOUR,
         agent: { conversationId: `ops-disk`, attempt: 1, stance: `ended`, label: `Nothing changed`, said: `unchanged`, hint: ``, ownerStep: `Delete the snapshots from before November on db-2, or give the volume 200 GB more.`, why: `Nightly snapshots are kept permanently since the October migration, and they now take 290 GB of the volume.` },
@@ -46,6 +47,7 @@ export const watchedFindings = (now: number): DemoFinding[] => [
     // Its fix has just landed: it clears by itself.
     told(`feed`, `warehouse`, `ops-leftovers`, {
         title: `Old exports are not being deleted`,
+        short: { subject: `Old exports`, detail: `1,204 past their 30 days` },
         summary: `1,204 exports are past their 30 days.`,
         since: now - 9 * HOUR,
         agent: { conversationId: `ops-leftovers`, attempt: 1, stance: `landed`, label: `Fix landed`, said: `landed`, hint: ``, landedAt: now - 2 * HOUR },
@@ -61,6 +63,7 @@ export const watchedFindings = (now: number): DemoFinding[] => [
     // Its agent found it already fixed: nothing is left but for the feed to see it.
     told(`feed`, `warehouse`, `ops-certificate`, {
         title: `Certificate expires in 3 days`,
+        short: { subject: `Certificate`, detail: `expires in 3 days` },
         summary: `warehouse.acme.example, renewed by certbot.`,
         since: now - 7 * HOUR,
         agent: { conversationId: `ops-certificate`, attempt: 1, stance: `ended`, label: `Nothing changed`, said: `unchanged`, hint: ``, clears: { at: now - 4 * HOUR, by: now + 20 * HOUR }, why: `The renewal went through at 06:10. The warehouse reads certificates once a day, at noon.` },

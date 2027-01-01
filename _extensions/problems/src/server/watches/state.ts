@@ -20,6 +20,8 @@ const OpenSchema = z.object({
     where: z.string(),
     severity: SeveritySchema,
     title: z.string(),
+    // A feed's `subject` and `state`.
+    short: z.object({ subject: z.string(), detail: z.string().optional() }).optional(),
     detail: z.string(),
     url: z.string().optional(),
     hint: z.string().optional(),
@@ -114,9 +116,9 @@ const listed = (state: State, { watched, problems }: Reading, now: number): read
     const before = state.open.filter((open) => open.watch === watched.key && open.told !== undefined);
     return problems === undefined
         ? before
-        : problems.map(({ id, title, detail, severity, url, since }) => {
+        : problems.map(({ id, title, subject, state: wrong, detail, severity, url, since }) => {
               const started = since ?? before.find((open) => open.told === id)?.since ?? now;
-              return { id: problemId(`${watched.key}:${id}`, started), watch: watched.key, told: id, where: watched.where, severity, title, detail, url, hint: watched.hint, since: started };
+              return { id: problemId(`${watched.key}:${id}`, started), watch: watched.key, told: id, where: watched.where, severity, title, short: subject === undefined ? undefined : { subject, detail: wrong }, detail, url, hint: watched.hint, since: started };
           });
 };
 

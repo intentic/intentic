@@ -34,7 +34,15 @@
         "branchFails": "{branch} échoue",
         "workflowFails": "{workflow} échoue sur {branch}",
         "releaseFails": "La version {branch} a échoué",
-        "runGone": "Cette exécution n'est plus sur le tableau. Ouvrez Pipelines pour la réparer depuis là."
+        "runGone": "Cette exécution n'est plus sur le tableau. Ouvrez Pipelines pour la réparer depuis là.",
+        "short": {
+            "queue": "File CI",
+            "stuck": "{count} exécution bloquée dans {repo} | {count} exécutions bloquées dans {repo}",
+            "release": "Version {branch}",
+            "releaseFailed": "a échoué dans {repo}",
+            "branchFails": "échoue dans {repo}",
+            "workflowFails": "échoue sur {branch} dans {repo}"
+        }
     },
     "mainFailure": {
         "autoFixAgent": "Agent de correction auto",

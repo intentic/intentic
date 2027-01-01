@@ -9,6 +9,9 @@ export const OperatorProblemSchema = z.object({
     // `info` is what can wait: listed, and counted by nobody.
     severity: z.enum(["danger", "warning", "info"]),
     title: z.string(),
+    // The title in two pieces, for a list of many: what it is about, and what is wrong with it.
+    subject: z.string().optional(),
+    state: z.string().optional(),
     detail: z.string(),
     since: z.iso.datetime(),
 });

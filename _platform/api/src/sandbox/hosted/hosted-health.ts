@@ -390,6 +390,8 @@ const capacityFault = (health: HostedHealth, regions: readonly string[]): Operat
             key: `capacity`,
             severity: `danger`,
             title: `The hosted lane is out of machines${refusing.length === 0 ? `` : ` in ${andList(refusing)}`} (${heldOf(capacity)})`,
+            subject: `Hosted machines`,
+            state: `none left${refusing.length === 0 ? `` : ` in ${andList(refusing)}`}`,
             detail: `${capacityLine(capacity, regions)}${short.join(``)}`,
         };
     }
@@ -400,6 +402,8 @@ const capacityFault = (health: HostedHealth, regions: readonly string[]): Operat
         key: `capacity-near`,
         severity: `warning`,
         title: `The hosted lane is at ${heldOf(capacity)}`,
+        subject: `Hosted machines`,
+        state: `${capacity.used} of ${capacity.cap} in use`,
         detail: `At ${capacity.cap} nobody new is given one. Raise HOSTED_MAX_MACHINES, and the provider's own allowance with it, before then.`,
     };
 };
@@ -411,19 +415,21 @@ const standingFaults = (health: HostedHealth, edgeConfirmed: boolean, regions: r
     const { edge, lane, missing, strangers, stranded } = health;
     const faults: (OperatorFault | undefined)[] = [
         edge?.fault !== undefined && edgeConfirmed
-            ? { key: `edge`, severity: `danger`, title: `The edge cannot serve hosted sandboxes`, detail: edge.fault }
+            ? { key: `edge`, severity: `danger`, title: `The edge cannot serve hosted sandboxes`, subject: `Hosted edge`, state: `not serving`, detail: edge.fault }
             : undefined,
-        lane.fault === undefined ? undefined : { key: `lane`, severity: `danger`, title: `No hosted sandbox can be reached at its address`, detail: lane.fault },
+        lane.fault === undefined ? undefined : { key: `lane`, severity: `danger`, title: `No hosted sandbox can be reached at its address`, subject: `Hosted sandboxes`, state: `none can be reached`, detail: lane.fault },
         capacityFault(health, regions),
         stranded.length === 0
             ? undefined
-            : { key: `stranded`, severity: `danger`, title: `${stranded.length} machine(s) stranded by a failed rollback`, detail: strandedLine(stranded) },
+            : { key: `stranded`, severity: `danger`, title: `${stranded.length} machine(s) stranded by a failed rollback`, subject: `Hosted machines`, state: `${stranded.length} stranded by a rollback`, detail: strandedLine(stranded) },
         missing.length === 0
             ? undefined
             : {
                   key: `missing`,
                   severity: `danger`,
                   title: `${missing.length} hosted machine(s) are gone from Fly`,
+                  subject: `Hosted machines`,
+                  state: `${missing.length} gone from Fly`,
                   detail: `Their sandbox rows point at Fly apps that no longer exist: ${missing.join(`, `)}.`,
               },
         strangers.length === 0
@@ -432,6 +438,8 @@ const standingFaults = (health: HostedHealth, edgeConfirmed: boolean, regions: r
                   key: `strangers`,
                   severity: `danger`,
                   title: `Another deployment is running ${strangers.length} app(s) in this Fly org`,
+                  subject: `Fly org`,
+                  state: `${strangers.length} of another deployment's apps`,
                   detail: `They stand under this platform's prefix with another deployment's stamp: ${strangers.join(`, `)}. Sharing the org and its credential is how a fleet gets destroyed out from under its rows.`,
               },
     ];
@@ -443,6 +451,8 @@ const disksLost = (appGone: readonly string[], now: number): OperatorFault => ({
     key: `app-gone:${now}`,
     severity: `danger`,
     title: `${appGone.length} hosted sandbox(es) lost their disk`,
+    subject: `Hosted sandboxes`,
+    state: `${appGone.length} lost their disk`,
     detail: `Fly answered 404 for their apps: ${appGone.join(`, `)}. Their machine records were dropped and the sandboxes kept, so each owner's next start builds a new machine; several at once is another deployment's reaper, or a person, deleting this fleet's apps.`,
 });
 

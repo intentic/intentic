@@ -34,7 +34,15 @@
         "branchFails": "{branch} nie przechodzi",
         "workflowFails": "{workflow} nie przechodzi na {branch}",
         "releaseFails": "Wydanie {branch} nie przeszło",
-        "runGone": "Tego przebiegu nie ma już na tablicy. Otwórz Pipelines, aby naprawić go stamtąd."
+        "runGone": "Tego przebiegu nie ma już na tablicy. Otwórz Pipelines, aby naprawić go stamtąd.",
+        "short": {
+            "queue": "Kolejka CI",
+            "stuck": "{count} przebieg utknął w {repo} | {count} przebiegi utknęły w {repo} | {count} przebiegów utknęło w {repo}",
+            "release": "Wydanie {branch}",
+            "releaseFailed": "nie przeszło w {repo}",
+            "branchFails": "nie przechodzi w {repo}",
+            "workflowFails": "nie przechodzi na {branch} w {repo}"
+        }
     },
     "mainFailure": {
         "autoFixAgent": "Agent auto-naprawy",

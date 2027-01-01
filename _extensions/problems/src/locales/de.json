@@ -80,7 +80,10 @@
         "didNotClear": "Ein Agent hat {when} gesagt, dass das von selbst verschwindet, und es wird weiter gemeldet.",
         "nothingToDo": "Nichts zu tun",
         "lastTime": "Letztes Mal",
-        "stepBeforeHint": "Das war schon einmal gestört, und der Agent hat damals diesen Schritt hinterlassen ({when})."
+        "stepBeforeHint": "Das war schon einmal gestört, und der Agent hat damals diesen Schritt hinterlassen ({when}).",
+        "short": {
+            "outdated": "veraltet"
+        }
     },
     "row": {
         "fix": "Mit Agent beheben",

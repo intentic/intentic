@@ -34,7 +34,15 @@
         "branchFails": "{branch} fails",
         "workflowFails": "{workflow} fails on {branch}",
         "releaseFails": "Release {branch} failed",
-        "runGone": "That run is no longer on the board. Open Pipelines to fix it from there."
+        "runGone": "That run is no longer on the board. Open Pipelines to fix it from there.",
+        "short": {
+            "queue": "CI queue",
+            "stuck": "{count} run stuck in {repo} | {count} runs stuck in {repo}",
+            "release": "Release {branch}",
+            "releaseFailed": "failed in {repo}",
+            "branchFails": "fails in {repo}",
+            "workflowFails": "fails on {branch} in {repo}"
+        }
     },
     "mainFailure": {
         "autoFixAgent": "Auto-fix agent",

@@ -51,6 +51,22 @@ test.each<[string, Item, string]>([
     expect(findingOf(item)).toMatchObject({ move: `you`, owes });
 });
 
+// People look an issue up by the words it was opened with: only what a program worded, or its author marked off, is taken apart.
+test.each<[string, Item, ReturnType<typeof findingOf>["short"]]>([
+    [`a version bump`, aPull({ title: `build(deps-dev): bump vite from 6.2.4 to 6.3.1 in /web` }), { subject: `vite`, detail: `6.2.4 → 6.3.1` }],
+    [`a bump as Renovate words it`, aPull({ title: `Update dependency @scope/pkg from v1.0.0 to v2.0.0` }), { subject: `@scope/pkg`, detail: `1.0.0 → 2.0.0` }],
+    [`a commit's own form`, aPull({ title: `fix(cart): the total is NaN` }), { subject: `cart`, detail: `the total is NaN` }],
+    [`a person's sentence`, anIssue({ title: `Update the docs from scratch: they lie` }), undefined],
+    [`one with no scope`, aPull({ title: `fix: the total is NaN` }), undefined],
+])(`%s has a short form only where its title has one in it`, (_, item, short) => {
+    expect(findingOf(item).short).toEqual(short);
+});
+
+test(`a batch of alerts is told by how many, then by what it is about`, () => {
+    const { title, ref, short } = findingOf(aBatch());
+    expect(short).toEqual({ subject: title, detail: ref });
+});
+
 test(`an item nobody is on names the chat its agent would run in, as the sandbox is told of it, and one with an agent does not`, () => {
     const issue = anIssue();
     expect(findingOf(issue).startsAs).toBe(fixBase(issue.id));

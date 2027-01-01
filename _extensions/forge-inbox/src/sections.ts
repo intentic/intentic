@@ -123,6 +123,25 @@ export const titleOf = (item: Item): string => {
     return item.kind === `malware` ? t(`describe.malware`, { count }, count) : t(`describe.codeScanning`, { count }, count);
 };
 
+// "Bump vite from 6.2.4 to 6.3.1", as Dependabot and Renovate title one, a commit's type before it or not.
+const BUMP = /^(?:\w+(?:\([^)]*\))?!?:\s*)?(?:bump|update)(?: dependency)? (\S+) from v?(\S+) to v?(\S+)/iu;
+// "fix(cart): the total is NaN", a commit's own form, whose scope is what it is about.
+const SCOPED = /^(?:build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)\(([^)]+)\)!?:\s*(\S.*)$/iu;
+
+/** A title taken apart as a list draws it: what it is about, and what about it. Only what a program worded, or the author
+ *  marked off; any other is left whole, since people look an issue up by the words it was opened with. */
+export const shortOf = (item: Item): { readonly subject: string; readonly detail: string } | undefined => {
+    if (item.alerts !== undefined) {
+        return { subject: titleOf(item), detail: item.title };
+    }
+    const [, name, from, to] = BUMP.exec(item.title) ?? [];
+    if (name !== undefined) {
+        return { subject: name, detail: `${from} → ${to}` };
+    }
+    const [, scope, rest] = SCOPED.exec(item.title) ?? [];
+    return scope === undefined || rest === undefined ? undefined : { subject: scope, detail: rest };
+};
+
 /** What stands beside that title: its number on the forge, or what the batch is about, the worst first. */
 export const handleOf = (item: Item): string => (item.alerts === undefined ? refOf(item) : item.title);
 

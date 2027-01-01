@@ -35,8 +35,8 @@ const world = (keyHash = sha256Hex(KEY)) => {
         listed: async (at: number) => (await readProblems(prisma, at)).map((problem) => problem.title),
     };
 };
-const full: OperatorFault = { key: `capacity`, severity: `danger`, title: `The lane is full`, detail: `50 of 50` };
-const edge: OperatorFault = { key: `edge`, severity: `danger`, title: `The edge is down`, detail: `no answer` };
+const full: OperatorFault = { key: `capacity`, severity: `danger`, title: `The lane is full`, subject: `Hosted lane`, state: `50 of 50`, detail: `50 of 50` };
+const edge: OperatorFault = { key: `edge`, severity: `danger`, title: `The edge is down`, subject: `Edge`, state: `down`, detail: `no answer` };
 
 afterEach(() => unstubAllGlobals());
 
@@ -116,13 +116,13 @@ it(`opens the list to the operator's key alone, and to nobody on a platform with
     expect((await ask({ operator: { keyHash: `` } }, `Bearer `)).status).toBe(404);
     const answered = await ask(config, `Bearer ${KEY}`);
     expect(await answered.json()).toEqual({
-        problems: [{ id: `watch:capacity`, severity: `danger`, title: `The lane is full`, detail: `50 of 50`, since: new Date(START).toISOString() }],
+        problems: [{ id: `watch:capacity`, severity: `danger`, title: `The lane is full`, subject: `Hosted lane`, state: `50 of 50`, detail: `50 of 50`, since: new Date(START).toISOString() }],
     });
 });
 
 it(`counts the attention feed by kind and names nobody`, () => {
     const setup = (at: string): AdminAttentionItem => ({ kind: `stuck-setup`, severity: `danger`, title: `Setup stuck for alice@example.com`, email: `alice@example.com`, at });
     const faults = attentionFaults([setup(`2026-12-28T10:00:00.000Z`), setup(`2026-12-28T11:00:00.000Z`)]);
-    expect(faults).toMatchObject([{ key: `stuck-setup`, severity: `warning`, title: `2 sandbox setups started and never connected`, movedAt: new Date(`2026-12-28T11:00:00Z`) }]);
+    expect(faults).toMatchObject([{ key: `stuck-setup`, severity: `warning`, title: `2 sandbox setups started and never connected`, subject: `Sandbox setup`, state: `2 never connected`, movedAt: new Date(`2026-12-28T11:00:00Z`) }]);
     expect(JSON.stringify(faults)).not.toContain(`alice`);
 });

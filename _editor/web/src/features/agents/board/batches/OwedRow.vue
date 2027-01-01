@@ -1,19 +1,22 @@
-<!-- One finding of the board's card (OwedCard.vue): its source's glyph in its severity's ink, its title, which opens the
-     source's own board on it, one line of where and what is owed, and the press that puts an agent on it or takes it away.
-     A step an agent left is under it, whole on a press, since the press beside it has an agent take that step. -->
+<!-- One finding of the board's card (OwedCard.vue), in two lines and named as a session beside it is (features/inbox/findingWords.ts):
+     its source's glyph in its severity's ink, its title, which opens the source's own board on it, and how old it is; then
+     where it is and what is next, with the press that puts an agent on it or takes it away. -->
 <script setup lang="ts">
-import { AgentRunButton, Button, Fold, Icon, Notice } from "@intentic/ui";
+import { AgentRunButton, Button, Icon, Notice } from "@intentic/ui";
+import { formatAge } from "@intentic/ui/format";
 import { computed } from "vue";
 import MarkedText from "../../../../components/match/MarkedText.vue";
+import SessionTitle from "../../../../parts/fleet/SessionTitle.vue";
+import FindingLine from "../../../inbox/FindingLine.vue";
+import { findingWords } from "../../../inbox/findingWords";
 import { FACET_ICONS } from "../../../inbox/inboxFacets";
-import { findingAbout, type InboxRow } from "../../../inbox/inboxSources";
+import type { InboxRow } from "../../../inbox/inboxSources";
 import { useFindingPresses } from "../../../inbox/useFindingPresses";
 
 const { row, now, query = ``, matchCase = false } = defineProps<{ row: InboxRow; now: number; query?: string; matchCase?: boolean }>();
 
 const finding = computed(() => row.finding);
-const about = computed(() => findingAbout(finding.value, now, finding.value.agent?.label));
-const step = computed(() => finding.value.outcome?.step);
+const words = computed(() => findingWords(finding.value, query !== ``));
 
 const INKS = { danger: `text-danger`, warning: `text-warning`, info: `text-subtle` } as const;
 
@@ -21,25 +24,32 @@ const { picker, pressing, finishing, failure, fixable, fix, done, finish } = use
 </script>
 
 <template>
-    <li class="flex min-w-0 flex-col gap-1.5 pointer-coarse:pt-2" data-board-owed-row>
-        <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-            <div class="flex min-w-40 flex-1 items-start gap-2.5">
-                <span class="flex h-4 w-4.5 shrink-0 items-center justify-center"><Icon :name="FACET_ICONS[finding.facet]" class="text-xs" :class="INKS[finding.severity]" /></span>
-                <div class="flex min-w-0 flex-1 flex-col gap-0.5">
-                    <button type="button" class="line-clamp-2 break-words text-left text-xs text-content underline-offset-2 hover:underline" @click="row.source.open(finding.id)">
-                        <MarkedText :text="finding.title" :needle="query" :match-case="matchCase" />
+    <li class="flex min-w-0 flex-col gap-1.5" data-board-owed-row>
+        <div class="flex min-w-0 items-start gap-2.5">
+            <span class="flex h-4 w-4.5 shrink-0 items-center justify-center"><Icon :name="FACET_ICONS[finding.facet]" class="text-xs" :class="INKS[finding.severity]" /></span>
+            <div class="flex min-w-0 flex-1 flex-col text-2xs text-muted">
+                <div class="flex min-w-0 items-baseline gap-2">
+                    <!-- The whole title on a hover: always where its short form stands for it, else only where it is cut. -->
+                    <button
+                        type="button"
+                        v-tooltip.top="words.short === undefined ? undefined : words.title"
+                        class="min-w-0 flex-1 rounded-sm text-left text-xs leading-4 font-semibold text-content underline-offset-2 hover:underline"
+                        @click="row.source.open(finding.id)"
+                    >
+                        <span v-tooltip.top.overflow="words.short === undefined ? words.title : undefined" class="block" :class="query === `` ? `truncate` : `break-words`">
+                            <SessionTitle :title="words.title" :words="words.short"><MarkedText :text="finding.title" :needle="query" :match-case="matchCase" /></SessionTitle>
+                        </span>
                     </button>
-                    <span v-tooltip.top.overflow="about" class="truncate text-2xs text-muted"><MarkedText :text="about" :needle="query" :match-case="matchCase" /></span>
-                    <Fold v-if="step" v-slot="{ open, press }">
-                        <button v-bind="press" class="break-words text-left text-2xs leading-4 text-content" :class="open ? `` : `line-clamp-3`">{{ step }}</button>
-                    </Fold>
+                    <span v-if="finding.since !== undefined" class="shrink-0 tabular-nums">{{ formatAge(finding.since, now) }}</span>
                 </div>
-            </div>
-            <!-- A thumb's press is taller than its words: under the row's line it takes that height out of the line's own. -->
-            <div v-if="done || fixable" class="ml-auto flex shrink-0 items-center gap-1 pointer-coarse:-mt-3">
-                <Button v-if="done" :label="done.label" tier="quiet" size="small" thumb :loading="finishing" :disabled="pressing" @click="finish" />
-                <AgentRunButton v-if="fixable && fixable.role !== undefined" :label="fixable.label" :picker="picker" tier="quiet" size="small" compact thumb :loading="pressing && !finishing" :disabled="pressing" @run="fix" />
-                <Button v-else-if="fixable" :label="fixable.label" tier="quiet" size="small" thumb :loading="pressing && !finishing" :disabled="pressing" @click="fix" />
+                <FindingLine :words="words" :query="query" :match-case="matchCase">
+                    <!-- Taller than the line it ends, which would set its row further apart than one with nothing to press. -->
+                    <div v-if="done || fixable" class="-my-1 ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-x-1 pointer-coarse:-my-1.5">
+                        <Button v-if="done" :label="done.label" tier="quiet" size="small" thumb :loading="finishing" :disabled="pressing" @click="finish" />
+                        <AgentRunButton v-if="fixable && fixable.role !== undefined" :label="fixable.label" :picker="picker" tier="quiet" size="small" compact thumb :loading="pressing && !finishing" :disabled="pressing" @run="fix" />
+                        <Button v-else-if="fixable" :label="fixable.label" tier="quiet" size="small" thumb :loading="pressing && !finishing" :disabled="pressing" @click="fix" />
+                    </div>
+                </FindingLine>
             </div>
         </div>
         <Notice v-if="failure" :of="failure" size="sm" />

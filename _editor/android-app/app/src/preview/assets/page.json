@@ -40,7 +40,11 @@
       "rows": [
        {
         "id": "intentic.problems\nproblems\nops-checkout",
-        "title": "Checkout",
+        "title": "Checkout: Answered HTTP 502",
+        "short": {
+         "subject": "Checkout",
+         "detail": "Answered HTTP 502"
+        },
         "mark": {
          "glyph": {
           "outline": "M5 3h14l2 2v5H3V5Z M3 14h18v5l-2 2H5l-2-2Z M12 6.5h5 M12 17.5h5",
@@ -48,7 +52,8 @@
          },
          "tone": "danger"
         },
-        "says": "Answered HTTP 502 · 12m ago",
+        "says": "shop.acme.example",
+        "end": "12m",
         "path": "/cards/owed?row=intentic.problems%0Aproblems%0Aops-checkout",
         "presses": [
          {
@@ -61,13 +66,18 @@
        {
         "id": "intentic.pipelines\npipelines\napi\nagent/soft-deletes",
         "title": "agent/soft-deletes fails",
+        "short": {
+         "subject": "agent/soft-deletes",
+         "detail": "fails in api"
+        },
         "mark": {
          "glyph": {
           "outline": "M14 2 4 14h7l-1 8 10-12h-7Z"
          },
          "tone": "danger"
         },
-        "says": "api · Soft-delete the users table · failed, nobody is on it · 26m ago",
+        "says": "Soft-delete the users table",
+        "end": "26m",
         "path": "/cards/owed?row=intentic.pipelines%0Apipelines%0Aapi%0Aagent%2Fsoft-deletes",
         "presses": [
          {
@@ -80,6 +90,9 @@
        {
         "id": "intentic.deployments\ndeployments\nacme-shop/shop-staging@1798672088655",
         "title": "shop-staging is unhealthy",
+        "short": {
+         "subject": "shop-staging is unhealthy"
+        },
         "mark": {
          "glyph": {
           "outline": "M5 3h14l2 2v5H3V5Z M3 14h18v5l-2 2H5l-2-2Z M12 6.5h5 M12 17.5h5",
@@ -87,7 +100,8 @@
          },
          "tone": "danger"
         },
-        "says": "build-box · 3h ago",
+        "says": "build-box",
+        "end": "3h",
         "path": "/cards/owed?row=intentic.deployments%0Adeployments%0Aacme-shop%2Fshop-staging%401798672088655",
         "presses": [
          {
@@ -100,27 +114,35 @@
        {
         "id": "intentic.forge-inbox\nforge-inbox\napi:issue:88",
         "title": "Rate limit on /v2/orders answers 500 instead of 429",
+        "short": {
+         "subject": "Rate limit on /v2/orders answers 500 instead of 429"
+        },
         "mark": {
          "glyph": {
           "outline": "M6 8v8 M8 6a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z M8 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z M20 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z M18 16V9a3 3 0 0 0-3-3h-4 M13 3l-3 3 3 3"
          },
          "tone": "warning"
         },
-        "says": "api · #88 · Question for you · 40m ago",
+        "says": "api · #88 · Question for you",
+        "end": "40m",
         "path": "/cards/owed?row=intentic.forge-inbox%0Aforge-inbox%0Aapi%3Aissue%3A88",
         "presses": []
        },
        {
         "id": "intentic.pipelines\npipelines\napi\nmain",
         "title": "main fails",
+        "short": {
+         "subject": "main",
+         "detail": "fails in api"
+        },
         "mark": {
          "glyph": {
           "outline": "M14 2 4 14h7l-1 8 10-12h-7Z"
          },
          "tone": "warning"
         },
-        "says": "api · Bump the Stripe SDK to 17 · Your step · 51m ago",
-        "note": "test:integration gets 401 api_key_expired from Stripe: the test-mode key was rolled on Nov 18. In GitLab, open Settings › CI/CD › Variables for acme/shop-api and replace STRIPE_TEST_KEY with the new sk_test_… key from the Stripe dashboard (Developers › API keys, test mode). Keep it masked and protected, then re-run pipeline 90314.",
+        "says": "Your step · test:integration gets 401 api_key_expired from Stripe: the test-mode key was rolled on Nov 18",
+        "end": "51m",
         "path": "/cards/owed?row=intentic.pipelines%0Apipelines%0Aapi%0Amain",
         "presses": []
        }
@@ -375,12 +397,17 @@
        {
         "id": "forge-packages",
         "title": "3 vulnerable packages",
+        "short": {
+         "subject": "3 vulnerable packages",
+         "detail": "tar, undici, cookie"
+        },
         "mark": {
          "glyph": {
           "outline": "M6 8v8 M8 6a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z M8 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z M20 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z M18 16V9a3 3 0 0 0-3-3h-4 M13 3l-3 3 3 3"
          }
         },
-        "says": "web · tar, undici, cookie · 25m ago",
+        "says": "web",
+        "end": "25m",
         "path": "/cards/can-wait?row=forge-packages",
         "presses": [
          {
@@ -393,23 +420,31 @@
        {
         "id": "forge-215",
         "title": "Fix the flaky signup e2e test",
+        "short": {
+         "subject": "Fix the flaky signup e2e test"
+        },
         "mark": {
          "glyph": {
           "outline": "M6 8v8 M8 6a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z M8 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z M20 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z M18 16V9a3 3 0 0 0-3-3h-4 M13 3l-3 3 3 3"
          }
         },
-        "says": "web · #215 · into main · 48m ago",
+        "says": "web · #215 · into main",
+        "end": "48m",
         "path": "/cards/can-wait?row=forge-215"
        },
        {
         "id": "forge-212",
         "title": "Try the new price rounding on the invoice page",
+        "short": {
+         "subject": "Try the new price rounding on the invoice page"
+        },
         "mark": {
          "glyph": {
           "outline": "M6 8v8 M8 6a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z M8 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z M20 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z M18 16V9a3 3 0 0 0-3-3h-4 M13 3l-3 3 3 3"
          }
         },
-        "says": "web · #212 · 2h ago",
+        "says": "web · #212",
+        "end": "2h",
         "path": "/cards/can-wait?row=forge-212",
         "presses": [
          {

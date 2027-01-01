@@ -61,6 +61,6 @@ export const mailMessageReport = async (
         throw new ORPCError(`SERVICE_UNAVAILABLE`, { message: `the report could not be sent; try again later` });
     }
     // That there is one to read, and nothing of what it says.
-    const pointer = { key: `message`, severity: `warning`, title: `A message was reported`, detail: `The operators' mail holds the only copy of it.` } as const;
+    const pointer = { key: `message`, severity: `warning`, title: `A message was reported`, subject: `Message`, state: `reported`, detail: `The operators' mail holds the only copy of it.` } as const;
     await problemHappened(prisma, `report`, pointer, now.getTime(), true).catch((error: Error) => logger.error({ err: error }, `message report: not listed`));
 };

@@ -120,6 +120,16 @@ test(`a feed's problem that can wait is listed as routine, under the rest, and o
     ]);
 });
 
+test(`a feed's problem is listed by what it named it, where it named it at all`, async () => {
+    const it = await ready({ feed: true });
+    it.service.problems = [
+        { ...CAPACITY, subject: `Machines`, state: `50 of 50 in use` },
+        { ...NEAR, id: `blank`, subject: ` `, state: `nearly full` },
+        { ...NEAR, subject: `a name `.repeat(20) },
+    ];
+    expect((await refreshed(it)).findings.map(({ short }) => short)).toEqual([{ subject: `Machines`, detail: `50 of 50 in use` }, undefined, { subject: `a name `.repeat(20).slice(0, 40) }]);
+});
+
 test(`a feed is read with its key, only its urgent problems may start an agent, and one an agent is on may not again`, async () => {
     const it = await ready({ feed: true });
     it.service.problems = [CAPACITY, NEAR];

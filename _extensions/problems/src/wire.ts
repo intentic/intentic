@@ -82,6 +82,8 @@ export const FindingSchema = z.object({
     severity: FindingSeveritySchema,
     // Shown as text, never markup: an error's title is its exception's name, which a user's browser sent.
     title: z.string(),
+    // What it is about and what is wrong with it, where a feed told them apart (`subject`, `state`): drawn for its title in a list.
+    short: z.object({ subject: z.string(), detail: z.string().optional() }).optional(),
     // One line: built from numbers PostHog measured, or the first line of what a check or a feed said.
     summary: z.string(),
     impact: ImpactSchema.optional(),

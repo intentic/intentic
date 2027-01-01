@@ -15,7 +15,8 @@ import { laneOfRun, runningTitles, spentOn } from "../../../../models/fleet/useW
 import { AHEAD, type AnsweredRow, SETTLED } from "../../../asks/answeredAsks";
 import type { BoardAsk } from "../../../asks/boardAsks";
 import { FACET_ICONS } from "../../../inbox/inboxFacets";
-import { findingAbout, type InboxRow } from "../../../inbox/inboxSources";
+import { findingLine, findingWords } from "../../../inbox/findingWords";
+import type { InboxRow } from "../../../inbox/inboxSources";
 import { heldLine, heldPayload, heldTitle } from "../cards/heldWakeWords";
 
 /* THE BOARD'S CARDS THAT ARE NO AGENT'S, AS THE ANDROID APP DRAWS THEM. The app draws its own board from the roster, which
@@ -260,12 +261,14 @@ const findingsCard = (id: string, rows: readonly InboxRow[], host: FindingsHost,
         rows.map((row) => {
             const { finding, source, key } = row;
             const { busy, failure } = host.pressed(row);
+            const words = findingWords(finding);
             return {
                 id: key,
-                title: finding.title,
+                title: words.title,
+                short: words.short ?? { subject: finding.title },
                 mark: mark(FACET_ICONS[finding.facet], SEVERITY[finding.severity]),
-                ...said(`says`, findingAbout(finding, host.now, finding.agent?.label)),
-                ...said(`note`, finding.outcome?.step),
+                ...said(`says`, findingLine(words)),
+                ...said(`end`, finding.since === undefined ? undefined : formatAge(finding.since, host.now)),
                 path: page(id, key),
                 presses: [
                     ...(source.done === undefined || finding.done === undefined ? [] : [{ id: `done`, label: finding.done.label, run: () => host.finish(row) }]),

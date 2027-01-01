@@ -38,11 +38,12 @@ data class PagePress(
     data class Asks(val title: String, val words: String)
 }
 
-/** One of the things a card lists (`NativeCardRow`). */
+/** One of the things a card lists (`NativeCardRow`): [short] is drawn in place of its title, which a screen reader is told. */
 @Serializable
 data class PageRow(
     val id: String,
     val title: String,
+    val short: Short? = null,
     val mark: PageMark? = null,
     val says: String? = null,
     val note: String? = null,
@@ -51,7 +52,11 @@ data class PageRow(
     val presses: List<PagePress> = emptyList(),
     val busy: Boolean = false,
     val failure: String? = null,
-)
+) {
+    /** What it is about, and what about it. */
+    @Serializable
+    data class Short(val subject: String, val detail: String? = null)
+}
 
 /**
  * A card of the board that is no agent's (`NativeCard`, nativeApp.ts): what the web's board draws beside them. The page

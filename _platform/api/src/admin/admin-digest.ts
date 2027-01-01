@@ -23,6 +23,12 @@ export interface AdminDigestLine {
     readonly detail?: string;
 }
 
+/** One as the sweep that found it hands it on: named for the Inbox's list as well (operator-problems.ts `OperatorFault`). */
+export interface SweptLine extends AdminDigestLine {
+    readonly subject: string;
+    readonly state: string;
+}
+
 const MARKS = { danger: `🔴`, warning: `🟡`, info: `⚪` } as const;
 
 export const sendAdminDigest = async (

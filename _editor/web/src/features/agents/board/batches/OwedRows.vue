@@ -19,7 +19,7 @@ const press = ui.textButton({ tone: `quiet`, size: `xs` }, `ml-7 self-start`);
 
 <template>
     <Fold :drawn="room" body="flex min-w-0 flex-col gap-2">
-        <ul class="flex flex-col gap-2.5 pointer-coarse:gap-0" data-fold-rows>
+        <ul class="flex flex-col gap-2.5" data-fold-rows>
             <OwedRow v-for="row in shown" :key="row.key" :row="row" :now="now" :query="query" :match-case="matchCase" />
         </ul>
         <button v-if="more > 0" type="button" :class="press" @click="room += DRAFTS_STEP">{{ t(`agents.batches.more`, { count: more }) }}</button>

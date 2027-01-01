@@ -33,7 +33,7 @@ export type KeptFixClosing = z.infer<typeof KeptFixClosingSchema>;
 
 /** The line of a brief that says which endings are read, and by whom (`Operations`). */
 export const fixClosingLine = (reader: string): string =>
-    `- ${reader} shows the owner how your final message begins. Something only the owner can do: \`${CI_OWNER_STEP_MARK} <exactly what to do, and where>\`. Nothing left for anybody, because it is already fixed or goes once your change ships: \`${CLEARS_MARK} <YYYY-MM-DD it should be gone by>, <why>\`. After that line, the cause in a sentence or two.`;
+    `- ${reader} shows the owner how your final message begins. Something only the owner can do: \`${CI_OWNER_STEP_MARK} <what to do, in under ten words>. <exactly how, and where>\`. Nothing left for anybody, because it is already fixed or goes once your change ships: \`${CLEARS_MARK} <YYYY-MM-DD it should be gone by>, <why>\`. After that line, the cause in a sentence or two.`;
 
 /** What the agent on a problem is told when the owner says yes to a step one left them. */
 export const fixStepGrant = (step: string): string =>

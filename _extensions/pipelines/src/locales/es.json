@@ -34,7 +34,15 @@
         "branchFails": "{branch} falla",
         "workflowFails": "{workflow} falla en {branch}",
         "releaseFails": "La versión {branch} falló",
-        "runGone": "Esa ejecución ya no está en el tablero. Abre Pipelines para arreglarla desde allí."
+        "runGone": "Esa ejecución ya no está en el tablero. Abre Pipelines para arreglarla desde allí.",
+        "short": {
+            "queue": "Cola de CI",
+            "stuck": "{count} ejecución atascada en {repo} | {count} ejecuciones atascadas en {repo}",
+            "release": "Versión {branch}",
+            "releaseFailed": "falló en {repo}",
+            "branchFails": "falla en {repo}",
+            "workflowFails": "falla en {branch} de {repo}"
+        }
     },
     "mainFailure": {
         "autoFixAgent": "Agente de arreglo automático",

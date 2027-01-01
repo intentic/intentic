@@ -6,11 +6,16 @@ import type { Answered } from "./fetch.js";
 
 const PROBLEMS_MOST = 100;
 const clipped = (most: number) => z.string().transform((text) => text.slice(0, most));
+// A piece a list draws for the title: one with nothing in it is none.
+const piece = (most: number) => z.string().trim().min(1).pipe(clipped(most)).optional().catch(undefined);
 
 const FeedProblemSchema = z.object({
     id: z.string().min(1).max(200),
     severity: z.enum([`danger`, `warning`, `info`]).catch(`warning`),
     title: clipped(200),
+    // The title in two pieces, for a list of many: what it is about, and what is wrong with it.
+    subject: piece(40),
+    state: piece(80),
     detail: clipped(4000).catch(``),
     url: z.url({ protocol: /^https?$/ }).optional().catch(undefined),
     since: z.iso.datetime({ offset: true }).transform((text) => Date.parse(text)).optional().catch(undefined),

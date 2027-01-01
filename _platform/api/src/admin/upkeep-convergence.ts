@@ -1,7 +1,7 @@
 import type { HostReport } from "@intentic/api-contract";
 import { Prisma, type PrismaClient } from "@intentic/prisma";
 import { compareVersions } from "@intentic/sandbox-contract/state/versions";
-import type { AdminDigestLine } from "./admin-digest.js";
+import type { SweptLine } from "./admin-digest.js";
 import { DAY_MS } from "../durations.js";
 import { hostReportsOf, reporterOf } from "../sandbox/host-report.js";
 
@@ -60,7 +60,7 @@ export const upkeepConvergence = (reports: readonly HostReport[]): ConvergenceRo
 
 /** The digest's line, when machines on the newest agent still hold leftovers their own pass could not clear. It can wait:
  *  each owner sees their own, and the operator has nothing to press. Pure. */
-export const convergenceDigestLines = (rows: readonly ConvergenceRow[]): AdminDigestLine[] => {
+export const convergenceDigestLines = (rows: readonly ConvergenceRow[]): SweptLine[] => {
     const newest = rows.find((row) => row.version !== `unknown`);
     if (newest === undefined || newest.holding === 0) {
         return [];
@@ -74,6 +74,8 @@ export const convergenceDigestLines = (rows: readonly ConvergenceRow[]): AdminDi
         {
             severity: `info`,
             title: `${newest.holding} of ${newest.machines} ${newest.machines === 1 ? `machine` : `machines`} on agent ${newest.version} still hold leftovers their upkeep could not clear`,
+            subject: `Machine leftovers`,
+            state: `${newest.holding} of ${newest.machines} not cleared`,
             ...(kinds === `` ? {} : { detail: `Found on them: ${kinds}. Their owners see each on This device; \`intentic-machine doctor\` there says why.` }),
         },
     ];

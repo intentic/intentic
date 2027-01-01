@@ -157,7 +157,7 @@ const clamped = (text: string): string => {
 // Capitalizes only when the first word is plain lowercase prose; an identifier, path or abbreviation keeps its casing.
 const capitalized = (text: string): string => {
     const [first = ""] = text.split(" ", 1);
-    if (!/^[a-z]/.test(first) || /[A-Z/.\\]/.test(first)) {
+    if (!/^[a-z]/.test(first) || /[A-Z/.\\]|:\w/.test(first)) {
         return text;
     }
     return `${text[0]?.toUpperCase() ?? ""}${text.slice(1)}`;

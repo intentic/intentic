@@ -17,6 +17,7 @@ test.each([
     ["the first sentence", "Fix the flaky test. It fails about one run in five.", "Fix the flaky test"],
     ["an abbreviation, which ends no sentence", "i.e. the derived title should survive", "i.e. the derived title should survive"],
     ["casing that carries meaning", "useAgents leaks a watcher on unmount", "useAgents leaks a watcher on unmount"],
+    ["a script's own name, which a capital would misname", "test:integration gets 401 from Stripe", "test:integration gets 401 from Stripe"],
     ["what was pasted, when that is all there is", "```ts\nconst x = 1;\n```", "const x = 1;"],
     ["something, for a prompt with no letters", "!!!", "!!!"],
     ["the words after a quote", "> previous message\nWhat changed here?", "What changed here?"],

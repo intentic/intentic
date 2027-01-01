@@ -1,4 +1,4 @@
-import { formatCount, formatDate, timeAgo } from "@intentic/extension-ui/format";
+import { formatCount, formatDate, formatDayMonthTime, timeAgo } from "@intentic/extension-ui/format";
 import { fixStanceWords } from "@intentic/extension-ui/tone";
 import { type FixClosing, fixOutcomeOf } from "@intentic/sandbox-contract/state/fix-closing";
 import { t } from "./i18n.js";
@@ -48,10 +48,18 @@ const DAY_MS = 24 * 60 * 60_000;
 // What a row says under its title, by source: numbers PostHog measured where there are some, else what was said.
 type Describer = (finding: Finding, now: number) => readonly (string | undefined)[];
 const said: Describer = ({ summary }) => [summary];
+// A check says the times it read as its service wrote them, which its agent's brief needs and a reader does not.
+const INSTANT = /\d{4}-\d{2}-\d{2}T[\d:.]+Z/gu;
+const readable = (text: string): string => text.replaceAll(INSTANT, (instant) => formatDayMonthTime(Date.parse(instant)));
+const measured = ({ impact }: Finding): readonly (string | undefined)[] => [
+    impact?.occurrences === undefined ? undefined : t(`describe.times`, { count: formatCount(impact.occurrences) }, impact.occurrences),
+    impact?.users === undefined ? undefined : t(`describe.users`, { count: formatCount(impact.users) }, impact.users),
+];
+// PostHog opens what it says of a health issue with the issue's own title.
+const unsaid = ({ title, summary }: Finding): string => (summary.startsWith(title) ? summary.slice(title.length).replace(/^[.:\s]+/u, ``) : summary);
 const describers = {
     error: (finding, now) => [
-        finding.impact?.occurrences === undefined ? undefined : t(`describe.times`, { count: formatCount(finding.impact.occurrences) }, finding.impact.occurrences),
-        finding.impact?.users === undefined ? undefined : t(`describe.users`, { count: formatCount(finding.impact.users) }, finding.impact.users),
+        ...measured(finding),
         finding.since === undefined ? undefined : t(`describe.since`, { when: timeAgo(finding.since, { now }) }),
     ],
     alert: (finding, now) => [
@@ -64,11 +72,11 @@ const describers = {
               : t(`describe.quiet`),
         finding.summary === `` || finding.summary === finding.title ? undefined : finding.summary,
     ],
-    health: (finding) => [finding.summary, finding.settlingUntil === undefined ? undefined : t(`describe.settling`, { when: formatDate(finding.settlingUntil) })],
+    health: (finding) => [unsaid(finding), finding.settlingUntil === undefined ? undefined : t(`describe.settling`, { when: formatDate(finding.settlingUntil) })],
     report: said,
     setup: () => [],
     experiment: (finding, now) => [finding.kind === `ended` ? t(`describe.ended`) : t(`describe.running`, { days: Math.floor((now - (finding.since ?? now)) / DAY_MS) })],
-    check: said,
+    check: ({ summary }) => [readable(summary)],
     feed: said,
 } satisfies Record<FindingSource, Describer>;
 
@@ -85,7 +93,44 @@ const leavesOf = (finding: Finding, now: number): string | undefined => {
 const joined = (parts: readonly (string | undefined)[]): string => parts.filter((part) => part !== undefined && part !== ``).join(` · `);
 
 /** The line a finding is summed up in, wherever its row is. */
-export const descriptionOf = (finding: Finding, now: number): string => joined([leavesOf(finding, now) ?? describers[finding.source](finding, now)].flat());
+const descriptionOf = (finding: Finding, now: number): string => joined([leavesOf(finding, now) ?? describers[finding.source](finding, now)].flat());
+
+// What the Inbox leaves out of that line: when it began, which its row dates, and that an alert is firing, which its short form says.
+const undated = {
+    error: measured,
+    alert: ({ summary, title }) => [summary === title ? undefined : summary],
+} satisfies Partial<Record<FindingSource, Describer>>;
+const isUndated = (source: FindingSource): source is keyof typeof undated => Object.hasOwn(undated, source);
+
+/** The line in the Inbox, whose row has the finding's age beside its title. */
+export const inboxLineOf = (finding: Finding, now: number): string => {
+    const leaves = leavesOf(finding, now);
+    return leaves === undefined && isUndated(finding.source) ? joined(undated[finding.source](finding)) : descriptionOf(finding, now);
+};
+
+const OUTDATED_SDK = /^(.+ SDK) is outdated$/u;
+
+/** What it is about and what is wrong with it, where its source's own fields say them apart. A report is titled in PostHog's
+ *  words, and a check or an experiment nobody named for a list is left as it is. */
+export const shortOf = (finding: Finding): { readonly subject: string; readonly detail?: string | undefined } | undefined => {
+    const { source, title, summary, short } = finding;
+    switch (source) {
+        case `error`:
+            return summary === `` || summary === title ? undefined : { subject: title, detail: summary };
+        case `alert`:
+            return { subject: title, detail: t(`describe.firingNow`) };
+        case `health`: {
+            const [, sdk] = OUTDATED_SDK.exec(title) ?? [];
+            return sdk === undefined ? undefined : { subject: sdk, detail: t(`describe.short.outdated`) };
+        }
+        case `check`:
+            return summary === `` ? undefined : { subject: title, detail: readable(summary) };
+        case `feed`:
+            return short;
+        default:
+            return undefined;
+    }
+};
 
 /** What told it: a check or a feed by its name, PostHog, and which PostHog connection where there are several. */
 const toldBy = (finding: Finding, many: boolean): string => {

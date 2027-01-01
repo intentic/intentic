@@ -80,7 +80,10 @@
         "didNotClear": "Un agente dijo {when} que esto desaparecería solo, y se sigue notificando.",
         "nothingToDo": "Nada que hacer",
         "lastTime": "Última vez",
-        "stepBeforeHint": "Esto ya falló antes, y el agente que lo vio dejó este paso {when}."
+        "stepBeforeHint": "Esto ya falló antes, y el agente que lo vio dejó este paso {when}.",
+        "short": {
+            "outdated": "desactualizado"
+        }
     },
     "row": {
         "fix": "Arreglar con agente",

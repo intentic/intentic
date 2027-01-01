@@ -1,4 +1,4 @@
-import type { InboxFinding, InboxFixPress, InboxMove, InboxSource } from "@intentic/extension-api";
+import type { InboxFinding, InboxFixPress, InboxMove, InboxShort, InboxSource } from "@intentic/extension-api";
 import { ciFixConversationId, ciFixTitle } from "@intentic/sandbox-contract/ids/conversation-ids";
 import { isPipelineInFlight } from "@intentic/sandbox-contract/schemas/ci";
 import type { FixStance } from "@intentic/sandbox-contract/state/fix-stance";
@@ -42,12 +42,28 @@ const titleOf = (breakage: Breakage): string => {
     return workflow === undefined ? t(`attention.branchFails`, { branch: breakage.branch }) : t(`attention.workflowFails`, { workflow, branch: breakage.branch });
 };
 
+// What fails, then how and where: read down a list, the workflow or the branch tells two rows apart and "fails" does not.
+const shortOf = ({ kind, release, branch, repo, run, queued = 1 }: Breakage): InboxShort => {
+    if (kind === `no-runner`) {
+        return { subject: t(`attention.short.queue`), detail: t(`attention.short.stuck`, { count: queued, repo }, queued) };
+    }
+    if (release) {
+        return { subject: t(`attention.short.release`, { branch }), detail: t(`attention.short.releaseFailed`, { repo }) };
+    }
+    return run?.workflow === undefined
+        ? { subject: branch, detail: t(`attention.short.branchFails`, { repo }) }
+        : { subject: run.workflow, detail: t(`attention.short.workflowFails`, { branch, repo }) };
+};
+
 const clearsWords = ({ release, run, branch }: Breakage): string => {
     if (release) {
         return t(`attention.clearsRelease`);
     }
     return run?.workflow === undefined ? t(`attention.clearsBranch`, { branch }) : t(`attention.clearsWorkflow`, { workflow: run.workflow });
 };
+
+// What the row says without words: its press where nobody is on it, else how its agent stands.
+const SAID_BY_ITS_ROW: ReadonlySet<Breakage["kind"]> = new Set([`unowned`, `handed-back`, `answer`, `review`]);
 
 // The reader's move in the tile's words; a step outside the repository in the agent's own; for a fix that is in, what
 // takes the row away; for a run that goes again by itself, when.
@@ -61,7 +77,7 @@ const owesOf = (breakage: Breakage): string | undefined => {
         }
         return breakage.rerunAt === undefined ? undefined : t(`attention.runnersRerun`, { when: when(breakage.rerunAt) });
     }
-    return stepOf(breakage) ?? moveWords(breakage);
+    return stepOf(breakage) ?? (SAID_BY_ITS_ROW.has(breakage.kind) ? undefined : moveWords(breakage));
 };
 
 // The step outside the repository its agent left the reader, which is what is left whatever that agent changed.
@@ -113,6 +129,7 @@ export const findingOf = (breakage: Breakage): InboxFinding => {
         id: breakageId(breakage),
         facet: `ci`,
         title: titleOf(breakage),
+        short: shortOf(breakage),
         where: breakage.repo,
         ref: breakage.run?.title,
         move: moveOf(breakage),

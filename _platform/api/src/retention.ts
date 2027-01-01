@@ -1,4 +1,4 @@
-import { type AdminDigestLine, sendAdminDigest } from "./admin/admin-digest.js";
+import { sendAdminDigest, type SweptLine } from "./admin/admin-digest.js";
 import { type OperatorFault, problemsStanding, sweepProblems, UPKEEP_SOURCE } from "./admin/operator-problems.js";
 import { convergenceDigestLines, recentHostReports, upkeepConvergence } from "./admin/upkeep-convergence.js";
 import { rollupAdminDaily } from "./admin/admin-rollup.js";
@@ -96,51 +96,46 @@ export const runRetention = async (
 };
 
 // The digest's lines as problems: one is the same as yesterday's when only its numbers moved.
-const upkeepFaults = (lines: readonly AdminDigestLine[]): OperatorFault[] =>
-    lines.map(({ severity, title, detail }) => ({ key: title.replaceAll(/\d+/gu, `#`), severity, title, detail: detail ?? `` }));
+const upkeepFaults = (lines: readonly SweptLine[]): OperatorFault[] =>
+    lines.map(({ detail = ``, ...line }) => ({ ...line, key: line.title.replaceAll(/\d+/gu, `#`), detail }));
 
 // The digest's line on `names`, or none: `detail` gets the first few of them, and how many more.
-const linesOn = (names: readonly string[], severity: AdminDigestLine[`severity`], title: string, detail: (named: string) => string): AdminDigestLine[] =>
+const linesOn = (names: readonly string[], line: Omit<SweptLine, `detail`>, detail: (named: string) => string): SweptLine[] =>
     names.length === 0
         ? []
-        : [{ severity, title, detail: detail(names.length <= 8 ? names.join(`, `) : `${names.slice(0, 8).join(`, `)} and ${names.length - 8} more`) }];
+        : [{ ...line, detail: detail(names.length <= 8 ? names.join(`, `) : `${names.slice(0, 8).join(`, `)} and ${names.length - 8} more`) }];
 
 /* WHAT THE HOSTED REAPER LEFT FOR A HUMAN (2026-10-05), for the admin digest: it destroys only on a deletion record, so
  * what it cannot prove gone is somebody's to decide, and a pass it refused or cut short is somebody's to watch. */
-const reapDigestLines = ({ refused, forgotten, deferred }: HostedReapReport): AdminDigestLine[] => [
+const reapDigestLines = ({ refused, forgotten, deferred }: HostedReapReport): SweptLine[] => [
     ...linesOn(
         refused,
-        `danger`,
-        `The hosted reaper refused to destroy ${refused.length} apps at once`,
+        { severity: `danger`, title: `The hosted reaper refused to destroy ${refused.length} apps at once`, subject: `Hosted reaper`, state: `refused to destroy ${refused.length} apps` },
         (named) => `That is more than a quarter of the fleet, which looks like a wrong database rather than litter, so nothing was destroyed: ${named}.`,
     ),
     ...linesOn(
         forgotten,
-        `warning`,
-        `${forgotten.length} hosted app(s) belong to sandboxes this database has no record of`,
+        { severity: `warning`, title: `${forgotten.length} hosted app(s) belong to sandboxes this database has no record of`, subject: `Hosted apps`, state: `${forgotten.length} with no record` },
         (named) =>
             `Neither a sandbox row nor a deletion record names them, so the reaper leaves them standing: ${named}. A restore from an older backup leaves exactly these. Delete one by hand only once you know its sandbox is gone; the owner's Reconnect brings a live one back.`,
     ),
     ...linesOn(
         deferred,
-        `warning`,
-        `${deferred.length} deleted sandboxes' apps wait for the next reaper pass`,
+        { severity: `warning`, title: `${deferred.length} deleted sandboxes' apps wait for the next reaper pass`, subject: `Hosted reaper`, state: `${deferred.length} apps left for tomorrow` },
         (named) => `One pass destroys a tenth of the fleet at most; these go tomorrow: ${named}.`,
     ),
 ];
 
 // What the daily app-shape check would not touch: a machine another deployment or nobody made, a disk no row names.
-const shapeDigestLines = ({ foreignMachines, strayVolumes }: HostedShapeReport): AdminDigestLine[] => [
+const shapeDigestLines = ({ foreignMachines, strayVolumes }: HostedShapeReport): SweptLine[] => [
     ...linesOn(
         foreignMachines,
-        `warning`,
-        `${foreignMachines.length} machine(s) this platform did not make are in sandboxes' apps`,
+        { severity: `warning`, title: `${foreignMachines.length} machine(s) this platform did not make are in sandboxes' apps`, subject: `Hosted apps`, state: `${foreignMachines.length} machines not ours` },
         (named) => `Left running: another deployment shares the Fly org, or someone made them by hand. ${named}.`,
     ),
     ...linesOn(
         strayVolumes,
-        `warning`,
-        `${strayVolumes.length} volume(s) in sandboxes' apps are not the disk their row names`,
+        { severity: `warning`, title: `${strayVolumes.length} volume(s) in sandboxes' apps are not the disk their row names`, subject: `Hosted disks`, state: `${strayVolumes.length} no row names` },
         (named) => `Billed and kept, since each may be somebody's older disk: ${named}.`,
     ),
 ];
@@ -159,7 +154,7 @@ export const startRetention = (prisma: PrismaClient, config: Config, logger: Log
     const { apiToken, zone, reap, reapDryRun } = config.intenticCloudflare;
     const sweep = async (): Promise<void> => {
         // What the sweeps below leave for a human; the digest at the end carries it.
-        const findings: AdminDigestLine[] = [];
+        const findings: SweptLine[] = [];
         await step(logger, `retention sweep`, () => runRetention(prisma));
         // (2026-12-14) Shared links past their expiry end and lose their blobs, and the store is emptied of what every
         // ended, updated or deleted share let go (share/share-lifecycle.ts); a store misconfigured keeps its purges queued.

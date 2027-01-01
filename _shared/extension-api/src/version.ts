@@ -482,4 +482,8 @@
 // `signal` alone, where Node's fetch gives up on any answer after five minutes of its own (`DaemonRequestInit`). Additive:
 // an older host ignores it and the five minutes hold, so it needs no higher `engines.intentic` floor. The recorded surface
 // is unchanged.
-export const extensionApiVersion = "2.115.0";
+// 2.116.0 (2027-01-01) lets a finding be named as a session is: `short` on an `InboxFinding` (`InboxShort`) is what it is about
+// and what is wrong with it, drawn strong and quiet in place of its title, and the `outcome` under a row is one line that opens
+// to the whole. Additive: an older host ignores `short` and draws the title, so it needs no higher `engines.intentic` floor.
+// The recorded surface is unchanged.
+export const extensionApiVersion = "2.116.0";

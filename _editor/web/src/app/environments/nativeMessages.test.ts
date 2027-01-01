@@ -12,7 +12,7 @@ type Said = { readonly [Kind in NativeMessage[`kind`]]: Whole<Extract<NativeMess
 const glyph = { outline: `M4 4h16`, solid: `M5 5h1v1Z` };
 const mark = { glyph, tone: `warning`, spin: true } as const;
 const press = { id: `drop`, label: `Drop`, main: true, danger: true, opens: true, path: `/cards/one`, asks: { title: `Drop it?`, words: `Nothing brings it back.` } } as const;
-const row = { id: `line`, title: `A line`, mark, says: `What it says`, note: `A step left`, end: `2h`, path: `/lines/one`, presses: [press], busy: true, failure: `Offline` } as const;
+const row = { id: `line`, title: `A line`, short: { subject: `A line`, detail: `and what about it` }, mark, says: `What it says`, note: `A step left`, end: `2h`, path: `/lines/one`, presses: [press], busy: true, failure: `Offline` } as const;
 
 const card = {
     id: `card`,

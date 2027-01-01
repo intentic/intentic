@@ -55,6 +55,14 @@ export interface InboxOutcome {
     readonly why?: string | undefined;
 }
 
+// (2.116.0) A title as a list draws it, the way the app draws a session's: what it is about, strong, then what is wrong with it,
+// quiet ("Nightly", "fails on main in web"). For a title the source makes itself or can take apart without rewording it;
+// one a person wrote is looked for by their words, so it is left whole.
+export interface InboxShort {
+    readonly subject: string;
+    readonly detail?: string | undefined;
+}
+
 // One problem, in the Inbox's one row grammar. Plain values only: the host draws every row the same way.
 export interface InboxFinding {
     // Unique within its source; handed back to `open` and `fix`.
@@ -62,6 +70,9 @@ export interface InboxFinding {
     readonly facet: InboxFacet;
     // As its author wrote it: drawn as text, never markup.
     readonly title: string;
+    // (2.116.0) Drawn in place of the title, which stays what a search, a hover and a screen reader are given. What it says
+    // already (`where`, `ref`, `owes`) is not said again under it, so a source still sets those for an older host.
+    readonly short?: InboxShort | undefined;
     // Where it is: a repository, a PostHog connection, a site, a sandbox.
     readonly where?: string | undefined;
     // Its own handle, when it has one ("#12", "!4", "main").
@@ -80,8 +91,9 @@ export interface InboxFinding {
     // is up next, and (2026-12-31) one whose agent has started since the source last read: it takes the finding off the
     // reader as the agent starts, in every window, where a source's own poll would leave it standing until its next read.
     readonly startsAs?: string | undefined;
-    // (2.106.0) Drawn whole under the row, where `owes` is one line that is cut: a step the reader is about to say yes to is
-    // read first. A `step` is drawn in place of `owes`, which still carries it for an older host.
+    // (2.106.0) The step is drawn in place of `owes`, which still carries it for an older host; with none, the reason is. Until
+    // 2.116.0 both were drawn whole under the row, a paragraph each. Now it is the one line they open with, and the rest of them
+    // on a press: a step should open with what to do, and give how and where after that.
     readonly outcome?: InboxOutcome | undefined;
     // Present when a press would put an agent on it now.
     readonly fix?: InboxFix | undefined;

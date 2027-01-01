@@ -1,16 +1,19 @@
-<!-- One finding, the same way whichever source found it: its source's glyph in its severity's ink, its title as its author
-     wrote it, one line of where, its handle, the reader's move and since when, then the agent on it and the press that puts
-     one on it, or that takes the finding away. Under it, for one still here after an agent was on it, what that agent came
-     to: the step it left, whole, since the press beside it has an agent take that step, and why. The row opens the source's own view on it, where its detail and every other
-     press live. -->
+<!-- One finding, the same way whichever source found it: its source's glyph in its severity's ink, its title, named as a session
+     is where its source gave it a short form (findingWords.ts), one line of where, its handle, the reader's move and since
+     when, then the agent on it and the press that puts one on it, or that takes the finding away. Under it, for one still
+     here after an agent was on it, a line of what that agent left, after how it stands: whole on a press, with why. The row
+     opens the source's own view on it, where its detail and every other press live. -->
 <script setup lang="ts">
 import type { InboxFinding } from "@intentic/extension-api";
-import { AgentRunButton, Button, Icon, Row, fixStanceLook } from "@intentic/ui";
+import { AgentRunButton, Button, Icon, Row, fixStanceLook, timeAgo } from "@intentic/ui";
 import { computed } from "vue";
 import { RouterLink } from "vue-router";
 import { here, page } from "../../lib/routes/links";
+import SessionTitle from "../../parts/fleet/SessionTitle.vue";
+import FindingLine from "./FindingLine.vue";
+import { findingWords } from "./findingWords";
 import { FACET_ICONS } from "./inboxFacets";
-import { findingAbout, type InboxRow } from "./inboxSources";
+import type { InboxRow } from "./inboxSources";
 import { useFindingPresses } from "./useFindingPresses";
 
 const { row, now, bright = false } = defineProps<{
@@ -24,7 +27,12 @@ const finding = computed<InboxFinding>(() => row.finding);
 
 const tone = computed(() => (finding.value.severity === `info` ? `default` : finding.value.severity));
 
-const description = computed(() => findingAbout(finding.value, now));
+const words = computed(() => findingWords(finding.value));
+const description = computed(() => {
+    const { place, owes } = words.value;
+    const since = finding.value.since;
+    return [place, owes, since === undefined ? undefined : timeAgo(since, { now, days: true })].filter((part) => part !== undefined && part !== ``).join(` · `);
+});
 
 const chip = computed(() => {
     const agent = finding.value.agent;
@@ -40,7 +48,6 @@ const open = (): void => row.source.open(finding.value.id);
     <Row
         :icon="FACET_ICONS[finding.facet]"
         :tone="tone"
-        :title="finding.title"
         :description="description"
         interactive
         indent
@@ -50,11 +57,16 @@ const open = (): void => row.source.open(finding.value.id);
         @header-click="open"
         @click="open"
     >
-        <template v-if="chip || done || fixable" #control>
+        <template #title>
+            <span v-tooltip.overflow="words.title" class="block truncate pointer-coarse:line-clamp-4 pointer-coarse:whitespace-normal">
+                <SessionTitle :title="words.title" :words="words.short">{{ finding.title }}</SessionTitle>
+            </span>
+        </template>
+        <template v-if="(chip && !words.left) || done || fixable" #control>
             <!-- More presses than the row has room for break among themselves: the row's chevron was left alone on a line of its own. -->
             <div class="flex min-w-0 flex-1 flex-wrap items-center gap-2 md:justify-end">
                 <RouterLink
-                    v-if="chip"
+                    v-if="chip && !words.left"
                     v-tooltip.bottom="chip.hint || undefined"
                     :to="chip.to"
                     class="ui-chip shrink-0 font-medium"
@@ -78,12 +90,15 @@ const open = (): void => row.source.open(finding.value.id);
                 </template>
             </div>
         </template>
-        <!-- Text, never markup: an agent wrote it after reading what others did. -->
-        <template v-if="finding.outcome" #below>
-            <div class="flex max-w-prose flex-col gap-1 text-sm break-words">
-                <p v-if="finding.outcome.step" class="text-content">{{ finding.outcome.step }}</p>
-                <p v-if="finding.outcome.why" v-tooltip.overflow="finding.outcome.why" class="line-clamp-2 text-muted">{{ finding.outcome.why }}</p>
-            </div>
+        <!-- Its own press, not the row's. -->
+        <template v-if="words.left" #below>
+            <FindingLine :words="words" class="max-w-prose text-xs text-muted" @click.stop>
+                <template #lead>
+                    <RouterLink v-if="chip" v-tooltip.bottom="chip.hint || undefined" :to="chip.to" class="ui-chip shrink-0 font-medium" :class="[chip.ink, chip.chip]">
+                        <span class="flex items-baseline gap-1"><Icon :name="chip.icon" :spin="chip.spin" class="text-2xs" />{{ chip.label }}</span>
+                    </RouterLink>
+                </template>
+            </FindingLine>
         </template>
     </Row>
 </template>

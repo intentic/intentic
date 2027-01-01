@@ -75,7 +75,7 @@ const tellFault = (prisma: PrismaClient, appName: string, fault: string | undefi
         `hosted-asleep:${appName}`,
         fault === undefined
             ? []
-            : [{ key: `kept`, severity: `warning`, title: `A sleeping cloud sandbox cannot take the new version`, detail: `${appName} stays on the version it had: ${fault}. It is asked again in a day.` }],
+            : [{ key: `kept`, severity: `warning`, title: `A sleeping cloud sandbox cannot take the new version`, subject: `Sleeping sandbox`, state: `stuck on its old version`, detail: `${appName} stays on the version it had: ${fault}. It is asked again in a day.` }],
         now.getTime(),
     );
 

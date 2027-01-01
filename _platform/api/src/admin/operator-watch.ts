@@ -20,18 +20,19 @@ const several = (count: number, one: string, more: string): string => (count ===
 const TROUBLES_SOURCE = `people`;
 const JOURNEY_SOURCE = `journey`;
 
-// Each kind of row counted, since a row's own words name the person it is about. The people watches count their own.
+// Each kind of row counted, since a row's own words name the person it is about. The people watches count their own. Beside
+// each, how the Inbox lists it: what it is about, and what is wrong with so many of them.
 const COUNTED = {
-    "stuck-setup": (count) => several(count, `sandbox setup started and never connected`, `sandbox setups started and never connected`),
-    "announce-refusal": (count) => several(count, `sandbox announces the wrong address`, `sandboxes announce the wrong address`),
-    "unreachable-sandbox": (count) => several(count, `sandbox is up but cannot be reached`, `sandboxes are up but cannot be reached`),
-    "plan-past-due": (count) => several(count, `hosted plan is past due`, `hosted plans are past due`),
-    "pool-claim-lingering": (count) => several(count, `warm machine is stuck being handed over`, `warm machines are stuck being handed over`),
-    "pool-build-stale": (count) => several(count, `warm machine has been building for hours`, `warm machines have been building for hours`),
-    "hosted-strike": (count) => several(count, `hosted machine ran at full load this week`, `hosted machines ran at full load this week`),
-    "hosted-suspended": (count) => several(count, `account has hosted machines switched off`, `accounts have hosted machines switched off`),
-    "plan-change-stalled": (count) => several(count, `plan change was paid for and not delivered`, `plan changes were paid for and not delivered`),
-} satisfies Record<Exclude<AdminAttentionItem["kind"], "people-troubled" | "people-stopped">, (count: number) => string>;
+    "stuck-setup": { title: (count) => several(count, `sandbox setup started and never connected`, `sandbox setups started and never connected`), subject: `Sandbox setup`, state: `never connected` },
+    "announce-refusal": { title: (count) => several(count, `sandbox announces the wrong address`, `sandboxes announce the wrong address`), subject: `Sandbox address`, state: `announced wrong` },
+    "unreachable-sandbox": { title: (count) => several(count, `sandbox is up but cannot be reached`, `sandboxes are up but cannot be reached`), subject: `Sandboxes`, state: `up but unreachable` },
+    "plan-past-due": { title: (count) => several(count, `hosted plan is past due`, `hosted plans are past due`), subject: `Hosted plans`, state: `past due` },
+    "pool-claim-lingering": { title: (count) => several(count, `warm machine is stuck being handed over`, `warm machines are stuck being handed over`), subject: `Warm machines`, state: `stuck in handover` },
+    "pool-build-stale": { title: (count) => several(count, `warm machine has been building for hours`, `warm machines have been building for hours`), subject: `Warm machines`, state: `building for hours` },
+    "hosted-strike": { title: (count) => several(count, `hosted machine ran at full load this week`, `hosted machines ran at full load this week`), subject: `Hosted machines`, state: `at full load this week` },
+    "hosted-suspended": { title: (count) => several(count, `account has hosted machines switched off`, `accounts have hosted machines switched off`), subject: `Hosted machines`, state: `accounts switched off` },
+    "plan-change-stalled": { title: (count) => several(count, `plan change was paid for and not delivered`, `plan changes were paid for and not delivered`), subject: `Plan changes`, state: `paid, not delivered` },
+} satisfies Record<Exclude<AdminAttentionItem["kind"], "people-troubled" | "people-stopped">, { readonly title: (count: number) => string; readonly subject: string; readonly state: string }>;
 const counted = (kind: AdminAttentionItem["kind"]): kind is keyof typeof COUNTED => Object.hasOwn(COUNTED, kind);
 
 /** The attention feed as problems anybody may read: how many of each kind, and none of who. */
@@ -45,7 +46,9 @@ export const attentionFaults = (items: readonly AdminAttentionItem[]): OperatorF
             key: kind,
             // Trouble of a person's own rather than the platform's, but for a plan somebody paid for.
             severity: kind === `plan-change-stalled` ? `danger` : `warning`,
-            title: COUNTED[kind](rows.length),
+            title: COUNTED[kind].title(rows.length),
+            subject: COUNTED[kind].subject,
+            state: `${rows.length} ${COUNTED[kind].state}`,
             detail: `Who, and what happened, is in the Platform admin panel.`,
             movedAt: latest === 0 ? undefined : new Date(latest),
         };

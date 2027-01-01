@@ -27,7 +27,7 @@ const fixer = (status: AgentSummary["status"]) => agentCard(ciFixConversationId(
 it(`offers Fix on a failure nobody is on, as the job the press runs as`, () => {
     const runs = [pipelineRun({ runId: 1, workflow: `test` }), pipelineRun({ runId: 2, workflow: `test`, sha: `def5678` })];
     expect(findings({ runs })).toMatchObject([
-        { title: `test fails on main`, move: `you`, severity: `danger`, since: 1, fix: { role: `pipeline-fix`, loud: true } },
+        { title: `test fails on main`, short: { subject: `test`, detail: `fails on main in web` }, owes: undefined, move: `you`, severity: `danger`, since: 1, fix: { role: `pipeline-fix`, loud: true } },
     ]);
     // (2026-12-21) A failing main line's press continues main's one fix agent, whose turns are the repair job's.
     const failures = [{ repo: `web`, branch: `main`, since: 1, runId: 2, jobs: [`unit`], decision: { kind: `reported` as const, at: 2 } }];
@@ -72,7 +72,7 @@ it(`says a step outside the repository whole under the row, with an agent to tak
     ]);
     // A release says it the same way.
     const release = pipelineRun({ runId: 1, branch: `v1.504.0`, workflow: `webstore publish` });
-    expect(stepped(fixer(`idle`), release)).toMatchObject([{ title: `Release v1.504.0 failed`, fix: { label: `Have agent do it` }, done: { label: `Re-run` } }]);
+    expect(stepped(fixer(`idle`), release)).toMatchObject([{ title: `Release v1.504.0 failed`, short: { subject: `Release v1.504.0`, detail: `failed in web` }, fix: { label: `Have agent do it` }, done: { label: `Re-run` } }]);
     // The next release failed on the same thing: that agent's step is its own, though the run it was put on is off the board.
     const next = pipelineRun({ runId: 9, branch: `v1.505.0`, workflow: `webstore publish` });
     const carried = { runs: [next], ownerSteps: [{ conversationId: fixer(`idle`).id, step: `Renew the key.`, at: 1 }], releaseAgents: [{ repo: next.repo, runId: 9, conversationId: fixer(`idle`).id }] };
@@ -112,7 +112,7 @@ it(`files a repository's runs no runner has taken for hours as one row`, () => {
     const queued = (runId: number, hours: number, branch = `main`) => pipelineRun({ runId, status: `queued`, createdAt: now - hours * HOUR, branch });
     const runs = [queued(1, 14), queued(2, 5), queued(3, 4, `engines/bump`), queued(4, 1), queued(5, 200)];
     expect(findings({ runs }, [], now)).toMatchObject([
-        { id: `web\nno-runner`, title: `3 CI runs are stuck in the queue`, move: `you`, severity: `warning`, since: now - 14 * HOUR, fix: undefined },
+        { id: `web\nno-runner`, title: `3 CI runs are stuck in the queue`, short: { subject: `CI queue`, detail: `3 runs stuck in web` }, move: `you`, severity: `warning`, since: now - 14 * HOUR, fix: undefined },
     ]);
 });
 
@@ -126,7 +126,7 @@ it(`leaves a fix its agent pushed to the run that measures it, and hands it back
     expect(findings({ runs: [failed], pushes }, agents, 25 * HOUR)).toMatchObject([{ move: `you`, owes: `fix pushed, nothing is checking it` }]);
     // The pushed commit failed too: a failure of its own, which nobody is on yet.
     const again = pipelineRun({ runId: 2, sha: `0123abcd` });
-    expect(findings({ runs: [failed, again], pushes }, agents, 2 * HOUR)).toMatchObject([{ owes: `failed, nobody is on it` }]);
+    expect(findings({ runs: [failed, again], pushes }, agents, 2 * HOUR)).toMatchObject([{ move: `you`, severity: `danger`, agent: undefined, short: { subject: `main`, detail: `fails in web` } }]);
     // Without the push its empty branch is a turn that changed nothing.
     expect(findings({ runs: [failed] }, agents, 2 * HOUR)).toMatchObject([{ move: `you`, agent: { label: `Nothing changed` } }]);
 });
