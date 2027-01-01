@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ui, useDevice, useNarrow } from "@intentic/ui";
+import { leaveLook } from "@intentic/ui/motion";
 import type * as Monaco from "monaco-editor-core";
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import { useLayout } from "../../../workbench/window/useLayout";
@@ -272,8 +273,10 @@ onBeforeUnmount(() => {
     disposed = true;
     stopFollowing();
     stepKeys.forEach((key) => key.dispose());
-    if (diff.value !== undefined) {
-        closeDiffEditor(diff.value);
+    const closing = diff.value;
+    if (closing !== undefined) {
+        // The page it is on may stand a moment longer, over the next one.
+        leaveLook(host.value, () => closeDiffEditor(closing));
     }
 });
 </script>

@@ -11,7 +11,7 @@ const UsageLimits = lazySection(`UsageLimits`, () => import("./UsageLimits.vue")
 </script>
 
 <script setup lang="ts">
-import { SegmentedControl } from "@intentic/ui";
+import { SegmentedControl, Stage } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { useRoute, useRouter } from "vue-router";
@@ -57,7 +57,9 @@ useSectionWarmup(() => [UsageSpend, UsageLimits]);
     <div class="@container flex flex-col gap-6 pointer-coarse:gap-4">
         <!-- Tabs, as parts are, a size below Records' own tabs (Agent runs, Security & changes, Usage) right above. -->
         <SegmentedControl v-model="view" :options="views" variant="underline" size="xs" class="pointer-coarse:-mt-3" />
-        <UsageLimits v-if="view === `limits`" />
-        <UsageSpend v-else />
+        <Stage :at="view" by="view" view="flex flex-col gap-6 pointer-coarse:gap-4">
+            <UsageLimits v-if="view === `limits`" />
+            <UsageSpend v-else />
+        </Stage>
     </div>
 </template>

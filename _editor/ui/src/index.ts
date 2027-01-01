@@ -395,6 +395,9 @@ export { IMPRINT_VERSION, type SkeletonImprint } from "./lib/skeleton/imprintMod
 // its age (`reportFreshness`), and the <FreshnessFrame> around a pane tells the app when what it shows may be out of date.
 export { default as FreshnessFrame } from "./components/feedback/FreshnessFrame.vue";
 export { type ReadFreshness, reportFreshness, type StaleAnswer } from "./components/feedback/freshness.js";
+// A place that shows one of several things, a page, a section, what a tab holds: name what is on it, and the next one is made
+// ready behind the last and seen whole, its first time as every other (motion/stage.ts). Every route and split view has one.
+export { default as Stage } from "./components/layout/Stage.vue";
 // Index-and-body screen layout.
 export { default as SplitView } from "./components/layout/SplitView.vue";
 // Whether the screen has folded its index above its body; lets a rail match the shell's compact-width breakpoint.

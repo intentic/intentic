@@ -1,11 +1,12 @@
 import { nextTick } from "vue";
 import { answeredSince, isAnsweredSince, isEmptySince, regionsOut } from "../components/feedback/regionsOut.js";
 
-// WHEN THE SCREEN A TURN OPENS IS WHOLE (2027-01-01, the owner: the first visit to a screen flickered, where the second was one
+// WHEN THE SCREEN OPENED IS WHOLE (2027-01-01, the owner: the first visit to a screen flickered, where the second was one
 // move). A screen seen before has its code, its answers, its pictures and its faces in hand, and is drawn in the frame it is
 // opened. One opened for the first time gets them one after the other, and each landed on the glass as a change of its own:
-// the page left, grey rows, half the page, more grey rows, the page. So the picture of the screen being left stands over the
-// one opened (./turn.ts) until all of that has happened under it, and the reader sees one change, as the second time.
+// the page left, grey rows, half the page, more grey rows, the page. So the screen being left stands over the one
+// opened (./stage.ts, and ./turn.ts as its picture) until all of that has happened under it, and the reader sees one change,
+// as the second time.
 
 // A frame that never comes (a window just put out of sight) keeps nobody waiting.
 const FRAME_WAIT_MS = 100;
@@ -38,24 +39,26 @@ export interface Before {
 }
 export const screenNow = (): Before => ({ regions: regionsOut(), images: new Set(imagesOut()) });
 
-const imagesSince = ({ images }: Before): readonly HTMLImageElement[] => imagesOut().filter((image) => !images.has(image) && isInView(image));
+const imagesSince = ({ images }: Before, view: Element | undefined): readonly HTMLImageElement[] =>
+    imagesOut().filter((image) => !images.has(image) && (view?.contains(image) ?? true) && isInView(image));
 const areFacesIn = (): boolean => (document.fonts as FontFaceSet | undefined)?.status !== `loading`;
 
-/** Whether nothing of the screen opened since `before` is still on its way. */
-export const isScreenWhole = (before: Before): boolean => isAnsweredSince(before.regions) && areFacesIn() && imagesSince(before).length === 0;
+/** Whether nothing of the screen opened since `before` is still on its way; of `view` alone, where only that is new. */
+export const isScreenWhole = (before: Before, view?: Element): boolean =>
+    isAnsweredSince(before.regions, view) && areFacesIn() && imagesSince(before, view).length === 0;
 
-/** Settles once the screen opened since `before` is whole and drawn, or after `ms`: then with whatever stands in for the rest. */
-export const screenWhole = async (before: Before, ms: number): Promise<void> => {
+/** Settles once the screen opened since `before` (`view` of it) is whole and drawn, or after `ms`: then with whatever stands in for the rest. */
+export const screenWhole = async (before: Before, ms: number, view?: Element): Promise<void> => {
     const since = performance.now();
-    const left = (): number => since + (isEmptySince(before.regions) ? ms * EMPTY_TIMES : ms) - performance.now();
+    const left = (): number => since + (isEmptySince(before.regions, view) ? ms * EMPTY_TIMES : ms) - performance.now();
     do {
-        await answeredSince(before.regions, Math.min(LOOK_EVERY_MS, Math.max(0, left())));
+        await answeredSince(before.regions, Math.min(LOOK_EVERY_MS, Math.max(0, left())), view);
         // What an answer draws is there a frame later, and has asked for what it needs itself.
         await nextTick();
         await aFrame();
-    } while (left() > 0 && !isAnsweredSince(before.regions));
-    if (left() > 0 && !isScreenWhole(before)) {
-        const looks = [document.fonts.ready, ...imagesSince(before).map((image) => image.decode().catch(() => undefined))];
+    } while (left() > 0 && !isAnsweredSince(before.regions, view));
+    if (left() > 0 && !isScreenWhole(before, view)) {
+        const looks = [document.fonts.ready, ...imagesSince(before, view).map((image) => image.decode().catch(() => undefined))];
         await within(Promise.all(looks), Math.min(LOOKS_WAIT_MS, left()));
         await aFrame();
     }
@@ -83,6 +86,15 @@ export const arrive = (since: number, lives: string): void => {
             Number(effect?.getComputedTiming().endTime) <= ENTRANCE_MS &&
             (effect as KeyframeEffect).target?.closest(lives) === null
         ) {
+            motion.finish();
+        }
+    }
+};
+
+/** The same for `view`, all of which is new and was made out of sight (./stage.ts). */
+export const settleIn = (view: Element): void => {
+    for (const motion of view.getAnimations?.({ subtree: true }) ?? []) {
+        if (Number(motion.effect?.getComputedTiming().endTime) <= ENTRANCE_MS) {
             motion.finish();
         }
     }

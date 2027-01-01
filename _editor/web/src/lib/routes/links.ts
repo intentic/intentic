@@ -80,6 +80,12 @@ export const frameOf = (route: RouteRead): FrameKind | undefined => route.meta.f
 /** The page of the shared table a route draws; none for Home's own page and for a page outside the shell. */
 export const pageOf = (route: RouteRead): PageName | undefined => route.meta.page;
 
+/** Which view a route draws, by name: what of an address changes past it is a part of that view, which stays. */
+export const viewOf = (route: RouteRead): string => {
+    const { ext } = route.params;
+    return [pageOf(route) ?? ``, ...(ext === undefined ? [] : [ext].flat())].join(`/`);
+};
+
 /** Whether a route draws that page, in whichever frame. */
 export const isPage = (route: RouteRead, name: PageName): boolean => pageOf(route) === name;
 

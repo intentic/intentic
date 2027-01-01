@@ -1,4 +1,4 @@
-// WHAT OF THE SCREEN IS STILL ON ITS WAY, for a turn between two screens (../../motion/turn.ts): a region waiting for its
+// WHAT OF THE SCREEN IS STILL ON ITS WAY, for what holds the last one until then (../../motion/stage.ts, turn.ts): a region waiting for its
 // answer (<Await>, which every route's view, hub section and extension's view is drawn by, and every read made in one joins),
 // lazy code asked for by something on screen (../../lib/loadChunk.ts), and a screen that puts itself together over a few
 // frames (../../composables/screenWait.ts). One already out before a press is nobody's to wait for after it.
@@ -38,19 +38,24 @@ const isInSight = (at: Element | null | undefined): boolean => {
     return width > 0 && top < globalThis.innerHeight && bottom >= 0 && left < globalThis.innerWidth && right >= 0;
 };
 
-const outSince = (before: ReadonlySet<object>): readonly Waiting[] =>
-    [...out].flatMap(([region, how]) => (before.has(region) || !isInSight(how.at?.()) ? [] : [how]));
+// One that says no box of its own may be anywhere, `view` too.
+const outSince = (before: ReadonlySet<object>, view: Element | undefined): readonly Waiting[] =>
+    [...out].flatMap(([region, how]) => {
+        const at = before.has(region) ? undefined : how.at?.();
+        return before.has(region) || !isInSight(at) || (view !== undefined && at instanceof Element && !view.contains(at)) ? [] : [how];
+    });
 
-/** Whether nothing in sight that began to wait since `before` was read is still out. */
-export const isAnsweredSince = (before: ReadonlySet<object>): boolean => outSince(before).length === 0;
+/** Whether nothing in sight that began to wait since `before` was read is still out; nothing in `view`, where one is given. */
+export const isAnsweredSince = (before: ReadonlySet<object>, view?: Element): boolean => outSince(before, view).length === 0;
 
 /** Whether what is out is a page with nothing to show. */
-export const isEmptySince = (before: ReadonlySet<object>): boolean => outSince(before).some(({ isEmpty }) => isEmpty?.() === true);
+export const isEmptySince = (before: ReadonlySet<object>, view?: Element): boolean =>
+    outSince(before, view).some(({ isEmpty }) => isEmpty?.() === true);
 
-/** Settles once `isAnsweredSince(before)`, or after `ms`. */
-export const answeredSince = (before: ReadonlySet<object>, ms: number): Promise<void> =>
+/** Settles once `isAnsweredSince`, or after `ms`. */
+export const answeredSince = (before: ReadonlySet<object>, ms: number, view?: Element): Promise<void> =>
     new Promise((resolve) => {
-        if (isAnsweredSince(before)) {
+        if (isAnsweredSince(before, view)) {
             resolve();
             return;
         }
@@ -61,6 +66,6 @@ export const answeredSince = (before: ReadonlySet<object>, ms: number): Promise<
         };
         const late = setTimeout(done, ms);
         // An answer draws regions of its own, which say so as they mount: asked again once they have.
-        const heard = (): void => void queueMicrotask(() => isAnsweredSince(before) && listeners.has(heard) && done());
+        const heard = (): void => void queueMicrotask(() => isAnsweredSince(before, view) && listeners.has(heard) && done());
         listeners.add(heard);
     });

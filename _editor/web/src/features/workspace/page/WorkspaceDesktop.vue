@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { WorkspaceTreeEntry } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
-import { Button, ContextMenu, DropZone, ResizeSeam, SegmentedControl, SideColumn, type Tip, ui, useNarrow } from "@intentic/ui";
+import { Button, ContextMenu, DropZone, ResizeSeam, SegmentedControl, SideColumn, Stage, type Tip, ui, useNarrow } from "@intentic/ui";
 import type { Disposable } from "@intentic/extension-api";
 import type { MenuItem } from "primevue/menuitem";
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from "vue";
@@ -739,89 +739,91 @@ const homeTooltip = computed((): Tip => ({
                     :aria-label="words.workspace"
                     class="-ml-1 mt-3 shrink-0 pl-4 pr-2"
                 />
-                <ReviewPanel v-if="layout.sidebarPanel.value === 'changes'" :key="scopeKey(workspaceView)" @open-diff="press.openDiff" />
-                <HistoryPanel v-else-if="layout.sidebarPanel.value === 'history'" ref="historyPanel" @open-diff="press.openDiff" />
-                <!-- The search box over the Files list, the same one a folder of this computer shows (ExplorerSearchBar.vue). -->
-                <ExplorerSearchBar
-                    v-if="layout.sidebarPanel.value === 'files'"
-                    ref="searchBar"
-                    class="pt-2"
-                    :carried="explorerBar.carried"
-                    :search="explorerSearch"
-                    :tree-filters="roleLensItems"
-                    :tree-filtered="lensRoleId !== undefined"
-                    :filter-tip="lensTip"
-                >
-                    <template #tools>
-                        <!-- Running the root's own project: root is a repo with no tree row, so its ▷ lives here, shown once its
-                             .intentic/run.json or its own files (a Procfile, a dev script) give it something to run. -->
-                        <RouterLink
-                            v-if="rootRuns > 0"
-                            :to="runViewLink('root')"
-                            :class="ui.textButton({ tone: `quiet`, inline: true }, `flex shrink-0 items-center rounded-md px-1.5 py-0.5`)"
-                            v-tooltip.bottom="t(`workspace.workspaceDesktop.runWorkspace`)"
-                            :aria-label="t(`workspace.workspaceDesktop.runWorkspace`)"
-                        >
-                            <Icon name="play" class="text-xs" />
-                        </RouterLink>
-                        <!-- Collapse every open folder and take the home back to the root's tiles; inert while a filter forces
-                             matches open, or when already there. -->
-                        <button
-                            v-if="!contentMode"
-                            type="button"
-                            :class="ui.iconButton({ size: `xs` }, `shrink-0 hover:bg-transparent`)"
-                            :disabled="filter.trim() !== '' || atTop"
-                            v-tooltip.bottom="t(`workspace.workspaceDesktop.collapseAll`)"
-                            :aria-label="t(`workspace.workspaceDesktop.collapseAllFolders`)"
-                            @click="collapseToTop"
-                        >
-                            <Icon name="collapse-all" class="text-xs" />
-                        </button>
-                    </template>
-                </ExplorerSearchBar>
-                <!-- Both lists window against a scroller of their own, so neither grows a row per file in the workspace. -->
-                <div v-if="layout.sidebarPanel.value === 'files' && contentMode" class="min-h-0 flex-1">
-                    <WorkspaceSearchResults
-                        :groups="searchGroups"
-                        :total="searchTotal"
-                        :files="searchFiles"
-                        :partial="searchPartial"
-                        :truncated="searchTruncated"
-                        :searching="searching"
-                        :pending="searchPending"
-                        :loading-more="searchLoadingMore"
-                        :error="searchError"
-                        :note="searchNote"
-                        :query="filter"
-                        @open-match="press.openAtLine"
-                        @load-more="searchLoadMore"
-                    />
-                </div>
-                <!-- Padding belongs to the tree, not this wrapper: it owns the scrollport, and the window measures against it. -->
-                <div v-else-if="layout.sidebarPanel.value === 'files'" class="min-h-0 flex-1">
-                    <WorkspaceTree
-                        ref="treeView"
-                        :tree="scopedTree"
-                        :root-dir="workspaceDir"
-                        :root-hidden="scopedRootHidden"
-                        :barren="scopedBarren"
-                        :filter="filter"
-                        :loading="isLoading"
-                        :selected-path="selected"
-                        :manageable-dirs="manageableDirs"
-                        :row-actions="rowActions"
-                        :project-focus="projectFocus"
-                        @open-file="press.openFile"
-                        @open-directory="press.openDirectory"
-                        :cover="cover"
-                        @pick="pickRow"
-                        @clear="selected = undefined"
-                        @cover="(name) => (cover = name)"
-                    />
-                </div>
-                <!-- The open project, said quietly at the explorer's foot rather than above the rows, where it read as a
-                     prompt to lift the scope (WorkspaceScopeNote.vue). -->
-                <WorkspaceScopeNote v-if="layout.sidebarPanel.value === 'files'" />
+                <Stage :at="sidebarMode" class="min-h-0 flex-1" view="flex h-full min-h-0 flex-col">
+                    <ReviewPanel v-if="layout.sidebarPanel.value === 'changes'" :key="scopeKey(workspaceView)" @open-diff="press.openDiff" />
+                    <HistoryPanel v-else-if="layout.sidebarPanel.value === 'history'" ref="historyPanel" @open-diff="press.openDiff" />
+                    <!-- The search box over the Files list, the same one a folder of this computer shows (ExplorerSearchBar.vue). -->
+                    <ExplorerSearchBar
+                        v-if="layout.sidebarPanel.value === 'files'"
+                        ref="searchBar"
+                        class="pt-2"
+                        :carried="explorerBar.carried"
+                        :search="explorerSearch"
+                        :tree-filters="roleLensItems"
+                        :tree-filtered="lensRoleId !== undefined"
+                        :filter-tip="lensTip"
+                    >
+                        <template #tools>
+                            <!-- Running the root's own project: root is a repo with no tree row, so its ▷ lives here, shown once its
+                                 .intentic/run.json or its own files (a Procfile, a dev script) give it something to run. -->
+                            <RouterLink
+                                v-if="rootRuns > 0"
+                                :to="runViewLink('root')"
+                                :class="ui.textButton({ tone: `quiet`, inline: true }, `flex shrink-0 items-center rounded-md px-1.5 py-0.5`)"
+                                v-tooltip.bottom="t(`workspace.workspaceDesktop.runWorkspace`)"
+                                :aria-label="t(`workspace.workspaceDesktop.runWorkspace`)"
+                            >
+                                <Icon name="play" class="text-xs" />
+                            </RouterLink>
+                            <!-- Collapse every open folder and take the home back to the root's tiles; inert while a filter forces
+                                 matches open, or when already there. -->
+                            <button
+                                v-if="!contentMode"
+                                type="button"
+                                :class="ui.iconButton({ size: `xs` }, `shrink-0 hover:bg-transparent`)"
+                                :disabled="filter.trim() !== '' || atTop"
+                                v-tooltip.bottom="t(`workspace.workspaceDesktop.collapseAll`)"
+                                :aria-label="t(`workspace.workspaceDesktop.collapseAllFolders`)"
+                                @click="collapseToTop"
+                            >
+                                <Icon name="collapse-all" class="text-xs" />
+                            </button>
+                        </template>
+                    </ExplorerSearchBar>
+                    <!-- Both lists window against a scroller of their own, so neither grows a row per file in the workspace. -->
+                    <div v-if="layout.sidebarPanel.value === 'files' && contentMode" class="min-h-0 flex-1">
+                        <WorkspaceSearchResults
+                            :groups="searchGroups"
+                            :total="searchTotal"
+                            :files="searchFiles"
+                            :partial="searchPartial"
+                            :truncated="searchTruncated"
+                            :searching="searching"
+                            :pending="searchPending"
+                            :loading-more="searchLoadingMore"
+                            :error="searchError"
+                            :note="searchNote"
+                            :query="filter"
+                            @open-match="press.openAtLine"
+                            @load-more="searchLoadMore"
+                        />
+                    </div>
+                    <!-- Padding belongs to the tree, not this wrapper: it owns the scrollport, and the window measures against it. -->
+                    <div v-else-if="layout.sidebarPanel.value === 'files'" class="min-h-0 flex-1">
+                        <WorkspaceTree
+                            ref="treeView"
+                            :tree="scopedTree"
+                            :root-dir="workspaceDir"
+                            :root-hidden="scopedRootHidden"
+                            :barren="scopedBarren"
+                            :filter="filter"
+                            :loading="isLoading"
+                            :selected-path="selected"
+                            :manageable-dirs="manageableDirs"
+                            :row-actions="rowActions"
+                            :project-focus="projectFocus"
+                            @open-file="press.openFile"
+                            @open-directory="press.openDirectory"
+                            :cover="cover"
+                            @pick="pickRow"
+                            @clear="selected = undefined"
+                            @cover="(name) => (cover = name)"
+                        />
+                    </div>
+                    <!-- The open project, said quietly at the explorer's foot rather than above the rows, where it read as a
+                         prompt to lift the scope (WorkspaceScopeNote.vue). -->
+                    <WorkspaceScopeNote v-if="layout.sidebarPanel.value === 'files'" />
+                </Stage>
                 <!-- Root drop hint over the whole panel; files mode only, since review/history aren't drop targets. -->
                 <!-- A folder row shows its own inset ring instead of this one. -->
                 <DropZone v-if="rootDragging && layout.sidebarPanel.value === 'files'" />

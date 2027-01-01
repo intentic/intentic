@@ -2,6 +2,7 @@
      Browser's that is called after it. Which page is the app's word (`intentic:navigate`), or a page's own way on: a new
      sandbox goes on as the process that makes it. There is no rail: the strip over it has every other tab. -->
 <script setup lang="ts">
+import { Stage } from "@intentic/ui";
 import { computed, onMounted, onUnmounted, watch } from "vue";
 import { RouterView, useRoute, useRouter } from "vue-router";
 import { LOCAL_NAVIGATE_EVENT, takeEarlyNavigation } from "../../app/environments/local";
@@ -52,7 +53,9 @@ onUnmounted(() => window.removeEventListener(LOCAL_NAVIGATE_EVENT, onNavigate));
 </script>
 
 <template>
-    <main id="main-content" tabindex="-1" class="h-screen overflow-auto bg-canvas text-content">
-        <ViewBoundary :at="route.path"><RouterView /></ViewBoundary>
+    <main id="main-content" tabindex="-1" class="h-screen bg-canvas text-content">
+        <Stage :at="String(route.name)" class="h-full" view="h-full overflow-auto">
+            <ViewBoundary :at="route.path"><RouterView /></ViewBoundary>
+        </Stage>
     </main>
 </template>

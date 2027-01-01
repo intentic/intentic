@@ -3,12 +3,12 @@ import { useHomeCommand } from "./commands/useHomeCommand";
 import { masterRail, sandboxBeside } from "../models/home/masterRail";
 import { showsHomeChat } from "../lib/routes/home";
 import { isPlaceTab } from "../lib/routes/placeTab";
-import { here, isPage, page, sameScreen } from "../lib/routes/links";
+import { here, isPage, page, sameScreen, viewOf } from "../lib/routes/links";
 import { tileShows } from "./rail/tileShows";
 import { useGettingStarted } from "../features/gettingStarted/useGettingStarted";
 import TourMark from "../features/tour/TourMark.vue";
 import type { ViewBadge } from "@intentic/extension-api";
-import { ui, ContextMenu, type TipTone, type TooltipValue } from "@intentic/ui";
+import { ui, ContextMenu, Stage, type TipTone, type TooltipValue } from "@intentic/ui";
 import type { MenuItem } from "primevue/menuitem";
 import { computed, onMounted, onUnmounted, provide, ref, watch, watchPostEffect } from "vue";
 import { isNavigationFailure, NavigationFailureType, RouterLink, RouterView, useRoute, useRouter } from "vue-router";
@@ -263,7 +263,7 @@ const railStyle = computed(() => (hasRail.value ? railFrame() : { ...railFrame()
 // `--side-width` is registered non-inherited (below): an inherited custom property changed on this root restyled every
 // element in the app on every move, most of what a drag cost.
 const shellEl = ref<HTMLElement>();
-const { picture: turnsOnPicture } = usePageTurn(shellEl);
+const { picture: turnsOnPicture } = usePageTurn(shellEl, () => !pageHidden.value);
 // The open section's plate goes to the next one's tile; the rail unrolling moves them itself (rail/railMorph.ts).
 usePlateGlide(railRun, () => !masterRail.value);
 // Folded, the chat takes no width: its bookmark floats on the window's edge (shell/side/ChatTucked.vue). In a window
@@ -533,9 +533,10 @@ useGettingStarted();
                 <div v-if="!masterRail" ref="terminalSlot" class="contents"></div>
             </template>
             <SandboxGate v-else :covered="pageHidden">
-                <div class="min-h-0 flex-1 overflow-auto">
+                <!-- Every page takes its turn here, each in a scroller of its own. -->
+                <Stage :at="viewOf(route)" class="min-h-0 flex-1" view="h-full overflow-auto">
                     <ViewBoundary :at="route.path"><RouterView /></ViewBoundary>
-                </div>
+                </Stage>
                 <!-- Inside the gate: a docked terminal stays mounted through a stall, its own recovery keeping scrollback. -->
                 <div ref="terminalSlot" class="contents"></div>
             </SandboxGate>

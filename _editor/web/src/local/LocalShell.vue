@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { ViewBadge,Disposable } from "@intentic/extension-api";
 import { localPath } from "@intentic/sandbox-contract/app-routes";
+import { Stage } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { loadChunk } from "@intentic/ui/chunk";
 import { computed, defineAsyncComponent, onMounted, onUnmounted, provide, ref, unref, watch, watchPostEffect } from "vue";
@@ -419,7 +420,7 @@ onUnmounted(() => stopTaking?.());
             data-area="main"
             style="grid-area: workspace"
         >
-            <div class="min-h-0 flex-1 overflow-auto">
+            <Stage :at="String(route.name)" class="min-h-0 flex-1" view="h-full overflow-auto">
                 <!-- Keyed by the folder: one pointed at in this window's place gets a page of its own, not the last one's
                      search, selection and layout (folderSwitch.ts). -->
                 <ViewBoundary :at="`${activeSandboxId} ${route.path}`">
@@ -427,7 +428,7 @@ onUnmounted(() => stopTaking?.());
                         <component :is="Component" :key="activeSandboxId" />
                     </RouterView>
                 </ViewBoundary>
-            </div>
+            </Stage>
         </main>
         <!-- The chat in the right-hand column, with its quick bar over the page while tucked: where agents run here. -->
         <LocalChat v-if="computerAgents" />

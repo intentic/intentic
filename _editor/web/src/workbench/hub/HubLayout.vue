@@ -9,6 +9,7 @@ import {
     remember,
     SegmentedControl,
     SplitView,
+    Stage,
     useDevice,
     usePageBack,
 } from "@intentic/ui";
@@ -261,6 +262,7 @@ watch(
         scroll="page"
         :mobile="drill ? `swap` : `collapse`"
         :detail-open="!onIndex"
+        :at="drill ? undefined : (opened?.page.slug ?? activeRow?.slug ?? activeSlug)"
     >
         <!-- The open section's own controls for the whole page (hubHead.ts), beside the title: the top-right corner over
              the body on a desktop, the title row on a phone. Only while a section is open and registered some. -->
@@ -324,7 +326,7 @@ watch(
                         :aria-label="activeRow?.label"
                         @update:model-value="select"
                     />
-                    <slot :slug="activeSlug" />
+                    <Stage :at="activeSlug" by="tab" view="flex flex-col gap-6 pointer-coarse:gap-4"><slot :slug="activeSlug" /></Stage>
                 </div>
                 <slot v-else :slug="activeSlug" />
             </template>

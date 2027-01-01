@@ -1,7 +1,12 @@
 // A PRESS ON A SCREEN STILL TURNING IS A PRESS ON WHAT IS UNDER THE POINTER. While the browser plays its two pictures nothing
 // of the page itself is there to be hit: whatever is pressed, it hands to the root, and a second quick press, the other half
-// of a double-click or a tap on the page sliding in would be lost. So the press ends the turn, which puts the page back under
-// the pointer at once, and is made again on what stands there.
+// of a double-click or a tap on the page sliding in would be lost. So the press has the turn run out at once, in a few frames,
+// and is made again on what then stands under the pointer. Cut off where it was, half a screen changed in one frame, and
+// what the press itself opened began from there (2027-01-01): a press is let go of later than that anyway.
+//
+// Not while the page opened is still being made ready under the picture of the one left: ended then, that page was in full view,
+// half made, until whatever was pressed had its own turn (2027-01-01: 23 frames of it, on any two quick presses). What the
+// reader pressed is found by where it stood instead, and the turn goes on.
 
 const root = (): HTMLElement => document.documentElement;
 
@@ -34,37 +39,77 @@ export interface Turning {
     readonly isTurning: () => boolean;
     /** Puts the page back under the pointer, in this very call. */
     readonly end: () => void;
-    /** Whether the page stands still under the picture of the one being left, which is what the reader is looking at. */
+    /** Puts it back as soon as what moves can be seen to arrive. */
+    readonly hurry: () => Promise<unknown>;
+    /** Whether the page is still made ready under the picture of the one being left, which is what the reader is looking at. */
     readonly isHeld: () => boolean;
-    /** Whether something of the page has not been seen yet: no press was meant for it. */
-    readonly isUnseen: (el: Element) => boolean;
+    /** What answers a press at a point of that picture, where it is on the page still: nothing else was meant by it. */
+    readonly stoodAt: (x: number, y: number) => Element | undefined;
 }
 
 /** Has every press made while the screen is turning land on the page, where it is on something the reader could see. */
-export const pressThrough = ({ isTurning, end, isHeld, isUnseen }: Turning): void => {
+export const pressThrough = ({ isTurning, end, hurry, isHeld, stoodAt }: Turning): void => {
     const isLost = (event: Event): boolean => event.target === root();
+    // Of a press made while the turn ran out: what it began with.
+    let begun: readonly MouseEvent[] = [];
+    const land = (): void => {
+        const all = begun;
+        begun = [];
+        for (const event of all) {
+            under ??= document.elementFromPoint(event.clientX, event.clientY) ?? undefined;
+            if (under !== undefined) {
+                again(event, under);
+            }
+        }
+    };
+    // What comes of a press next is for the page: it is there from here on.
+    const landNow = (): void => {
+        if (begun.length > 0) {
+            end();
+            land();
+        }
+    };
     const down = (event: PointerEvent): void => {
         if (isHanding) {
             return;
         }
+        landNow();
         under = undefined;
         if (!isTurning() || !isLost(event)) {
             return;
         }
-        const wasHeld = isHeld();
-        end();
-        const found = document.elementFromPoint(event.clientX, event.clientY) ?? undefined;
-        under = found === undefined || (wasHeld && isUnseen(found)) ? undefined : found;
-        if (under !== undefined) {
-            again(event, under);
+        if (isHeld()) {
+            under = stoodAt(event.clientX, event.clientY);
+            if (under !== undefined) {
+                again(event, under);
+            }
+            return;
         }
+        event.stopImmediatePropagation();
+        begun = [event];
+        void hurry().then(() => begun[0] === event && landNow());
     };
     const later = (event: MouseEvent): void => {
-        if (isHanding || under === undefined || !isLost(event)) {
+        if (isHanding) {
+            return;
+        }
+        if (begun.length > 0 && event.type === `mousedown` && isLost(event)) {
+            event.stopImmediatePropagation();
+            event.preventDefault();
+            begun = [...begun, event];
+            return;
+        }
+        landNow();
+        if (under === undefined || !isLost(event)) {
             return;
         }
         // Gone with its screen, or let go of somewhere else: no click, as anywhere.
-        const at = event.type === `mousedown` ? under : document.elementFromPoint(event.clientX, event.clientY);
+        const at =
+            event.type === `mousedown`
+                ? under
+                : isHeld()
+                  ? (stoodAt(event.clientX, event.clientY) ?? null)
+                  : document.elementFromPoint(event.clientX, event.clientY);
         const on = at === null || under.contains(at) ? under : at.contains(under) ? at : undefined;
         if (at !== null && on !== undefined && on.isConnected) {
             again(event, on);
@@ -73,7 +118,7 @@ export const pressThrough = ({ isTurning, end, isHeld, isUnseen }: Turning): voi
     const wheel = (event: WheelEvent): void => {
         // A page scrolled a moment before the press goes on sending these by itself.
         if (isTurning() && !isHeld() && isLost(event)) {
-            end();
+            void hurry();
         }
     };
     globalThis.window?.addEventListener(`pointerdown`, down, { capture: true });

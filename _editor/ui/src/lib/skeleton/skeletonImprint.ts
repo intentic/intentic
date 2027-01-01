@@ -1,3 +1,4 @@
+import { LEFT } from "../../motion/still.js";
 import { BUDGET_MS, type Capture, intern, outsideBand, round, spent, type Traced } from "./imprintCapture.js";
 import { BLOCK_TAGS, FIELD_TAGS, fieldLine, isChip, painted, saysSomething, tagOf, transformed, unseen } from "./imprintLook.js";
 import {
@@ -259,9 +260,11 @@ const heldByQuotes = (capture: Capture, element: Element): ImprintBlock[] =>
 
 /** On a placeholder still fading off its answer (../../components/feedback/placeholderMelt.ts): no part of any region's look. */
 export const MELTS = `data-melts`;
+// Nor is a view being left, still standing over the next (../../motion/still.ts).
+const isOnItsWay = (element: Element): boolean => element.hasAttribute(MELTS) || element.hasAttribute(LEFT);
 
 const childOf = (capture: Capture, element: Element): ImprintNode | undefined => {
-    if (element.hasAttribute(MELTS)) {
+    if (isOnItsWay(element)) {
         return undefined;
     }
     if (SKIPPED_TAGS.has(element.localName)) {

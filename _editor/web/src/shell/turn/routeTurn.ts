@@ -1,14 +1,15 @@
 import { within } from "@intentic/base/async";
-import { canTurn, endTurn, turn, type TurnOptions } from "@intentic/ui/motion";
+import { canTurn, endTurn, turn, turnDone, type TurnOptions, withoutStage } from "@intentic/ui/motion";
 import { nextTick, onScopeDispose } from "vue";
 import { type RouteLocationNormalized, useRouter } from "vue-router";
 import { viewLoader } from "../../components/asyncView";
 import { onScreen } from "../../workbench/window/onScreen";
 import { swipesBack } from "../edgeBack";
 
-// A NAVIGATION TURNS THE SCREEN (the kit's motion/turn.ts): held at its last guard, with the code of the page it opens
+// A NAVIGATION THAT TURNS THE SCREEN (the kit's motion/turn.ts): held at its last guard, with the code of the page it opens
 // fetched, until the browser has its picture of the screen being left. Which ones turn, and how, is each shell's to say
-// (pageTurn.ts, phoneTurn.ts); a press answered by another address is one of them wherever it was made.
+// (pageTurn.ts, phoneTurn.ts); a press answered by another address is one of them wherever it was made. One that puts another
+// view on a stage is none of them: it lands at once, and the stage sees to the rest (the kit's motion/stage.ts).
 
 // How long the navigation waits for the code of the page it opens, which has to be there for what travels to it. Past it the
 // turn begins without, and holds the page being left over the one opened while its code comes (the kit's motion/arrival.ts):
@@ -68,12 +69,18 @@ export const useRouteTurn = (turnOf: (to: RouteLocationNormalized, from: RouteLo
         const way = turnOf(to, from, popped);
         [popped, isDrawnByBrowser] = [undefined, false];
         if (way === undefined) {
+            // What a stage changes (<Stage>) is changed on it, in the very step that lands.
+            if (isDrawnAlready) {
+                void withoutStage(() => landing(to));
+            }
             return true;
         }
         await within(codeOf(to), CODE_WAIT_MS, undefined);
         if (isDrawnAlready || !canTurn() || !onScreen.value) {
             return true;
         }
+        // What the last one drew for itself is taken down with it.
+        await turnDone();
         way.set?.();
         await nextTick();
         return new Promise<true>((go) => {

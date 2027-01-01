@@ -4,6 +4,7 @@ import { computed, nextTick, onBeforeUpdate, ref, useSlots, watch } from "vue";
 import Page from "./Page.vue";
 import PageHeader from "./PageHeader.vue";
 import SideColumn from "./SideColumn.vue";
+import Stage from "./Stage.vue";
 import { usePageBack, usePageBarUp } from "./pageBack.js";
 import { ui } from "../../lib/ui.js";
 import { useNarrow } from "../../composables/useNarrow.js";
@@ -23,6 +24,7 @@ const {
     detailBleeds = false,
     scroll = `panes`,
     scrollKey = undefined,
+    at = ``,
     width = `content`,
     title,
     description,
@@ -45,6 +47,9 @@ const {
     scroll?: `panes` | `page`;
     // Identifies what's shown in `page` mode, so a subject change resets scroll instead of landing mid-page.
     scrollKey?: unknown;
+    /** Which of the index's places the body shows (the address's `tab`, where it is in one): another one is another view, which
+     *  takes its turn on a <Stage>. Without it the body changes in place, as a list narrowed by its index does. */
+    at?: string;
     // The body's width cap, the same docked and folded (<Page>). `content` suits what is read down: rows, settings, a form.
     // `wide` is for what is read across: a grid of cards, a table, a map. `full` is for a body that runs sideways (a
     // pipeline's stages), which spends the whole screen the way the agents board does.
@@ -220,7 +225,13 @@ watch(
             <!-- A block when the page scrolls, never a flex column: Chromium cannot reuse a layout it did through columns nested
                  like that, so one row changing laid the whole page out again (150 automations: 3.6ms each time, 0.1 as a
                  block; 2026-12-22). -->
-            <div class="min-w-0 flex-1" :class="scroll === `panes` ? `flex min-h-0 flex-col` : ``">
+            <Stage
+                :at="at"
+                by="tab"
+                class="min-w-0 flex-1"
+                :class="scroll === `panes` ? `flex min-h-0 flex-col` : ``"
+                :view="scroll === `panes` ? `flex min-h-0 flex-1 flex-col` : ``"
+            >
                 <!-- The page an undocked view draws, cap and gutters alike, centred in what the index leaves: the same view is as
                      wide with its index as without one, and a wide pane keeps the body in its middle. -->
                 <Page
@@ -260,7 +271,7 @@ watch(
                     </div>
                     <slot name="detail" :compact="false" />
                 </Page>
-            </div>
+            </Stage>
         </template>
 
         <!-- UNDOCKED (no index, or a pane too narrow for one beside the body): the screen's name, what it says about itself

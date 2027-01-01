@@ -51,6 +51,13 @@
         animation: turn-out var(--turn-fade) ease-out both;
     }
 }
+/* Hidden by its page while a turn still shows it, which the browser would drop both its pictures for (../motion/keepDrawn.ts). */
+[data-turn-kept] {
+    display: block !important;
+    position: fixed !important;
+    visibility: hidden !important;
+    pointer-events: none !important;
+}
 /* A PANEL FOLDING INTO ITS EDGE slides out behind it, in a box that stays where the panel stood and is cut as the page cuts it
    (turn.ts `clipOf`). Coming back, the page opened is the narrower, so it comes up over the other, which reaches under the panel coming in. */
 :root[data-turn="panel"][data-turn-fold="in"] {

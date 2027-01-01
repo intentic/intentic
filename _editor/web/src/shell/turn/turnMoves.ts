@@ -21,12 +21,18 @@ const HOPPED: ReadonlySet<PageName> = new Set([`workspace`, `browsers`, `termina
 const one = (value: unknown): string => (Array.isArray(value) ? value.join(`/`) : typeof value === `string` ? value : ``);
 
 /** What a route shows on its page, by what names it in the address: the thing opened, then each part of a page. */
-const shownOn = (route: TurnRoute): readonly string[] => [
-    ...Object.entries(route.params)
-        .filter(([key]) => key !== `sandbox`)
-        .map(([, value]) => one(value)),
-    ...OPENS.map((key) => one(route.query?.[key])),
-];
+const shownOn = (route: TurnRoute): ReadonlyMap<string, string> =>
+    new Map([
+        ...Object.entries(route.params)
+            .filter(([key]) => key !== `sandbox`)
+            .map(([key, value]) => [key, one(value)] as const),
+        ...OPENS.map((key) => [key, one(route.query?.[key])] as const),
+    ]);
+/** What of the address is not the same in the two, by its name. */
+export const changedIn = (to: TurnRoute, from: TurnRoute): readonly string[] => {
+    const [is, was] = [shownOn(to), shownOn(from)];
+    return [...new Set([...is.keys(), ...was.keys()])].filter((key) => (is.get(key) ?? ``) !== (was.get(key) ?? ``));
+};
 
 const isSameView = (to: TurnRoute, from: TurnRoute): boolean => pageOf(to) === pageOf(from) && to.params[`ext`] === from.params[`ext`];
 
@@ -37,7 +43,7 @@ const isSameView = (to: TurnRoute, from: TurnRoute): boolean => pageOf(to) === p
 const showsAnother = (to: TurnRoute, from: TurnRoute, isStep = false): boolean => {
     const page = pageOf(to);
     const isHopped = page === undefined || (HOPPED.has(page) && !(isStep && page === `workspace`));
-    return !isHopped && shownOn(to).join(`\n`) !== shownOn(from).join(`\n`);
+    return !isHopped && changedIn(to, from).length > 0;
 };
 
 /** Which way a navigation turns the page; nothing for one that shows the same on it, or arrives by a motion of its own. */

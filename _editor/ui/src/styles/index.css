@@ -1,6 +1,7 @@
 /* THE DESIGN SYSTEM, IN ONE IMPORT. */
 @import "./tokens.css";
 @import "./motion.css";
+@import "./stage.css";
 @import "./turn.css";
 @import "./primitive-colors.css";
 @import "./semantic-colors.css";

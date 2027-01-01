@@ -20,7 +20,7 @@ const PARTS = {
 </script>
 
 <script setup lang="ts">
-import { SegmentedControl } from "@intentic/ui";
+import { SegmentedControl, Stage } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
@@ -139,9 +139,11 @@ useSectionWarmup(() => parts.value.map((entry) => PARTS[entry]));
         </div>
         <SegmentedControl v-model="part" :options="options" variant="underline" class="pointer-coarse:-mt-4" :aria-label="t(`sandbox.sandboxAccess.parts`)" />
 
-        <AccessPeople v-if="part === `people`" :open="open" />
-        <AccessShared v-else-if="part === `shared`" />
-        <AccessWaysIn v-else-if="part === `ways-in`" />
-        <AccessAllowed v-else />
+        <Stage :at="part" by="section" view="flex flex-col gap-6 pointer-coarse:gap-4">
+            <AccessPeople v-if="part === `people`" :open="open" />
+            <AccessShared v-else-if="part === `shared`" />
+            <AccessWaysIn v-else-if="part === `ways-in`" />
+            <AccessAllowed v-else />
+        </Stage>
     </div>
 </template>

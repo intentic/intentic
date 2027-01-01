@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { afterResize } from "@intentic/ui";
-import { isOpening, lessMotion } from "@intentic/ui/motion";
+import { lessMotion, useSeen } from "@intentic/ui/motion";
 import { type CSSProperties, computed, inject, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { BOARD_COVER } from "./boardCoverKey";
 import { type Box, lightFor, lightOn } from "./lightFor";
@@ -45,6 +45,7 @@ const light = ref<Light>();
 const shift = ref({ x: 0, y: 0 });
 const down = ref(false);
 const covered = inject(BOARD_COVER, () => ref(false), true);
+const { isUnseen } = useSeen();
 // Lit under the cover, at once.
 const atOnce = ref(true);
 
@@ -112,10 +113,10 @@ const look = (): void => {
     if (covered.value) {
         return;
     }
-    // Under the picture of the screen being left (the kit's motion/turn.ts) nobody has seen a light yet, and what stands on
-    // this one is still arriving: lit anew for each, it is where it belongs by the time it is seen. Left to settle, the first
+    // On a screen still made ready behind the one being left (the kit's motion/scene.ts) nobody has seen a light yet, and what
+    // stands on it is still arriving: lit anew for each, it is where it belongs by the time it is seen. Left to settle, the first
     // visit to a board had its evening go out and come up again beside where it was, seconds after the cards stood.
-    if (isOpening()) {
+    if (isUnseen()) {
         clearTimeout(settling);
         settling = undefined;
         atOnce.value = true;

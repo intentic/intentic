@@ -95,3 +95,42 @@ it(`lands on the last page asked for when a press comes in the middle of a turn`
     await settle();
     expect([shown(), ...left()]).toEqual([`board`, undefined, 0]);
 });
+
+// What another address puts on a stage costs no picture of the window: the stage keeps the one being left by itself.
+it.each<[string, string, string, boolean]>([
+    [`another page where the shell has a stage`, ``, `/devices`, false],
+    [`another page where it has none`, `none`, `/devices`, true],
+    [`another tab on the stage of tabs`, `tab`, `/settings/usage`, false],
+    [`another tab, and all that was open on the last`, `tab`, `/settings/usage?view=limits`, false],
+    [`another part on a stage that goes by it`, `section`, `/settings/access?section=shared`, false],
+    [`another part with no stage of its own`, `tab`, `/settings/access?section=shared`, true],
+    [`a thing opened out of a list`, `section`, `/settings/access?section=shared&device=ada`, true],
+])(`sees to %s`, async (_name, by, to, isTurned) => {
+    Object.assign(document, { startViewTransition });
+    const router = createRouter({
+        history: createMemoryHistory(),
+        routes: [
+            { path: `/settings/:tab`, component: view(`settings`), meta: at(`sandboxSettings`) },
+            { path: `/devices`, component: view(`devices`), meta: at(`devices`) },
+        ],
+    });
+    await router.push(`/settings/access`);
+    const el = document.body.appendChild(document.createElement(`div`));
+    const app = createApp({
+        setup() {
+            const shell = ref<HTMLElement>();
+            usePageTurn(shell);
+            return () => h(`div`, { ref: shell }, h(`main`, { "data-area": `main` }, by === `none` ? [] : [h(`div`, { "data-stage": by }), h(RouterView)]));
+        },
+    });
+    app.use(router);
+    app.mount(el);
+    unmount = () => app.unmount();
+    await settle();
+    const landed = router.push(to);
+    await settle();
+    expect(captures.length).toBe(isTurned ? 1 : 0);
+    await captures[0]?.();
+    await landed;
+    expect(router.currentRoute.value.fullPath).toBe(to);
+});

@@ -10,6 +10,7 @@ import { tipText } from "../../lib/tipText.js";
 import type { TooltipValue } from "../../lib/tooltip.js";
 import { useAgentControl } from "../../composables/agentControls.js";
 import { usePlateGlide } from "../../motion/plate.js";
+import { isStaged } from "../../motion/stage.js";
 import { turn } from "../../motion/turn.js";
 
 const {
@@ -75,8 +76,9 @@ const {
     // Lets the row, not a pill, break when options overflow; off by default since a toolbar row is fixed-height.
     // Pills only: underline tabs stay on one line and scroll, keeping the open one in view.
     wrap?: boolean;
-    // Whether a press turns what stood under the strip into what it opens (../../motion/turn.ts): tabs do, each being a page
-    // of its own. For pills it is said where they switch a whole page over (Simple | Advanced), not where they set a value.
+    // Whether a press turns what stood under the strip into what it opens: tabs do, each being a page of its own. Put what
+    // they open on a <Stage :at> of the same value: it costs nothing then, and without one the whole window is turned
+    // (../../motion/turn.ts). For pills it is said where they switch a whole page over (Simple | Advanced), not where they set a value.
     turns?: boolean;
 }>();
 
@@ -171,7 +173,8 @@ const press = (option: { value: T; menu?: boolean; disabled?: boolean }, event: 
         return;
     }
     // Not from the arrow keys (`navigate`): walked tab by tab, each is there in the frame its key is pressed.
-    if (model.value !== option.value && (turns ?? variant !== `pills`)) {
+    // A part on a <Stage> gives way there; any other needs the whole window turned for it.
+    if (model.value !== option.value && (turns ?? variant !== `pills`) && !isStaged(model.value)) {
         void turn(() => {
             model.value = option.value;
         });

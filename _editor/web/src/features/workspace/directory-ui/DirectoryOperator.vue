@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { recall, remember, SegmentedControl } from "@intentic/ui";
+import { recall, remember, SegmentedControl, Stage } from "@intentic/ui";
 import { computed, ref, watch } from "vue";
 import { useDirectoryTabs } from "../../../models/workspace/tabs/useDirectoryTabs";
 import ExtensionView from "../../../core-views/ExtensionView.vue";
@@ -45,8 +45,8 @@ const selected = computed<string>({
         <!-- Each activation is a view of its own, so they are tabs, and the strip is the bar: its line is the bar's foot. -->
         <!-- Seven tabs outgrow a split pane's width; the strip scrolls rather than clipping the last of them. -->
         <SegmentedControl v-if="activations.length > 1" v-model="selected" size="xs" variant="underline" :options="options" class="min-h-8 shrink-0 px-3" />
-        <div class="min-h-0 flex-1 overflow-auto">
+        <Stage :at="selected" class="min-h-0 flex-1" view="h-full overflow-auto">
             <ExtensionView :extension="active.extension" :activation="active.activation" />
-        </div>
+        </Stage>
     </div>
 </template>

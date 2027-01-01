@@ -1,0 +1,6 @@
+/* THE VIEW BEING LEFT, over the next one on its stage (../motion/stage.ts). What it stood on is laid under it there
+   (../motion/still.ts), or what is made ready behind it showed through. A layer of its own from the start, so the fade is the
+   compositor's alone. */
+[data-stage-left] {
+    will-change: opacity;
+}

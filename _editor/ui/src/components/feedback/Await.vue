@@ -9,7 +9,7 @@ import { useT } from "../../i18n/index.js";
 import { formatElapsed } from "../../lib/format.js";
 import { vSkeletonSource } from "../../lib/skeleton/skeletonSource.js";
 import { imprintOf } from "../../lib/skeleton/skeletonStore.js";
-import { isOpening, standsFor } from "../../motion/turn.js";
+import { useSeen } from "../../motion/scene.js";
 import { useMelt } from "./placeholderMelt.js";
 import Icon from "../primitives/Icon.vue";
 import Notice from "./Notice.vue";
@@ -156,16 +156,17 @@ const remembered = computed(() => imprint !== undefined && imprintOf(imprint) !=
 const covering = computed(() => holding.value && remembered.value && !drawnBare.value);
 const waiting = computed(() => of.state === `waiting` || covering.value);
 const subject = computed(() => imprint ?? ``);
-// What a turn between two screens opens is drawn under the picture of the screen it left: the placeholder is there by the time
-// that one lets go, or an empty pane would be what it turned into. Nobody having seen it, it owes no hold until then, and a
+// A screen being opened is made behind the one being left (motion/stage.ts): the placeholder is there by the time
+// that one gives way, or an empty pane would be what it turned into. Nobody having seen it, it owes no hold until then, and a
 // moment's from there on.
 let isTurnedTo = false;
+const { isUnseen, standsFor } = useSeen();
 const revealed = useLoadingReveal(
     waiting,
     subject,
     (stood) => (isTurnedTo ? stood + standsFor() : swift || page ? 0 : MINIMUM_HOLD_MS),
     () => {
-        isTurnedTo = isOpening();
+        isTurnedTo = isUnseen();
         return isTurnedTo ? TURN_REVEAL_DELAY_MS : page ? PAGE_REVEAL_DELAY_MS : REVEAL_DELAY_MS;
     },
 );
@@ -206,7 +207,7 @@ useScreenWait(() => isAsked.value, {
     isEmpty: () =>
         page && of.state === `waiting` && ![...(placeholder.value?.querySelectorAll(`*`) ?? [])].some((el) => el.getBoundingClientRect().height > 0),
 });
-useMelt(placeholder, drawn, revealed);
+useMelt(placeholder, drawn, revealed, isUnseen);
 
 const now = useNow(() => revealed.value && of.state === `waiting` && !held.value);
 const elapsed = computed(() =>

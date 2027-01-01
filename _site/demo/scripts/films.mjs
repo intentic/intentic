@@ -137,6 +137,12 @@ export const films = async (args, { owner, base, say }) => {
                 window.filmTurns.push(change);
                 return turned(change);
             };
+            // A page takes its turn on a stage (motion/stage.ts), which keeps the one being left on it.
+            new MutationObserver(() => document.querySelector("[data-stage-left]") !== null && window.filmTurns.push("stage")).observe(document, {
+                subtree: true,
+                attributes: true,
+                attributeFilter: ["data-stage-left"],
+            });
         });
         await page.goto(`${at.replace(/\/$/u, "")}${start.path}?reads=far&run=at-once`, { timeout: LOAD_MS });
         await page.waitForFunction(() => window.intenticPage !== undefined, undefined, { timeout: LOAD_MS });
@@ -158,7 +164,7 @@ export const films = async (args, { owner, base, say }) => {
         say(file);
         for (const { label, changes, turned, elsewhere } of rows) {
             const when = changes.length === 0 ? "" : `  at ${changes.map(({ from }) => String(from)).join(", ")} ms`;
-            // motion/turn.ts puts screens up at once for a while after a machine was slow at two turns running.
+            // Of what still turns the whole window (motion/turn.ts), screens are put up at once for a while on a machine slow at it.
             const slow = turned ? "" : "  (not turned: this machine was too slow just now; film it again)";
             const note = elsewhere === undefined ? slow : `  (went elsewhere: it opened ${elsewhere})`;
             say(`${String(changes.length)} change${changes.length === 1 ? "" : "s"}  ${label}${when}${note}`);

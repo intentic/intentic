@@ -1,7 +1,6 @@
 import { type Ref, watch } from "vue";
 import { MELTS } from "../../lib/skeleton/skeletonImprint.js";
 import { lessMotion } from "../../motion/choice.js";
-import { isOpening } from "../../motion/turn.js";
 
 // THE PLACEHOLDER MELTS OFF THE ANSWER (2026-12-31). The answer is drawn at full strength where it belongs in the frame it is
 // here, and what stood in for it fades over it, so the grey turns into the words rather than blinking out before them. The
@@ -44,15 +43,22 @@ const layOver = (held: HTMLElement, stood: DOMRect, answer: HTMLElement): void =
     move.finished.then(gone, gone);
 };
 
-/** Fades what `placeholder` holds over `answer` as `isUp` ends. Both are boxes that lay nothing out (`contents`). */
-export const useMelt = (placeholder: Readonly<Ref<HTMLElement | undefined>>, answer: Readonly<Ref<HTMLElement | undefined>>, isUp: Readonly<Ref<boolean>>): void => {
+/**
+ * Fades what `placeholder` holds over `answer` as `isUp` ends, unless nobody has seen either (`isUnseen`). Both are boxes that
+ * lay nothing out (`contents`).
+ */
+export const useMelt = (
+    placeholder: Readonly<Ref<HTMLElement | undefined>>,
+    answer: Readonly<Ref<HTMLElement | undefined>>,
+    isUp: Readonly<Ref<boolean>>,
+    isUnseen: () => boolean,
+): void => {
     let held: { readonly el: HTMLElement; readonly stood: DOMRect } | undefined;
     // Before the render that takes it away.
     watch(isUp, (up) => {
         const el = placeholder.value;
         held = undefined;
-        // Nor under a turn's picture of the screen it left, where nobody has seen it.
-        if (up || isOpening() || el === undefined || el.childElementCount !== 1 || typeof el.animate !== `function` || !(`ResizeObserver` in globalThis) || lessMotion()) {
+        if (up || isUnseen() || el === undefined || el.childElementCount !== 1 || typeof el.animate !== `function` || !(`ResizeObserver` in globalThis) || lessMotion()) {
             return;
         }
         const stood = el.firstElementChild?.getBoundingClientRect();

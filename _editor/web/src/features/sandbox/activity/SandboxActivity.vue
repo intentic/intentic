@@ -12,7 +12,7 @@ const PrivacyShieldRecord = lazySection(`PrivacyShieldRecord`, () => import("../
 </script>
 
 <script setup lang="ts">
-import { Notice, SegmentedControl } from "@intentic/ui";
+import { Notice, SegmentedControl, Stage } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
@@ -117,22 +117,24 @@ useSectionWarmup(() => parts.value.map((entry) => RECORDS[entry]));
              the row's pages. -->
         <SegmentedControl v-if="options.length > 1" v-model="part" :options="options" variant="underline" size="xs" class="pointer-coarse:-mt-3" :aria-label="t(`sandbox.activityPage.parts`)" />
 
-        <template v-if="part === `turns`">
-            <slot v-if="turns" name="turns" />
-            <template v-else>
-                <Notice tone="info">{{ t(`sandbox.activityPage.turnsOff`) }}</Notice>
-                <SectionLink :text="t(`sandbox.activityPage.turnsOffHow`)" :to="here(page.sandboxSettings(`extensions`))" :label="t(`sandbox.sandboxNav.extensions`)" />
+        <Stage :at="part" by="section" view="flex flex-col gap-6 pointer-coarse:gap-4">
+            <template v-if="part === `turns`">
+                <slot v-if="turns" name="turns" />
+                <template v-else>
+                    <Notice tone="info">{{ t(`sandbox.activityPage.turnsOff`) }}</Notice>
+                    <SectionLink :text="t(`sandbox.activityPage.turnsOffHow`)" :to="here(page.sandboxSettings(`extensions`))" :label="t(`sandbox.sandboxNav.extensions`)" />
+                </template>
             </template>
-        </template>
 
-        <template v-else-if="part === `commands`">
-            <AgentSafetyLog />
-            <SectionLink :text="t(`sandbox.activityPage.commandsSettings`)" :to="here(page.sandboxSettings(`guardrails`))" :label="t(`sandbox.sandboxNav.guardrails`)" />
-        </template>
+            <template v-else-if="part === `commands`">
+                <AgentSafetyLog />
+                <SectionLink :text="t(`sandbox.activityPage.commandsSettings`)" :to="here(page.sandboxSettings(`guardrails`))" :label="t(`sandbox.sandboxNav.guardrails`)" />
+            </template>
 
-        <template v-else>
-            <PrivacyShieldRecord />
-            <SectionLink :text="t(`sandbox.activityPage.personalSettings`)" :to="here(page.sandboxSettings(`privacy-shield`))" :label="t(`sandbox.sandboxNav.privacyShield`)" />
-        </template>
+            <template v-else>
+                <PrivacyShieldRecord />
+                <SectionLink :text="t(`sandbox.activityPage.personalSettings`)" :to="here(page.sandboxSettings(`privacy-shield`))" :label="t(`sandbox.sandboxNav.privacyShield`)" />
+            </template>
+        </Stage>
     </div>
 </template>

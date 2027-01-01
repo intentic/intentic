@@ -7,6 +7,7 @@ const viewStates = new Map<string, Monaco.editor.ICodeEditorViewState>();
 <script setup lang="ts">
 import { primaryHeld } from "@intentic/ui/keys";
 import { useDevice, useLoadingReveal } from "@intentic/ui";
+import { leaveLook } from "@intentic/ui/motion";
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import { modelLineOf } from "@intentic/code-read";
 import { changedLines, followsEdits } from "@intentic/ext-viewers/live-swap";
@@ -484,8 +485,11 @@ onBeforeUnmount(() => {
     }
     stopFollowing();
     saveKey?.dispose();
-    model?.dispose();
-    editor.value?.dispose();
+    // The page it is on may stand a moment longer, over the next one.
+    leaveLook(host.value, () => {
+        model?.dispose();
+        editor.value?.dispose();
+    });
 });
 </script>
 

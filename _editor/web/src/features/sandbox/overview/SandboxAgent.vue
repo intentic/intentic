@@ -20,7 +20,7 @@ type AgentCategory = `jobs` | `instructions` | `tools` | `finishing`;
 </script>
 
 <script setup lang="ts">
-import { Await, Notice, type NoticeModel, SegmentedControl } from "@intentic/ui";
+import { Await, Notice, type NoticeModel, SegmentedControl, Stage } from "@intentic/ui";
 import { computed, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { modelsPath } from "../../../lib/routes/modelsPath";
@@ -75,6 +75,9 @@ const section = computed<Section>({
     // Pushed, not replaced, so Back returns to the prior category instead of leaving the page.
     set: (value) => void router.push({ query: { ...route.query, section: value === DEFAULT ? undefined : value } }),
 });
+
+// What is on the page: one of the categories, or what the answers decide.
+const shown = computed(() => (detail.advanced.value ? section.value : `simple`));
 
 watch(
     () => route.query[`section`],
@@ -150,24 +153,26 @@ const settingsOffline = computed<NoticeModel | undefined>(() =>
         <Notice v-if="settingsDropped" tone="warning">{{ settingsDropped }}</Notice>
 
         <!-- Every category draws the sandbox's settings, never their defaults standing in for a read that has not
-             answered (as Guardrails and Retention wait). Each category is remembered as itself, and keyed so opening one
-             waits again: under its own last look while the reads only it makes (instructions, memory, skills, repo
-             checks) answer, rather than drawing an empty document and a "Reading…" line where they will be. -->
-        <Await :key="detail.advanced.value ? section : `simple`" :of="settingsRead" :imprint="`sandbox.agent.${detail.advanced.value ? section : `simple`}`">
-            <template #fallback><SandboxAgentFallback :section="detail.advanced.value ? section : `simple`" /></template>
-            <template #failed="{ error, retry }">
-                <Notice
-                    :of="{
-                        tone: `danger`,
-                        title: t(`sandbox.sandboxAgent.couldntReadSandboxsSettings`),
-                        detail: error,
-                        action: retry === undefined ? undefined : { label: t(`ui.action.tryAgain`), run: retry },
-                    }"
-                />
-            </template>
+             answered (as Guardrails and Retention wait). Each category is remembered as itself and is a view of its own, so
+             opening one waits again: under its own last look while the reads only it makes (instructions, memory, skills,
+             repo checks) answer, rather than drawing an empty document and a "Reading…" line where they will be. -->
+        <Stage :at="shown" by="section" view="flex flex-col gap-6 pointer-coarse:gap-4">
+            <Await :of="settingsRead" :imprint="`sandbox.agent.${shown}`">
+                <template #fallback><SandboxAgentFallback :section="shown" /></template>
+                <template #failed="{ error, retry }">
+                    <Notice
+                        :of="{
+                            tone: `danger`,
+                            title: t(`sandbox.sandboxAgent.couldntReadSandboxsSettings`),
+                            detail: error,
+                            action: retry === undefined ? undefined : { label: t(`ui.action.tryAgain`), run: retry },
+                        }"
+                    />
+                </template>
 
-            <!-- Each category's order is its own file's (agent-settings/Agent*Tab.vue, AgentModels.vue). -->
-            <component :is="detail.advanced.value ? CATEGORIES[section] : FromAnswers" />
-        </Await>
+                <!-- Each category's order is its own file's (agent-settings/Agent*Tab.vue, AgentModels.vue). -->
+                <component :is="detail.advanced.value ? CATEGORIES[section] : FromAnswers" />
+            </Await>
+        </Stage>
     </div>
 </template>

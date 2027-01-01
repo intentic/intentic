@@ -1,6 +1,6 @@
 // A turn never keeps a change from being made: without view transitions, for a reader who wants less motion, and walked with
 // the keyboard, it is made in the very call. With them, the old screen stands until the new one is drawn, a second asking is
-// the same turn, and nothing it wrote on the page outlives it. A screen opened for the first time is made ready under the
+// the same turn, and nothing it wrote on the page outlives it. What is asked for while it plays has it arrive, never cut off. A screen opened for the first time is made ready under the
 // picture of the one left and seen once: whole, or with its placeholders up where it is not whole in time.
 import "@intentic/testing/dom";
 import { canTurn, isOpening, isTurning, turn, TURN_AS, type TurnOptions, turnPressed } from "@intentic/ui/motion";
@@ -20,6 +20,8 @@ const cuts = new Map<string, unknown>();
 let playing = new Set<{ readonly cancel: () => void }>();
 const press = (el: Element): boolean => el.dispatchEvent(new Event(`pointerdown`, { bubbles: true }));
 const key = (): boolean => document.dispatchEvent(new Event(`keydown`));
+const pressRoot = (types: readonly string[], x = 20): void =>
+    types.forEach((type) => void html.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: 20 })));
 const after = (ms = 0): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 const named = (): string[] => [...document.querySelectorAll<HTMLElement>(`[style*="view-transition-name"]`)].map((el) => el.textContent ?? ``);
 
@@ -211,9 +213,14 @@ describe(`a screen not seen before`, () => {
         await given;
     });
 
-    it(`is there as soon as a key is pressed`, async () => {
+    it(`is there as soon as something is typed in it, and not for a key that goes somewhere else`, async () => {
+        document.body.innerHTML = `<input>`;
         const page = waits();
         const { given } = await opens(page.begin, { hold: 60_000 });
+        key();
+        await after();
+        expect(isOpening()).toBe(true);
+        document.querySelector(`input`)?.focus();
         key();
         await given;
         expect(isOpening()).toBe(false);
@@ -225,51 +232,133 @@ describe(`a screen not seen before`, () => {
         document.body.innerHTML = `<nav><button>Workspace</button></nav><main></main>`;
         const clicked: string[] = [];
         document.body.addEventListener(`click`, ({ target }) => clicked.push(target instanceof Element ? (target.textContent ?? ``) : ``));
-        for (const [name, expected] of [[`Remove`, []], [`Workspace`, [`Workspace`]]] as const) {
-            const page = waits();
-            await opens(
-                () => {
-                    document.querySelector(`main`)!.innerHTML = `<button>Remove</button>`;
-                    page.begin();
-                },
-                { hold: 60_000 },
-            );
-            Object.assign(document, { elementFromPoint: () => [...document.querySelectorAll(`button`)].find((one) => one.textContent === name) });
-            for (const type of [`pointerdown`, `mousedown`, `click`]) {
-                html.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true }));
-            }
-            expect(clicked).toEqual([...expected]);
-            document.querySelector(`main`)!.innerHTML = ``;
-            page.answer();
-            await after();
-        }
-        Reflect.deleteProperty(document, `elementFromPoint`);
+        const page = waits();
+        await opens(
+            () => {
+                document.querySelector(`main`)!.innerHTML = `<button>Remove</button>`;
+                page.begin();
+            },
+            { hold: 60_000 },
+        );
+        pressRoot([`pointerdown`, `mousedown`, `click`], 200);
+        expect([clicked, isOpening()]).toEqual([[], true]);
+        pressRoot([`pointerdown`, `mousedown`, `click`], 20);
+        expect([clicked, isOpening()]).toEqual([[`Workspace`], true]);
+        page.answer();
+    });
+
+    // The browser drops its pictures the moment an element it shows leaves the page: the half-made screen under them was seen.
+    it(`keeps what it shows of the screen opened drawn when that goes, and gives it back to its page`, async () => {
+        document.body.innerHTML = `<button><span ${TURN_AS}="device:ada">ada</span></button><main></main>`;
+        press(document.querySelector(`button`)!);
+        const page = waits();
+        const main = document.querySelector(`main`)!;
+        const { given } = await opens(
+            () => {
+                document.querySelector(`button`)?.remove();
+                main.innerHTML = `<h1 ${TURN_AS}="device:ada">ada</h1>`;
+                page.begin();
+            },
+            { hold: 60_000 },
+        );
+        const [head, title] = [main.querySelector(`h1`)!, main.firstElementChild!];
+        const away = document.createElement(`div`);
+        animated = [];
+        away.append(head);
+        await after();
+        expect([head.isConnected, main.contains(head), away.contains(head), isOpening()]).toEqual([true, false, false, true]);
+        // As it was on the screen left, for as long as that stands.
+        expect(animated).toEqual([`::view-transition-new(turn-as-0)`, `::view-transition-group(turn-as-0)`, `::view-transition-old(turn-as-0)`]);
+        page.answer();
+        await given;
+        captures.at(-1)?.end();
+        await after();
+        expect([away.firstElementChild === title, head.isConnected]).toEqual([true, false]);
+    });
+
+    it(`moves nothing to a page a second press has left again`, async () => {
+        const part = document.body.appendChild(document.createElement(`form`));
+        let isThere = true;
+        const moved: string[] = [];
+        const page = waits();
+        const { given } = await opens(page.begin, {
+            hold: 60_000,
+            parts: () => new Map([[`turn-composer`, part]]),
+            moves: () => {
+                moved.push(isThere ? `there` : `elsewhere`);
+                return [];
+            },
+            leads: () => isThere,
+        });
+        expect(moved).toEqual([`there`]);
+        isThere = false;
+        page.answer();
+        await given;
+        expect(moved).toEqual([`there`]);
     });
 });
 
+it(`makes what is asked for while the picture is taken right after what it was asked for`, async () => {
+    const made: string[] = [];
+    void turn(() => made.push(`first`));
+    void turn(() => made.push(`second`));
+    expect(made).toEqual([]);
+    await captures[0]?.change();
+    expect([made, captures.length]).toEqual([[`first`, `second`], 1]);
+});
+
+it(`has the one that plays arrive before the next begins, and its own end is not the next one's`, async () => {
+    const over: string[] = [];
+    const rates: number[] = [];
+    const fading = { effect: { pseudoElement: `::view-transition-old(root)`, getComputedTiming: () => ({ endTime: 340 }) }, currentTime: 90, updatePlaybackRate: (rate: number) => void rates.push(rate) };
+    void turn(() => undefined, { over: () => void over.push(`first`) });
+    await captures[0]?.change();
+    await after();
+    Object.assign(document, { getAnimations: () => [fading] });
+    void turn(() => undefined, { over: () => void over.push(`second`) });
+    expect([captures.length, rates]).toEqual([1, [5]]);
+    captures[0]?.end();
+    await after();
+    expect([captures.length, over]).toEqual([2, [`first`]]);
+    Reflect.deleteProperty(document, `getAnimations`);
+});
+
 // The browser hands whatever is pressed on its pictures to the root, where nobody is listening for it.
-it(`ends at a press, which goes to what stands under the pointer`, async () => {
+it(`hands a press on to what stands under the pointer once it has arrived`, async () => {
     document.body.innerHTML = `<button><i>Roles</i></button><p>words</p>`;
     const [icon, words] = [document.querySelector(`i`), document.querySelector(`p`)];
     let at: Element | null = icon;
     Object.assign(document, { elementFromPoint: () => at });
     const clicked: string[] = [];
     document.body.addEventListener(`click`, ({ target }) => clicked.push(target instanceof Element ? target.localName : ``));
-    const onRoot = (...types: readonly string[]): void => types.forEach((type) => void html.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true })));
     void turn(() => undefined);
     await captures[0]?.change();
-    onRoot(`pointerdown`, `mousedown`);
+    await after();
+    pressRoot([`pointerdown`, `mousedown`]);
+    await after();
+    expect([isTurning(), document.activeElement?.localName]).toEqual([true, `body`]);
+    captures[0]?.end();
     await after();
     expect([isTurning(), document.activeElement?.localName, clicked]).toEqual([false, `button`, []]);
-    onRoot(`click`);
+    pressRoot([`click`]);
     expect(clicked).toEqual([`i`]);
-    // Let go of somewhere else: no click, as anywhere.
+    // A tap is over before that: it is on the page at once.
     void turn(() => undefined);
     await captures[1]?.change();
-    onRoot(`pointerdown`, `mousedown`);
+    await after();
+    pressRoot([`pointerdown`, `mousedown`, `click`]);
+    expect(clicked).toEqual([`i`, `i`]);
+    // Let go of somewhere else: no click, as anywhere.
+    await after();
+    void turn(() => undefined);
+    await captures[2]?.change();
+    await after();
+    pressRoot([`pointerdown`, `mousedown`]);
+    captures[2]?.end();
+    await after();
     at = words;
-    onRoot(`click`);
-    expect(clicked).toEqual([`i`]);
+    pressRoot([`click`]);
+    expect(clicked).toEqual([`i`, `i`]);
     Reflect.deleteProperty(document, `elementFromPoint`);
 });
 
