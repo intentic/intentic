@@ -84,6 +84,7 @@ interface Word {
     readonly press?: { readonly code: number };
     readonly area?: { readonly x: number; readonly y: number };
     readonly visible?: boolean;
+    readonly fullscreen?: boolean;
     readonly count?: number;
     readonly at?: number;
     readonly whole?: boolean;
@@ -973,6 +974,38 @@ const checks = async (app: App, at: string, boundAt: string, env: Record<string,
         }
         return screen !== "x11" || seen(AWAY.x - AREA.x + 100, AWAY.y - AREA.y + 300) === "ffcc88";
     });
+    const fills = (page: number, window: string, area: object): void =>
+        app.send({ do: "lay", window, panes: [{ page, seen: true, place: area, over: false }], keep: [], cuts: [] });
+    // Which of the two windows are over the whole screen, and whether the page takes itself to fill it.
+    const isFilled = async (page: number): Promise<string> => {
+        await pause(800);
+        const fillsIt = await app.run(page, "document.fullscreenElement !== null && innerHeight === outerHeight");
+        return `${app.stands(WINDOW)?.fullscreen} ${app.stands(OTHER)?.fullscreen} ${String(fillsIt)}`;
+    };
+    const isSaid = (said: readonly string[], wanted: string): boolean => {
+        if (said.join(", ") !== wanted) {
+            throw new Error(`first, second, page: ${said.join(", ")}`);
+        }
+        return true;
+    };
+    await check("a page that fills the screen fills the next window's, there and back", async () => {
+        await app.run(8, "document.documentElement.requestFullscreen()");
+        const said = [await isFilled(8)];
+        app.send({ do: "rehost", page: 8, window: WINDOW });
+        fills(8, WINDOW, PLACE);
+        said.push(await isFilled(8));
+        app.send({ do: "rehost", page: 8, window: OTHER });
+        fills(8, OTHER, AWAY_PLACE);
+        said.push(await isFilled(8));
+        return isSaid(said, "false true true, true false true, false true true");
+    });
+    await check("and gives it back there when it is no longer in front", async () => {
+        app.send({ do: "lay", window: OTHER, panes: [], keep: [], cuts: [] });
+        const said = [await isFilled(8)];
+        fills(8, OTHER, AWAY_PLACE);
+        said.push(await isFilled(8));
+        return isSaid(said, "false false false, false false false");
+    });
     await check("a page outlives the window it was in", async () => {
         app.send({ do: "rehost", page: 8, window: WINDOW });
         app.lay(8, true);
@@ -980,6 +1013,22 @@ const checks = async (app: App, at: string, boundAt: string, env: Record<string,
         await app.until("the window to go", ({ say, window }) => say === "windowGone" && window === OTHER);
         return (await app.run(8, "kept")) === 42 && (await rate(8)) > 5;
     });
+    if (screen === "x11") {
+        await check("a page given the keyboard before it is laid has it from then on", async () => {
+            app.send({ do: "keyboard", window: WINDOW });
+            app.send({ do: "page", window: WINDOW, page: 50, profile: "web", ground: 0xffffffff });
+            await app.until("page 50", ({ say, page }) => say === "ready" && page === 50);
+            app.send({ do: "keysTo", page: 50 });
+            app.send({ do: "go", page: 50, url: `${at}/one` });
+            await app.until("it to be loaded", ({ say, page, loading }) => say === "loading" && page === 50 && loading === false);
+            app.lay(50, true);
+            await pause(500);
+            const has = await app.run(50, "document.hasFocus()");
+            app.lay(8, true);
+            app.send({ do: "closePage", page: 50 });
+            return has === true;
+        });
+    }
     await check("a page's cookies are read and written where its profile has them", async () => {
         await app.run(8, "document.cookie = 'its=1'");
         await app.ask(8, "Network.setCookies", { cookies: [{ name: "given", value: "1", url: at }] });

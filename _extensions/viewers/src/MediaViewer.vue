@@ -5,6 +5,7 @@ import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { KEYS, seekTargets, SPEEDS, type Transport, useRendition } from "./mediaControls";
 import { t } from "./i18n.js";
 import { fillScreen } from "./media/fullScreen.js";
+import { useLooseKeys } from "./media/looseKeys.js";
 import TouchTransport from "./media/TouchTransport.vue";
 
 // Audio and video share one component, always a `<video>` element; layout follows `videoWidth > 0` once metadata loads.
@@ -219,8 +220,8 @@ const onTimelineUp = (): void => {
     }
 };
 
-// Standard video-player key map. Handled on the stage element, not the document, so a backgrounded player doesn't steal
-// keystrokes.
+// Standard video-player key map, for what is pressed on the stage, and on nothing at all while the player is what the
+// reader is at (looseKeys.ts): a backgrounded player doesn't steal keystrokes.
 const onKeyDown = (event: KeyboardEvent): void => {
     if (event.altKey || event.ctrlKey || event.metaKey) {
         return;
@@ -278,6 +279,8 @@ const onKeyDown = (event: KeyboardEvent): void => {
     }
     event.preventDefault();
 };
+
+useLooseKeys(stage, () => path, onKeyDown);
 
 // The transport's buttons, in row order (Transport, mediaControls.ts).
 const leadControls = computed((): readonly Transport[] => [

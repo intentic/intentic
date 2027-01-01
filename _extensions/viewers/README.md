@@ -18,3 +18,4 @@ Built into the editor. Everything is parsed in the browser. None of them writes 
 - [src/picture/pictureSteps.ts](src/picture/pictureSteps.ts): the ways a TIFF or HEIC is tried.
 - [src/pdfjs/pdfjs.ts](src/pdfjs/pdfjs.ts): how pdf.js and its workers load.
 - [src/media/fullScreen.ts](src/media/fullScreen.ts): full screen, and which way the phone turns for it.
+- [src/media/looseKeys.ts](src/media/looseKeys.ts): the player's keys while nothing on the page has the keyboard.

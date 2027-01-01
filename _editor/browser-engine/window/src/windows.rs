@@ -91,7 +91,16 @@ struct Held {
     full: Option<u32>,
     /// Whatever page is in front does, as the person asked with F11.
     bare: bool,
+    /// The page the keyboard was given to while it was not to be seen: it has it once it is.
+    awaited: Option<u32>,
     drag: Vec<DraggableRegion>,
+}
+
+impl Held {
+    /// Whether the window is over the whole screen: for a page that fills it, or for the person.
+    fn is_spread(&self) -> bool {
+        self.full.is_some() || self.bare
+    }
 }
 
 /// How far a window's own page came.
@@ -314,6 +323,9 @@ fn lay(window: &str) {
         }
         see(&holds, is_begun || !matches!(lies, At::Own));
     }
+    if let Some(awaited) = shell(|shell| shell.windows.get_mut(window)?.awaited.take()) {
+        keys_to(awaited);
+    }
 }
 
 fn see(panel: &Panel, on: bool) {
@@ -353,16 +365,23 @@ fn lay_soon(window: &str) {
 }
 
 pub fn laid(window: &str, panes: Vec<Pane>, keep: Vec<u32>, cuts: Vec<Area>) {
-    let is_there = shell(|shell| {
-        shell
-            .windows
-            .get_mut(window)
-            .map(|held| held.laid = Laid { panes, keep, cuts })
-            .is_some()
+    let left = shell(|shell| {
+        let held = shell.windows.get_mut(window)?;
+        // One that is not in front any more would lie over whatever is.
+        let left = held
+            .full
+            .take_if(|full| panes.iter().all(|pane| pane.page != *full));
+        held.laid = Laid { panes, keep, cuts };
+        Some(left)
     });
-    if is_there {
-        lay(window);
+    let Some(left) = left else {
+        return;
+    };
+    if let Some(left) = left {
+        unfill(left);
+        spread(window);
     }
+    lay(window);
 }
 
 /// A page takes the whole screen, or gives it back.
@@ -370,12 +389,37 @@ pub fn fill(page: u32, on: bool) {
     let found = shell(|shell| {
         let window = shell.pages.get(&page)?.window.clone();
         let held = shell.windows.get_mut(&window)?;
-        held.full = on.then_some(page);
-        Some((window, held.window.clone()))
+        // One told to give it back says so later, when another may have it.
+        if !on && held.full != Some(page) {
+            return None;
+        }
+        let before = std::mem::replace(&mut held.full, on.then_some(page));
+        Some((window, before.filter(|before| *before != page)))
     });
-    if let Some((label, window)) = found {
+    if let Some((window, before)) = found {
+        before.into_iter().for_each(unfill);
+        spread(&window);
+        lay(&window);
+    }
+}
+
+/// Tells `page` that it fills the screen no longer, which it goes by until it hears otherwise.
+fn unfill(page: u32) {
+    with_page(page, |browser| {
+        if let Some(host) = browser.host() {
+            host.exit_fullscreen(1);
+        }
+    });
+}
+
+/// Window `label` over the whole screen for as long as anything in it asks for that.
+fn spread(label: &str) {
+    let found = shell(|shell| {
+        let held = shell.windows.get(label)?;
+        Some((held.window.clone(), held.is_spread()))
+    });
+    if let Some((window, on)) = found {
         window.set_fullscreen(i32::from(on));
-        lay(&label);
     }
 }
 
@@ -409,10 +453,10 @@ pub fn bare(whose: &Who) {
         let label = window_of(shell, whose)?;
         let held = shell.windows.get_mut(&label)?;
         held.bare = !held.bare;
-        Some((label, held.window.clone(), held.bare))
+        Some(label)
     });
-    if let Some((label, window, on)) = found {
-        window.set_fullscreen(i32::from(on));
+    if let Some(label) = found {
+        spread(&label);
         lay(&label);
     }
 }
@@ -651,6 +695,7 @@ fn opened(made: &Made, window: &mut Window) {
                 laid: Laid::default(),
                 full: None,
                 bare: false,
+                awaited: None,
                 drag: Vec::new(),
             },
         );
@@ -828,7 +873,7 @@ pub fn own_came(label: &str, is_loaded: bool) {
     lay(label);
     // What is not seen takes no keyboard, and nothing in a new window has it.
     if first && !has_keyboard(label) {
-        keyboard(label);
+        keys_to_own(label);
     }
     for then in told {
         with_own(label, then);
@@ -874,6 +919,15 @@ pub fn is_typed_beside(id: u32) -> bool {
 }
 
 pub fn keyboard(label: &str) {
+    shell(|shell| {
+        if let Some(held) = shell.windows.get_mut(label) {
+            held.awaited = None;
+        }
+    });
+    keys_to_own(label);
+}
+
+fn keys_to_own(label: &str) {
     if let Some(own) = shell(|shell| shell.windows.get(label)?.own.clone()) {
         own.request_focus();
     }
@@ -937,20 +991,24 @@ pub fn page(window: String, id: u32, profile: Profile, ground: u32, keeps: Optio
     });
 }
 
-/// Page `id` to window `to`, with all it shows, plays and has typed in it.
+/// Page `id` to window `to`, with all it shows, plays and has typed in it. One that fills the screen fills that of the window
+/// it comes to, and the one it left is as it was: the page itself hears of neither.
 pub fn rehost(id: u32, to: String) {
     let moved = shell(|shell| {
         let to_all = shell.windows.get(&to)?.all.clone();
         let sheet = shell.pages.get_mut(&id)?;
         let holds = sheet.holds.clone();
         let from = std::mem::replace(&mut sheet.window, to.clone());
+        let mut is_full = false;
         let from_all = shell.windows.get_mut(&from).map(|held| {
-            held.full = held.full.filter(|full| *full != id);
+            is_full = held.full.take_if(|full| *full == id).is_some();
             held.all.clone()
         });
-        Some((from, from_all, to_all, holds))
+        let before = shell.windows.get_mut(&to).filter(|_| is_full);
+        let before = before.and_then(|held| held.full.replace(id));
+        Some((from, from_all, to_all, holds, is_full, before))
     });
-    let Some((from, from_all, to_all, holds)) = moved else {
+    let Some((from, from_all, to_all, holds, is_full, before)) = moved else {
         return;
     };
     // One not made yet is made in the window it is of by then.
@@ -960,6 +1018,11 @@ pub fn rehost(id: u32, to: String) {
             from_all.remove_child_view(Some(view));
         }
         to_all.add_child_view_at(Some(view), 0);
+    }
+    if is_full {
+        before.into_iter().for_each(unfill);
+        spread(&from);
+        spread(&to);
     }
     lay(&from);
     lay(&to);
@@ -1053,8 +1116,21 @@ fn unseen(id: u32) {
     }
 }
 
+/// The keyboard to page `id`. The engine passes over one that is not to be seen, as a page just made is until it is laid
+/// and, the first of its profile, until that is read: that one has it then.
 pub fn keys_to(id: u32) {
-    if let Some(view) = shell(|shell| shell.pages.get(&id)?.view.clone()) {
+    let view = shell(|shell| {
+        let sheet = shell.pages.get(&id)?;
+        let is_seen = |holds: &Panel| holds.is_visible() == 1;
+        let view = sheet
+            .view
+            .clone()
+            .filter(|_| sheet.holds.as_ref().is_some_and(is_seen));
+        let held = shell.windows.get_mut(&sheet.window)?;
+        held.awaited = view.is_none().then_some(id);
+        view
+    });
+    if let Some(view) = view {
         view.request_focus();
     }
 }
@@ -1069,20 +1145,22 @@ pub fn step(id: u32, step: Step) {
 }
 
 pub fn close_page(id: u32) {
-    let (gone, all, emptied) = shell(|shell| {
+    let (gone, all, emptied, is_full) = shell(|shell| {
         let gone = shell.pages.remove(&id);
         let held = gone
             .as_ref()
             .and_then(|gone| shell.windows.get_mut(&gone.window));
+        let mut is_full = false;
         let all = held.map(|held| {
-            if held.full == Some(id) {
-                held.full = None;
-            }
+            is_full = held.full.take_if(|full| *full == id).is_some();
             held.all.clone()
         });
         let emptied = emptied(shell, gone.as_slice());
-        (gone, all, emptied)
+        (gone, all, emptied, is_full)
     });
+    if let Some(gone) = gone.as_ref().filter(|_| is_full) {
+        spread(&gone.window);
+    }
     let was = gone.as_ref().and_then(|gone| gone.view.as_ref()?.browser());
     if let Some(was) = &was {
         self::gone(was.identifier());
