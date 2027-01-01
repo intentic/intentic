@@ -206,7 +206,9 @@ test "os settings verbs parse as their callers spell them" {
             ("printers status --json", .Printers(.Status { json: true })),
             ("printers look --json", .Printers(.Look { seconds: 5, follow: false, json: true })),
             ("printers look --seconds 12 --follow", .Printers(.Look { seconds: 12, follow: true, json: false })),
-            ("printers add ipp://192.168.1.40:631/ipp/print --json", .Printers(.Add { address: "ipp://192.168.1.40:631/ipp/print", json: true })),
+            ("printers add ipp://192.168.1.40:631/ipp/print --json", .Printers(.Add { address: "ipp://192.168.1.40:631/ipp/print", user: .None, password_stdin: false, json: true })),
+            ("printers add desk --user ann --password-stdin", .Printers(.Add { address: "desk", user: .Some("ann"), password_stdin: true, json: false })),
+            ("printers sign-in hp-envy-5530 --user ann --password-stdin", .Printers(.SignIn { id: "hp-envy-5530", user: .Some("ann"), password_stdin: true, json: false })),
             ("printers remove hp-envy-5530", .Printers(.Remove { id: "hp-envy-5530" })),
             ("printers prefer hp-envy-5530", .Printers(.Prefer { id: "hp-envy-5530" })),
             ("printers cancel 14", .Printers(.Cancel { job: 14 })),
@@ -222,6 +224,19 @@ test "os settings verbs parse as their callers spell them" {
                     json: true
                 }),
             ),
+            ("scanners look --json", .Scanners(.Look { seconds: 5, follow: false, json: true })),
+            ("scanners look --follow --json", .Scanners(.Look { seconds: 5, follow: true, json: true })),
+            ("scanners show --json", .Scanners(.Show { address: .None, user: .None, password_stdin: false, json: true })),
+            ("scanners scan", .Scanners(.Scan { address: .None, how: OsScan {}, user: .None, password_stdin: false, json: false })),
+            (
+                "scanners scan desk --source both-sides --color off --dpi 600 --paper iso_a4_210x297mm --into /tmp/a --user ann --password-stdin --json",
+                .Scanners(.Scan {
+                    address: .Some("desk")
+                    how: OsScan { source: .Some("both-sides"), color: .Some(false), dpi: .Some(600), paper: .Some("iso_a4_210x297mm"), into: .Some("/tmp/a") }
+                    user: .Some("ann"), password_stdin: true, json: true
+                }),
+            ),
+            ("scanners save /tmp/a/1.jpg /tmp/a/2.jpg --to Lease.pdf", .Scanners(.Save { pages: ["/tmp/a/1.jpg", "/tmp/a/2.jpg"], to: "Lease.pdf", json: false })),
             ("bluetooth status --json", .Bluetooth(.Status { json: true })),
             ("bluetooth on", .Bluetooth(.On)),
             ("bluetooth off", .Bluetooth(.Off)),

@@ -28,3 +28,10 @@ test "a device that lies about its descriptors' sizes is read to where it makes 
 test "a device's file has three digits for its bus and three for itself" {
     assert three("1") == "001" && three("12") == "012" && three("127") == "127"
 }
+
+test "a scanner is one there is a driver for, and only where the whole number is on the list" {
+    let known = "03f0:7a11\n04a9:1909\n"
+    assert has_driver(known, "04a9", "1909") && has_driver(known, "03f0", "7a11")
+    for (vendor, product) in [("04a9", "190"), ("4a9", "1909"), ("04a9", "190a"), ("", ""), ("7a11", "04a9")] { assert !has_driver(known, vendor, product) }
+    assert !has_driver("", "04a9", "1909")
+}

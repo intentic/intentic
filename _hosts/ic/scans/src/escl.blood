@@ -1,0 +1,163 @@
+/// eSCL (the Mopria Alliance's, and AirScan's): a scanner is asked over HTTP what it can do, sent an order, and then asked for
+/// one page after another. This is what goes back and forth; `ic.os.scanners.device` in ic does the asking.
+namespace scans.escl
+
+/// What eSCL measures in, in an inch.
+pub const UNITS: u64 = 300
+
+@derive(Copy, Eq, Show)
+pub enum Source {
+    /// The glass, one page at a time.
+    Glass,
+    /// The stack on top, one side of each sheet.
+    Feeder,
+    /// The stack, both sides.
+    BothSides,
+}
+
+/// What it can do from one source. Lengths are in [[UNITS]].
+@derive(Eq, Show)
+pub struct Bed {
+    pub wide: u64
+    pub high: u64
+    /// The smallest it takes.
+    pub least_wide: u64 = 0
+    pub least_high: u64 = 0
+    pub color: bool
+    pub gray: bool
+    /// How fine, in dots per inch, the coarsest first.
+    pub dpis: Vec<u64>
+    /// It wants the kind of picture named in the newer way too (eSCL 2.1).
+    pub newer: bool = false
+    /// Paper narrower than the widest goes in its middle, and not at its left.
+    pub centred: bool = false
+}
+
+@derive(Eq, Show)
+pub struct Scanner {
+    pub name: str
+    pub uuid: str = ""
+    pub version: str = "2.0"
+    pub beds: Vec<(Source, Bed)>
+    /// How much it may squeeze a picture, and the least of it.
+    pub squeeze: Option<u64> = .None
+}
+
+pub fn Scanner.bed(s: Scanner, of: Source) -> Option<Bed> {
+    for (source, bed) in s.beds { if source == of { return .Some(bed.clone()) } }
+    .None
+}
+
+/// How fine a scan anybody asks for, where a scanner says that it can do anything between two.
+const USUAL: [u64; 7] = [75, 100, 150, 200, 300, 600, 1200]
+
+/// What a scanner says it can do (`ScannerCapabilities`). `.None` where that is nothing of use here: every scanner makes JPEG
+/// pictures in colour or grey, as eSCL has it.
+pub fn scanner(text: str) -> Option<Scanner> {
+    let said = scans.xml.read(text)?
+    if said.name != "ScannerCapabilities" { return .None }
+    let beds: Vec<(Source, Bed)> = []
+    let centred = false
+    for one in said.all(["XImagePosition"]) { if one.text == "Center" { centred = true } }
+    for (source, name) in [(Source.Glass, "PlatenInputCaps"), (Source.Feeder, "AdfSimplexInputCaps"), (Source.BothSides, "AdfDuplexInputCaps")] {
+        let all = said.all([name.clone()])
+        if all.is_empty() { continue }
+        if bed_of(all[0], said) is .Some(bed) { beds.push((source, Bed { centred: centred && !(source is .Glass), ..bed })) }
+    }
+    if beds.is_empty() { return .None }
+    let made = said.word("MakeAndModel")
+    let squeeze: Option<u64> = .None
+    for one in said.all(["CompressionFactorSupport"]) { squeeze = one.number("Min") }
+    .Some(Scanner {
+        name: if made.is_empty() { "${said.word("Manufacturer")} ${said.word("ModelName")}".trim() } else { made }
+        uuid: said.word("UUID"), version: if said.word("Version").starts_with("2.") { said.word("Version") } else { "2.0" }, beds, squeeze
+    })
+}
+
+priv fn bed_of(said: scans.xml.Element, whole: scans.xml.Element) -> Option<Bed> {
+    let (wide, high) = (said.number("MaxWidth")?, said.number("MaxHeight")?)
+    if wide == 0 || high == 0 { return .None }
+    let ways = said.all(["SettingProfile"])
+    // One may only name a way that is said elsewhere.
+    for named in said.all(["SettingProfile"]) {
+        for (mark, name) in named.marks {
+            if mark != "ref" { continue }
+            for other in whole.all(["SettingProfile"]) { if other.marks.any({ m => m.0 == "name" && m.1 == name }) { ways.push(other.clone()) } }
+        }
+    }
+    let (color, gray, newer) = (false, false, false)
+    let (jpeg, dpis) = (false, Vec.new<u64>())
+    for way in ways {
+        for mode in way.all(["ColorMode"]) { if mode.text == "RGB24" { color = true }; if mode.text == "Grayscale8" { gray = true } }
+        for kind in way.all(["DocumentFormat", "DocumentFormatExt"]) { if kind.text == "image/jpeg" { jpeg = true }; if kind.name == "DocumentFormatExt" { newer = true } }
+        for one in way.all(["DiscreteResolution"]) {
+            let (.Some(x), .Some(y)) = (one.number("XResolution"), one.number("YResolution")) else { continue }
+            if x == y { dpis.push(x) }
+        }
+        for range in way.all(["XResolutionRange"]) {
+            let (.Some(least), .Some(most)) = (range.number("Min"), range.number("Max")) else { continue }
+            for dpi in USUAL { if dpi >= least && dpi <= most { dpis.push(dpi) } }
+        }
+    }
+    dpis = [d for d in dpis if d >= 50 && d <= 1200]
+    dpis.sort()
+    dpis.dedup()
+    if !jpeg || dpis.is_empty() || !(color || gray) { return .None }
+    .Some(Bed { wide, high, least_wide: said.number("MinWidth") ?? 0, least_high: said.number("MinHeight") ?? 0, color, gray, dpis, newer })
+}
+
+/// A page somebody wants: its size in [[UNITS]].
+@derive(Eq, Show)
+pub struct Wish { pub source: Source, pub color: bool, pub dpi: u64, pub wide: u64, pub high: u64 }
+
+/// The order for it (`ScanSettings`), for a bed it fits in.
+pub fn Scanner.order(s: Scanner, bed: Bed, wish: Wish) -> str {
+    let wide = std.num.min(std.num.max(wish.wide, bed.least_wide), bed.wide)
+    let high = std.num.min(std.num.max(wish.high, bed.least_high), bed.high)
+    let from = if bed.centred { (bed.wide - wide) / 2 } else { 0 }
+    let out = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<scan:ScanSettings xmlns:pwg=\"http://www.pwg.org/schemas/2010/12/sm\" xmlns:scan=\"http://schemas.hp.com/imaging/escl/2011/05/03\">"
+    out.push("<pwg:Version>${scans.xml.safe(s.version)}</pwg:Version>")
+    out.push("<pwg:ScanRegions><pwg:ScanRegion><pwg:ContentRegionUnits>escl:ThreeHundredthsOfInches</pwg:ContentRegionUnits>")
+    out.push("<pwg:XOffset>$from</pwg:XOffset><pwg:YOffset>0</pwg:YOffset><pwg:Width>$wide</pwg:Width><pwg:Height>$high</pwg:Height></pwg:ScanRegion></pwg:ScanRegions>")
+    out.push("<pwg:InputSource>${if wish.source is .Glass { "Platen" } else { "Feeder" }}</pwg:InputSource>")
+    if s.squeeze is .Some(least) { out.push("<scan:CompressionFactor>$least</scan:CompressionFactor>") }
+    out.push("<scan:ColorMode>${if bed.color && (wish.color || !bed.gray) { "RGB24" } else { "Grayscale8" }}</scan:ColorMode><pwg:DocumentFormat>image/jpeg</pwg:DocumentFormat>")
+    if bed.newer { out.push("<scan:DocumentFormatExt>image/jpeg</scan:DocumentFormatExt>") }
+    let dpi = bed.nearest(wish.dpi)
+    out.push("<scan:XResolution>$dpi</scan:XResolution><scan:YResolution>$dpi</scan:YResolution>")
+    if !(wish.source is .Glass) { out.push("<scan:Duplex>${if wish.source is .BothSides { "true" } else { "false" }}</scan:Duplex>") }
+    "$out</scan:ScanSettings>"
+}
+
+/// The resolution it has that comes closest, the finer one of two as close.
+pub fn Bed.nearest(b: Bed, dpi: u64) -> u64 {
+    let best = b.dpis[0]
+    for one in b.dpis { if apart(one, dpi) <= apart(best, dpi) { best = one } }
+    best
+}
+
+priv fn apart(a: u64, b: u64) -> u64 { if a > b { a - b } else { b - a } }
+
+@derive(Copy, Eq, Show)
+pub enum Stack { Unknown, Empty, Loaded, Jam, Open }
+
+/// How it is doing (`ScannerStatus`).
+@derive(Eq, Show)
+pub struct Status {
+    /// Idle: an order can be given.
+    pub free: bool
+    pub stack: Stack = .Unknown
+}
+
+pub fn status(text: str) -> Option<Status> {
+    let said = scans.xml.read(text)?
+    if said.name != "ScannerStatus" { return .None }
+    let stack = match said.word("AdfState") {
+        "ScannerAdfEmpty" => Stack.Empty,
+        "ScannerAdfLoaded" | "ScannerAdfProcessing" => Stack.Loaded,
+        "ScannerAdfJam" | "ScannerAdfMispick" | "ScannerAdfMultipickDetected" => Stack.Jam,
+        "ScannerAdfDoorOpen" | "ScannerAdfHatchOpen" => Stack.Open,
+        _ => Stack.Unknown,
+    }
+    .Some(Status { free: said.at("State") is .Some(state) && (state.text == "Idle" || state.text == "Testing"), stack })
+}

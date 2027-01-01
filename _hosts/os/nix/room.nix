@@ -1,9 +1,10 @@
-# The devices the system test brings into the room (../test/bluetooth.py, ../test/printers.py): a disk with BlueZ's emulated
-# controllers, Bumble, CUPS' emulated printer, and all they need. The machine under test mounts it and starts them in a root
-# of their own. The printers on USB cables run outside of the machine, so the emulated printer is for them too (`printer`).
-{ pkgs }:
+# The devices the system test brings into the room (../test/bluetooth.py, ../test/printers.py, ../test/office.py): a disk with
+# BlueZ's emulated controllers, Bumble, CUPS' emulated printer, SANE's make-believe scanner, and all they need. The machine
+# under test mounts it and starts them in a root of their own. What is on a USB cable runs outside of the machine, with the
+# same programs (`printer`, `python`).
+{ pkgs, scanner }:
 let
-  python = pkgs.python3.withPackages (p: [ p.bumble ]);
+  python = pkgs.python3.withPackages (p: [ p.bumble p.pillow ]);
   btvirt = pkgs.bluez.overrideAttrs (o: {
     pname = "btvirt";
     # It uses one end's number for a connection at the other end too, where it is another connection's, or nobody's, as
@@ -29,9 +30,11 @@ let
     '';
   });
 in
-pkgs.runCommand "intentic-os-room" { nativeBuildInputs = [ pkgs.erofs-utils ]; passthru = { inherit printer; }; } ''
+pkgs.runCommand "intentic-os-room" { nativeBuildInputs = [ pkgs.erofs-utils ]; passthru = { inherit printer python; }; } ''
   mkdir -p root/{bin,dev,proc,sys,tmp,room,nix/store}
-  xargs cp -a -t root/nix/store < ${pkgs.closureInfo { rootPaths = [ python btvirt printer ]; }}/store-paths
+  xargs cp -a -t root/nix/store < ${pkgs.closureInfo { rootPaths = [ python btvirt printer scanner ]; }}/store-paths
   ln -s ${python}/bin/python3 ${btvirt}/bin/btvirt ${printer}/bin/ippeveprinter root/bin/
+  # Where the machine finds it, in whose own store it is not.
+  ln -s .${scanner} root/scanner
   mkfs.erofs --quiet -zlz4 --all-root $out root
 ''

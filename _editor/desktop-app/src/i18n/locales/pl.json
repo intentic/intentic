@@ -438,7 +438,7 @@
                 "sound": "Dźwięk",
                 "displays": "Ekrany",
                 "input": "Klawiatura i wskaźnik",
-                "printers": "Drukarki",
+                "printers": "Drukarki i skanery",
                 "power": "Zasilanie",
                 "clock": "Data i godzina",
                 "lock": "Blokada ekranu",
@@ -465,6 +465,8 @@
                 "printing": "Drukuje {name}",
                 "notPrinted": "Nie wydrukowano {name}",
                 "noPrinter": "Brak dodanych",
+                "scanning": "Skanowanie",
+                "unsavedScan": "{count} niezapisany skan | {count} niezapisane skany | {count} niezapisanych skanów",
                 "lock": "Włączona",
                 "darkAfter": "Ekran gaśnie po {count} minucie | Ekran gaśnie po {count} minutach | Ekran gaśnie po {count} minutach",
                 "neverDark": "Ekran nie gaśnie",
@@ -749,6 +751,7 @@
             "away": "Wyłączona lub poza zasięgiem. Wydruki na nią czekają.",
             "unplugged": "Wyłączona lub odłączona. Wydruki na nią czekają.",
             "problem": {
+                "sign-in": "Wymaga nazwy i hasła",
                 "no-paper": "Brak papieru",
                 "jam": "Zacięty papier",
                 "ink-low": "Kończy się tusz lub toner",
@@ -787,11 +790,74 @@
                 "remove": "Nie udało się usunąć {name}",
                 "prefer": "Nie udało się ustawić {name} jako domyślnej",
                 "cancel": "Nie udało się anulować {name}",
-                "test": "Nie udało się wydrukować strony testowej na {name}"
+                "test": "Nie udało się wydrukować strony testowej na {name}",
+                "signIn": "Nie udało się zalogować do {name}"
             },
             "test": {
                 "title": "Strona testowa",
                 "reads": "Jeśli widzisz ten wiersz wyraźnie, drukarka działa."
+            }
+        },
+        "signIn": {
+            "asks": "{name} wymaga nazwy użytkownika i hasła.",
+            "wrong": "{name} nie przyjmuje tej nazwy i hasła. Sprawdź je i spróbuj ponownie.",
+            "user": "Nazwa",
+            "password": "Hasło",
+            "submit": "Zaloguj",
+            "menu": "Zaloguj…",
+            "change": "Zaloguj jako ktoś inny…"
+        },
+        "scanners": {
+            "title": "Skanery",
+            "help": "Nie znaleziono jeszcze skanera. Włącz go i połącz z tą siecią albo podłącz kablem. Pojawi się tutaj.",
+            "open": "Skanuj…",
+            "openOf": "Skanuj przez {name}",
+            "asking": "Sprawdzanie, co potrafi skaner…",
+            "from": "Papier leży",
+            "source": {
+                "glass": "Na szybie",
+                "feeder": "W podajniku",
+                "both-sides": "W podajniku, obie strony"
+            },
+            "colors": "Kolory",
+            "color": "Kolor",
+            "gray": "Odcienie szarości",
+            "paper": "Papier",
+            "resolution": "Rozdzielczość",
+            "dpi": "{count} dpi",
+            "start": "Skanuj",
+            "more": "Skanuj dalej",
+            "stop": "Zatrzymaj",
+            "scanning": "Skanowanie…",
+            "problem": {
+                "no-paper": "W podajniku nie ma papieru.",
+                "jam": "W skanerze zaciął się papier. Wcześniejsze strony zostały zachowane.",
+                "open": "Pokrywa skanera jest otwarta.",
+                "busy": "Skaner jest zajęty. Spróbuj ponownie za chwilę.",
+                "away": "Skaner przestał odpowiadać. Sprawdź, czy jest włączony.",
+                "stopped": "Skanowanie zatrzymano.",
+                "sign-in": "Skaner wymaga nazwy i hasła.",
+                "other": "Skaner nie mógł tego zeskanować."
+            },
+            "pages": "Zeskanowane strony",
+            "look": "Obejrzyj stronę {page}",
+            "throwOf": "Usuń stronę {page}",
+            "throw": "Odrzuć",
+            "clear": "Wyczyść",
+            "throwTitle": "Odrzucić {count} stronę? | Odrzucić {count} strony? | Odrzucić {count} stron?",
+            "throwBody": "Nie ma ich jeszcze w żadnym pliku.",
+            "unsaved": "{count} strona, jeszcze niezapisana | {count} strony, jeszcze niezapisane | {count} stron, jeszcze niezapisanych",
+            "savePdf": "Zapisz jako PDF",
+            "savePictures": "Zapisz jako obrazy",
+            "savedAs": "Zapisano w Pobranych: {name} | Zapisano w Pobranych {count} obrazy, pierwszy to {name} | Zapisano w Pobranych {count} obrazów, pierwszy to {name}",
+            "openIt": "Otwórz",
+            "file": "Skan",
+            "couldNot": {
+                "look": "Nie udało się wyszukać skanerów",
+                "show": "Nie udało się połączyć z {name}",
+                "scan": "Nie udało się skanować przez {name}",
+                "save": "Nie udało się zapisać stron",
+                "open": "Nie udało się otworzyć {name}"
             }
         },
         "sound": {

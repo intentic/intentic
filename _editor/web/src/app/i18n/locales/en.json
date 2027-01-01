@@ -7844,6 +7844,7 @@
                 "stuck": "The page has changed since, so its layout stays as it is.",
                 "noPrinter": "This computer has no printer yet.",
                 "addPrinter": "Add a printer",
+                "signIn": "Sign in…",
                 "sent": "Sent to {printer}",
                 "cancelled": "Printing canceled",
                 "failed": {
@@ -7852,6 +7853,7 @@
                 },
                 "trouble": {
                     "away": "Off or out of reach. It prints once the printer is back.",
+                    "sign-in": "Needs your name and password. Sign in and it prints.",
                     "no-paper": "Out of paper. It prints once there is more.",
                     "jam": "Paper jam. It prints once that is cleared.",
                     "ink-out": "Out of ink or toner. It prints once that is replaced.",

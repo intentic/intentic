@@ -2940,16 +2940,16 @@
           "what": ": what old installs get put right."
         }
       ],
-      "behind": 9,
+      "behind": 8,
       "component": "your-computers",
       "dir": "_devices/machine",
-      "files": 582,
+      "files": 584,
       "hasTests": true,
-      "loc": 96204,
+      "loc": 96425,
       "name": "@intentic/machine",
       "oneLiner": "intentic-machine, the one agent on your own computer: it lets a paired sandbox work there, and syncs the sandbox's folder and ports to it.",
       "readmeRev": "1e4b322359751d0e1bb99c7a4232698f25614248",
-      "reason": "9 commits have touched this package since its README was written",
+      "reason": "8 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798685509000
     },
@@ -3024,16 +3024,17 @@
           "what": ": how a page stands, and how it is put back."
         }
       ],
-      "behind": 0,
+      "behind": 1,
       "component": "desktop-app",
       "dir": "_devices/page-looks",
       "files": 99,
       "hasTests": true,
-      "loc": 12873,
+      "loc": 12948,
       "name": "@intentic/page-looks",
       "oneLiner": "The scripts the desktop app's browser runs on every web page.",
       "readmeRev": "7c39f91e617327850c342640f289c12724bc2aa9",
-      "stale": false,
+      "reason": "1 commit has touched this package since its README was written",
+      "stale": true,
       "updatedAt": 1798749242000
     },
     {
@@ -3274,9 +3275,9 @@
       "hasTests": false,
       "loc": 5181,
       "oneLiner": "The program the desktop app's browser windows are in, on our own Chromium.",
-      "readmeRev": "db4b1b0eb53598c7e154446766d7e90bbfcd46f8",
+      "readmeRev": "5ac46d8cac0a405a9380d1d75860a6b1ed4fdc64",
       "stale": false,
-      "updatedAt": 1798754953000
+      "updatedAt": 1798755633000
     },
     {
       "anchors": [
@@ -3328,17 +3329,18 @@
           "what": ": the local editor's entry."
         }
       ],
-      "behind": 0,
+      "behind": 2,
       "component": "desktop-app",
       "dir": "_editor/desktop-app",
-      "files": 325,
+      "files": 336,
       "hasTests": true,
-      "loc": 36287,
+      "loc": 37944,
       "name": "@intentic/desktop-app",
       "oneLiner": "The Tauri app for Windows and Linux that opens the editor on a folder of the user's own computer with no account, shows the hosted workspace in the same window, runs sandboxes on that computer, and…",
-      "readmeRev": "db4b1b0eb53598c7e154446766d7e90bbfcd46f8",
-      "stale": false,
-      "updatedAt": 1798754953000
+      "readmeRev": "5ac46d8cac0a405a9380d1d75860a6b1ed4fdc64",
+      "reason": "2 commits have touched this package since its README was written",
+      "stale": true,
+      "updatedAt": 1798755633000
     },
     {
       "anchors": [
@@ -3404,9 +3406,9 @@
       "behind": 45,
       "component": "desktop-app",
       "dir": "_editor/desktop-app/src-tauri",
-      "files": 255,
+      "files": 258,
       "hasTests": true,
-      "loc": 132731,
+      "loc": 133856,
       "oneLiner": "The Rust crate behind the desktop app, owning its windows, tray, intentic:// links, script runs and self-update.",
       "readmeRev": "006648288178806548fcf45e81688b7ce1f01595",
       "reason": "45 commits have touched this package since its README was written",
@@ -3578,16 +3580,16 @@
           "what": ": the one stylesheet import."
         }
       ],
-      "behind": 17,
+      "behind": 18,
       "component": "editor",
       "dir": "_editor/ui",
       "files": 317,
       "hasTests": false,
-      "loc": 42637,
+      "loc": 42651,
       "name": "@intentic/ui",
       "oneLiner": "The design system every editor surface mounts, holding the Vue components, composables, icons, theme tokens, translations and the product's one markdown engine.",
       "readmeRev": "71b5b560a62fda7f9d83fbebd45f5693af2346e5",
-      "reason": "17 commits have touched this package since its README was written",
+      "reason": "18 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798662043000
     },
@@ -3622,16 +3624,16 @@
           "what": ": the few files the start is built into."
         }
       ],
-      "behind": 154,
+      "behind": 157,
       "component": "editor",
       "dir": "_editor/web",
       "files": 5847,
       "hasTests": true,
-      "loc": 667898,
+      "loc": 668006,
       "name": "@intentic/web",
       "oneLiner": "The Vue app the user works in, with files, chat, terminals and agents, talking to the platform for the account and straight to the sandbox daemon for everything else.",
       "readmeRev": "df6a5ea8b407dfb683ee58fe6c8b595765806c2e",
-      "reason": "154 commits have touched this package since its README was written",
+      "reason": "157 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798556025000
     },
@@ -4338,16 +4340,16 @@
           "what": ": one run in the side panel, its tab the only heading it has."
         }
       ],
-      "behind": 5,
+      "behind": 6,
       "component": "code-issues",
       "dir": "_extensions/pipelines",
-      "files": 112,
+      "files": 113,
       "hasTests": true,
-      "loc": 16208,
+      "loc": 16484,
       "name": "@intentic/ext-pipelines",
       "oneLiner": "A board of CI runs from your GitHub and GitLab repositories, with agents that fix failing branches.",
       "readmeRev": "86b38db615793134010ea7ee08ff12932b201f57",
-      "reason": "5 commits have touched this package since its README was written",
+      "reason": "6 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798716909000
     },
@@ -4782,15 +4784,15 @@
           "what": ": agents' hands on Intentic OS."
         }
       ],
-      "behind": 6,
+      "behind": 2,
       "component": "sandbox-runner",
       "dir": "_hosts/ic",
-      "files": 768,
+      "files": 775,
       "hasTests": true,
-      "loc": 131986,
+      "loc": 133844,
       "oneLiner": "The command-line tool on a computer that starts, updates, repairs and removes that computer's sandboxes.",
       "readmeRev": "cf2ff8fe39d4d3543f36aa90887860d544d13787",
-      "reason": "6 commits have touched this package since its README was written",
+      "reason": "2 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798746085000
     },
@@ -4884,17 +4886,42 @@
           "what": ": Value, Message, Message.bytes, parse, and reading a group by its attributes' names."
         }
       ],
-      "behind": 1,
+      "behind": 0,
       "component": "sandbox-runner",
       "dir": "_hosts/ic/ipp",
       "files": 3,
       "hasTests": true,
-      "loc": 356,
+      "loc": 358,
       "oneLiner": "IPP messages as bytes (RFC 8010): every value type ic os printers asks with or reads, with nothing trusted that arrives.",
-      "readmeRev": "053df194397c991df2292872467f600cfefe90a9",
-      "reason": "1 commit has touched this package since its README was written",
-      "stale": true,
-      "updatedAt": 1798754948000
+      "readmeRev": "5ac46d8cac0a405a9380d1d75860a6b1ed4fdc64",
+      "stale": false,
+      "updatedAt": 1798755633000
+    },
+    {
+      "anchors": [
+        {
+          "path": "_hosts/ic/scans/src/escl.blood",
+          "what": ": what a scanner can do, what it is asked for, and how it is doing."
+        },
+        {
+          "path": "_hosts/ic/scans/src/xml.blood",
+          "what": ": as much XML as scanners say."
+        },
+        {
+          "path": "_hosts/ic/scans/src/pictures.blood",
+          "what": ": how large a JPEG is, and several of them as the pages of a PDF."
+        }
+      ],
+      "behind": 0,
+      "component": "sandbox-runner",
+      "dir": "_hosts/ic/scans",
+      "files": 5,
+      "hasTests": true,
+      "loc": 632,
+      "oneLiner": "What a scanner is asked and what it answers (eSCL, which every AirPrint scanner speaks), and its pictures as a PDF.",
+      "readmeRev": "",
+      "stale": false,
+      "updatedAt": 0
     },
     {
       "anchors": [
@@ -4943,7 +4970,7 @@
         },
         {
           "path": "_hosts/os/base/printing.blood",
-          "what": "and ic's printers: what starts printing, and what finds printers and prints."
+          "what": "and ic's printers: what starts printing, and what finds printers and prints. ic's scanners scan."
         },
         {
           "path": "_hosts/os/base/control/wire.blood",
@@ -4962,29 +4989,30 @@
           "what": ": how a test PC always comes back."
         }
       ],
-      "behind": 0,
+      "behind": 1,
       "component": "os",
       "dir": "_hosts/os",
-      "files": 17,
+      "files": 19,
       "hasTests": true,
-      "loc": 6785,
+      "loc": 7348,
       "name": "@intentic/os",
       "oneLiner": "An operating system for running sandboxes: one Linux kernel, one static program in Blood, and the container engine.",
-      "readmeRev": "db4b1b0eb53598c7e154446766d7e90bbfcd46f8",
-      "stale": false,
-      "updatedAt": 1798754953000
+      "readmeRev": "5ac46d8cac0a405a9380d1d75860a6b1ed4fdc64",
+      "reason": "1 commit has touched this package since its README was written",
+      "stale": true,
+      "updatedAt": 1798755633000
     },
     {
       "anchors": [],
-      "behind": 16,
+      "behind": 12,
       "component": "os",
       "dir": "_hosts/os/base",
       "files": 141,
       "hasTests": true,
-      "loc": 18879,
+      "loc": 18913,
       "oneLiner": "The one program of Intentic OS between the Linux kernel and the container engine: init, installer, updater, and the os command.",
       "readmeRev": "d424c57bd3f994b55d8d061492e2d084e3c37469",
-      "reason": "16 commits have touched this package since its README was written",
+      "reason": "12 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798648014000
     },
@@ -6213,16 +6241,16 @@
           "what": ": every environment variable it reads."
         }
       ],
-      "behind": 53,
+      "behind": 54,
       "component": "daemon",
       "dir": "_sandbox/sandbox",
       "files": 5810,
       "hasTests": true,
-      "loc": 863007,
+      "loc": 864484,
       "name": "@intentic/sandbox",
       "oneLiner": "The Node daemon at the center of every sandbox: it runs coding agents in git worktrees, serves the workspace to the editor, and lands their work.",
       "readmeRev": "bbfa276d1aa5ee482ec0003c9f6d151a464d8094",
-      "reason": "53 commits have touched this package since its README was written",
+      "reason": "54 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798698784000
     },
@@ -7049,16 +7077,16 @@
           "what": ": the committed fingerprint."
         }
       ],
-      "behind": 235,
+      "behind": 237,
       "component": "contracts",
       "dir": "_shared/sandbox-contract",
-      "files": 879,
+      "files": 880,
       "hasTests": true,
-      "loc": 116764,
+      "loc": 117006,
       "name": "@intentic/sandbox-contract",
       "oneLiner": "The wire contract between the editor and the sandbox daemon: every route, its data shapes and who may call it.",
       "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
-      "reason": "235 commits have touched this package since its README was written",
+      "reason": "237 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798122965000
     },
@@ -7303,7 +7331,7 @@
           "what": ": the sample data."
         }
       ],
-      "behind": 107,
+      "behind": 108,
       "component": "website",
       "dir": "_site/demo",
       "files": 343,
@@ -7312,7 +7340,7 @@
       "name": "@intentic/demo",
       "oneLiner": "The demo at intentic.dev/demo/: the real editor, with the platform and sandboxes faked in your browser.",
       "readmeRev": "bc0991850614ed1643c9aec9a9b8739af9a86d52",
-      "reason": "107 commits have touched this package since its README was written",
+      "reason": "108 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798315430000
     },
@@ -7347,16 +7375,17 @@
           "what": ", cache-policy.ts: the compressed pages, and how long a browser keeps a file."
         }
       ],
-      "behind": 0,
+      "behind": 1,
       "component": "website",
       "dir": "_site/site",
       "files": 119,
       "hasTests": true,
-      "loc": 14172,
+      "loc": 14205,
       "name": "@intentic/site",
       "oneLiner": "The Astro site behind intentic.dev: static pages served by a Cloudflare Worker.",
       "readmeRev": "8499828c882d8f7b0fe97a5e4e1180dafb7befa6",
-      "stale": false,
+      "reason": "1 commit has touched this package since its README was written",
+      "stale": true,
       "updatedAt": 1798737288000
     },
     {
@@ -7386,16 +7415,16 @@
           "what": ": the comparison shelf. One page per file in src/compare/pages."
         }
       ],
-      "behind": 8,
+      "behind": 9,
       "component": "website",
       "dir": "_site/site-content",
       "files": 62,
       "hasTests": false,
-      "loc": 9110,
+      "loc": 9119,
       "name": "@intentic/site-content",
       "oneLiner": "The words, page trees and page metadata of intentic.dev, as typed data apart from the markup.",
       "readmeRev": "7e62a0559f6131496e1b75933529369e30b68e3c",
-      "reason": "8 commits have touched this package since its README was written",
+      "reason": "9 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798583904000
     },
@@ -7975,7 +8004,7 @@
       "updatedAt": 1798511643000
     }
   ],
-  "generatedAt": 1798755029137,
+  "generatedAt": 1798771425511,
   "guides": [
     {
       "id": "autonomous-employees",
@@ -8089,13 +8118,18 @@
     },
     {
       "id": "intentic-os-printers",
-      "oneLiner": "Add a printer once, then print on it from any page, any file and any agent.",
+      "oneLiner": "Add a printer once, then print on it from any page, file or agent.",
       "title": "Print from Intentic OS"
     },
     {
       "id": "intentic-os-recovery",
       "oneLiner": "Putting the system back leaves your files, sandboxes and settings alone.",
       "title": "When Intentic OS breaks"
+    },
+    {
+      "id": "intentic-os-scanners",
+      "oneLiner": "Put paper on a scanner, or in a printer that scans, and get a PDF or pictures in Downloads.",
+      "title": "Scan with Intentic OS"
     },
     {
       "id": "intentic-os",

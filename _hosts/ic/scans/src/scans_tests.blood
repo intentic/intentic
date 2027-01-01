@@ -1,0 +1,121 @@
+namespace scans
+
+/// What an all-in-one of 2019 says, its ways to scan named once and meant thrice.
+const OFFICE: str = """
+    <?xml version="1.0" encoding="UTF-8"?>
+    <!-- THIS DATA SUBJECT TO DISCLAIMER(S) INCLUDED WITH THE PRODUCT OF ORIGIN. -->
+    <scan:ScannerCapabilities xmlns:scan="http://schemas.hp.com/imaging/escl/2011/05/03" xmlns:pwg='http://www.pwg.org/schemas/2010/12/sm'>
+    <pwg:Version>2.63</pwg:Version><pwg:MakeAndModel>HP OfficeJet Pro 9010 series</pwg:MakeAndModel>
+    <scan:UUID>564e4333-4e30-3336-3434-c8d9d2e0f1a2</scan:UUID>
+    <scan:SettingProfiles><scan:SettingProfile name="p1"><scan:ColorModes><scan:ColorMode>BlackAndWhite1</scan:ColorMode><scan:ColorMode>Grayscale8</scan:ColorMode>
+    <scan:ColorMode>RGB24</scan:ColorMode></scan:ColorModes><scan:DocumentFormats><pwg:DocumentFormat>application/pdf</pwg:DocumentFormat><pwg:DocumentFormat>image/jpeg</pwg:DocumentFormat>
+    <scan:DocumentFormatExt>image/jpeg</scan:DocumentFormatExt></scan:DocumentFormats><scan:SupportedResolutions><scan:DiscreteResolutions>
+    <scan:DiscreteResolution><scan:XResolution>600</scan:XResolution><scan:YResolution>600</scan:YResolution></scan:DiscreteResolution>
+    <scan:DiscreteResolution><scan:XResolution>75</scan:XResolution><scan:YResolution>75</scan:YResolution></scan:DiscreteResolution>
+    <scan:DiscreteResolution><scan:XResolution>300</scan:XResolution><scan:YResolution>300</scan:YResolution></scan:DiscreteResolution>
+    <scan:DiscreteResolution><scan:XResolution>600</scan:XResolution><scan:YResolution>300</scan:YResolution></scan:DiscreteResolution>
+    </scan:DiscreteResolutions></scan:SupportedResolutions></scan:SettingProfile></scan:SettingProfiles>
+    <scan:Platen><scan:PlatenInputCaps><scan:MinWidth>8</scan:MinWidth><scan:MaxWidth>2550</scan:MaxWidth><scan:MinHeight>8</scan:MinHeight><scan:MaxHeight>3508</scan:MaxHeight>
+    <scan:SettingProfiles><scan:SettingProfile ref="p1"/></scan:SettingProfiles><scan:SupportedIntents><scan:Intent>Document</scan:Intent><scan:Intent>Photo</scan:Intent></scan:SupportedIntents></scan:PlatenInputCaps></scan:Platen>
+    <scan:Adf><scan:AdfSimplexInputCaps><scan:MinWidth>1200</scan:MinWidth><scan:MaxWidth>2550</scan:MaxWidth><scan:MinHeight>1500</scan:MinHeight><scan:MaxHeight>4200</scan:MaxHeight>
+    <scan:SettingProfiles><scan:SettingProfile ref="p1"/></scan:SettingProfiles></scan:AdfSimplexInputCaps><scan:FeederCapacity>35</scan:FeederCapacity>
+    <scan:Justification><pwg:XImagePosition>Center</pwg:XImagePosition></scan:Justification></scan:Adf>
+    <scan:CompressionFactorSupport><scan:Min>0</scan:Min><scan:Max>100</scan:Max><scan:Normal>25</scan:Normal></scan:CompressionFactorSupport>
+    </scan:ScannerCapabilities>
+    """
+
+/// An older one with only a glass, which scans anything between two resolutions, in grey.
+const PLAIN: str = """
+    <ScannerCapabilities><Version>1.0</Version><Manufacturer>Canon &amp; Co</Manufacturer><ModelName>LiDE</ModelName><Platen><PlatenInputCaps><MaxWidth>2550</MaxWidth><MaxHeight>3508</MaxHeight>
+    <SettingProfiles><SettingProfile><ColorModes><ColorMode>Grayscale8</ColorMode></ColorModes><DocumentFormats><DocumentFormat>image/jpeg</DocumentFormat></DocumentFormats>
+    <SupportedResolutions><ResolutionRange><XResolutionRange><Min>100</Min><Max>600</Max><Normal>300</Normal><Step>1</Step></XResolutionRange></ResolutionRange></SupportedResolutions></SettingProfile></SettingProfiles>
+    </PlatenInputCaps></Platen></ScannerCapabilities>
+    """
+
+test "a scanner's own words say what it can do, whichever way they are put" {
+    let office = scans.escl.scanner(OFFICE.trim())
+    assert office is .Some(one) && one.name == "HP OfficeJet Pro 9010 series" && one.uuid == "564e4333-4e30-3336-3434-c8d9d2e0f1a2" && one.squeeze == .Some(0) && one.version == "2.63"
+    let .Some(s) = office else { return }
+    assert [b.0 for b in s.beds] == [.Glass, .Feeder] && s.bed(.BothSides) is .None
+    let .Some(glass) = s.bed(.Glass) else { return }
+    assert glass.dpis == [75, 300, 600] && glass.color && glass.gray && glass.newer && !glass.centred
+    assert s.bed(.Feeder) is .Some(stack) && stack.centred && stack.high == 4200
+    let plain = scans.escl.scanner(PLAIN.trim())
+    assert plain is .Some(p) && p.name == "Canon & Co LiDE" && p.bed(.Glass) is .Some(b) && b.dpis == [100, 150, 200, 300, 600] && !b.color && p.version == "2.0"
+    for bad in ["", "<a/>", "<ScannerCapabilities/>", PLAIN.trim().replace("image/jpeg", "image/png"), PLAIN.trim().replace("2550", "0"), PLAIN.trim().replace("2550", "-1")] {
+        assert scans.escl.scanner(bad) is .None
+    }
+}
+
+test "an order is for what fits, in the order every scanner wants it" {
+    let .Some(s) = scans.escl.scanner(OFFICE.trim()) else { assert false; return }
+    let (.Some(glass), .Some(stack)) = (s.bed(.Glass), s.bed(.Feeder)) else { assert false; return }
+    let a4 = scans.escl.Wish { source: .Glass, color: true, dpi: 250, wide: 2480, high: 3508 }
+    let order = s.order(glass, a4)
+    let at = [(try order.find(part)) for part in [
+        "<pwg:Version>2.63<", "<pwg:XOffset>0<", "<pwg:Width>2480</pwg:Width><pwg:Height>3508<", "<pwg:InputSource>Platen<", "<scan:CompressionFactor>0<"
+        "<scan:ColorMode>RGB24<", "<pwg:DocumentFormat>image/jpeg<", "<scan:DocumentFormatExt>image/jpeg<", "<scan:XResolution>300</scan:XResolution><scan:YResolution>300<",
+    ]]
+    assert at.all({ a => a.is_ok() }) && scans.xml.read(order) is .Some(_) && !order.contains("Duplex")
+    let small = s.order(stack, scans.escl.Wish { source: .Feeder, color: false, dpi: 1200, wide: 1748, high: 9000 })
+    assert small.contains("<pwg:XOffset>401<") && small.contains("<pwg:Height>4200<") && small.contains("Grayscale8") && small.contains("<scan:XResolution>600<") && small.contains("<scan:Duplex>false<")
+}
+
+priv fn doing(adf: str) -> str {
+    "<?xml version=\"1.0\"?><scan:ScannerStatus><pwg:Version>2.0</pwg:Version><pwg:State>Processing</pwg:State><scan:AdfState>$adf</scan:AdfState><scan:Jobs><scan:JobInfo><pwg:JobState>Idle</pwg:JobState></scan:JobInfo></scan:Jobs></scan:ScannerStatus>"
+}
+
+test "how it is doing is read, and its stack is told from its jobs" {
+    assert scans.escl.status(doing("ScannerAdfEmpty")) == .Some(scans.escl.Status { free: false, stack: .Empty })
+    assert scans.escl.status(doing("ScannerAdfJam")) == .Some(scans.escl.Status { free: false, stack: .Jam }) && scans.escl.status("<html>") is .None
+    assert scans.escl.status("<ScannerStatus><State>Idle</State></ScannerStatus>") == .Some(scans.escl.Status { free: true })
+}
+
+test "XML that is none, or never ends, is refused" {
+    assert scans.xml.read("<a b='1' c=\"&lt;&#x41;&#66;&nope;\"> x <b/><![CDATA[<y>]]></a>") == .Some(scans.xml.Element {
+        name: "a", marks: [("b", "1"), ("c", "<AB&nope;")], text: "x <y>", inside: [scans.xml.Element { name: "b" }],
+    })
+    for bad in ["", "x", "<", "<>", "<a", "<a>", "<a></b>", "</a>", "<a b></a>", "<a b=1/>", "<a b='1/>", "<!DOCTYPE a [<!ENTITY b 'c'>]><a/>", "<a><!--", "<a><![CDATA[", "<?xml"] { assert scans.xml.read(bad) is .None }
+    assert scans.xml.read("${"<a>".repeat(40)}${"</a>".repeat(40)}") is .None && scans.xml.read("${"<a>".repeat(30)}${"</a>".repeat(30)}") is .Some(_)
+    for cut in 0..PLAIN.len() { let _ = scans.xml.read(PLAIN[..cut]) }
+}
+
+/// A JPEG as far as its frame, and then whatever.
+priv fn jpeg(high: u64, parts: u8, late: bool) -> Vec<u8> {
+    let b: Vec<u8> = [0xff, 0xd8, 0xff, 0xe0, 0, 4, 1, 1, 0xff, 0xff, 0xc0, 0, 11, 8, if late { 0 } else { (high >> 8).to_u8() }, if late { 0 } else { (high & 0xff).to_u8() }, 0x09, 0xb0, parts, 1, 0x11, 0, 0xff, 0xda, 0, 2, 7, 7]
+    if late { for c in [0xffu8, 0xdcu8, 0u8, 4u8, (high >> 8).to_u8(), (high & 0xff).to_u8()] { b.push(c) } }
+    b.push(0xff)
+    b.push(0xd9)
+    b
+}
+
+test "a page is as large as its paper, and its height is found wherever it is written" {
+    assert scans.pictures.jpeg(jpeg(3508, 3, false)) == .Some(scans.pictures.Picture { wide: 2480, high: 3508, color: true })
+    let late = jpeg(3508, 1, true)
+    assert scans.pictures.jpeg(late) == .Some(scans.pictures.Picture { wide: 2480, high: 3508, color: false, late: true })
+    let done = scans.pictures.finished(late, 300)
+    assert scans.pictures.jpeg(done) == .Some(scans.pictures.Picture { wide: 2480, high: 3508, color: false }) && scans.pictures.dpi(done) == .Some(300) && scans.pictures.dpi(late) is .None
+    // What it says of itself already is said once.
+    assert scans.pictures.finished(done, 600).len() == done.len() && scans.pictures.dpi(scans.pictures.finished(done, 600)) == .Some(600)
+    for cut in 0..late.len() { let _ = scans.pictures.jpeg(late[..cut]); let _ = scans.pictures.finished(late[..cut], 300) }
+    for bad in [jpeg(3508, 4, false), [0x25u8, 0x50u8], [0xffu8, 0xd8u8, 0xffu8, 0xe0u8, 0u8, 0u8]] { assert scans.pictures.jpeg(bad) is .None }
+}
+
+test "a PDF says where each of its parts is" {
+    let pdf = scans.pictures.pdf()
+    let bytes = pdf.begin()
+    for (picture, dpi) in [(jpeg(3508, 3, false), 300u64), (jpeg(1754, 1, false), 150u64)] { bytes.push_bytes((pdf.page(picture, dpi) ?? std.bytes.Bytes.new()).view_of()) }
+    assert pdf.page([1, 2, 3], 300) is .None
+    bytes.push_bytes(pdf.end().view_of())
+    let text = std.text.from_utf8_lossy(bytes.view_of())
+    assert text.starts_with("%PDF-1.4") && text.contains("/Count 2/Kids[3 0 R 6 0 R ]") && text.contains("/MediaBox[0 0 595.20 841.92]") && text.contains("/Height 1754/ColorSpace/DeviceGray")
+    let b = bytes.view_of()
+    let .Ok(end) = try text.split_once("startxref\n") else { assert false; return }
+    let table = scans.xml.whole(end.after.lines()[0]) ?? 0
+    assert b[table..table + 4] == std.bytes.of_str("xref")
+    for i in 1..9u64 {
+        let line = table + 9 + 20 * i
+        let at = scans.xml.whole(std.text.from_utf8_lossy(b[line + 1..line + 10])) ?? 0
+        assert std.text.from_utf8_lossy(b[at..at + 7]) == "$i 0 obj"
+    }
+}

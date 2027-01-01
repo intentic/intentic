@@ -251,14 +251,21 @@ watch(which, async (now) => {
                 >
                     <span class="text-muted">{{ t(`local.browser.print.to`) }}</span>
                     <Picker v-model="to" :options="places" :aria-label="t(`local.browser.print.to`)" class="w-full text-sm" />
-                    <p
+                    <div
                         v-if="troubled"
-                        class="col-start-2 rounded-md px-2.5 py-1.5"
+                        class="col-start-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 rounded-md px-2.5 py-1.5"
                         :class="toneFill(troubled.waits ? `warning` : `neutral`, `strong`)"
                         role="status"
                     >
-                        {{ troubled.says }}
-                    </p>
+                        <span>{{ troubled.says }}</span>
+                        <Button
+                            v-if="troubled.signIn"
+                            size="small"
+                            tier="boring"
+                            :label="t(`local.browser.print.signIn`)"
+                            @click="prints.settings()"
+                        />
+                    </div>
                     <div v-if="printers.length === 0" class="col-start-2 flex flex-col items-start gap-2 text-muted">
                         <span>{{ trouble ?? t(`local.browser.print.noPrinter`) }}</span>
                         <Button size="small" tier="boring" :label="t(`local.browser.print.addPrinter`)" @click="prints.settings()" />

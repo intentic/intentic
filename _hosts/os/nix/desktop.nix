@@ -98,6 +98,7 @@ let
     </fontconfig>
   '';
   printing = import ./printing.nix { inherit pkgs fonts; };
+  scanning = import ./scanning.nix { inherit pkgs; inherit (printing) cups; };
 
   # An agent works in windows of this screen whether or not anybody looks at it: locked and dark, they go on. And the pointer
   # follows the hand more closely where the graphics chip is quick enough (`max_render_time auto`), and moves as smoothly on
@@ -148,7 +149,7 @@ let
     ignoreCollisions = true;
   };
 in
-pkgs.runCommand "intentic-os-desktop" { passthru = { inherit app engine fonts programs printing; inherit (pkgs) bluez; }; } ''
+pkgs.runCommand "intentic-os-desktop" { passthru = { inherit app engine fonts programs printing scanning; inherit (pkgs) bluez; }; } ''
   mkdir -p $out/bin
   for p in ${lib.concatStringsSep " " (map (p: "${lib.getBin p}") programs)}; do
     for f in $p/bin/* $p/libexec/*; do
@@ -158,8 +159,9 @@ pkgs.runCommand "intentic-os-desktop" { passthru = { inherit app engine fonts pr
   done
   # Its service only: its tools and its file sharing are not wanted here.
   ln -s ${pkgs.bluez}/libexec/bluetooth/bluetoothd $out/bin/bluetoothd
-  # What puts paper out (../base/printing.blood).
+  # What puts paper out (../base/printing.blood), and what reads it for ic.
   ln -s ${printing} $out/printing
+  ln -s ${scanning} $out/scanning
   # NVIDIA's power service is the image's own file as NVIDIA made it (./nvidia.nix), and opens the bus's library by name. So
   # it runs with the C library that one is for.
   printf '#!/bin/sh\nexec %s --library-path %s /usr/lib/nvidia/bin/nvidia-powerd "$@"\n' \

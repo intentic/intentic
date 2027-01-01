@@ -349,9 +349,10 @@ const faq: FaqItem[] = [
     },
     {
         id: "my-printer",
-        question: "Will my printer work?",
+        question: "Will my printer and scanner work?",
         answer: [
             "Most made since 2012 do, on your network or on a USB cable, without a driver: what works with AirPrint works here. Many older ones from Brother, Canon, Epson, HP and Samsung have a driver on board. A few small HP lasers, such as the LaserJet P1102, need a program only HP hands out, and do not.",
+            "Most printers that scan do that here too, without a driver, and so do many older scanners on a USB cable. What you scan is saved to Downloads as a PDF or as pictures.",
         ],
         more: { label: "Printing, step by step", href: docsHref("intentic-os-printers") },
     },

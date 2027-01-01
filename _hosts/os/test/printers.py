@@ -1,8 +1,9 @@
 """Printers for the system test, none of them real.
 
 On a USB cable (`Cable`, outside of the machine): QEMU gives the machine whatever device speaks on a socket of its
-(usbredir's protocol), and hanging up unplugs it. One is an old laser that keeps what it is sent, the other a newer one that
-is a whole printer on a network inside its cable (IPP over USB), which CUPS' own emulated printer plays behind it.
+(usbredir's protocol), and hanging up unplugs it. One is an old laser that keeps what it is sent, another a newer one that
+is a whole printer on a network inside its cable (IPP over USB), which CUPS' own emulated printer plays behind it. A third is
+an old scanner as far as anybody sees who does not speak with it.
 
 On a network (`printers.py <address> <name> <service> <port> <what it says of itself>...`, inside the machine, in a network
 of its own): says where a printer is to who asks everybody, as printers do.
@@ -24,9 +25,11 @@ def text(words):
 
 class Cable:
     """`ways` are the printer's interfaces of class 7, each with a pair of endpoints: one of protocol 2 for an old one,
-    several of protocol 4 for one that speaks IPP, each of which carries one connection to `behind`, a port here."""
+    several of protocol 4 for one that speaks IPP, each of which carries one connection to `behind`, a port here. What
+    `speaks` nothing that prints has one interface of its maker's own."""
 
     def __init__(self, at, maker, model, serial, speaks, ids, behind=None):
+        self.kind = (7, 1, 4 if behind else 2) if speaks else (255, 255, 255)
         self.maker, self.model, self.serial, self.ids, self.behind = maker, model, serial, ids, behind
         self.says = f"MFG:{maker};CMD:{speaks};MDL:{model};CLS:PRINTER;".encode()
         self.count = 2 if behind else 1
@@ -80,7 +83,7 @@ class Cable:
                 kinds[at], of[at], size[at] = 2, i, 512
         self.send(ENDPOINTS, 0, bytes(kinds) + bytes(32) + bytes(of) + struct.pack("<32H", *size))
         ways = lambda value: bytes([value] * self.count).ljust(32, b"\0")
-        self.send(INTERFACES, 0, struct.pack("<I", self.count) + bytes(range(self.count)).ljust(32, b"\0") + ways(7) + ways(1) + ways(4 if self.behind else 2))
+        self.send(INTERFACES, 0, struct.pack("<I", self.count) + bytes(range(self.count)).ljust(32, b"\0") + b"".join(map(ways, self.kind)))
         self.send(CONNECT, 0, struct.pack("<BBBBHHH", 2, 0, 0, 0, *self.ids, 0x0100))
 
     def hear(self, kind, number, body):
@@ -155,7 +158,7 @@ class Cable:
         if kind == 2:
             body = b""
             for i in range(self.count):
-                body += bytes([9, 4, i, 0, 2, 7, 1, 4 if self.behind else 2, 0])
+                body += bytes([9, 4, i, 0, 2, *self.kind, 0])
                 body += struct.pack("<BBBBHB", 7, 5, i + 1, 2, 512, 0) + struct.pack("<BBBBHB", 7, 5, 0x81 + i, 2, 512, 0)
             return struct.pack("<BBHBBBBB", 9, 2, 9 + len(body), self.count, 1, 0, 0xC0, 0) + body
         if kind == 3:

@@ -5,7 +5,7 @@ import { assertReadable } from "../../policy.js";
 import { type IcRun, runIc } from "../ic-run.js";
 
 // ONE `ic os` VERB, CALLED: what the OS tools (os.ts), the settings tools (settings.ts, pointer.ts, clock.ts,
-// bluetooth.ts, printers.ts, brightness.ts) and the drive tools (drives.ts) share. Its exit codes
+// bluetooth.ts, printers.ts, scanners.ts, brightness.ts) and the drive tools (drives.ts) share. Its exit codes
 // said in words, what went to its stdin cut out of what comes back, and a read held to the contract's schema.
 
 /** One `ic os` run: a bounded read when `deadlineMs` is set, else a flow left to finish (a download, a reboot).
@@ -87,11 +87,11 @@ export const NO_SCREEN: Refusal = {
 interface IcAsk {
     readonly args: string[];
     readonly deadlineMs: number | undefined;
-    // Written to ic's stdin: a Wi-Fi password, the one secret any of these verbs takes.
+    // Written to ic's stdin: a password, of a Wi-Fi network or a printer, the one secret any of these verbs takes.
     readonly input?: string | undefined;
     // What did not happen, for a failure ic has no exit code of its own for.
     readonly failed: string;
-    readonly refusal?: Refusal;
+    readonly refusal?: Refusal | readonly Refusal[];
     readonly onLine?: (line: string) => void;
 }
 
@@ -101,8 +101,9 @@ export const icOs = async (deps: OsDeps, ask: IcAsk): Promise<IcRun> => {
     const ran = await deps.ic(ask.args, { deadlineMs: ask.deadlineMs, input: ask.input, onLine: ask.onLine });
     const run = ask.input === undefined || ask.input === "" ? ran : { ...ran, output: ran.output.replaceAll(ask.input, "<the password>") };
     notIntenticOs(run);
-    if (ask.refusal !== undefined && run.code === ask.refusal.code) {
-        throw new Error(ask.refusal.says(run.output));
+    const refusal = [ask.refusal ?? []].flat().find(({ code }) => code === run.code);
+    if (refusal !== undefined) {
+        throw new Error(refusal.says(run.output));
     }
     if (run.code !== 0) {
         throw new Error(`${ask.failed}\n\n${run.output}`);

@@ -77,11 +77,14 @@ export const isSameSheet = (one: LocalPrintSheet, other: LocalPrintSheet): boole
     isNear(one.width, other.width) && isNear(one.height, other.height) && one.across === other.across && one.ground === other.ground;
 
 /** What keeps it from printing now, or soon will: what is sent waits, but for the last. The most urgent of them. */
-export const troubleOf = (t: TypedT, printer: IntenticOsPrinter): { readonly says: string; readonly waits: boolean } | undefined => {
+export const troubleOf = (t: TypedT, printer: IntenticOsPrinter): { readonly says: string; readonly waits: boolean; readonly signIn?: true } | undefined => {
     if (printer.state === `away`) {
         return { says: t(`local.browser.print.trouble.away`), waits: true };
     }
     const { problems } = printer;
+    if (problems.includes(`sign-in`)) {
+        return { says: t(`local.browser.print.trouble.sign-in`), waits: true, signIn: true };
+    }
     const named = ([`jam`, `open`, `no-paper`, `ink-out`] as const).find((one) => problems.includes(one));
     if (named !== undefined) {
         return { says: t(`local.browser.print.trouble.${named}`), waits: true };

@@ -7844,6 +7844,7 @@
                 "stuck": "La página ha cambiado desde entonces, así que su diseño se queda como está.",
                 "noPrinter": "Este ordenador aún no tiene impresora.",
                 "addPrinter": "Añadir una impresora",
+                "signIn": "Iniciar sesión…",
                 "sent": "Enviado a {printer}",
                 "cancelled": "Impresión cancelada",
                 "failed": {
@@ -7852,6 +7853,7 @@
                 },
                 "trouble": {
                     "away": "Apagada o fuera de alcance. Se imprimirá cuando la impresora vuelva.",
+                    "sign-in": "Pide un nombre y una contraseña. Se imprimirá tras iniciar sesión.",
                     "no-paper": "Sin papel. Se imprimirá cuando haya más.",
                     "jam": "Atasco de papel. Se imprimirá cuando se quite.",
                     "ink-out": "Sin tinta o tóner. Se imprimirá cuando se cambie.",

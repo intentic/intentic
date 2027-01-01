@@ -19135,6 +19135,7 @@
                 "stuck": "Strona zmieniła się w międzyczasie, więc jej układ zostaje taki, jaki jest.",
                 "noPrinter": "Ten komputer nie ma jeszcze drukarki.",
                 "addPrinter": "Dodaj drukarkę",
+                "signIn": "Zaloguj…",
                 "sent": "Wysłano do: {printer}",
                 "cancelled": "Anulowano drukowanie",
                 "failed": {
@@ -19143,6 +19144,7 @@
                 },
                 "trouble": {
                     "away": "Wyłączona lub poza zasięgiem. Wydrukuje, gdy znów będzie dostępna.",
+                    "sign-in": "Wymaga nazwy i hasła. Wydrukuje po zalogowaniu.",
                     "no-paper": "Brak papieru. Wydrukuje, gdy go uzupełnisz.",
                     "jam": "Zacięcie papieru. Wydrukuje, gdy je usuniesz.",
                     "ink-out": "Brak tuszu lub tonera. Wydrukuje po wymianie.",

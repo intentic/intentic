@@ -1,0 +1,209 @@
+/// AN OLDER SCANNER ON A CABLE, which has to be told what to do the way its maker thought of it: SANE has drivers for some
+/// thousand of them, and its `scanimage` speaks for each (`_hosts/os/nix/scanning.nix`). It is started for one question or
+/// one stack of pages at a time. Each driver calls the same things by names of its own, which are read here by what they
+/// have in common.
+namespace ic.os.scanners.sane
+
+const PROGRAM: str = "/usr/lib/os/programs/scanning/bin/scanimage"
+
+/// Every driver looks for its scanners.
+const LOOK_LIMIT: std.time.Duration = std.time.seconds(40)
+/// One scanner is opened, which may mean that its lamp goes home first.
+const ASK_LIMIT: std.time.Duration = std.time.seconds(40)
+/// How long it may be busy with one page.
+const PAGE_LIMIT: u64 = 900
+
+@derive(Eq, Show)
+pub struct Device { pub id: str, pub name: str }
+
+/// What `scanimage` finds, when there is anything on a cable for it to find.
+pub fn devices(paths: ic.os.Paths) -> Vec<Device> needs { bounded.Programs } {
+    let cmd = bounded.cmd(paths.at(PROGRAM), ["-f", "%d\t%v\t%m%n"])
+    let .Ok(said) = try bounded.Programs.capture(cmd, LOOK_LIMIT) else { return [] }
+    let found: Vec<Device> = []
+    for line in said.stdout.lines() {
+        let parts = line.split("\t")
+        if parts.len() != 3 || !is_device(parts[0]) { continue }
+        found.push(Device { id: parts[0].clone(), name: ic.os.printers.cups.named(parts[2], parts[1]) })
+    }
+    found
+}
+
+/// A device's name as SANE gives them: `genesys:libusb:001:004`.
+pub fn is_device(id: str) -> bool { !id.is_empty() && id.len() < 256 && !id.starts_with("-") && std.bytes.of_str(id).all({ c => c > 0x20 && c < 0x7f }) }
+
+/// One that answered, in the words its driver has for what everybody means.
+@derive(Eq, Show)
+pub struct Scanner {
+    pub id: str
+    pub can: scans.escl.Scanner
+    /// What puts it to each source.
+    priv sources: Vec<(scans.escl.Source, Vec<str>)>
+    priv color: str
+    priv gray: str
+}
+
+/// An option as `scanimage -A` shows it: `--mode Lineart|Gray|Color [Gray]`.
+struct Option_ { name: str, takes: str }
+
+fn options(text: str) -> Vec<Option_> {
+    let all: Vec<Option_> = []
+    for line in text.lines() {
+        let said = line.trim()
+        if !said.starts_with("-") || said.contains("[inactive]") { continue }
+        let two = try said.split_once(" ")
+        let (name, rest) = match two { .Ok(t) => (t.before, t.after), .Err(_) => (said, "") }
+        // `--button[=(yes|no)] [no]`
+        name = name.split("[")[0].clone()
+        rest = rest.split(" [")[0].split(" (")[0].trim()
+        all.push(Option_ { name, takes: rest })
+    }
+    all
+}
+
+priv fn takes(all: [Option_], name: str) -> str {
+    for one in all { if one.name == name { return one.takes.clone() } }
+    ""
+}
+
+priv fn choices(all: [Option_], name: str) -> Vec<str> { [c.trim() for c in takes(all, name).split("|") if !c.trim().is_empty()] }
+
+/// `0..215.9mm`, in tenths of a millimetre.
+fn reach_of(text: str) -> Option<u64> {
+    let .Ok(two) = try text.split_once("..") else { return .None }
+    let most = two.after.strip_suffix("mm") ?? return .None
+    let parts = most.trim().split(".")
+    let whole = ic.util.number(parts[0])?
+    let tenth = if parts.len() > 1 && !parts[1].is_empty() { ic.util.number(parts[1][..1]) ?? 0 } else { 0 }
+    .Some(whole * 10 + tenth)
+}
+
+/// How fine it scans: `75|150|300dpi`, or anything in `50..1200dpi`.
+fn dpis_of(text: str) -> Vec<u64> {
+    let bare = text.strip_suffix("dpi") ?? text
+    if (try bare.split_once("..")) is .Ok(two) {
+        let (.Some(least), .Some(most)) = (ic.util.number(two.before.split(".")[0]), ic.util.number(two.after.split(".")[0])) else { return [] }
+        return [d for d in [75u64, 100u64, 150u64, 200u64, 300u64, 600u64, 1200u64] if d >= least && d <= most]
+    }
+    let all: Vec<u64> = []
+    for one in bare.split("|") { if ic.util.number(one.trim().split(".")[0]) is .Some(d) && d >= 50 && d <= 1200 { all.push(d) } }
+    all.sort()
+    all
+}
+
+/// What a driver means by one of its sources. Slides and film are not paper.
+fn source_of(name: str) -> Option<scans.escl.Source> {
+    let n = name.ascii_lower_str()
+    if n.contains("back") || n.contains("transp") || n.contains("film") || n.contains("negative") || n.contains("slide") || n.contains("auto") && !n.contains("feeder") { return .None }
+    if n.contains("duplex") || n.contains("both") { return .Some(.BothSides) }
+    if n.contains("adf") || n.contains("feeder") { return .Some(.Feeder) }
+    if n.contains("flatbed") || n.contains("platen") || n.contains("normal") || n.contains("glass") || n.contains("reflective") { .Some(.Glass) } else { .None }
+}
+
+priv fn mode(all: [str], word: str) -> str {
+    // `Color` and not `24bit Color[Fast]`, where there is both.
+    for one in all { if one.ascii_lower_str() == word { return one.clone() } }
+    for one in all { if one.ascii_lower_str().contains(word) { return one.clone() } }
+    ""
+}
+
+priv fn asked(paths: ic.os.Paths, id: str, more: [str]) -> Option<Vec<Option_>> needs { bounded.Programs } {
+    let args: Vec<str> = ["-d", id.clone()]
+    for one in more { args.push(one.clone()) }
+    args.push("-A")
+    let .Ok(said) = try bounded.Programs.capture(bounded.cmd(paths.at(PROGRAM), args), ASK_LIMIT) else { return .None }
+    let all = options(said.stdout)
+    if !said.success() || all.is_empty() { .None } else { .Some(all) }
+}
+
+/// The one called this, asked what it can do from each of its sources.
+pub fn reach(paths: ic.os.Paths, id: str, name: str) -> Option<Scanner> needs { bounded.Programs } {
+    let first = asked(paths, id, [])?
+    let modes = choices(first, "--mode")
+    let (color, gray) = (mode(modes, "color"), mode(modes, "gray"))
+    let sources: Vec<(scans.escl.Source, Vec<str>)> = []
+    for one in choices(first, "--source") {
+        let .Some(source) = source_of(one) else { continue }
+        if !sources.any({ s => s.0 == source }) { sources.push((source, ["--source", one.clone()])) }
+    }
+    // Epson's say with a word of its own that both sides are wanted.
+    if choices(first, "--adf-mode").contains("Duplex") && !sources.any({ s => s.0 is .BothSides }) {
+        for (source, way) in sources.clone() { if source is .Feeder { sources.push((.BothSides, [way[0].clone(), way[1].clone(), "--adf-mode", "Duplex"])) } }
+    }
+    if sources.is_empty() { sources.push((.Glass, [])) }
+    let beds: Vec<(scans.escl.Source, scans.escl.Bed)> = []
+    for (source, way) in sources {
+        // How far it reaches, and how fine, may be another for each.
+        let all = if sources.len() == 1 { Option.Some(first.clone()) } else { asked(paths, id, way) }
+        let .Some(options) = all else { continue }
+        let (.Some(wide), .Some(high)) = (reach_of(takes(options, "-x")), reach_of(takes(options, "-y"))) else { continue }
+        let dpis = dpis_of(takes(options, "--resolution"))
+        if wide == 0 || high == 0 || dpis.is_empty() { continue }
+        beds.push((source, scans.escl.Bed { wide: units(wide), high: units(high), color: !color.is_empty(), gray: !gray.is_empty(), dpis }))
+    }
+    if beds.is_empty() { return .None }
+    .Some(Scanner { id: id.clone(), can: scans.escl.Scanner { name: name.clone(), beds }, sources, color, gray })
+}
+
+/// Tenths of a millimetre in eSCL's units.
+pub fn units(tenths: u64) -> u64 { (tenths * 300 + 127) / 254 }
+
+priv fn millimetres(units: u64) -> str { let tenths = (units * 254 + 150) / 300; "${tenths / 10}.${tenths % 10}" }
+
+/// Scans into `dir`, and says each page's file as it is there. `stopped` is asked several times a second.
+pub fn Scanner.scan(s: Scanner, paths: ic.os.Paths, wish: scans.escl.Wish, dir: str, stopped: || -> bool, each: |str| -> bool)
+    needs { bounded.Programs, std.sys.Clock } fails { ic.os.scanners.device.Trouble }
+{
+    let bed = s.can.bed(wish.source) ?? fail ic.os.scanners.device.Trouble.Other { why: "it cannot scan from there" }
+    let args: Vec<str> = ["-d", s.id.clone(), "--format=jpeg", "--batch=$dir/scan-%d.jpg", "--batch-print"]
+    if wish.source is .Glass { args.push("--batch-count=1") }
+    for (source, way) in s.sources { if source == wish.source { for one in way { args.push(one.clone()) } } }
+    let mode = if (wish.color || s.gray.is_empty()) && !s.color.is_empty() { s.color.clone() } else { s.gray.clone() }
+    if !mode.is_empty() { args.push("--mode"); args.push(mode) }
+    for one in ["--resolution", "${bed.nearest(wish.dpi)}", "-l", "0", "-t", "0", "-x", millimetres(std.num.min(wish.wide, bed.wide)), "-y", millimetres(std.num.min(wish.high, bed.high))] { args.push(one.clone()) }
+    let cmd = bounded.cmd(paths.at(PROGRAM), args).reaching(.Tree)
+    let child = bounded.Programs.start(cmd, bounded.Streams {}) catch { e => fail ic.os.scanners.device.Trouble.Other { why: e.said() } }
+    defer bounded.Programs.finish(move child)
+    let (said, err, pages) = ("", "", 0u64)
+    let enough = false
+    let end = std.sys.Clock.now() + PAGE_LIMIT * 1_000_000_000
+    while true {
+        match bounded.Programs.next(mut child, std.time.millis(200)) {
+            .Out { bytes } => said.push(std.text.from_utf8_lossy(bytes)),
+            .Err { bytes } => if err.len() < 16_384 { err.push(std.text.from_utf8_lossy(bytes)) },
+            .Quiet => (),
+            .Exited { code } => {
+                if enough { return }
+                return ended(code, pages, err)?
+            },
+        }
+        while (try said.split_once("\n")) is .Ok(two) {
+            said = two.after
+            pages += 1
+            end = std.sys.Clock.now() + PAGE_LIMIT * 1_000_000_000
+            if !each(two.before) { enough = true }
+        }
+        if stopped() || enough || std.sys.Clock.now() > end {
+            // It takes the lamp home before it ends.
+            let _ = bounded.Programs.signal_tree(child.pid, .Term)
+            for _ in 0..50 { if bounded.Programs.next(mut child, std.time.millis(200)) is .Exited { .. } { break } }
+            if enough { return }
+            fail if stopped() { ic.os.scanners.device.Trouble.Stopped } else { ic.os.scanners.device.Trouble.Away }
+        }
+    }
+}
+
+/// What came of it, by SANE's own numbers.
+fn ended(code: Option<i32>, pages: u64, err: str) fails { ic.os.scanners.device.Trouble } {
+    match code {
+        .Some(0) => if pages > 0 { return } else { fail ic.os.scanners.device.Trouble.NoPaper },
+        .Some(3) => fail ic.os.scanners.device.Trouble.Busy,
+        .Some(6) => fail ic.os.scanners.device.Trouble.Jam,
+        .Some(7) => if pages > 0 { return } else { fail ic.os.scanners.device.Trouble.NoPaper },
+        .Some(8) => fail ic.os.scanners.device.Trouble.Open,
+        _ => {},
+    }
+    let why = ""
+    for line in err.lines() { if line.starts_with("scanimage: ") { why = line[11..].trim() } }
+    fail ic.os.scanners.device.Trouble.Other { why: if why.is_empty() { "its driver gave up" } else { ic.util.visible(why) } }
+}

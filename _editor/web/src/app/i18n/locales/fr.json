@@ -7844,6 +7844,7 @@
                 "stuck": "La page a changé depuis, sa mise en page reste donc telle quelle.",
                 "noPrinter": "Cet ordinateur n'a pas encore d'imprimante.",
                 "addPrinter": "Ajouter une imprimante",
+                "signIn": "Se connecter…",
                 "sent": "Envoyé à {printer}",
                 "cancelled": "Impression annulée",
                 "failed": {
@@ -7852,6 +7853,7 @@
                 },
                 "trouble": {
                     "away": "Éteinte ou hors de portée. L'impression se fera à son retour.",
+                    "sign-in": "Demande un nom et un mot de passe. L'impression se fera après la connexion.",
                     "no-paper": "Plus de papier. L'impression se fera une fois le bac rempli.",
                     "jam": "Bourrage papier. L'impression se fera une fois qu'il est dégagé.",
                     "ink-out": "Plus d'encre ou de toner. L'impression se fera après le remplacement.",

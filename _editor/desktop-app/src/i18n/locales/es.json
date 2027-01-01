@@ -438,7 +438,7 @@
                 "sound": "Sonido",
                 "displays": "Pantallas",
                 "input": "Teclado y puntero",
-                "printers": "Impresoras",
+                "printers": "Impresoras y escáneres",
                 "power": "Energía",
                 "clock": "Fecha y hora",
                 "lock": "Bloqueo de pantalla",
@@ -465,6 +465,8 @@
                 "printing": "Imprimiendo {name}",
                 "notPrinted": "No se pudo imprimir {name}",
                 "noPrinter": "Ninguna añadida",
+                "scanning": "Escaneando",
+                "unsavedScan": "{count} escaneo sin guardar | {count} escaneos sin guardar",
                 "lock": "Activado",
                 "darkAfter": "Pantalla apagada tras {count} minuto | Pantalla apagada tras {count} minutos",
                 "neverDark": "La pantalla sigue encendida",
@@ -749,6 +751,7 @@
             "away": "Apagada o fuera de alcance. Lo que imprimas la espera.",
             "unplugged": "Apagada o desconectada. Lo que imprimas la espera.",
             "problem": {
+                "sign-in": "Pide un nombre y una contraseña",
                 "no-paper": "Sin papel",
                 "jam": "Atasco de papel",
                 "ink-low": "Queda poca tinta o tóner",
@@ -787,11 +790,74 @@
                 "remove": "No se pudo quitar {name}",
                 "prefer": "No se pudo usar {name} como predeterminada",
                 "cancel": "No se pudo cancelar {name}",
-                "test": "No se pudo imprimir una página de prueba en {name}"
+                "test": "No se pudo imprimir una página de prueba en {name}",
+                "signIn": "No se pudo iniciar sesión en {name}"
             },
             "test": {
                 "title": "Página de prueba",
                 "reads": "Si puedes leer esta línea, la impresora funciona."
+            }
+        },
+        "signIn": {
+            "asks": "{name} pide un nombre y una contraseña.",
+            "wrong": "{name} no aceptó ese nombre y esa contraseña. Compruébalos e inténtalo de nuevo.",
+            "user": "Nombre",
+            "password": "Contraseña",
+            "submit": "Iniciar sesión",
+            "menu": "Iniciar sesión…",
+            "change": "Iniciar sesión con otro nombre…"
+        },
+        "scanners": {
+            "title": "Escáneres",
+            "help": "Aún no se ha encontrado ningún escáner. Enciéndelo y conéctalo a esta red, o enchúfalo. Entonces aparecerá aquí.",
+            "open": "Escanear…",
+            "openOf": "Escanear con {name}",
+            "asking": "Preguntando al escáner qué sabe hacer…",
+            "from": "El papel está",
+            "source": {
+                "glass": "En el cristal",
+                "feeder": "En el alimentador",
+                "both-sides": "En el alimentador, dos caras"
+            },
+            "colors": "Colores",
+            "color": "Color",
+            "gray": "Escala de grises",
+            "paper": "Papel",
+            "resolution": "Resolución",
+            "dpi": "{count} ppp",
+            "start": "Escanear",
+            "more": "Seguir escaneando",
+            "stop": "Detener",
+            "scanning": "Escaneando…",
+            "problem": {
+                "no-paper": "No hay papel en el alimentador.",
+                "jam": "Hay papel atascado en el escáner. Las páginas anteriores se conservan.",
+                "open": "Una tapa del escáner está abierta.",
+                "busy": "El escáner está ocupado. Inténtalo de nuevo en un momento.",
+                "away": "El escáner ha dejado de responder. Comprueba que está encendido.",
+                "stopped": "Se detuvo el escaneo.",
+                "sign-in": "El escáner pide un nombre y una contraseña.",
+                "other": "El escáner no pudo escanear esto."
+            },
+            "pages": "Páginas escaneadas",
+            "look": "Ver la página {page}",
+            "throwOf": "Quitar la página {page}",
+            "throw": "Descartar",
+            "clear": "Borrar",
+            "throwTitle": "¿Descartar {count} página? | ¿Descartar {count} páginas?",
+            "throwBody": "Todavía no están en ningún archivo.",
+            "unsaved": "{count} página, aún sin guardar | {count} páginas, aún sin guardar",
+            "savePdf": "Guardar como PDF",
+            "savePictures": "Guardar como imágenes",
+            "savedAs": "Guardado en Descargas: {name} | Guardado en Descargas: {count} imágenes, la primera es {name}",
+            "openIt": "Abrir",
+            "file": "Escaneo",
+            "couldNot": {
+                "look": "No se pudieron buscar escáneres",
+                "show": "No se pudo contactar con {name}",
+                "scan": "No se pudo escanear con {name}",
+                "save": "No se pudieron guardar las páginas",
+                "open": "No se pudo abrir {name}"
             }
         },
         "sound": {

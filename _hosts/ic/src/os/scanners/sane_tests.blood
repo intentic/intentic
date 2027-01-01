@@ -1,0 +1,78 @@
+namespace ic.os.scanners.sane
+
+const LIDE: str = """
+    All options specific to device `genesys:libusb:001:004':
+      Scan Mode:
+        --mode Color|Gray [Gray]
+            Selects the scan mode (e.g., lineart, monochrome, or color).
+        --source Flatbed|Transparency Adapter [inactive]
+            Selects the scan source (such as a document-feeder).
+        --resolution 4800|2400|1200|600|300|150|75dpi [75]
+      Geometry:
+        -l 0..216.07mm [0]
+        -x 0..216.07mm [216.07]
+        -y 0..299mm [299]
+      Buttons:
+        --scan[=(yes|no)] [no] [hardware]
+    """
+
+const EPSON: str = """
+    --mode Lineart|Gray|Color [Lineart]
+    --resolution 50..1200dpi [75]
+    --source Flatbed|Automatic Document Feeder [Flatbed]
+    --adf-mode Simplex|Duplex [inactive]
+    -x 0..215.9mm [215.9]
+    -y 0..297.18mm [297.18]
+    """
+
+test "a driver's words for what everybody means are understood" {
+    assert source_of("ADF Duplex") == .Some(.BothSides) && source_of("Automatic Document Feeder(left aligned)") == .Some(.Feeder) && source_of("FlatBed") == .Some(.Glass)
+    for other in ["ADF Back", "Transparency Unit", "Negative", "Auto", "Slide"] { assert source_of(other) is .None }
+    assert dpis_of("4800|2400|1200|600|300|150|75dpi") == [75, 150, 300, 600, 1200] && dpis_of("50..400dpi") == [75, 100, 150, 200, 300] && dpis_of("x").is_empty()
+    assert reach_of("0..215.9mm") == .Some(2159) && reach_of("0..299mm") == .Some(2990) && reach_of("0..200pel") is .None
+    assert is_device("genesys:libusb:001:004") && !is_device("-x") && !is_device("a b") && !is_device("")
+}
+
+test "one is asked what it can do from each of its sources" {
+    provide { ic.fake.Device } {
+        let paths = ic.os.Paths.here()
+        bounded.Script.on("$PROGRAM -d genesys:libusb:001:004 -A", bounded.said(LIDE))
+        let .Some(lide) = reach(paths, "genesys:libusb:001:004", "Canon LiDE 110") else { assert false; return }
+        assert lide.can.beds == [(.Glass, scans.escl.Bed { wide: 2551, high: 3531, color: true, gray: true, dpis: [75, 150, 300, 600, 1200] })]
+        bounded.Script.on("$PROGRAM -d epson2:libusb:001:005 --source Flatbed -A", bounded.said(EPSON))
+        bounded.Script.on("$PROGRAM -d epson2:libusb:001:005 --source Automatic Document Feeder", bounded.said(EPSON.replace("297.18", "355.6")))
+        bounded.Script.on("$PROGRAM -d epson2:libusb:001:005 -A", bounded.said(EPSON.replace("Duplex [inactive]", "Duplex [Simplex]")))
+        let .Some(epson) = reach(paths, "epson2:libusb:001:005", "Epson GT-S50") else { assert false; return }
+        assert [b.0 for b in epson.can.beds] == [.Glass, .Feeder, .BothSides]
+        bounded.Script.on("$PROGRAM -d x -A", bounded.refused(1, "scanimage: open of device x failed: Invalid argument"))
+        assert reach(paths, "x", "x") is .None
+    }
+}
+
+test "how it ended is read from SANE's own numbers" {
+    assert (try ended(.Some(0), 2, "")) is .Ok(_) && (try ended(.Some(7), 3, "")) is .Ok(_)
+    for (code, trouble) in [(7i32, ic.os.scanners.device.Trouble.NoPaper), (6i32, ic.os.scanners.device.Trouble.Jam), (8i32, ic.os.scanners.device.Trouble.Open), (3i32, ic.os.scanners.device.Trouble.Busy)] {
+        assert (try ended(.Some(code), 0, "")) is .Err(t) && t == trouble
+    }
+    assert (try ended(.Some(9), 0, "Scanning page 1\nscanimage: sane_start: Error during device I/O\n")) is .Err(t) && t == .Other { why: "sane_start: Error during device I/O" }
+}
+
+test "a stack is scanned page by page, and whoever stops it lets the lamp go home" {
+    provide { ic.fake.Device } {
+        let paths = ic.os.Paths.here()
+        bounded.Script.on("$PROGRAM -d fujitsu:fi:1 -A", bounded.said(EPSON.replace("Flatbed|Automatic Document Feeder [Flatbed]", "ADF Front|ADF Duplex [ADF Front]")))
+        bounded.Script.on("$PROGRAM -d fujitsu:fi:1 --source", bounded.said(EPSON))
+        let .Some(one) = reach(paths, "fujitsu:fi:1", "Fujitsu fi-7160") else { assert false; return }
+        let a4 = scans.escl.Wish { source: .BothSides, color: false, dpi: 300, wide: 2480, high: 3508 }
+        bounded.Script.on_events("$PROGRAM -d fujitsu:fi:1 --format=jpeg", [
+            .Out { bytes: std.bytes.of_str("/t/scan-1.jpg\n/t/sc") }, .Quiet, .Out { bytes: std.bytes.of_str("an-2.jpg\n") }, .Exited { code: .Some(0) },
+        ])
+        let files: Vec<str> = []
+        one.scan(paths, a4, "/t", || false, |file| { files.push(file.clone()); true }) catch { t => assert false }
+        assert files == ["/t/scan-1.jpg", "/t/scan-2.jpg"]
+        let ran = bounded.Script.lines()
+        assert ran[ran.len() - 1].ends_with("--source ADF Duplex --mode Gray --resolution 300 -l 0 -t 0 -x 210.0 -y 297.0")
+        bounded.Script.on_events("$PROGRAM -d fujitsu:fi:1 --format=jpeg", [.Quiet])
+        assert (try one.scan(paths, a4, "/t", || true, |_| true)) is .Err(t) && t is .Stopped
+    }
+}

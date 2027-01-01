@@ -18,7 +18,12 @@ import { restingScale, throwFrom } from "./imageTouch.js";
 const t = useT();
 const { coarse } = useDevice();
 
-const { src, view } = defineProps<{ src: string; view?: ImageViewState }>();
+const { src, view, opaque = false } = defineProps<{
+    src: string;
+    view?: ImageViewState;
+    /** Nothing shows through it, a photo or a scanned page: the pane's own ground is behind it, and no checkerboard. */
+    opaque?: boolean;
+}>();
 // Shared view for panes that must sync zoom (e.g. a diff); only deliberate moves publish, not internal ones.
 // `error` is the picture this webview can't decode (a format it lacks, damaged bytes): the pane says so in place, and a
 // viewer with another way to draw it (a converted copy) can swap `src` instead.
@@ -434,7 +439,7 @@ const showDimensions = computed(() => natural.value !== undefined && box.value.w
     <div
         ref="viewport"
         class="group relative h-full w-full touch-none select-none overflow-hidden outline-none"
-        :class="[coarse ? `` : `image-checker`, dragging ? `cursor-grabbing` : pannable ? `cursor-grab` : `cursor-default`]"
+        :class="[coarse || opaque ? `` : `image-checker`, dragging ? `cursor-grabbing` : pannable ? `cursor-grab` : `cursor-default`]"
         tabindex="0"
         data-quiet-focus
         role="group"
@@ -453,7 +458,7 @@ const showDimensions = computed(() => natural.value !== undefined && box.value.w
             draggable="false"
             data-print-picture
             class="absolute left-0 top-0 max-w-none origin-top-left"
-            :class="{ 'image-checker': coarse }"
+            :class="{ 'image-checker': coarse && !opaque }"
             :style="imageStyle"
             @load="onLoad"
             @error="onError"

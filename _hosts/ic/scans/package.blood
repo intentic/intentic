@@ -1,0 +1,6 @@
+/// What a scanner is asked, and what becomes of its pages, as text and bytes. See README.md.
+Package {
+    name: "scans"
+    src: "src"
+    caps: []
+}

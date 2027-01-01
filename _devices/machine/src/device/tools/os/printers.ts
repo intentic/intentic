@@ -2,13 +2,16 @@ import { isAbsolute } from "node:path";
 import type { DeviceScopes } from "@intentic/sandbox-contract/schemas/capabilities";
 import {
     IC_OS_NO_PRINTER_EXIT,
+    IC_OS_SIGN_IN_EXIT,
     icOsPrintersAddArgs,
     icOsPrintersCancelArgs,
     icOsPrintersLookArgs,
     icOsPrintersPreferArgs,
     icOsPrintersPrintArgs,
     icOsPrintersRemoveArgs,
+    icOsPrintersSignInArgs,
     icOsPrintersStatusArgs,
+    IntenticOsDeviceUserSchema,
     IntenticOsNearbyPrintersSchema,
     IntenticOsPrintedSchema,
     IntenticOsPrinterAddressSchema,
@@ -37,6 +40,31 @@ const NO_PRINTER: Refusal = {
     says: (output) => `This device has no such printer added. os_printers_status lists the ones it has.\n\n${output}`,
 };
 
+// A name and a password a printer or a scanner asks for. The password goes the way a Wi-Fi password does (settings.ts): to
+// ic's stdin and nowhere else, and never by way of the chat.
+const DevicePasswordSchema = z
+    .string()
+    .min(1)
+    .max(512)
+    .refine((password) => !/[\r\n]/.test(password), "a password is one line");
+export const signInInput = {
+    user: IntenticOsDeviceUserSchema.optional().describe("The name it knows somebody by; only with `password`."),
+    password: DevicePasswordSchema.optional().describe("Only for one that asks for a name and a password; never ask the owner to type it into chat."),
+};
+/** The name and password as a run takes them: both or neither. */
+export const signInOf = ({ user, password }: { readonly user?: string | undefined; readonly password?: string | undefined }): { readonly user?: string; readonly input?: string } => {
+    if ((user === undefined) !== (password === undefined)) {
+        throw new Error("Pass `user` and `password` together, or neither.");
+    }
+    return user === undefined || password === undefined ? {} : { user, input: password };
+};
+export const signInNeeded = (where: string): Refusal => ({
+    code: IC_OS_SIGN_IN_EXIT,
+    says: (output) =>
+        `It wants a name and a password it was not given, or refused the ones it got. Do not ask the owner to paste them into chat, where they would stay in the transcript: ask them to sign in ${where} on this machine's own screen, or to give you both some way that leaves no copy in the conversation, and pass them as \`user\` and \`password\`.\n\n${output}`,
+});
+const SIGN_IN = signInNeeded("in System settings ▸ Printers and scanners");
+
 const change = async (args: string[], failed: string, done: string, scopes: DeviceScopes, deps: OsDeps): Promise<string> => {
     assertScope(scopes, "sandboxes");
     return said(await icOs(deps, { args, deadlineMs: CHANGE_DEADLINE_MS, failed, refusal: NO_PRINTER }), done);
@@ -49,9 +77,10 @@ const changeJson = async <T extends object>(
     schema: z.ZodType<T>,
     scopes: DeviceScopes,
     deps: OsDeps,
+    input?: string,
 ): Promise<string> => {
     assertScope(scopes, "sandboxes");
-    const run = await icOs(deps, { args, deadlineMs: LONG_DEADLINE_MS, failed, refusal: NO_PRINTER });
+    const run = await icOs(deps, { args, deadlineMs: LONG_DEADLINE_MS, input, failed, refusal: [NO_PRINTER, SIGN_IN] });
     return answerJson(answerOf(run.output, schema, args.slice(0, 3).join(" ")));
 };
 
@@ -68,7 +97,7 @@ const options = IntenticOsPrintOptionsSchema.shape;
 export const printersTools = (deps: OsDeps): McpTool<DeviceScopes>[] => [
     deviceTool({
         name: "os_printers_status",
-        description: `The printers added on this device, the preferred one first, as JSON from its \`ic os printers status\`: each with its \`id\`, \`name\`, \`connection\` (usb or network), \`state\` (ready, printing, stopped until a person sees to it, or away: off, unplugged or out of reach, and what is sent waits), its \`problems\` (no-paper, jam, ink-low, ink-out, open, other), whether it is \`preferred\`, prints in \`color\` and on both sides (\`twoSided\`), its \`papers\` with sizes in millimetres, its ink or toner (\`supplies\`, \`percent\` null where it does not say) and the \`jobs\` not on paper yet. A job whose \`failed\` is not null never will be, as its file needs a \`password\` or, for \`other\`, is damaged or of a kind this device cannot read; it is listed until it is cancelled, a day at most. Changes nothing. ${SEEING}`,
+        description: `The printers added on this device, the preferred one first, as JSON from its \`ic os printers status\`: each with its \`id\`, \`name\`, \`connection\` (usb or network), \`state\` (ready, printing, stopped until a person sees to it, or away: off, unplugged or out of reach, and what is sent waits), its \`problems\` (sign-in: it wants a name and a password, and what was sent waits for them; no-paper, jam, ink-low, ink-out, open, other), whether it is \`preferred\`, prints in \`color\` and on both sides (\`twoSided\`), who it prints for (\`signIn\`, its \`user\` null for anybody), its \`papers\` with sizes in millimetres, its ink or toner (\`supplies\`, \`percent\` null where it does not say) and the \`jobs\` not on paper yet. A job whose \`failed\` is not null never will be, as its file needs a \`password\` or, for \`other\`, is damaged or of a kind this device cannot read; it is listed until it is cancelled, a day at most. Changes nothing. ${SEEING}`,
         input: z.object({}),
         run: async (_args, scopes) =>
             textResult(
@@ -84,7 +113,7 @@ export const printersTools = (deps: OsDeps): McpTool<DeviceScopes>[] => [
     }),
     deviceTool({
         name: "os_printers_look",
-        description: `Look for printers on this device's network and plugged into it, through its \`ic os printers look\`: each as JSON with its \`address\`, \`name\`, \`connection\`, whether it is \`added\` already, and how it \`works\` (\`itself\`: needs no driver, \`driver\`: this device has one for it, \`no\`: it has none, so it cannot print there). Adds none. ${SEEING}`,
+        description: `Look for printers on this device's network and plugged into it, through its \`ic os printers look\`: each as JSON with its \`address\`, \`name\`, \`connection\`, whether it is \`added\` already, and how it \`works\` (\`itself\`: needs no driver, \`driver\`: this device has one for it, \`no\`: it has none, so it cannot print there), and whether it says that it wants a name and a password (\`signIn\`). Adds none. ${SEEING}`,
         input: z.object({ seconds: z.number().int().min(1).max(60).optional().describe(`How long to look; ${LOOK_SECONDS} unless said.`) }),
         run: async ({ seconds = LOOK_SECONDS }, scopes) =>
             textResult(
@@ -100,12 +129,22 @@ export const printersTools = (deps: OsDeps): McpTool<DeviceScopes>[] => [
     }),
     deviceTool({
         name: "os_printers_add",
-        description: `Add a printer to this device by its \`address\`, through its \`ic os printers add\`; answers with os_printers_status's JSON after. One plugged in over USB is added by itself. ${MANAGING}`,
+        description: `Add a printer to this device by its \`address\`, through its \`ic os printers add\`; answers with os_printers_status's JSON after. One plugged in over USB is added by itself. One that wants a name and a password is refused without them, saying so: ask the owner to add it in System settings on this machine's own screen, or pass \`user\` and \`password\` only when you have them some way that leaves no copy in the conversation. ${MANAGING}`,
         input: z.object({
             address: IntenticOsPrinterAddressSchema.describe("The printer's address, from os_printers_look, or its host name or IP address."),
+            ...signInInput,
         }),
-        run: async ({ address }, scopes) =>
-            textResult(await changeJson(icOsPrintersAddArgs(address), `${address} was not added.`, IntenticOsPrintersSchema, scopes, deps)),
+        run: async ({ address, ...login }, scopes) => {
+            const { user, input } = signInOf(login);
+            return textResult(await changeJson(icOsPrintersAddArgs(address, user), `${address} was not added.`, IntenticOsPrintersSchema, scopes, deps, input));
+        },
+    }),
+    deviceTool({
+        name: "os_printers_sign_in",
+        description: `Give an added printer another name and password, through this device's \`ic os printers sign-in\`; what was held for want of them is printed then. Answers with os_printers_status's JSON after. ${MANAGING}`,
+        input: z.object({ id, user: IntenticOsDeviceUserSchema.describe("The name the printer knows somebody by."), password: DevicePasswordSchema.describe("The password for it; never ask the owner to type it into chat.") }),
+        run: async ({ id: which, user, password }, scopes) =>
+            textResult(await changeJson(icOsPrintersSignInArgs(which, user), `${which} was not signed in to.`, IntenticOsPrintersSchema, scopes, deps, password)),
     }),
     deviceTool({
         name: "os_printers_remove",

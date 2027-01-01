@@ -53,3 +53,8 @@ test "an answer that is no answer says so" {
     assert (try body_of(std.bytes.of_str("HTTP/1.0 403 Forbidden\r\n\r\n"))) == .Err(Silent.Broken { why: "HTTP/1.0 403 Forbidden" })
     assert (try body_of([])) == .Err(Silent.Absent)
 }
+
+test "a name and a password go into the address as nothing but themselves" {
+    let who = ic.os.sign_in.Login { user: "ann@office", password: "a:b/c d?%ż" }
+    assert address_as("ipps://desk:631/ipp/print", .Some(who)) == "ipps://ann%40office:a%3Ab%2Fc%20d%3F%25%C5%BC@desk:631/ipp/print" && address_as("ipp://desk/", .None) == "ipp://desk/"
+}

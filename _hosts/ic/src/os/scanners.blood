@@ -1,0 +1,518 @@
+/// `ic os scanners`: PAPER INTO FILES. A scanner is not added anywhere: the ones that are there are found when somebody looks,
+/// on the cables and on the machine's own networks, and scan for whoever asks. Desktop edition only.
+///
+/// Nearly every scanner since about 2012 says itself what it can do ([[ic.os.scanners.device]]). For older ones on a cable
+/// there are drivers ([[ic.os.scanners.sane]]).
+///
+/// What comes of it is a PDF with every page, or a picture of each.
+namespace ic.os.scanners
+
+/// How long the only scanner there is is looked for, when nobody says which.
+const ONLY_LIMIT: std.time.Duration = std.time.seconds(4)
+/// The longest somebody can be looking.
+const LOOK_MOST: std.time.Duration = std.time.seconds(300)
+/// Standard input, which ends when whoever is shown the list has gone.
+const HAND: u32 = 1
+
+/// How a scanner can be asked, the best first.
+const WAYS: [(str, str); 2] = [("_uscan._tcp.local", "http"), ("_uscans._tcp.local", "https")]
+
+const PAPERS: [str; 11] = [
+    "iso_a4_210x297mm", "na_letter_8.5x11in", "iso_a5_148x210mm", "na_legal_8.5x14in", "iso_a3_297x420mm", "na_ledger_11x17in", "iso_b5_176x250mm", "iso_a6_105x148mm"
+    "om_small-photo_100x150mm", "na_index-4x6_4x6in", "na_5x7_5x7in"
+]
+/// What a scanner's glass may be too small for a paper, in [[scans.escl.UNITS]]: three millimetres, which hold nothing.
+const SHORT: u64 = 36
+
+/// Where people write on Letter, as far as a time zone tells: both Americas but these, and Manila.
+const ON_A4: [str; 27] = [
+    "Araguaina", "Argentina/", "Asuncion", "Bahia", "Belem", "Boa_Vista", "Buenos_Aires", "Campo_Grande", "Cayenne", "Cuiaba", "Eirunepe", "Fortaleza", "Godthab"
+    "Guayaquil", "La_Paz", "Lima", "Maceio", "Manaus", "Montevideo", "Noronha", "Nuuk", "Paramaribo", "Porto_Velho", "Recife", "Rio_Branco", "Santarem", "Sao_Paulo"
+]
+
+fn writes_on_letter(zone: str) -> bool {
+    if zone == "Asia/Manila" || zone == "Pacific/Honolulu" { return true }
+    let .Ok(city) = try zone.strip_prefix("America/") else { return false }
+    !ON_A4.any({ a => city.starts_with(a) })
+}
+
+@derive(Eq, Show)
+struct Found {
+    /// `http://192.168.1.40:80/eSCL`, or `sane:` and a driver's name for it.
+    address: str
+    name: str
+    cable: bool
+}
+
+priv fn Found.value(f: Found) -> std.json.Value {
+    ic.json.object([("address", ic.json.str(f.address)), ("name", ic.json.str(f.name)), ("connection", ic.json.str(if f.cable { "usb" } else { "network" }))])
+}
+
+priv fn listed(all: [Found]) -> std.json.Value { ic.json.object([("scanners", ic.json.items([f.value() for f in all]))]) }
+
+/// The ones on cables: those `ipp-usb` carries, and those a driver is needed for. Looked at again only where something was
+/// plugged in or out since, as a driver asks everything there is on a cable.
+struct Cables {
+    carried: Vec<Found> = []
+    driven: Vec<Found> = []
+    /// What there was to ask the last time: of `ipp-usb`'s, and of the drivers'.
+    ports: Vec<str> = []
+    listed: str = ""
+    /// How often one that was plugged in just now is still asked, which takes its time to answer.
+    again: u64 = 0
+}
+
+/// How often that is, a second or so apart.
+const SLOW_TO_ANSWER: u64 = 10
+
+/// Whether there is another list of them.
+fn Cables.look(mut c: Cables, paths: ic.os.Paths) -> bool needs { awslc.Native, bounded.Programs, fetch.Http, std.sys.Fs } {
+    let before = c.all()
+    let ports: Vec<str> = []
+    for one in ic.os.printers.read_cables(paths) { if one.itself && ic.os.printers.port_of(paths, one) is .Some(port) { ports.push("$port ${one.name}") } }
+    if ports != c.ports { c.again = SLOW_TO_ANSWER }
+    if ports != c.ports || (c.again > 0 && c.carried.len() < ports.len()) {
+        c.again = c.again.saturating_sub(1)
+        c.carried = []
+        for one in ports {
+            let .Ok(two) = try one.split_once(" ") else { continue }
+            let address = "http://localhost:${two.before}/eSCL"
+            if ic.os.scanners.device.reach(address, ic.os.scanners.device.GLANCE) is .Says { .. } { c.carried.push(Found { address, name: two.after.clone(), cable: true }) }
+        }
+        c.ports = ports
+    }
+    // The base lists what a driver knows, so that none of them is started for nothing.
+    let held = ic.os.read_json(paths.at("/run/os/printing/usb.json")) ?? .Null
+    let listed = std.text.join(["${ic.json.text(one, "/vendor") ?? ""}:${ic.json.text(one, "/product") ?? ""}" for one in ic.json.list(held, "/scanners")], " ")
+    if listed != c.listed {
+        c.driven = if listed.is_empty() { [] } else { [Found { address: "sane:${d.id}", name: d.name.clone(), cable: true } for d in ic.os.scanners.sane.devices(paths)] }
+        c.listed = listed
+    }
+    c.all() != before
+}
+
+fn Cables.all(c: Cables) -> Vec<Found> {
+    let all = [f.clone() for f in c.carried]
+    for f in c.driven { all.push(f.clone()) }
+    all
+}
+
+/// What the network's scanners said, as scanners: each once.
+fn on_networks(offers: [ic.os.mdns.Offer]) -> Vec<Found> {
+    let found: Vec<Found> = []
+    let called: Vec<str> = []
+    for o in offers {
+        if called.contains(o.called) { continue }
+        let path = o.word("rs")
+        let name = ic.os.printers.cups.named(o.word("ty"), "")
+        found.push(Found { address: "${o.way}://${o.host}:${o.port}/${if path.is_empty() { "eSCL" } else { path.strip_prefix("/") ?? path }}", name: if name.is_empty() { ic.util.visible(o.called) } else { name }, cable: false })
+        called.push(o.called.clone())
+    }
+    // Two of a kind are told apart by the names somebody gave them.
+    let names = [f.name.clone() for f in found]
+    for i in 0..found.len() { if [n.clone() for n in names if n == names[i]].len() > 1 { found[i].name = ic.util.visible(called[i]) } }
+    found
+}
+
+/// Listens for `long`, and hands every list there is on the way to `each`, which says whether to go on.
+fn search(paths: ic.os.Paths, long: std.time.Duration, each: |[Found]| -> bool) -> Vec<Found>
+    needs { awslc.Native, bounded.Programs, fetch.Http, ic.os.mdns.Air, std.sys.Clock, std.sys.Fs } fails { ic.Fail }
+{
+    let cables = Cables {}
+    let _ = cables.look(paths)
+    let ears = try { ic.os.mdns.Air.open()? } catch { e => {
+        // No network is no reason not to see the one on the desk.
+        if cables.all().is_empty() { fail e }
+        let _ = each(cables.all())
+        return cables.all()
+    } }
+    defer ic.os.mdns.Air.close(move ears)
+    let last = cables.all()
+    if !each(last) { return last }
+    let near: Vec<Found> = []
+    let hunt = ic.os.mdns.hunt(ears, [ic.os.mdns.Way { service: way.0.clone(), called: way.1.clone() } for way in WAYS], long)
+    while true {
+        match hunt.step(ears) {
+            .Over => break,
+            .Quiet => { let _ = cables.look(paths) },
+            .News { offers } => near = on_networks(offers),
+        }
+        last = cables.all()
+        for one in near { last.push(one.clone()) }
+        if !each(last) { break }
+    }
+    last
+}
+
+priv fn ready(json: bool) -> ic.os.Paths needs { ic.Device } fails { ic.Fail } {
+    if json { ic.ui.Screen.human_to_stderr() }
+    let paths = ic.os.Paths.here()
+    if !ic.os.has_screen(paths) { fail ic.Fail { said: "This machine is the server edition of Intentic OS, which does not scan.", code: ic.os.sway.NO_SCREEN } }
+    paths
+}
+
+/// `ic os scanners look [--seconds N] [--follow] [--json]`. With `--follow` it is said at once and at every change, until
+/// standard input ends.
+pub fn look(seconds: u64, follow: bool, json: bool) needs { ic.Device } fails { ic.Fail } {
+    let paths = ready(json)?
+    if !follow { ic.ui.Screen.note("looking for $seconds seconds…") }
+    let hub = ic.os.events.Events.open()?
+    defer ic.os.events.Events.close(move hub)
+    if follow { ic.os.events.Events.input(mut hub, HAND) }
+    let shown: Vec<Found> = []
+    let first = true
+    let found = search(paths, if follow { LOOK_MOST } else { std.time.seconds(seconds.to_i64()) }, |all| {
+        if !follow { return true }
+        if first || all != shown {
+            say(all, json)
+            shown = all.to_vec()
+            first = false
+        }
+        !(ic.os.events.next(mut hub, .Some(std.time.nanos(0))) is .Over)
+    })?
+    if !follow { say(found, json) }
+}
+
+priv fn say(all: [Found], json: bool) needs { ic.ui.Screen, std.sys.Stdio } {
+    if json { return ic.os.emit_json(listed(all)) }
+    if all.is_empty() { return ic.ui.Screen.quiet("No scanner was found. Is it switched on, and on the same network?") }
+    ic.ui.Screen.report("Scanners", .None)
+    ic.ui.Screen.fields([(f.address.clone(), f.name.clone()) for f in all])
+}
+
+// One scanner.
+
+enum One {
+    Speaks(ic.os.scanners.device.Scanner),
+    Driven(ic.os.scanners.sane.Scanner),
+}
+
+priv fn One.can(one: One) -> scans.escl.Scanner { match one { .Speaks(s) => s.can.clone(), .Driven(s) => s.can.clone() } }
+
+/// The scanner at an address from `look`, or at a host somebody typed, and the address it answered at.
+priv fn reached(paths: ic.os.Paths, address: str, login: Option<ic.os.sign_in.Login>) -> (One, str)
+    needs { awslc.Native, bounded.Programs, fetch.Http } fails { ic.Fail }
+{
+    if (try address.strip_prefix("sane:")) is .Ok(id) {
+        let known = [d.clone() for d in ic.os.scanners.sane.devices(paths) if d.id == id]
+        if known.is_empty() { fail ic.Fail { said: "That scanner is not plugged in any more." } }
+        let s = ic.os.scanners.sane.reach(paths, id, known[0].name) ?? fail ic.Fail { said: "${known[0].name} does not answer its driver. Unplug it, plug it in again and try once more." }
+        return (.Driven(s), address.clone())
+    }
+    let at: Vec<str> = []
+    if address.starts_with("http://") || address.starts_with("https://") { at.push((address.strip_suffix("/") ?? address).clone()) } else {
+        if !ic.os.printers.is_host(address) { fail ic.Fail { said: "${ic.sandbox.backup_repo.quoted(address)} is not a host name or an IP address." } }
+        at = ["http://$address:80/eSCL", "http://$address:8080/eSCL", "https://$address:443/eSCL"]
+    }
+    for one in at {
+        match ic.os.scanners.device.reach(one, ic.os.scanners.device.PATIENCE) {
+            .Nothing => continue,
+            .Says { of } => return (.Speaks(of), one.clone()),
+            .Asks { known } => {
+                let host = if (try std.url.parse(one)) is .Ok(url) { url.host.clone() } else { one.clone() }
+                if login is .None || !known { fail ic.os.sign_in.refused(host, login is .Some(_), known) }
+                // Where there is a way to say it that nobody else on the network can read, it is said there.
+                let safe = "https://${if host.contains(":") { "[$host]" } else { host }}:443/eSCL"
+                let way = if one.starts_with("https:") || ic.os.scanners.device.reach(safe, ic.os.scanners.device.GLANCE) is .Nothing { one.clone() } else { safe }
+                match ic.os.scanners.device.reach(way, ic.os.scanners.device.PATIENCE, login) {
+                    .Says { of } => return (.Speaks(of), way),
+                    .Asks { known } => fail ic.os.sign_in.refused(host, true, known),
+                    .Nothing => continue,
+                }
+            },
+        }
+    }
+    fail ic.Fail { said: "No scanner answered at $address. Is it switched on?" }
+}
+
+/// The only one there is, for who did not say which.
+priv fn the_only(paths: ic.os.Paths) -> str needs { awslc.Native, bounded.Programs, fetch.Http, ic.os.mdns.Air, std.sys.Clock, std.sys.Fs } fails { ic.Fail } {
+    let all = search(paths, ONLY_LIMIT, |all| true)?
+    if all.len() == 1 { return all[0].address.clone() }
+    fail ic.Fail { said: if all.is_empty() { "No scanner was found. Is it switched on, and on the same network?" } else { ic.ui.explain("There are ${all.len()} scanners. Say which.", .None, .Some("ic os scanners look")) } }
+}
+
+priv fn in_words(source: scans.escl.Source) -> str { match source { .Glass => "glass", .Feeder => "feeder", .BothSides => "both-sides" } }
+
+priv fn named(word: str) -> scans.escl.Source { match word { "feeder" => .Feeder, "both-sides" => .BothSides, _ => .Glass } }
+
+/// A paper's size in [[scans.escl.UNITS]].
+priv fn size_of(id: str) -> Option<(u64, u64)> {
+    let (wide, high) = ic.os.printers.device.size_of(id)?
+    .Some((ic.os.scanners.sane.units(wide), ic.os.scanners.sane.units(high)))
+}
+
+/// The paper that fits, what people there write on first. A source that is smaller than all of it is its own paper.
+fn papers(bed: scans.escl.Bed, letter: bool) -> Vec<str> {
+    let fits: Vec<str> = []
+    for id in PAPERS {
+        let .Some((wide, high)) = size_of(id) else { continue }
+        if wide <= bed.wide + SHORT && high <= bed.high + SHORT && wide + SHORT >= bed.least_wide && high + SHORT >= bed.least_high { fits.push(id.clone()) }
+    }
+    if letter { fits.sort_by_key(|id| if id.starts_with("na_letter") { 0u64 } else { 1u64 }) }
+    if fits.is_empty() { fits.push("om_bed_${bed.wide * 254 / 3000}x${bed.high * 254 / 3000}mm") }
+    fits
+}
+
+priv fn letter_here() -> bool needs { std.sys.Env, std.sys.Fs } { writes_on_letter(ic.json.text(ic.os.base.clock(), "/timezone") ?? "") }
+
+/// Where it takes paper from when nobody says: paper in the feeder is there to be scanned.
+priv fn One.source(one: One, can: scans.escl.Scanner) -> scans.escl.Source needs { awslc.Native, fetch.Http } {
+    if one is .Speaks(s) && can.bed(.Feeder) is .Some(_) && s.status() is .Some(now) && now.stack is .Loaded { .Feeder } else { can.beds[0].0 }
+}
+
+/// `ic os scanners show <address> [--user NAME --password-stdin] [--json]`: what it can do, asked of itself.
+pub fn show(address: Option<str>, user: Option<str>, password_stdin: bool, json: bool) needs { ic.Device } fails { ic.Fail } {
+    let paths = ready(json)?
+    let login = ic.os.sign_in.told(user, password_stdin)?
+    let (one, at) = reached(paths, address ?? the_only(paths)?, login)?
+    let can = one.can()
+    let letter = letter_here()
+    if json {
+        return ic.os.emit_json(ic.json.object([
+            ("address", ic.json.str(at)), ("name", ic.json.str(ic.os.printers.cups.named(can.name))), ("source", ic.json.str(in_words(one.source(can)))),
+            ("sources", ic.json.items([ic.json.object([
+                ("id", ic.json.str(in_words(source))), ("color", ic.json.bool(bed.color)), ("gray", ic.json.bool(bed.gray)),
+                ("dpis", ic.json.items([ic.json.num(d) for d in bed.dpis])), ("papers", ic.json.items([ic.os.printers.device.paper_of(id) ?? .Null for id in papers(bed, letter)])),
+            ]) for (source, bed) in can.beds])),
+        ]))
+    }
+    ic.ui.Screen.report(ic.os.printers.cups.named(can.name), .None)
+    let fields: Vec<(str, str)> = []
+    for (source, bed) in can.beds {
+        let paper = [ic.json.text(ic.os.printers.device.paper_of(id) ?? .Null, "/name") ?? "" for id in papers(bed, letter)]
+        fields.push((in_words(source), "${std.text.join(["$d" for d in bed.dpis], ", ")} dpi, ${if bed.color { "colour" } else { "grey" }}, ${std.text.join(paper, ", ")}"))
+    }
+    ic.ui.Screen.fields(fields)
+}
+
+/// Why there are no pages, or no more, in the contract's word for it and in a sentence.
+priv fn words_for(trouble: ic.os.scanners.device.Trouble, name: str) -> (str, str) {
+    match trouble {
+        .NoPaper => ("no-paper", "There is no paper in $name's feeder."),
+        .Jam => ("jam", "Paper is stuck in $name."),
+        .Open => ("open", "$name is open."),
+        .Busy => ("busy", "$name is busy. Try again in a moment."),
+        .Away => ("away", "$name stopped answering."),
+        .Stopped => ("stopped", "Scanning was stopped."),
+        .Asks { .. } => ("sign-in", "$name needs a name and a password."),
+        .Other { why } => ("other", "$name did not scan: $why."),
+    }
+}
+
+/// `ic os scanners scan [<address>] [--source …] [--color on|off] [--dpi N] [--paper ID] [--to FILE | --into DIR] [--json]`.
+/// With `--into` every page is a picture in that folder, said as soon as it is there, and nothing is made of them yet.
+pub fn scan(address: Option<str>, how: ic.commands.OsScan, user: Option<str>, password_stdin: bool, json: bool) needs { ic.Device } fails { ic.Fail } {
+    let paths = ready(json)?
+    let login = ic.os.sign_in.told(user, password_stdin)?
+    let to = how.to ?? ic.files.join(paths.downloads(), "Scan.pdf")
+    if how.into is .None { kind_of(to)? }
+    let armed = ic.sandbox.interrupt.arm()
+    defer armed.release()
+    ic.ui.Screen.note("asking the scanner…")
+    let (one, _) = reached(paths, address ?? the_only(paths)?, login)?
+    let can = one.can()
+    let name = ic.os.printers.cups.named(can.name)
+    let source = if how.source is .Some(word) { named(word) } else { one.source(can) }
+    let .Some(bed) = can.bed(source) else { fail ic.Fail { said: "$name has no ${if source is .Glass { "glass" } else if source is .Feeder { "feeder" } else { "feeder that turns the paper" }}." } }
+    let paper = how.paper ?? papers(bed, letter_here())[0].clone()
+    let .Some((wide, high)) = size_of(paper) else { fail ic.Fail { said: "${ic.sandbox.backup_repo.quoted(paper)} is not a paper of this scanner (ic os scanners show)." } }
+    let wish = scans.escl.Wish { source, color: how.color ?? true, dpi: bed.nearest(how.dpi ?? 300), wide, high }
+    let pile = Pile { into: (how.into ?? "").clone(), dpi: wish.dpi, tell: json && how.into is .Some(_) }
+    let files: Vec<str> = []
+    if how.into is .Some(dir) {
+        if !ic.files.is_dir(dir) { fail ic.Fail { said: "There is no folder ${ic.sandbox.backup_repo.quoted(dir)}." } }
+        pile.fill(one, paths, wish, armed)
+        files = [p.file.clone() for p in pile.pages]
+    } else {
+        // Whatever came before paper got stuck is somebody's page all the same.
+        let made = ic.files.with_scratch({ dir =>
+            pile.into = dir.clone()
+            pile.fill(one, paths, wish, armed)
+            if pile.pages.is_empty() || pile.trouble is .Some(.Stopped) { Result<Vec<str>, ic.Fail>.Ok([]) } else { try saved([p.file.clone() for p in pile.pages], to) }
+        }) ?? fail ic.Fail { said: "No temporary folder could be made for the pages." }
+        files = made?
+    }
+    let (word, said) = if pile.trouble is .Some(t) { words_for(t, name) } else { ("", "") }
+    if json {
+        ic.os.emit_json(ic.json.object([("done", ic.json.object([
+            ("pages", ic.json.num(pile.pages.len())), ("files", ic.json.strings(files)), ("problem", if word.is_empty() { .Null } else { ic.json.str(word) }),
+        ]))]))
+    }
+    if pile.pages.is_empty() || word == "stopped" { fail ic.Fail { said, code: if word == "sign-in" { ic.os.sign_in.SIGN_IN } else { 1 } } }
+    if !said.is_empty() { ic.ui.Screen.warn(said) }
+    ic.ui.Screen.done("${pile.pages.len()} ${if pile.pages.len() == 1 { "page is" } else { "pages are" }} in ${std.text.join(files, ", ")}.")
+}
+
+/// A page that is there: a JPEG, as large as it says.
+struct Page { file: str, wide: u64, high: u64 }
+
+/// The pages of one scan, each a file in a folder, behind those that are in it already.
+struct Pile {
+    into: str
+    dpi: u64
+    /// Whether each is said as soon as it is there.
+    tell: bool
+    pages: Vec<Page> = []
+    trouble: Option<ic.os.scanners.device.Trouble> = .None
+}
+
+/// Writes a page down. False when there is no point in another.
+priv fn Pile.keep(mut pile: Pile, picture: [u8]) -> bool needs { ic.ui.Screen, std.sys.Fs, std.sys.Stdio } {
+    let .Some(size) = scans.pictures.jpeg(picture) else { pile.trouble = .Some(.Other { why: "what it sent is no picture" }); return false }
+    let next: u64 = 1
+    for e in ic.files.list(pile.into) { if ic.util.number(e.name.split(".")[0]) is .Some(n) && n >= next { next = n + 1 } }
+    let page = Page { file: ic.files.join(pile.into, "$next.jpg"), wide: size.wide, high: size.high }
+    if (try ic.files.write(page.file, scans.pictures.finished(picture, pile.dpi), 0o600)) is .Err(e) {
+        pile.trouble = .Some(.Other { why: "its page could not be written down: ${ic.Fail.io(e).said}" })
+        return false
+    }
+    if pile.tell {
+        ic.os.emit_json(ic.json.object([("page", ic.json.object([
+            ("file", ic.json.str(page.file)), ("width", ic.json.num(page.wide)), ("height", ic.json.num(page.high)), ("dpi", ic.json.num(pile.dpi)),
+        ]))]))
+    }
+    pile.pages.push(move page)
+    ic.ui.Screen.note("page ${pile.pages.len()}…")
+    true
+}
+
+priv fn Pile.fill(mut pile: Pile, one: One, paths: ic.os.Paths, wish: scans.escl.Wish, armed: ic.sandbox.interrupt.Armed) needs { ic.Device } {
+    let came: Result<(), ic.os.scanners.device.Trouble> = .Ok(())
+    match one {
+        .Driven(s) => {
+            let dir = pile.into.clone()
+            came = try s.scan(paths, wish, dir, || armed.came(), |file| {
+                let picture = (try std.sys.Fs.read(file)).ok() ?? []
+                let _ = try std.sys.Fs.remove(file)
+                pile.keep(picture)
+            })
+        },
+        .Speaks(s) => {
+            let cancel = fetch.Cancel.new()
+            defer cancel.release()
+            let pages: std.sync.Channel<Vec<u8>> = std.sync.Channel.new(0)
+            defer std.sync.Channel.release(move pages)
+            scope {
+                // A page takes as long as the lamp does, and whoever asked may have thought better of it by then.
+                let work = fork { brought(s, wish, cancel, pages) }
+                while true {
+                    match pages.recv_timeout(100_000_000) {
+                        .Ok(page) => if !pile.keep(page) { cancel.cancel() },
+                        .Err(.Timeout) => if armed.came() { cancel.cancel() },
+                        .Err(.Closed) => break,
+                    }
+                }
+                came = std.tasks.Task.join_ok(move work)
+            }
+        },
+    }
+    if pile.trouble is .None && came is .Err(trouble) { pile.trouble = .Some(trouble.clone()) }
+}
+
+priv fn brought(s: ic.os.scanners.device.Scanner, wish: scans.escl.Wish, cancel: fetch.Cancel, pages: std.sync.Channel<Vec<u8>>) -> Result<(), ic.os.scanners.device.Trouble>
+    needs { awslc.Native, fetch.Http, std.sys.Clock }
+{
+    defer pages.close()
+    try s.scan(wish, cancel, |page| pages.try_send(page.to_vec()).is_ok())
+}
+
+// What becomes of the pages.
+
+priv enum Kind { Pdf, Pictures }
+
+priv fn kind_of(to: str) -> Kind fails { ic.Fail } {
+    let name = to.ascii_lower_str()
+    if name.ends_with(".pdf") { return .Pdf }
+    if name.ends_with(".jpg") || name.ends_with(".jpeg") { .Pictures } else { fail ic.Fail { said: "Pages are saved as a PDF or as JPEG pictures: give a name that ends in .pdf or .jpg." } }
+}
+
+/// `ic os scanners save <page>… --to FILE [--json]`: the pages a scan left in a folder, as one PDF or as pictures.
+pub fn save(pages: [str], to: str, json: bool) needs { ic.Device } fails { ic.Fail } {
+    let _ = ready(json)?
+    let files = saved(pages, to)?
+    if json { return ic.os.emit_json(ic.json.object([("files", ic.json.strings(files))])) }
+    ic.ui.Screen.done("Saved as ${std.text.join(files, ", ")}.")
+}
+
+/// The pages as `to`, or beside it where that is taken: one PDF, or a picture for each.
+fn saved(pages: [str], to: str) -> Vec<str> needs { std.sys.Fs } fails { ic.Fail } {
+    let kind = kind_of(to)?
+    if ic.files.parent(to) is .Some(folder) && !folder.is_empty() { try { std.sys.Fs.make_dir_all(folder)? } catch { e => fail unsaved(e) } }
+    if kind is .Pdf { return [bound(pages, to)?] }
+    if pages.len() == 1 { return [placed(page_in(pages[0])?, to)?] }
+    let files: Vec<str> = []
+    for i in 0..pages.len() { files.push(placed(page_in(pages[i])?, beside(to, " ${i + 1}"))?) }
+    files
+}
+
+priv fn unsaved(e: std.sys.IoError) -> ic.Fail { ic.Fail { said: "The pages could not be saved: ${ic.Fail.io(e).said}." } }
+
+/// A page as a scan left it.
+priv fn page_in(file: str) -> Vec<u8> needs { std.sys.Fs } fails { ic.Fail } {
+    let picture = try { std.sys.Fs.read(file)? } catch { e => fail unsaved(e) }
+    if scans.pictures.jpeg(picture) is .None { fail ic.Fail { said: "${ic.sandbox.backup_repo.quoted(file)} is not a JPEG picture." } }
+    picture
+}
+
+priv fn bound(pages: [str], to: str) -> str needs { std.sys.Fs } fails { ic.Fail } {
+    let draft = draft_of(to)?
+    let wrote = try draft.bind(pages)
+    draft.place(wrote, to)?
+}
+
+priv fn Draft.bind(d: Draft, pages: [str]) needs { std.sys.Fs } fails { ic.Fail } {
+    let pdf = scans.pictures.pdf()
+    d.write(pdf.begin().view_of())?
+    for file in pages {
+        let picture = page_in(file)?
+        if pdf.page(picture, scans.pictures.dpi(picture) ?? 300) is .Some(piece) { d.write(piece.view_of())? }
+    }
+    d.write(pdf.end().view_of())?
+}
+
+priv fn placed(picture: [u8], to: str) -> str needs { std.sys.Fs } fails { ic.Fail } {
+    let draft = draft_of(to)?
+    let wrote = try draft.write(picture)
+    draft.place(wrote, to)?
+}
+
+/// A file being written beside where it goes.
+priv linear struct Draft { staged: str, fd: std.os.Fd }
+
+priv fn draft_of(to: str) -> Draft needs { std.sys.Fs } fails { ic.Fail } {
+    let (pid, seed) = std.sys.Fs.temp_seed("scan")
+    let staged = "$to.$pid-$seed.part"
+    let fd = try { std.sys.Fs.open_mode_os(std.path.OsPath.from_str(staged), .CreateNew, 0o644)? } catch { e => fail unsaved(e) }
+    Draft { staged, fd }
+}
+
+priv fn Draft.write(d: Draft, bytes: [u8]) needs { std.sys.Fs } fails { ic.Fail } { try { std.sys.Fs.write_all(d.fd, bytes)? } catch { e => fail unsaved(e) } }
+
+priv fn Draft.leave(move d: Draft) needs { std.sys.Fs } {
+    let Draft { staged, fd } = move d
+    std.sys.Fs.close_quiet(move fd)
+    let _gone = try std.sys.Fs.remove(staged)
+}
+
+/// `Scan.pdf` with something behind its name: `Scan (2).pdf`.
+priv fn beside(to: str, with: str) -> str { let at = (try to.rfind(".")).ok() ?? to.len(); "${to[..at]}$with${to[at..]}" }
+
+/// Gives it this name when all of it was written, or the next like it that is free. Nothing that is there is ever written over.
+priv fn Draft.place(move d: Draft, wrote: Result<(), ic.Fail>, to: str) -> str needs { std.sys.Fs } fails { ic.Fail } {
+    defer d.leave()
+    if wrote is .Err(why) { fail why.clone() }
+    let n: u64 = 1
+    while true {
+        let name = if n == 1 { to.clone() } else { beside(to, " ($n)") }
+        let linked = try std.sys.Fs.link_os(std.path.OsPath.from_str(d.staged), std.path.OsPath.from_str(name))
+        if linked is .Ok(_) { return name }
+        if linked is .Err(e) && !(e.kind is .Exists) && !ic.files.exists(name) {
+            // A file system without hard links: a look and a rename, with a moment between them.
+            try { std.sys.Fs.rename(d.staged, name)? } catch { e => fail unsaved(e) }
+            return name
+        }
+        n += 1
+    }
+    to.clone()
+}

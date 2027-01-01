@@ -10,6 +10,7 @@ import { loadPointer } from "../device/intenticOs/pointer";
 import { loadPower } from "../device/intenticOs/power";
 import { loadPrinters } from "../device/intenticOs/printers/printers";
 import { absent } from "../device/intenticOs/reading";
+import { followTable } from "../device/intenticOs/scanners/scanners";
 import { loadScreen } from "../device/intenticOs/screen/sandboxWindows";
 import { loadLock } from "../device/intenticOs/screen/security";
 import { loadDisplays, loadKeyboard, loadMicrophone, loadNetwork, loadSound } from "../device/intenticOs/settings";
@@ -77,7 +78,7 @@ export const LOAD: Readonly<Record<SettingsSection, () => Promise<unknown>>> = {
     sound: () => Promise.all([loadSound(), loadSoundEffects(), loadMicrophone()]),
     displays: () => Promise.all([loadDisplays(), loadBrightness(), loadGames()]),
     input: () => Promise.all([loadKeyboard(), loadPointer()]),
-    printers: loadPrinters,
+    printers: () => Promise.all([loadPrinters(), followTable()]),
     power: loadPower,
     clock: loadClock,
     lock: loadLock,

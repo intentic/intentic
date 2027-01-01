@@ -54,6 +54,7 @@ Package {
         Dep { name: "fetch", source: .Path { path: "../../_shared/fetch" }, caps: [.Net, .Clock, .Fs, .Env], allow_ffi: true }
         Dep { name: "ic_client", source: .Path { path: "ic-client" }, caps: [.Clock, .Env, .Fs, .Process], allow_ffi: true }
         Dep { name: "ipp", source: .Path { path: "ipp" } }
+        Dep { name: "scans", source: .Path { path: "scans" } }
         Dep { name: "sway_ipc", source: .Path { path: "sway-ipc" }, caps: [.Clock, .Net], allow_ffi: true }
         Dep { name: "pq_suite", source: .Path { path: "../../_shared/pq-suite" }, allow_ffi: true }
         Dep { name: "reactor", source: .Path { path: "../../_shared/reactor" }, caps: [.Net], allow_ffi: true }

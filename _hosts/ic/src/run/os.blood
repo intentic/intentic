@@ -121,11 +121,18 @@ fn settings(verb: ic.commands.Os) needs { ic.Device } fails { ic.Fail } {
         .Printers(printers) => match printers {
             .Status { json } => ic.os.printers.status(json)?,
             .Look { seconds, follow, json } => ic.os.printers.look(seconds, follow, json)?,
-            .Add { address, json } => ic.os.printers.add(address, json)?,
+            .Add { address, user, password_stdin, json } => ic.os.printers.add(address, user, password_stdin, json)?,
+            .SignIn { id, user, password_stdin, json } => ic.os.printers.sign_in(id, user, password_stdin, json)?,
             .Remove { id } => ic.os.printers.remove(id)?,
             .Prefer { id } => ic.os.printers.prefer(id)?,
             .Cancel { job } => ic.os.printers.cancel(job)?,
             .Print { file, how, json } => ic.os.printers.print(file, how, json)?,
+        },
+        .Scanners(scanners) => match scanners {
+            .Look { seconds, follow, json } => ic.os.scanners.look(seconds, follow, json)?,
+            .Show { address, user, password_stdin, json } => ic.os.scanners.show(address, user, password_stdin, json)?,
+            .Scan { address, how, user, password_stdin, json } => ic.os.scanners.scan(address, how, user, password_stdin, json)?,
+            .Save { pages, to, json } => ic.os.scanners.save(pages, to, json)?,
         },
         .Bluetooth(bluetooth) => match bluetooth {
             .Status { json } => ic.os.bluetooth.status(json)?,

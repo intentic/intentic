@@ -12,8 +12,10 @@ import {
     osPrintersLook,
     osPrintersPrefer,
     osPrintersRemove,
+    osPrintersSignIn,
     osPrintersStatus,
     osPrintersTestPage,
+    type OsLogin,
 } from "../../../osSettings";
 import { readInto } from "../reading";
 import { agreed } from "../system";
@@ -28,7 +30,7 @@ export const printers = ref<IntenticOsPrinters | undefined>(undefined);
 export const printersError = ref<string | undefined>(undefined);
 /** What did not work, in ic's words: with which printer, or for a cancel with which job. */
 export const printerError = ref<
-    { readonly what: `add` | `remove` | `prefer` | `cancel` | `test`; readonly name: string; readonly reason: string } | undefined
+    { readonly what: `add` | `remove` | `prefer` | `cancel` | `test` | `signIn`; readonly name: string; readonly reason: string } | undefined
 >(undefined);
 
 /** Finds added since: a look that began before says otherwise. */
@@ -82,21 +84,60 @@ export const cancelPrint = ({ id, name, failed }: IntenticOsPrintJob): Promise<b
 export const printTestPage = (printer: IntenticOsPrinter): Promise<boolean> =>
     attempt(`test`, printer.name, async () => osPrintersTestPage(await drawTestPage(printer), { printer: printer.id, title: t(`desktop.os.printers.test.title`) }));
 
+/* SIGNING IN. Some print only for those they know: one that is added asks then, one that was added asks when it forgets. */
+
+/** Whose name and password are asked for: a find's or a typed address, or an added printer's id. `wrong`: it refused the last ones. */
+export const signingIn = ref<{ readonly to: string; readonly wrong: boolean } | undefined>(undefined);
+export const askToSignIn = (to: string): void => {
+    signingIn.value = { to, wrong: false };
+};
+export const stopSigningIn = (): void => {
+    signingIn.value = undefined;
+};
+
+/** Done where the printer let it in; else its name and password are asked for. */
+const letIn = async (to: string, login: OsLogin | undefined, ask: () => Promise<boolean>): Promise<boolean> => {
+    if (await ask()) {
+        signingIn.value = undefined;
+        return true;
+    }
+    signingIn.value = { to, wrong: login !== undefined };
+    return false;
+};
+
+/** The printer that is being signed in to. */
+export const signingInTo = ref<string | undefined>(undefined);
+export const signInTo = async ({ id, name }: IntenticOsPrinter, login: OsLogin): Promise<void> => {
+    if (signingInTo.value !== undefined) {
+        return;
+    }
+    signingInTo.value = id;
+    try {
+        await attempt(`signIn`, name, () => letIn(id, login, () => osPrintersSignIn(id, login)));
+    } finally {
+        signingInTo.value = undefined;
+    }
+};
+
 /* ADDING ONE. */
 
 /** The address being added. */
 export const addingPrinter = ref<string | undefined>(undefined);
 /** `address` is a find's, or a host or an IP address the reader typed; whether it was added. */
-export const addPrinter = async (address: string, name: string): Promise<boolean> => {
+export const addPrinter = async (address: string, name: string, login?: OsLogin): Promise<boolean> => {
     if (addingPrinter.value !== undefined) {
         return false;
     }
     addingPrinter.value = address;
+    let added = false;
     try {
-        return await attempt(`add`, name, async () => {
-            await osPrintersAdd(address);
-            addedHere.add(address);
+        await attempt(`add`, name, async () => {
+            added = await letIn(address, login, () => osPrintersAdd(address, login));
+            if (added) {
+                addedHere.add(address);
+            }
         });
+        return added;
     } finally {
         addingPrinter.value = undefined;
     }

@@ -33,7 +33,7 @@ pub enum Command {
 
 /// Whether the command ends when Ctrl+C or a termination comes, by itself and with success, instead of dying of it: the
 /// door a phone knocks on stands open until then ([[ic.sandbox.interrupt]]).
-pub fn Command.waits_for_a_signal(command: Command) -> bool { command is .Sandbox(.Code { lan: true, .. }) }
+pub fn Command.waits_for_a_signal(command: Command) -> bool { command is .Sandbox(.Code { lan: true, .. }) | .Os(.Scanners(.Scan { .. })) }
 
 pub fn Command.read(m: ic.cli.Matches, at: u64) -> Command fails { Unread } {
     match m.word(at) {

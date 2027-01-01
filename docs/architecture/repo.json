@@ -1005,6 +1005,7 @@
                 "browser-backup",
                 "intentic-os-games",
                 "intentic-os-printers",
+                "intentic-os-scanners",
                 "intentic-os-recovery",
                 "screenshots"
             ],
@@ -1038,6 +1039,7 @@
                 "_hosts/ic/ic-client",
                 "_hosts/ic/docker-host",
                 "_hosts/ic/ipp",
+                "_hosts/ic/scans",
                 "_hosts/ic/bounded",
                 "_shared/sandbox-run",
                 "_sandbox/cli",

@@ -4,7 +4,7 @@ import type { IntenticOsPrinter, IntenticOsPrintOptions } from "@intentic/sandbo
 
 /* A PAGE PRINTED, STOOD IN FOR ON A DEV SERVER (src-tauri/src/browser/printing.rs, and `ic os printers` behind it): `?print`
    opens the sheet over the first page as it comes up, and the menu's row over any. `?print=<how>`, several with commas between:
-   `none`, `mono`, `paperless`, `away`, `low` and `many` are the printers there are; `down` is a system that cannot tell; `long` is a
+   `none`, `mono`, `paperless`, `signin`, `away`, `low` and `many` are the printers there are; `down` is a system that cannot tell; `long` is a
    page with a long name on many sheets, `pdf` a file that is printed as it is, `locked` one that asks for a password, `broken`
    one no printer reads, `refused` a printer that takes nothing, `unlaid` a page that cannot be laid out, `slow` one that takes three
    seconds to be. */
@@ -26,6 +26,7 @@ const OFFICE: IntenticOsPrinter = {
     preferred: true,
     color: true,
     twoSided: true,
+    signIn: { user: null },
     papers: [A4, A5, LETTER, PHOTO],
     supplies: [],
     jobs: [],
@@ -59,6 +60,7 @@ const printers = (): readonly IntenticOsPrinter[] => {
     const first: IntenticOsPrinter = {
         ...(how.has(`mono`) ? { ...LASER, twoSided: false, papers: [A4], preferred: true } : OFFICE),
         ...(how.has(`paperless`) ? { state: `stopped`, problems: [`no-paper`] } : {}),
+        ...(how.has(`signin`) ? { state: `stopped`, problems: [`sign-in`] } : {}),
         ...(how.has(`away`) ? { state: `away` } : {}),
         ...(how.has(`low`) ? { problems: [`ink-low`] } : {}),
     };

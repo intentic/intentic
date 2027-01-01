@@ -31,11 +31,17 @@ import type {
     IntenticOsPrinters,
     IntenticOsPrintOptions,
 } from "@intentic/sandbox-contract/schemas/intentic-os-printers";
+import type {
+    IntenticOsNearbyScanner,
+    IntenticOsScanner,
+    IntenticOsScanOptions,
+    IntenticOsScanProblem,
+} from "@intentic/sandbox-contract/schemas/intentic-os-scanners";
 import type { IntenticOsTelemetry, IntenticOsUsage } from "@intentic/sandbox-contract/schemas/intentic-os-usage";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
-/* INTENTIC OS'S OWN SETTINGS: the screen lock (src-tauri/src/shell/lock.rs) and the network, Bluetooth, printers, sound, screens, keyboard,
+/* INTENTIC OS'S OWN SETTINGS: the screen lock (src-tauri/src/shell/lock.rs) and the network, Bluetooth, printers, scanners, sound, screens, keyboard,
    pointer, power, clock, usage, games and drives (src-tauri/src/os_settings.rs), each a Tauri command running `ic os … --json`. The app gives
    them to System settings (systemSettings/) and the few a bar panel changes to that, never to a page. Beside desktop.ts rather than in it, which holds the app's other commands and is past the size a reader takes
    in at once. */
@@ -122,14 +128,66 @@ export const osPrintersStatus = async (): Promise<IntenticOsPrinters | null> =>
     (await invoke<IntenticOsPrinters | null>(`os_printers_status`)) ?? null;
 /** Answered after `seconds` (1 to 60) with what is on the network and plugged in. */
 export const osPrintersLook = (seconds: number): Promise<IntenticOsNearbyPrinters> => invoke(`os_printers_look`, { seconds });
-/** `address` is one from a look, or a host or an IP address. */
-export const osPrintersAdd = (address: string): Promise<void> => invoke(`os_printers_add`, { address });
+/** For a printer or a scanner that wants them: the app hands the password to ic on its standard input. */
+export interface OsLogin {
+    readonly user: string;
+    readonly password: string;
+}
+/** `address` is one from a look, or a host or an IP address. Whether the printer let it in: not one that wants a name and a
+ *  password, or refused these. */
+export const osPrintersAdd = (address: string, login?: OsLogin): Promise<boolean> => invoke(`os_printers_add`, { address, login: login ?? null });
+export const osPrintersSignIn = (id: string, login: OsLogin): Promise<boolean> => invoke(`os_printers_sign_in`, { id, login });
 export const osPrintersRemove = (id: string): Promise<void> => invoke(`os_printers_remove`, { id });
 export const osPrintersPrefer = (id: string): Promise<void> => invoke(`os_printers_prefer`, { id });
 export const osPrintersCancel = (job: number): Promise<void> => invoke(`os_printers_cancel`, { job });
 /** `page` is a PNG in base64: the app prints pictures a page drew, never a file it names. */
 export const osPrintersTestPage = (page: string, options: IntenticOsPrintOptions): Promise<IntenticOsPrinted> =>
     invoke(`os_printers_test_page`, { page, options });
+
+/** What is near: `turn` is which list this is, for the next ask; `looking` ends after some minutes. */
+export interface OsNearbyScanners {
+    readonly turn: number;
+    readonly scanners: readonly IntenticOsNearbyScanner[] | null;
+    readonly looking: boolean;
+}
+export const osScannersLook = (seen: number | null): Promise<OsNearbyScanners> => invoke(`os_scanners_look`, { seen });
+export const osScannersLookEnd = (): Promise<void> => invoke(`os_scanners_look_end`);
+/** What one can do; null where it wants a name and a password, or refused these. */
+export const osScannersShow = async (address: string, login?: OsLogin): Promise<IntenticOsScanner | null> =>
+    (await invoke<IntenticOsScanner | null>(`os_scanners_show`, { address, login: login ?? null })) ?? null;
+
+/** A page that was scanned and is in no file yet, `width` by `height` dots. */
+export interface OsScannedPage {
+    readonly id: number;
+    readonly width: number;
+    readonly height: number;
+    readonly dpi: number;
+}
+/** The scanned pages (os_settings/scanners.rs), which the app keeps until they are saved or thrown away. */
+export interface OsScanTable {
+    readonly pages: readonly OsScannedPage[];
+    readonly scanning: boolean;
+    /** What they were saved as; a scan after that is the first page of something else. */
+    readonly saved: readonly string[];
+}
+/** What ended a scan, if anything did; `reason` is ic's own words where the problem has no name. */
+export interface OsScanEnd {
+    readonly problem: IntenticOsScanProblem | null;
+    readonly reason: string | null;
+}
+export const osScannersTable = (): Promise<OsScanTable> => invoke(`os_scanners_table`);
+/** As long as the scan takes; its pages are on the table as they come. */
+export const osScannersScan = (address: string, options: IntenticOsScanOptions, login?: OsLogin): Promise<OsScanEnd> =>
+    invoke(`os_scanners_scan`, { address, options, login: login ?? null });
+export const osScannersStop = (): Promise<void> => invoke(`os_scanners_stop`);
+/** A page's picture: a JPEG, as large as it came. */
+export const osScannersPage = (id: number): Promise<ArrayBuffer> => invoke(`os_scanners_page`, { id });
+/** One page, or every one without an `id`. */
+export const osScannersThrow = (id?: number): Promise<void> => invoke(`os_scanners_throw`, { id: id ?? null });
+export const osScannersSave = (name: string, kind: `pdf` | `pictures`): Promise<void> => invoke(`os_scanners_save`, { name, kind });
+export const osScannersOpen = (): Promise<void> => invoke(`os_scanners_open`);
+export const onOsScanned = (handler: (table: OsScanTable) => void): Promise<UnlistenFn> =>
+    listen<OsScanTable>(`desktop://os-scanned`, (event) => handler(event.payload));
 
 export const osSoundStatus = async (): Promise<IntenticOsSoundStatus | null> =>
     (await invoke<IntenticOsSoundStatus | null>(`os_sound_status`)) ?? null;

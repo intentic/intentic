@@ -14,6 +14,9 @@ struct Known {
     uuid: str = ""
     /// Which one on a cable, [[Cable.key]]. Empty for one on a network.
     cable: str = ""
+    /// Who CUPS signs in to it as; empty for nobody. The password is with CUPS alone, in a file that no account but its own
+    /// can read: a program the owner runs has no business with it.
+    user: str = ""
 }
 
 @derive(Eq, Show)
@@ -27,13 +30,16 @@ struct Book {
 
 fn Known.is_on_a_cable(k: Known) -> bool { !k.cable.is_empty() }
 
+/// Whether it is one that could ask for a name and a password.
+fn Known.can_ask(k: Known) -> bool { !k.is_on_a_cable() && k.address.starts_with("ipp") }
+
 priv fn word(one: std.json.Value, at: str) -> str { ic.json.text(one, at) ?? "" }
 
 fn read_book(paths: ic.os.Paths) -> Book needs { std.sys.Fs } {
     let held = ic.os.read_json(file(paths)) ?? .Null
     let book = Book { preferred: word(held, "/preferred"), strange: ic.json.texts(held, "/strange") }
     for one in ic.json.list(held, "/printers") {
-        let k = Known { id: word(one, "/id"), name: word(one, "/name"), address: word(one, "/address"), uuid: word(one, "/uuid"), cable: word(one, "/cable") }
+        let k = Known { id: word(one, "/id"), name: word(one, "/name"), address: word(one, "/address"), uuid: word(one, "/uuid"), cable: word(one, "/cable"), user: word(one, "/user") }
         if is_id(k.id) && !k.address.is_empty() { book.printers.push(k) }
     }
     if !book.printers.any({ k => k.id == book.preferred }) { book.preferred = if book.printers.is_empty() { "" } else { book.printers[0].id.clone() } }
@@ -43,6 +49,7 @@ fn read_book(paths: ic.os.Paths) -> Book needs { std.sys.Fs } {
 fn Book.keep(b: Book, paths: ic.os.Paths) needs { std.sys.Fs } fails { ic.Fail } {
     let all = [ic.json.object([
         ("id", ic.json.str(k.id)), ("name", ic.json.str(k.name)), ("address", ic.json.str(k.address)), ("uuid", ic.json.str(k.uuid)), ("cable", ic.json.str(k.cable)),
+        ("user", ic.json.str(k.user)),
     ]) for k in b.printers]
     let text = jsonx.encode(ic.json.object([("preferred", ic.json.str(b.preferred)), ("printers", ic.json.items(all)), ("strange", ic.json.strings(b.strange))]))
     try { ic.files.replace(file(paths), std.bytes.of_str(text), 0o644)? } catch { e => fail ic.Fail { said: "The printers could not be written down: ${ic.Fail.io(e).said}." } }

@@ -271,7 +271,7 @@
       "printers": [
         {
           "id": "hp-officejet-pro-9010", "name": "HP OfficeJet Pro 9010", "connection": "network", "state": "printing", "problems": ["ink-low"],
-          "preferred": true, "color": true, "twoSided": true,
+          "preferred": true, "color": true, "twoSided": true, "signIn": { "user": null },
           "papers": [
             { "id": "iso_a4_210x297mm", "name": "A4", "width": 210, "height": 297 },
             { "id": "na_letter_8.5x11in", "name": "Letter", "width": 215.9, "height": 279.4 }
@@ -285,7 +285,7 @@
         },
         {
           "id": "brother-hl-2030", "name": "Brother HL-2030", "connection": "usb", "state": "away", "problems": [],
-          "preferred": false, "color": false, "twoSided": false,
+          "preferred": false, "color": false, "twoSided": false, "signIn": null,
           "papers": [{ "id": "iso_a4_210x297mm", "name": "A4", "width": 210, "height": 297 }],
           "supplies": [{ "name": "Toner", "color": null, "percent": null }],
           "jobs": []
@@ -297,13 +297,65 @@
   "nearbyPrinters": [
     {
       "printers": [
-        { "address": "usb://Brother/HL-2030%20series?serial=J5J123456", "name": "Brother HL-2030", "connection": "usb", "works": "driver", "added": true },
-        { "address": "ipp://192.168.1.40:631/ipp/print", "name": "HP OfficeJet Pro 9010", "connection": "network", "works": "itself", "added": true },
-        { "address": "socket://192.168.1.41:9100", "name": "Kyocera FS-1040", "connection": "network", "works": "no", "added": false }
+        { "address": "usb://Brother/HL-2030%20series?serial=J5J123456", "name": "Brother HL-2030", "connection": "usb", "works": "driver", "signIn": false, "added": true },
+        { "address": "ipp://192.168.1.40:631/ipp/print", "name": "HP OfficeJet Pro 9010", "connection": "network", "works": "itself", "signIn": false, "added": true },
+        { "address": "socket://192.168.1.41:9100", "name": "Kyocera FS-1040", "connection": "network", "works": "no", "signIn": false, "added": false },
+        { "address": "ipps://192.168.1.42:443/printers/office", "name": "Ricoh IM C3000", "connection": "network", "works": "itself", "signIn": true, "added": false }
       ]
     }
   ],
   "printed": [{ "job": 14, "printer": "hp-officejet-pro-9010" }],
+  "nearbyScanners": [
+    {
+      "scanners": [
+        { "address": "http://localhost:60000/eSCL", "name": "HP ENVY 5530", "connection": "usb" },
+        { "address": "sane:genesys:libusb:001:004", "name": "Canon LiDE 110", "connection": "usb" },
+        { "address": "http://192.168.1.40:80/eSCL", "name": "HP OfficeJet Pro 9010", "connection": "network" }
+      ]
+    },
+    { "scanners": [] }
+  ],
+  "scanner": [
+    {
+      "address": "http://192.168.1.40:80/eSCL", "name": "HP OfficeJet Pro 9010",
+      "source": "feeder",
+      "sources": [
+        {
+          "id": "glass", "color": true, "gray": true, "dpis": [75, 300],
+          "papers": [
+            { "id": "iso_a4_210x297mm", "name": "A4", "width": 210, "height": 297 },
+            { "id": "na_letter_8.5x11in", "name": "Letter", "width": 215.9, "height": 279.4 },
+            { "id": "iso_a5_148x210mm", "name": "A5", "width": 148, "height": 210 },
+            { "id": "iso_b5_176x250mm", "name": "B5", "width": 176, "height": 250 },
+            { "id": "iso_a6_105x148mm", "name": "A6", "width": 105, "height": 148 },
+            { "id": "om_small-photo_100x150mm", "name": "10 × 15 cm", "width": 100, "height": 150 },
+            { "id": "na_index-4x6_4x6in", "name": "4 × 6 in", "width": 101.6, "height": 152.4 },
+            { "id": "na_5x7_5x7in", "name": "5 × 7 in", "width": 127, "height": 177.8 }
+          ]
+        },
+        {
+          "id": "feeder", "color": true, "gray": true, "dpis": [75, 300],
+          "papers": [
+            { "id": "iso_a4_210x297mm", "name": "A4", "width": 210, "height": 297 },
+            { "id": "na_letter_8.5x11in", "name": "Letter", "width": 215.9, "height": 279.4 },
+            { "id": "iso_a5_148x210mm", "name": "A5", "width": 148, "height": 210 },
+            { "id": "na_legal_8.5x14in", "name": "Legal", "width": 215.9, "height": 355.6 },
+            { "id": "iso_b5_176x250mm", "name": "B5", "width": 176, "height": 250 },
+            { "id": "iso_a6_105x148mm", "name": "A6", "width": 105, "height": 148 },
+            { "id": "om_small-photo_100x150mm", "name": "10 × 15 cm", "width": 100, "height": 150 },
+            { "id": "na_index-4x6_4x6in", "name": "4 × 6 in", "width": 101.6, "height": 152.4 },
+            { "id": "na_5x7_5x7in", "name": "5 × 7 in", "width": 127, "height": 177.8 }
+          ]
+        }
+      ]
+    }
+  ],
+  "scanned": [
+    { "page": { "file": "/run/user/1000/scan/2.jpg", "width": 2480, "height": 3508, "dpi": 300 } },
+    { "done": { "pages": 1, "files": ["/run/user/1000/scan/2.jpg"], "problem": null } },
+    { "done": { "pages": 2, "files": ["/var/home/intentic/Downloads/Scan (2).pdf"], "problem": null } },
+    { "done": { "pages": 0, "files": [], "problem": "no-paper" } }
+  ],
   "clockStatus": [
     { "timezone": "Europe/Warsaw", "synced": true },
     { "timezone": "UTC", "synced": false }

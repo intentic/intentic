@@ -1,13 +1,19 @@
-/// PRINTERS THAT SAY THEY ARE THERE (mDNS and DNS-SD, RFC 6762 and 6763). One question goes to every computer on the
-/// network, "who prints?", and each printer answers with its name, its port and a few words on what it can do. Nothing here
-/// answers anybody, and nothing listens but for as long as someone looks.
+/// PRINTERS AND SCANNERS THAT SAY THEY ARE THERE (mDNS and DNS-SD, RFC 6762 and 6763). One question goes to every computer on
+/// the network, "who prints?", and each printer answers with its name, its port and a few words on what it can do. Nothing
+/// here answers anybody, and nothing listens but for as long as someone looks.
 ///
 /// The question leaves from a port of its own, so each answer comes straight back to it (6.7, a "legacy" question): the
 /// machine's firewall lets those in and nothing else (`_hosts/os/image/root/usr/lib/os/firewall.nft`).
-namespace ic.os.printers.mdns
+namespace ic.os.mdns
 
-/// How a printer can be printed on, the best first. Its name in DNS, and in an address.
-const WAYS: [(str, str); 4] = [("_ipp._tcp.local", "ipp"), ("_ipps._tcp.local", "ipps"), ("_pdl-datastream._tcp.local", "socket"), ("_printer._tcp.local", "lpd")]
+/// The question is asked again after these, in milliseconds: an answer can get lost, above all over Wi-Fi.
+const AGAIN: [u64; 4] = [1_000, 3_000, 9_000, 27_000]
+/// How long what somebody left out is waited for before it is asked for.
+const COMPLETE_AFTER: std.time.Duration = std.time.millis(250)
+
+/// A way to do something with a device: its name in DNS, and what it is called here.
+@derive(Eq, Show)
+pub struct Way { pub service: str, pub called: str }
 
 const A: u16 = 1
 const PTR: u16 = 12
@@ -20,7 +26,7 @@ const LONGEST: u64 = 255
 const JUMPS: u64 = 32
 
 @derive(Eq, Show)
-pub enum Says {
+enum Says {
     /// This is at that address.
     Address { ip: std.sys.Ipv4Addr },
     /// One of these is called that.
@@ -33,14 +39,14 @@ pub enum Says {
 
 /// Names are in small letters, their parts divided by dots, and a dot inside a part has a `\` before it.
 @derive(Eq, Show)
-pub struct Record { pub of: str, pub says: Says }
+struct Record { of: str, says: Says }
 
-/// One way to print on one printer.
+/// One way to use one device.
 @derive(Eq, Show)
 pub struct Offer {
-    /// The printer's name for itself, unique on its network.
+    /// The device's name for itself, unique on its network.
     pub called: str
-    /// `ipp`, `ipps`, `socket` or `lpd`.
+    /// [[Way.called]].
     pub way: str
     pub host: str
     pub port: u16
@@ -52,11 +58,11 @@ pub fn Offer.word(o: Offer, key: str) -> str {
     ""
 }
 
-/// Who prints here, in every way there is.
-pub fn question() -> std.bytes.Bytes { asked([(way.0.clone(), PTR) for way in WAYS]) }
+/// Who is here, in any of these ways.
+fn question(ways: [Way]) -> std.bytes.Bytes { asked([(way.service.clone(), PTR) for way in ways]) }
 
-/// What is still missing about the ones that said their names: not every printer says all of it at once.
-pub fn more(heard: [Record]) -> Option<std.bytes.Bytes> {
+/// What is still missing about the ones that said their names: not every device says all of it at once.
+fn more(heard: [Record]) -> Option<std.bytes.Bytes> {
     let missing: Vec<(str, u16)> = []
     for one in heard {
         let .Named { name } = one.says else { continue }
@@ -101,7 +107,7 @@ priv fn parts_of(name: str) -> Vec<str> {
 }
 
 /// What one answer says, as far as it can be read. Anybody on the network can send one.
-pub fn records(b: [u8]) -> Vec<Record> {
+fn records(b: [u8]) -> Vec<Record> {
     let found: Vec<Record> = []
     if b.len() < 12 || b[2] & 0x80 == 0 { return found }
     let at: u64 = 12
@@ -171,13 +177,13 @@ priv fn name_at(b: [u8], mut at: u64) -> Option<str> {
 
 priv fn wide(b: [u8], at: u64) -> u16 { (b[at].to_u64() << 8 | b[at + 1].to_u64()).to_u16() }
 
-/// Every way to print that is known in full, out of everything heard so far: by the printers' names, and each one's best
-/// way first.
-pub fn offers(heard: [Record]) -> Vec<Offer> {
+/// Every offer that is known in full, out of everything heard so far: by the devices' names, and each one's best way first,
+/// as they stand in `ways`.
+fn offers(heard: [Record], ways: [Way]) -> Vec<Offer> {
     let found: Vec<Offer> = []
-    for (service, way) in WAYS {
+    for way in ways {
         for one in heard {
-            if one.of != service { continue }
+            if one.of != way.service { continue }
             let .Named { name } = one.says else { continue }
             let of = name.ascii_lower_str()
             let words: Option<Vec<(str, str)>> = .None
@@ -192,8 +198,8 @@ pub fn offers(heard: [Record]) -> Vec<Offer> {
             for r in heard {
                 let .Address { ip } = r.says else { continue }
                 if r.of != host { continue }
-                let offer = Offer { called: parts_of(name)[0].clone(), way: way.clone(), host: ip.text(), port, words: said.clone() }
-                // Port 0 is how a printer says that it does not do this one.
+                let offer = Offer { called: parts_of(name)[0].clone(), way: way.called.clone(), host: ip.text(), port, words: said.clone() }
+                // Port 0 is how a device says that it does not do this one.
                 if port != 0 && !found.any({ f => f.called == offer.called && f.way == offer.way }) { found.push(move offer) }
                 break
             }
@@ -201,6 +207,56 @@ pub fn offers(heard: [Record]) -> Vec<Offer> {
     }
     found.sort_by_key(|o| o.called.ascii_lower_str())
     found
+}
+
+/// One search: the question, again and again, and everything heard since.
+pub struct Hunt {
+    priv ways: Vec<Way>
+    priv began: u64
+    priv end: u64
+    priv asked: u64 = 0
+    /// Set while something heard is still to be looked at.
+    priv news: Option<u64> = .None
+    priv heard: Vec<Record> = []
+}
+
+pub enum Step {
+    /// Its time is up.
+    Over,
+    /// Nothing for the moment, which is a second at most, so that whoever stopped wanting to know is heard.
+    Quiet,
+    /// More is known: this is all of it.
+    News { offers: Vec<Offer> },
+}
+
+pub fn hunt(ears: Ears, move ways: Vec<Way>, long: std.time.Duration) -> Hunt needs { Air, std.sys.Clock } {
+    Air.ask(ears, question(ways).view_of())
+    let now = std.sys.Clock.now()
+    Hunt { ways, began: now, end: now + long.ns.to_u64() }
+}
+
+pub fn Hunt.step(mut h: Hunt, ears: Ears) -> Step needs { Air, std.sys.Clock } {
+    while true {
+        let now = std.sys.Clock.now()
+        let due = h.news is .Some(at) && now >= at
+        if due || (now >= h.end && h.news is .Some(_)) {
+            h.news = .None
+            if now < h.end && more(h.heard) is .Some(question) { Air.ask(ears, question.view_of()) }
+            return .News { offers: offers(h.heard, h.ways) }
+        }
+        if now >= h.end { return .Over }
+        if h.asked < AGAIN.len() && now >= h.began + AGAIN[h.asked] * 1_000_000 {
+            Air.ask(ears, question(h.ways).view_of())
+            h.asked += 1
+        }
+        let until = std.num.min(h.news ?? h.end, h.end)
+        if h.asked < AGAIN.len() { until = std.num.min(until, h.began + AGAIN[h.asked] * 1_000_000) }
+        let within = std.time.nanos(std.num.min(until.saturating_sub(std.sys.Clock.now()), 1_000_000_000))
+        let .Some(said) = Air.hear(ears, within) else { return .Quiet }
+        for one in move records(said) { if !h.heard.contains(one) && h.heard.len() < 4_000 { h.heard.push(move one) } }
+        if h.news is .None { h.news = .Some(std.sys.Clock.now() + COMPLETE_AFTER.ns.to_u64()) }
+    }
+    .Over
 }
 
 /// Listening for answers, on every network this machine is in.
@@ -257,7 +313,7 @@ priv fn hang_up(move ears: Ears) needs { std.sys.Net } {
     for fd in move fds { std.sys.Net.close_quiet(move fd) }
 }
 
-/// How a test says what printers answer: in the order given, one answer each time somebody listens.
+/// How a test says what devices answer: in the order given, one answer each time somebody listens.
 pub shareable service Voices {
     fn says(answer: Vec<u8>);
 }

@@ -438,7 +438,7 @@
                 "sound": "Sound",
                 "displays": "Displays",
                 "input": "Keyboard and pointer",
-                "printers": "Printers",
+                "printers": "Printers and scanners",
                 "power": "Power",
                 "clock": "Date and time",
                 "lock": "Screen lock",
@@ -465,6 +465,8 @@
                 "printing": "Printing {name}",
                 "notPrinted": "Couldn't print {name}",
                 "noPrinter": "None added",
+                "scanning": "Scanning",
+                "unsavedScan": "{count} scan not saved | {count} scans not saved",
                 "lock": "On",
                 "darkAfter": "Screen off after {count} minute | Screen off after {count} minutes",
                 "neverDark": "Screen stays on",
@@ -749,6 +751,7 @@
             "away": "Off or out of reach. What you print waits for it.",
             "unplugged": "Off or unplugged. What you print waits for it.",
             "problem": {
+                "sign-in": "Needs your name and password",
                 "no-paper": "Out of paper",
                 "jam": "Paper jam",
                 "ink-low": "Ink or toner is low",
@@ -787,11 +790,74 @@
                 "remove": "Couldn't remove {name}",
                 "prefer": "Couldn't make {name} the default",
                 "cancel": "Couldn't cancel {name}",
-                "test": "Couldn't print a test page on {name}"
+                "test": "Couldn't print a test page on {name}",
+                "signIn": "Couldn't sign in to {name}"
             },
             "test": {
                 "title": "Test page",
                 "reads": "If you can read this line, the printer works."
+            }
+        },
+        "signIn": {
+            "asks": "{name} needs a name and a password.",
+            "wrong": "{name} didn't accept that name and password. Check them and try again.",
+            "user": "Name",
+            "password": "Password",
+            "submit": "Sign in",
+            "menu": "Sign in…",
+            "change": "Sign in as someone else…"
+        },
+        "scanners": {
+            "title": "Scanners",
+            "help": "No scanner found yet. Switch it on and connect it to this network, or plug it in. It then shows up here.",
+            "open": "Scan…",
+            "openOf": "Scan with {name}",
+            "asking": "Asking the scanner what it can do…",
+            "from": "Scan from",
+            "source": {
+                "glass": "Glass",
+                "feeder": "Feeder",
+                "both-sides": "Feeder, both sides"
+            },
+            "colors": "Colours",
+            "color": "Colour",
+            "gray": "Greyscale",
+            "paper": "Paper",
+            "resolution": "Resolution",
+            "dpi": "{count} dpi",
+            "start": "Scan",
+            "more": "Scan more",
+            "stop": "Stop",
+            "scanning": "Scanning…",
+            "problem": {
+                "no-paper": "There is no paper in the feeder.",
+                "jam": "Paper is stuck in the scanner. Pages scanned before that are kept.",
+                "open": "A cover of the scanner is open.",
+                "busy": "The scanner is busy. Try again in a moment.",
+                "away": "The scanner stopped answering. Check that it is on.",
+                "stopped": "Scanning was stopped.",
+                "sign-in": "The scanner needs a name and a password.",
+                "other": "The scanner couldn't scan this."
+            },
+            "pages": "Scanned pages",
+            "look": "Look at page {page}",
+            "throwOf": "Remove page {page}",
+            "throw": "Discard",
+            "clear": "Clear",
+            "throwTitle": "Discard {count} page? | Discard {count} pages?",
+            "throwBody": "They are in no file yet.",
+            "unsaved": "{count} page, not saved yet | {count} pages, not saved yet",
+            "savePdf": "Save as PDF",
+            "savePictures": "Save as pictures",
+            "savedAs": "Saved to Downloads: {name} | Saved to Downloads: {count} pictures, the first is {name}",
+            "openIt": "Open",
+            "file": "Scan",
+            "couldNot": {
+                "look": "Couldn't look for scanners",
+                "show": "Couldn't reach {name}",
+                "scan": "Couldn't scan with {name}",
+                "save": "Couldn't save the pages",
+                "open": "Couldn't open {name}"
             }
         },
         "sound": {

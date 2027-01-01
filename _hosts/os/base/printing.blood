@@ -8,14 +8,20 @@
 /// A printer made since about 2012 says itself what it can do, over its cable as well: `ipp-usb` stands in for the network
 /// there, and runs while one is plugged in. Both programs are in an account of their own, which is given the printers' files
 /// under /dev and has no power beyond it: what is printed comes from anywhere, and a filter reads all of it.
+///
+/// A scanner needs nobody who keeps anything: whoever scans reads the paper (`ic os scanners`), from `ipp-usb` or the
+/// network as they are, and from an older one through a driver that opens the scanner's own file. So the owner is given
+/// that file, of each scanner a driver knows.
 namespace base
 
 /// The account (../image/root/etc/passwd).
 const PRINTING: u64 = 85
 const PRINTING_SOCKET: str = "/run/os/printing/cups.sock"
-/// The printers that are plugged in, for `ic os printers`.
+/// The printers and scanners that are plugged in, for `ic os printers` and `ic os scanners`.
 const PLUGGED_IN: str = "/run/os/printing/usb.json"
 const PRINTING_PARTS: str = "$PROGRAMS/printing"
+/// The scanners there is a driver for, `04a9:1909` a line (../nix/scanning.nix).
+const SCANNERS_KNOWN: str = "$PROGRAMS/scanning/usb-ids"
 const PRINTING_WAYS: str = "/usr/lib/os/printing"
 /// Theirs: CUPS' queues and pages, and what `ipp-usb` keeps of each printer, its port among it.
 const CUPS_HOME: str = "/var/lib/os/printing/cups"
@@ -26,7 +32,9 @@ const STILL_WAITING: str = "$CUPS_CACHE/org.cups.cupsd"
 
 /// A printer on a cable. `itself`: it needs no driver.
 @derive(std.Json, std.Eq) pub struct UsbPrinter { pub maker: str, pub model: str, pub serial: str, pub vendor: str, pub product: str, pub itself: bool }
-@derive(std.Json, std.Eq) struct PluggedIn { pub printers: Vec<UsbPrinter> }
+/// A scanner on a cable that needs a driver, and has one.
+@derive(std.Json, std.Eq) pub struct UsbScanner { pub vendor: str, pub product: str }
+@derive(std.Json, std.Eq) struct PluggedIn { pub printers: Vec<UsbPrinter>, pub scanners: Vec<UsbScanner> }
 
 @derive(Copy, std.Eq) pub enum Prints { No, ByDriver, Itself }
 
@@ -53,10 +61,11 @@ pub fn printing_service() needs { Kernel } {
     let wanted = exists(STILL_WAITING)
     let listening = false
     let on_cables: Vec<UsbPrinter> = []
+    let known = read_text(SCANNERS_KNOWN) ?? ""
     let look = true
     let buf = zeros(16384)
     while true {
-        if look { on_cables = give_printers(); look = false }
+        if look { on_cables = give_out(known); look = false }
         let now = now_ms()
         let wait: i64 = -1
         if cups.pid == 0 && wanted {
@@ -79,7 +88,12 @@ pub fn printing_service() needs { Kernel } {
             if tag == TAG_SIGNAL { stop_kept(mut cups, 900); stop_kept(mut cable, 400); exit(0) }
         }
         while reap() is .Some((pid, status)) {
-            if pid == cups.pid { ended_by_itself("CUPS", mut cups, status); wanted = exit_code(status) != 0 || exists(STILL_WAITING) }
+            if pid == cups.pid {
+                ended_by_itself("CUPS", mut cups, status)
+                wanted = exit_code(status) != 0 || exists(STILL_WAITING)
+                // Its list as it was before the last change, where the password of a printer that is gone would stay.
+                if exists("$CUPS_HOME/printers.conf") { let _ = try unlink("$CUPS_HOME/printers.conf.O") }
+            }
             // It ends when the last one is unplugged.
             if pid == cable.pid { ended_by_itself("ipp-usb", mut cable, status); look = true }
         }
@@ -134,24 +148,37 @@ priv fn hold_on_to(ep: i32, mut k: Kept, f: Forked) needs { Kernel } {
     let _ = try epoll_add(ep, f.pidfd, TAG_CHILD)
 }
 
-/// Gives the account every printer that is plugged in, and writes down which those are.
-priv fn give_printers() -> Vec<UsbPrinter> needs { Kernel } {
-    let out: Vec<UsbPrinter> = []
+/// Gives the account every printer that is plugged in, and the owner every scanner with a driver, and writes down which
+/// those are.
+priv fn give_out(known: str) -> Vec<UsbPrinter> needs { Kernel } {
+    let printers: Vec<UsbPrinter> = []
+    let scanners: Vec<UsbScanner> = []
     for name in move list_dir("/sys/bus/usb/devices") {
         // `1-2` is a device; `1-2:1.0` one part of it, and `usb1` the computer's own end.
         if name.contains(":") || name.starts_with("usb") { continue }
         let at = "/sys/bus/usb/devices/$name"
         let about = read_file("$at/descriptors") catch { std.os.Errno { .. } => continue }
         let how = prints(about.view_of())
-        if how == .No { continue }
-        let given: Result<(), std.os.Errno> = try { chown("/dev/bus/usb/${three(of_device(at, "busnum"))}/${three(of_device(at, "devnum"))}", PRINTING, 0)? }
+        let (vendor, product) = (of_device(at, "idVendor"), of_device(at, "idProduct"))
+        // One that speaks for itself scans that way too.
+        let scans = how != .Itself && has_driver(known, vendor, product)
+        if how == .No && !scans { continue }
+        let file = "/dev/bus/usb/${three(of_device(at, "busnum"))}/${three(of_device(at, "devnum"))}"
+        let given: Result<(), std.os.Errno> = try {
+            chown(file, if how == .No { 0 } else { PRINTING }, if scans { OWNER } else { 0 })?
+            if scans { chmod(file, 0o660)? }
+        }
         if given is .Err(e) { warn("printing", "$name: ${errno_text(e.code)}") }
-        out.push(UsbPrinter { maker: of_device(at, "manufacturer"), model: of_device(at, "product"), serial: of_device(at, "serial"), vendor: of_device(at, "idVendor"), product: of_device(at, "idProduct"), itself: how == .Itself })
+        if scans { scanners.push(UsbScanner { vendor: vendor.clone(), product: product.clone() }) }
+        if how != .No { printers.push(UsbPrinter { maker: of_device(at, "manufacturer"), model: of_device(at, "product"), serial: of_device(at, "serial"), vendor, product, itself: how == .Itself }) }
     }
-    let text = std.json.encode(PluggedIn { printers: out.clone() })
+    let text = std.json.encode(PluggedIn { printers: printers.clone(), scanners })
     if (read_text(PLUGGED_IN) ?? "") != text { let _ = try save_file(PLUGGED_IN, text, 0o644) }
-    out
+    printers
 }
+
+/// Whether the list has a line for it, as the kernel writes the numbers.
+fn has_driver(known: str, vendor: str, product: str) -> bool { vendor.len() == 4 && product.len() == 4 && "\n$known".contains("\n$vendor:$product\n") }
 
 priv fn of_device(at: str, what: str) -> str needs { Kernel } { read_text("$at/$what") ?? "" }
 

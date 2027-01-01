@@ -75,6 +75,11 @@ pub fn secret(question: str, consequence: str) -> Option<str> needs { Screen, ic
     ask_line(question, consequence, "", "Paste it (it stays hidden): ", true)
 }
 
+/// A word the person types, such as a name. `.None` when nobody is at the terminal.
+pub fn word(question: str, consequence: str, prompt: str) -> Option<str> needs { Screen, ic.tty.Person } {
+    ask_line(question, consequence, "", prompt)
+}
+
 /// The rows of a list, as a screen or a log shows them.
 priv fn listed(choices: [(str, str)]) -> str needs { Screen } {
     let rows = if Screen.mode() is .Rich { pick_lines(Screen.pen(), choices) } else { [] }

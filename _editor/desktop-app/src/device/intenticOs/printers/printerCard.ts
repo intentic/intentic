@@ -60,7 +60,7 @@ export const nowOf = (printers: readonly IntenticOsPrinter[]): { readonly now: s
 };
 
 /** Where a find on the network answers, which tells two of a kind apart: `192.168.1.40`. None for a name only this network's own lookup knows. */
-export const hostOf = ({ address, connection }: IntenticOsNearbyPrinter): string | undefined => {
+export const hostOf = ({ address, connection }: Pick<IntenticOsNearbyPrinter, `address` | `connection`>): string | undefined => {
     const host = connection === `network` && URL.canParse(address) ? new URL(address).hostname : ``;
     return /^[a-z0-9.-]+$/i.test(host) ? host : undefined;
 };

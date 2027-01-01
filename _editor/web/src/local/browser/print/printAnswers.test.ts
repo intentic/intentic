@@ -12,6 +12,7 @@ const PRINTER: IntenticOsPrinter = {
     preferred: true,
     color: true,
     twoSided: true,
+    signIn: null,
     papers: [A4],
     supplies: [],
     jobs: [],
@@ -59,6 +60,11 @@ it(`says the most urgent that is wrong with a printer, and whether what is sent 
     expect(says({ state: `stopped`, problems: [`ink-low`, `no-paper`] })).toEqual({
         says: `Out of paper. It prints once there is more.`,
         waits: true,
+    });
+    expect(says({ state: `stopped`, problems: [`sign-in`, `no-paper`] })).toEqual({
+        says: `Needs your name and password. Sign in and it prints.`,
+        waits: true,
+        signIn: true,
     });
     expect(says({ state: `away`, problems: [`no-paper`] })?.says).toStartWith(`Off or out of reach.`);
     expect(says({ state: `stopped` })?.waits).toBe(true);

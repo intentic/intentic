@@ -7,6 +7,8 @@
 /// when a person says so: it may be a neighbour's.
 ///
 /// What a printer calls itself is up to whoever holds it, so a person is shown its name through [[ic.util.visible]].
+///
+/// One that asks for a name and a password gets them from CUPS, which keeps them. ic passes them on and forgets them.
 namespace ic.os.printers
 
 /// The exit code where the printer that is needed is not one added here (the contract's IC_OS_NO_PRINTER_EXIT).
@@ -34,8 +36,10 @@ struct Now {
     known: Known
     /// What CUPS says of its queue; empty when it has none.
     queue: ipp.Group
-    /// What the printer said itself. `.None`: it is away, or can only be printed on.
+    /// What the printer said itself. `.None`: it is away, says it to nobody it does not know, or can only be printed on.
     said: Option<ipp.Group>
+    /// It asked who is there.
+    asks: bool = false
     /// One that cannot be asked is there while it is plugged in.
     there: bool
 }
@@ -44,9 +48,13 @@ fn Now.value(n: Now, preferred: bool, jobs: [ipp.Group]) -> std.json.Value {
     let mine = [j.clone() for j in jobs if j.text("job-printer-uri").ends_with("/printers/${n.known.id}")]
     let of = n.said ?? n.queue
     let stopped = of.number("printer-state") == .Some(5)
-    let troubles = ic.os.printers.device.problems(of.texts("printer-state-reasons"), stopped)
+    let troubles: Vec<str> = []
+    // CUPS keeps back what was sent when its name and password are refused.
+    let locked = (n.asks && n.known.user.is_empty()) || mine.any({ j => waits_for_a_name(j) })
+    if locked { troubles.push("sign-in") }
+    for one in move ic.os.printers.device.problems(of.texts("printer-state-reasons"), stopped) { troubles.push(move one) }
     let printing = mine.any({ j => j.number("job-state") == .Some(5) })
-    let stands = stopped || (printing && troubles.any({ t => t != "ink-low" }))
+    let stands = stopped || locked || (printing && troubles.any({ t => t != "ink-low" }))
     let state = if !n.there { "away" } else if stands { "stopped" } else if printing || of.number("printer-state") == .Some(4) { "printing" } else { "ready" }
     ic.json.object([
         ("id", ic.json.str(n.known.id)), ("name", ic.json.str(n.known.name)),
@@ -54,6 +62,7 @@ fn Now.value(n: Now, preferred: bool, jobs: [ipp.Group]) -> std.json.Value {
         ("problems", ic.json.strings(if n.there { troubles } else { Vec.new<str>() })), ("preferred", ic.json.bool(preferred)),
         ("color", ic.json.bool(n.queue.yes("color-supported"))),
         ("twoSided", ic.json.bool(n.queue.texts("sides-supported").any({ s => s.starts_with("two-sided") }))),
+        ("signIn", if n.known.can_ask() { ic.json.object([("user", if n.known.user.is_empty() { .Null } else { ic.json.str(n.known.user) })]) } else { .Null }),
         ("papers", ic.os.printers.device.papers(n.queue)), ("supplies", if n.said is .Some(said) { ic.os.printers.device.supplies(said) } else { ic.json.items([]) }),
         ("jobs", ic.json.items([job_value(j) for j in mine])),
     ])
@@ -65,6 +74,8 @@ priv fn job_value(j: ipp.Group) -> std.json.Value {
         ("printing", ic.json.bool(j.number("job-state") == .Some(5))), ("failed", failed(j)), ("at", ic.json.num(std.num.max(j.number("time-at-creation") ?? 0, 0).to_u64() * 1000)),
     ])
 }
+
+priv fn waits_for_a_name(j: ipp.Group) -> bool { j.texts("job-state-reasons").any({ r => r == "cups-held-for-authentication" }) }
 
 /// Why it will never be on paper: CUPS stopped it, after a filter could make nothing of the file.
 priv fn failed(j: ipp.Group) -> std.json.Value {
@@ -85,7 +96,7 @@ priv fn drop_old(move jobs: Vec<ipp.Group>) -> Vec<ipp.Group> needs { ic.os.prin
 
 /// Adds what was plugged in since, and answers every printer as it is now, the preferred one first.
 fn read(paths: ic.os.Paths) -> std.json.Value
-    needs { fetch.Http, ic.os.printers.cups.Spooler, std.sys.Clock, std.sys.Env, std.sys.Fs, std.tasks.Tasks } fails { ic.Fail }
+    needs { awslc.Native, fetch.Http, ic.os.printers.cups.Spooler, std.sys.Clock, std.sys.Env, std.sys.Fs, std.tasks.Tasks } fails { ic.Fail }
 {
     let cables = read_cables(paths)
     let book = with_plugged_in(paths, cables)?
@@ -100,13 +111,16 @@ fn read(paths: ic.os.Paths) -> std.json.Value
     ic.json.object([("printers", ic.json.items(shown))])
 }
 
-priv fn now_of(k: Known, plugged: bool, queues: [ipp.Group]) -> Now needs { fetch.Http, std.sys.Clock } {
+priv fn now_of(k: Known, plugged: bool, queues: [ipp.Group]) -> Now needs { awslc.Native, fetch.Http, std.sys.Clock } {
     let queue = ipp.Group { tag: ipp.PRINTER }
     for q in queues { if q.text("printer-name") == k.id { queue = q.clone() } }
-    let said = if plugged { ic.os.printers.device.ask(k.address, ic.os.printers.device.GLANCE) } else { Option<ipp.Group>.None }
+    let heard = if plugged { ic.os.printers.device.ask(k.address, ic.os.printers.device.GLANCE) } else { ic.os.printers.device.Heard.Nothing }
     // An old printer on a network has nothing to be asked by, so all there is to say is what CUPS last saw.
     let mute = !k.address.starts_with("ipp")
-    Now { known: k.clone(), queue, there: plugged && (said is .Some(_) || mute), said }
+    Now {
+        known: k.clone(), queue, there: plugged && (!(heard is .Nothing) || mute), asks: heard is .Asks { .. }
+        said: match heard { .Says { of } => .Some(of), _ => .None }
+    }
 }
 
 /// The book, with every printer in it that is plugged in and can be printed on.
@@ -143,15 +157,18 @@ fn with_plugged_in(paths: ic.os.Paths, cables: [Cable]) -> Book needs { ic.os.pr
 }
 
 /// Has CUPS print on it from now on, and writes it into the book.
-fn place(mut book: Book, n: Near) -> str needs { ic.os.printers.cups.Spooler, std.sys.Env } fails { ic.Fail } {
+fn place(mut book: Book, n: Near, login: Option<ic.os.sign_in.Login> = .None) -> str needs { ic.os.printers.cups.Spooler, std.sys.Env } fails { ic.Fail } {
     let .Some(driver) = n.driver else {
         fail ic.Fail { said: "${n.name} needs a driver, and there is none for it here. Most printers made since 2012 need none." }
     }
     let before: Option<str> = .None
     for k in book.printers { if same(k, n) { before = .Some(k.id.clone()) } }
     let id = before ?? id_for(n.name, [k.id.clone() for k in book.printers])
-    ic.os.printers.cups.set_up(id, n.name, n.address, driver)?
-    book.put(Known { id: id.clone(), name: n.name.clone(), address: n.address.clone(), uuid: n.uuid.clone(), cable: n.cable.clone() })
+    ic.os.printers.cups.set_up(id, n.name, n.address, driver, login)?
+    book.put(Known {
+        id: id.clone(), name: n.name.clone(), address: n.address.clone(), uuid: n.uuid.clone(), cable: n.cable.clone()
+        user: if login is .Some(who) { who.user.clone() } else { "" }
+    })
     id
 }
 
@@ -181,6 +198,7 @@ fn in_a_word(problem: str) -> str {
         "ink-low" => "ink is low",
         "ink-out" => "out of ink",
         "open" => "a door is open",
+        "sign-in" => "it needs a name and a password",
         _ => "it needs a look",
     }
 }
@@ -226,10 +244,11 @@ priv fn say_near(all: [Near], book: Book, json: bool) needs { ic.ui.Screen, std.
     if json { return ic.os.emit_json(ic.json.object([("printers", ic.json.items([n.value(book) for n in all]))])) }
     if all.is_empty() { return ic.ui.Screen.quiet("No printer was found. Is it switched on, and on the same network?") }
     ic.ui.Screen.report("Printers", .None)
-    ic.ui.Screen.fields([(n.address.clone(), "${n.name}${if n.driver is .None { ", which cannot be used here" } else { "" }}") for n in all])
+    ic.ui.Screen.fields([(n.address.clone(), "${n.name}${if n.driver is .None { ", which cannot be used here" } else if n.asks { ", which asks for a name and a password" } else { "" }}") for n in all])
 }
 
-/// Printers that are added and were found at another address are printed on there from now on.
+/// Printers that are added and were found at another address are printed on there from now on. Not with a password: anybody
+/// on the network can say that they are this printer, and would be told it. That one asks for it again.
 priv fn move_with(paths: ic.os.Paths, found: [Near]) needs { ic.os.printers.cups.Spooler, std.sys.Env, std.sys.Fs } fails { ic.Fail } {
     let book = read_book(paths)
     let moved = false
@@ -238,33 +257,67 @@ priv fn move_with(paths: ic.os.Paths, found: [Near]) needs { ic.os.printers.cups
             if book.printers[i].uuid.is_empty() || book.printers[i].uuid != n.uuid || !n.cable.is_empty() || book.printers[i].address == n.address { continue }
             ic.os.printers.cups.move_to(book.printers[i].id, n.address)?
             book.printers[i].address = n.address.clone()
+            book.printers[i].user = ""
             moved = true
         }
     }
     if moved { book.keep(paths)? }
 }
 
-/// `ic os printers add <address> [--json]`: one from `look`, or a host or IP address somebody typed.
-pub fn add(address: str, json: bool) needs { ic.Device } fails { ic.Fail } {
+/// `ic os printers add <address> [--user NAME] [--password-stdin] [--json]`: one from `look`, or a host or IP address
+/// somebody typed.
+pub fn add(address: str, user: Option<str>, password_stdin: bool, json: bool) needs { ic.Device } fails { ic.Fail } {
     let paths = ready(json)?
-    let near = found_at(paths, address.trim())?
+    let login = ic.os.sign_in.told(user, password_stdin)?
+    let found = try found_at(paths, address.trim(), login)
+    if found is .Err(e) && e.code == ic.os.sign_in.SIGN_IN && login is .None && std.sys.Stdio.is_tty(0) {
+        login = ic.os.sign_in.asked("The printer")
+        if login is .Some(_) { found = try found_at(paths, address.trim(), login) }
+    }
+    let near = found?
     let book = read_book(paths)
-    let id = place(mut book, near)?
+    let id = place(mut book, near, login)?
     book.keep(paths)?
     if json { return ic.os.emit_json(read(paths)?) }
     ic.ui.Screen.done("${near.name} is added ($id).")
 }
 
+/// `ic os printers sign-in <id> --user NAME [--password-stdin] [--json]`: what was kept back for it is printed.
+pub fn sign_in(id: str, user: Option<str>, password_stdin: bool, json: bool) needs { ic.Device } fails { ic.Fail } {
+    let paths = ready(json)?
+    let login = ic.os.sign_in.told(user, password_stdin)?
+    let k = read_book(paths).find(id) ?? fail not_added(id)
+    if !k.can_ask() { fail ic.Fail { said: "${k.name} asks nobody for a name and a password." } }
+    if login is .None && std.sys.Stdio.is_tty(0) { login = ic.os.sign_in.asked(k.name) }
+    let .Some(who) = login else { fail ic.os.sign_in.refused(k.name, false, true) }
+    follow_it(paths, k)?
+    let book = read_book(paths)
+    k = book.find(id) ?? fail not_added(id)
+    let near = by_itself(k.address, login, k.name)? ?? fail ic.Fail { said: "${k.name} does not answer. Is it switched on?" }
+    k.address = near.address.clone()
+    k.user = who.user.clone()
+    ic.os.printers.cups.move_to(id, k.address, login)?
+    let name = k.name.clone()
+    book.put(k)
+    book.keep(paths)?
+    for j in ic.os.printers.cups.waiting()? {
+        if waits_for_a_name(j) && j.text("job-printer-uri").ends_with("/printers/$id") { let _ = about(ipp.RELEASE_JOB, std.num.max(j.number("job-id") ?? 1, 1).to_u64())? }
+    }
+    let _ = ic.os.printers.cups.tell(ipp.RESUME_PRINTER, id)?
+    if json { return ic.os.emit_json(read(paths)?) }
+    ic.ui.Screen.done("$name prints for ${ic.util.visible(who.user)} from now on.")
+}
+
 /// The printer behind an address, asked what it is.
-fn found_at(paths: ic.os.Paths, address: str) -> Near
-    needs { fetch.Http, ic.os.printers.cups.Spooler, ic.os.printers.mdns.Air, std.sys.Clock, std.sys.Env, std.sys.Fs } fails { ic.Fail }
+fn found_at(paths: ic.os.Paths, address: str, login: Option<ic.os.sign_in.Login>) -> Near
+    needs { awslc.Native, fetch.Http, ic.os.printers.cups.Spooler, ic.os.mdns.Air, std.sys.Clock, std.sys.Env, std.sys.Fs } fails { ic.Fail }
 {
     if address.starts_with("usb:") || address.starts_with("ipp://localhost:") {
         for n in on_cables(paths)? { if n.address == address { return n.clone() } }
         fail ic.Fail { said: "That printer is not plugged in any more." }
     }
     if address.starts_with("ipp://") || address.starts_with("ipps://") {
-        if by_itself(address)? is .Some(n) { return n }
+        if by_itself(address, login, host_of(address))? is .Some(n) { return n }
         fail ic.Fail { said: "Nothing answered at $address. Is the printer switched on?" }
     }
     // What a person types is a host. The rest is known from its own words, and they are only on the network.
@@ -272,7 +325,7 @@ fn found_at(paths: ic.os.Paths, address: str) -> Near
     if !host.is_empty() {
         if !is_host(host) { fail ic.Fail { said: "${ic.sandbox.backup_repo.quoted(host)} is not a host name or an IP address." } }
         // `.local` names are the printers' own, and no name server knows them.
-        if !host.ends_with(".local") { for way in ["ipp", "ipps"] { if by_itself("$way://$host:631/ipp/print")? is .Some(n) { return n } } }
+        if !host.ends_with(".local") { for way in ["ipp", "ipps"] { if by_itself("$way://$host:631/ipp/print", login, host)? is .Some(n) { return n } } }
     }
     let found: Option<Near> = .None
     let _all = search(paths, NAMED_LIMIT, |all| {
@@ -287,17 +340,41 @@ fn found_at(paths: ic.os.Paths, address: str) -> Near
     }
 }
 
-/// A printer that speaks IPP, by what it says itself. `.None` when nobody answers.
-priv fn by_itself(address: str) -> Option<Near> needs { fetch.Http, ic.os.printers.cups.Spooler, std.sys.Clock, std.sys.Env } fails { ic.Fail } {
-    let .Some(said) = ic.os.printers.device.ask(address, ic.os.printers.device.PATIENCE) else { return .None }
+priv fn host_of(address: str) -> str { if (try std.url.parse(address)) is .Ok(url) { url.host.clone() } else { address.clone() } }
+
+/// What a printer says to somebody, if it would print for them as well. Many a printer says what it can do to everybody, and
+/// asks for a name once there is something to print.
+priv fn greeted(at: str, login: Option<ic.os.sign_in.Login>) -> ic.os.printers.device.Heard needs { awslc.Native, fetch.Http, std.sys.Clock } {
+    let heard = ic.os.printers.device.ask(at, ic.os.printers.device.PATIENCE, login)
+    if heard is .Says { .. } && ic.os.printers.device.lets_in(at, login) is .Asks { known } { .Asks { known } } else { heard }
+}
+
+/// A printer that speaks IPP, by what it says itself. `.None` when nobody answers. One that asks who is there is told, and
+/// has to like it.
+priv fn by_itself(address: str, login: Option<ic.os.sign_in.Login>, called: str) -> Option<Near>
+    needs { awslc.Native, fetch.Http, ic.os.printers.cups.Spooler, std.sys.Clock, std.sys.Env } fails { ic.Fail }
+{
+    let at = address.clone()
+    let heard = greeted(at, .None)
+    let asks = heard is .Asks { .. }
+    if asks || (login is .Some(_) && !(heard is .Nothing)) {
+        // Where there is a way to say it that nobody else on the network can read, it is said there.
+        let safe = at.replace("ipp://", "ipps://")
+        if safe != at && !(ic.os.printers.device.ask(safe, ic.os.printers.device.GLANCE) is .Nothing) { at = safe }
+        if heard is .Asks { known } && (login is .None || !known) { fail ic.os.sign_in.refused(called, login is .Some(_), known) }
+        heard = greeted(at, login)
+        if heard is .Asks { known } { fail ic.os.sign_in.refused(called, true, known) }
+    }
+    let .Says { of: said } = heard else { return .None }
     let model = said.text("printer-make-and-model")
     let name = ic.os.printers.cups.named(model)
     if name.is_empty() { name = ic.util.visible(said.text("printer-info")) }
     if name.is_empty() { name = "Printer" }
     let itself = ic.os.printers.device.prints_itself(said)
     .Some(Near {
-        address: address.clone()
+        address: at
         name
+        asks
         uuid: ic.os.printers.device.uuid_of(said.text("printer-uuid"))
         driver: if itself { .Some("") } else { ic.os.printers.cups.driver_for(said.text("printer-device-id"), model)? }
     })
@@ -334,8 +411,10 @@ pub fn prefer(id: str) needs { ic.Device } fails { ic.Fail } {
     ic.ui.Screen.done("Pages go to ${k.name} from now on.")
 }
 
-priv fn cancelled(job: u64) -> ipp.Message needs { ic.os.printers.cups.Spooler, std.sys.Env } fails { ic.Fail } {
-    ic.os.printers.cups.ask(ipp.asking(ipp.CANCEL_JOB, [ipp.is("job-uri", ipp.uri("ipp://localhost/jobs/$job")), ipp.is("requesting-user-name", ipp.name("intentic"))]))?
+priv fn cancelled(job: u64) -> ipp.Message needs { ic.os.printers.cups.Spooler, std.sys.Env } fails { ic.Fail } { about(ipp.CANCEL_JOB, job)? }
+
+priv fn about(code: u16, job: u64) -> ipp.Message needs { ic.os.printers.cups.Spooler, std.sys.Env } fails { ic.Fail } {
+    ic.os.printers.cups.ask(ipp.asking(code, [ipp.is("job-uri", ipp.uri("ipp://localhost/jobs/$job")), ipp.is("requesting-user-name", ipp.name("intentic"))]))?
 }
 
 /// `ic os printers cancel <job>`.
@@ -411,9 +490,9 @@ fn starts_a_picture(first: [u8]) -> bool {
 
 /// A printer on a network that does not answer where it was is looked for once, and printed on where it is now.
 priv fn follow_it(paths: ic.os.Paths, k: Known)
-    needs { fetch.Http, ic.os.printers.cups.Spooler, ic.os.printers.mdns.Air, std.sys.Clock, std.sys.Env, std.sys.Fs } fails { ic.Fail }
+    needs { awslc.Native, fetch.Http, ic.os.printers.cups.Spooler, ic.os.mdns.Air, std.sys.Clock, std.sys.Env, std.sys.Fs } fails { ic.Fail }
 {
-    if k.is_on_a_cable() || k.uuid.is_empty() || ic.os.printers.device.ask(k.address, ic.os.printers.device.GLANCE) is .Some(_) { return }
+    if k.is_on_a_cable() || k.uuid.is_empty() || !(ic.os.printers.device.ask(k.address, ic.os.printers.device.GLANCE) is .Nothing) { return }
     let found = try { search(paths, FIND_LIMIT, |all| !all.any({ n => n.uuid == k.uuid }))? }
     if found is .Ok(all) { move_with(paths, all)? }
 }

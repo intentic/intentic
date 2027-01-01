@@ -32,6 +32,7 @@ pub enum Os {
     Telemetry(OsTelemetry),
     Bluetooth(OsBluetooth),
     Printers(OsPrinters),
+    Scanners(OsScanners),
     Drives(OsDrives),
     Recovery(OsRecovery),
 }
@@ -78,6 +79,7 @@ pub fn Os.read(m: ic.cli.Matches, at: u64) -> Os fails { Unread } {
         "telemetry" => .Telemetry(OsTelemetry.read(m, at + 1)?),
         "bluetooth" => .Bluetooth(OsBluetooth.read(m, at + 1)?),
         "printers" => .Printers(OsPrinters.read(m, at + 1)?),
+        "scanners" => .Scanners(OsScanners.read(m, at + 1)?),
         "drives" => .Drives(OsDrives.read(m, at + 1)?),
         "recovery" => .Recovery(OsRecovery.read(m, at + 1)?),
         word => fail Unread { word: word.clone() }
@@ -337,7 +339,8 @@ pub fn OsBluetooth.read(m: ic.cli.Matches, at: u64) -> OsBluetooth fails { Unrea
 pub enum OsPrinters {
     Status { json: bool },
     Look { seconds: u64, follow: bool, json: bool },
-    Add { address: str, json: bool },
+    Add { address: str, user: Option<str>, password_stdin: bool, json: bool },
+    SignIn { id: str, user: Option<str>, password_stdin: bool, json: bool },
     Remove { id: str },
     Prefer { id: str },
     Cancel { job: u64 },
@@ -361,7 +364,8 @@ pub fn OsPrinters.read(m: ic.cli.Matches, at: u64) -> OsPrinters fails { Unread 
     match m.word(at) {
         "status" => .Status { json: m.on("json") },
         "look" => .Look { seconds: m.count("seconds") ?? 0, follow: m.on("follow"), json: m.on("json") },
-        "add" => .Add { address: m.must("address"), json: m.on("json") },
+        "add" => .Add { address: m.must("address"), user: m.text("user"), password_stdin: m.on("password-stdin"), json: m.on("json") },
+        "sign-in" => .SignIn { id: m.must("printer"), user: m.text("user"), password_stdin: m.on("password-stdin"), json: m.on("json") },
         "remove" => .Remove { id: m.must("printer") },
         "prefer" => .Prefer { id: m.must("printer") },
         "cancel" => .Cancel { job: m.count("job") ?? 0 },
@@ -373,6 +377,41 @@ pub fn OsPrinters.read(m: ic.cli.Matches, at: u64) -> OsPrinters fails { Unread 
             }
             json: m.on("json")
         },
+        word => fail Unread { word: word.clone() }
+    }
+}
+
+@derive(Eq, Show)
+pub enum OsScanners {
+    Look { seconds: u64, follow: bool, json: bool },
+    Show { address: Option<str>, user: Option<str>, password_stdin: bool, json: bool },
+    Scan { address: Option<str>, how: OsScan, user: Option<str>, password_stdin: bool, json: bool },
+    Save { pages: Vec<str>, to: str, json: bool },
+}
+
+/// How paper becomes a file: what is left out is for the scanner to say, or 300 dpi in colour.
+@derive(Eq, Show)
+pub struct OsScan {
+    /// `glass`, `feeder` or `both-sides`.
+    source: Option<str> = .None
+    color: Option<bool> = .None
+    dpi: Option<u64> = .None
+    paper: Option<str> = .None
+    to: Option<str> = .None
+    into: Option<str> = .None
+}
+
+pub fn OsScanners.read(m: ic.cli.Matches, at: u64) -> OsScanners fails { Unread } {
+    let (user, password_stdin, json) = (m.text("user"), m.on("password-stdin"), m.on("json"))
+    match m.word(at) {
+        "look" => .Look { seconds: m.count("seconds") ?? 0, follow: m.on("follow"), json },
+        "show" => .Show { address: m.text("address"), user, password_stdin, json },
+        "scan" => .Scan {
+            address: m.text("address")
+            how: OsScan { source: m.text("source"), color: m.switch("color"), dpi: m.count("dpi"), paper: m.text("paper"), to: m.text("to"), into: m.text("into") }
+            user, password_stdin, json
+        },
+        "save" => .Save { pages: m.all("page"), to: m.must("to"), json },
         word => fail Unread { word: word.clone() }
     }
 }

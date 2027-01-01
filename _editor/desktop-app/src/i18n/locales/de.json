@@ -438,7 +438,7 @@
                 "sound": "Ton",
                 "displays": "Bildschirme",
                 "input": "Tastatur und Zeiger",
-                "printers": "Drucker",
+                "printers": "Drucker und Scanner",
                 "power": "Energie",
                 "clock": "Datum und Uhrzeit",
                 "lock": "Bildschirmsperre",
@@ -465,6 +465,8 @@
                 "printing": "Druckt {name}",
                 "notPrinted": "{name} nicht gedruckt",
                 "noPrinter": "Keiner hinzugefügt",
+                "scanning": "Scannt",
+                "unsavedScan": "{count} Scan ungespeichert | {count} Scans ungespeichert",
                 "lock": "Ein",
                 "darkAfter": "Bildschirm aus nach {count} Minute | Bildschirm aus nach {count} Minuten",
                 "neverDark": "Bildschirm bleibt an",
@@ -749,6 +751,7 @@
             "away": "Aus oder nicht erreichbar. Was Sie drucken, wartet auf ihn.",
             "unplugged": "Aus oder nicht angeschlossen. Was Sie drucken, wartet auf ihn.",
             "problem": {
+                "sign-in": "Braucht Name und Passwort",
                 "no-paper": "Kein Papier",
                 "jam": "Papierstau",
                 "ink-low": "Tinte oder Toner wird knapp",
@@ -787,11 +790,74 @@
                 "remove": "{name} konnte nicht entfernt werden",
                 "prefer": "{name} konnte nicht als Standard festgelegt werden",
                 "cancel": "{name} konnte nicht abgebrochen werden",
-                "test": "Auf {name} konnte keine Testseite gedruckt werden"
+                "test": "Auf {name} konnte keine Testseite gedruckt werden",
+                "signIn": "Anmeldung bei {name} nicht möglich"
             },
             "test": {
                 "title": "Testseite",
                 "reads": "Wenn Sie diese Zeile lesen können, funktioniert der Drucker."
+            }
+        },
+        "signIn": {
+            "asks": "{name} braucht einen Namen und ein Passwort.",
+            "wrong": "{name} hat Name und Passwort nicht angenommen. Prüfe beides und versuche es erneut.",
+            "user": "Name",
+            "password": "Passwort",
+            "submit": "Anmelden",
+            "menu": "Anmelden…",
+            "change": "Als jemand anderes anmelden…"
+        },
+        "scanners": {
+            "title": "Scanner",
+            "help": "Noch kein Scanner gefunden. Schalte ihn ein und verbinde ihn mit diesem Netzwerk oder schließe ihn an. Dann erscheint er hier.",
+            "open": "Scannen…",
+            "openOf": "Mit {name} scannen",
+            "asking": "Der Scanner wird gefragt, was er kann…",
+            "from": "Papier liegt",
+            "source": {
+                "glass": "Auf dem Glas",
+                "feeder": "Im Einzug",
+                "both-sides": "Im Einzug, beidseitig"
+            },
+            "colors": "Farben",
+            "color": "Farbe",
+            "gray": "Graustufen",
+            "paper": "Papier",
+            "resolution": "Auflösung",
+            "dpi": "{count} dpi",
+            "start": "Scannen",
+            "more": "Weiter scannen",
+            "stop": "Anhalten",
+            "scanning": "Scannt…",
+            "problem": {
+                "no-paper": "Im Einzug ist kein Papier.",
+                "jam": "Im Scanner steckt Papier fest. Die Seiten davor sind noch da.",
+                "open": "Eine Klappe des Scanners ist offen.",
+                "busy": "Der Scanner ist beschäftigt. Versuche es gleich noch einmal.",
+                "away": "Der Scanner antwortet nicht mehr. Prüfe, ob er eingeschaltet ist.",
+                "stopped": "Das Scannen wurde angehalten.",
+                "sign-in": "Der Scanner braucht einen Namen und ein Passwort.",
+                "other": "Der Scanner konnte das nicht scannen."
+            },
+            "pages": "Gescannte Seiten",
+            "look": "Seite {page} ansehen",
+            "throwOf": "Seite {page} entfernen",
+            "throw": "Verwerfen",
+            "clear": "Leeren",
+            "throwTitle": "{count} Seite verwerfen? | {count} Seiten verwerfen?",
+            "throwBody": "Sie sind noch in keiner Datei.",
+            "unsaved": "{count} Seite, noch nicht gespeichert | {count} Seiten, noch nicht gespeichert",
+            "savePdf": "Als PDF speichern",
+            "savePictures": "Als Bilder speichern",
+            "savedAs": "In Downloads gespeichert: {name} | In Downloads gespeichert: {count} Bilder, das erste ist {name}",
+            "openIt": "Öffnen",
+            "file": "Scan",
+            "couldNot": {
+                "look": "Scanner konnten nicht gesucht werden",
+                "show": "{name} war nicht erreichbar",
+                "scan": "Mit {name} konnte nicht gescannt werden",
+                "save": "Die Seiten konnten nicht gespeichert werden",
+                "open": "{name} konnte nicht geöffnet werden"
             }
         },
         "sound": {

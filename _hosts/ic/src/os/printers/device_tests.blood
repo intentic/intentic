@@ -12,11 +12,21 @@ priv fn no(code: u16) -> fetch.Canned { fetch.Canned { body: ipp.asking(code, []
 test "an old printer is asked again in the words it knows" {
     provide { ic.fake.Device } {
         fetch.Http.Stub.on(.Post, "http://old:631/", no(ipp.VERSION_NOT_SUPPORTED))
-        assert ask("ipp://old/", PATIENCE) is .None
+        assert ask("ipp://old/", PATIENCE) is .Nothing
         let asked = [(ipp.parse(s.body) catch { _ => ipp.asking(0, []) }).version for s in fetch.Http.Stub.seen()]
         assert asked == [20, 11]
         fetch.Http.Stub.on(.Post, "http://picky:631/", no(ipp.BAD_REQUEST))
-        assert ask("ipp://picky/", PATIENCE) is .None && fetch.Http.Stub.seen().len() == 4
+        assert ask("ipp://picky/", PATIENCE) is .Nothing && fetch.Http.Stub.seen().len() == 4
+    }
+}
+
+test "a printer that drops the first connection is asked once more, and no more than that" {
+    provide { ic.fake.Device } {
+        let dropped = fetch.Canned { status: 0, breaks: .Some(.Truncated) }
+        for said in [dropped.clone(), fetch.Canned { body: ipp.asking(0, []).bytes().into_vec() }] { fetch.Http.Stub.on(.Post, "http://asleep:631/", said) }
+        assert ask("ipp://asleep/", PATIENCE) is .Says { .. } && fetch.Http.Stub.seen().len() == 2
+        fetch.Http.Stub.on(.Post, "http://off:631/", dropped)
+        assert ask("ipp://off/", PATIENCE) is .Nothing && fetch.Http.Stub.seen().len() == 4
     }
 }
 

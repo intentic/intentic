@@ -85,6 +85,8 @@ export const OBJECT_GLYPHS = {
     // A capability: something plugged into the sandbox (a connector, an account, a machine).
     plug: { outline: `M9 2v5 M15 2v5 M5 7h14v4l-4 5H9l-4-5Z M12 16v6` },
     print: { outline: `M6 9V3h12v6 M6 17H3V9h18v8h-3 M6 14h12v7H6Z M17 11h1` },
+    // A flatbed with its lid up.
+    scan: { outline: `M3 14h18v6H3Z M4 11l16-7 M7 17h5` },
     save: { outline: `M3 3h15l3 3v15H3Z M7 3v6h9V3 M7 21v-7h10v7` },
     server: {
         outline: `M5 3h14l2 2v5H3V5Z M3 14h18v5l-2 2H5l-2-2Z M12 6.5h5 M12 17.5h5`,

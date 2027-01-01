@@ -39,7 +39,7 @@ pub bundle Device = {
     ic.os.kernel.Kernel.Scripted,
     ic.os.pair.desk.Desk.Nowhere,
     ic.os.printers.cups.Spooler.Scripted,
-    ic.os.printers.mdns.Air.Scripted,
+    ic.os.mdns.Air.Scripted,
     ic.os.screen.pipes.Pipes.Nowhere,
     ic.os.rest.idle.Idling.Scripted,
     ic.os.screen.wayland.Display.Scripted,

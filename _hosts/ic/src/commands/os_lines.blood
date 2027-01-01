@@ -133,6 +133,7 @@ priv fn os_spec() -> ic.cli.Spec {
         os_telemetry_spec(),
         os_bluetooth_spec(),
         os_printers_spec(),
+        os_scanners_spec(),
         os_drives_spec(),
         os_recovery_spec(),
         os_own_sandbox_spec(),
@@ -424,14 +425,16 @@ priv fn os_printers_spec() -> ic.cli.Spec {
     let json = "One line of JSON; every human line goes to stderr"
     let which = "The printer, by its id from `ic os printers status`"
     ic.cli.family("printers", """
-        Printers (desktop edition; exit 4 on the server edition, 8 where the printer that is needed is not added here)
+        Printers (desktop edition; exit 4 on the server edition, 8 where the printer that is needed is not added here, 9
+        where one needs a name and a password it was not given, or refused the ones it got)
         """, [
         ic.cli.command("status", """
             The printers added here, the preferred one first: {"printers":[{"id","name","connection","state","problems",
-            "preferred","color","twoSided","papers","supplies","jobs"}]}. One that is plugged in is added by itself
+            "preferred","color","twoSided","signIn","papers","supplies","jobs"}]}. One that is plugged in is added by itself
             """, [ic.cli.flag("json", json)]),
         ic.cli.command("look", """
-            Look for printers, plugged in and on the network: {"printers":[{"address","name","connection","works","added"}]}
+            Look for printers, plugged in and on the network: {"printers":[{"address","name","connection","works","signIn",
+            "added"}]}
             """, [
             ic.cli.option("seconds", "How long to look").called("SECONDS").of(.Unsigned { lo: 1, hi: 60 }).or("5"),
             ic.cli.flag("follow", """
@@ -441,6 +444,17 @@ priv fn os_printers_spec() -> ic.cli.Spec {
         ]),
         ic.cli.command("add", "Print on this printer too; the first one becomes the preferred one", [
             ic.cli.operand("address", "Its address from `look`, or its host name or IP address").must(),
+            ic.cli.option("user", "The name it knows you by, for one that asks (`signIn`)").called("NAME"),
+            ic.cli.flag("password-stdin", "Read the password for that name from stdin"),
+            ic.cli.flag("json", "One line of JSON, as `status` says it"),
+        ]),
+        ic.cli.command("sign-in", """
+            Give a printer the name and the password it asks for; what was kept back until then is printed. The password is
+            read from stdin with --password-stdin, or from a hidden prompt at a terminal
+            """, [
+            ic.cli.operand("printer", which).must(),
+            ic.cli.option("user", "The name it knows you by").called("NAME"),
+            ic.cli.flag("password-stdin", "Read the password from stdin"),
             ic.cli.flag("json", "One line of JSON, as `status` says it"),
         ]),
         ic.cli.command("remove", "Take a printer away, with whatever still waits for it", [ic.cli.operand("printer", which).must()]),
@@ -460,6 +474,58 @@ priv fn os_printers_spec() -> ic.cli.Spec {
             ic.cli.option("sides", "One side of the paper, or both, turned on its long edge or its short one").one_of(["one", "long", "short"]),
             ic.cli.option("paper", "The paper, by its id from `status`").called("PAPER"),
             ic.cli.option("title", "What it is called while it waits; otherwise the file's name").called("TITLE"),
+            ic.cli.flag("json", json),
+        ]),
+    ])
+}
+
+/// `ic os scanners`: its commands and arguments, and what the help says of them.
+priv fn os_scanners_spec() -> ic.cli.Spec {
+    let json = "One line of JSON; every human line goes to stderr"
+    let which = "Its address from `look`, or its host name or IP address; otherwise the only one there is"
+    let user = ic.cli.option("user", "The name it knows you by, for one that asks (exit 9)").called("NAME")
+    let password = ic.cli.flag("password-stdin", "Read the password for that name from stdin")
+    ic.cli.family("scanners", """
+        Scanners (desktop edition; exit 4 on the server edition, 9 where one needs a name and a password it was not given, or
+        refused the ones it got)
+        """, [
+        ic.cli.command("look", """
+            Look for scanners, plugged in and on the network: {"scanners":[{"address","name","connection"}]}
+            """, [
+            ic.cli.option("seconds", "How long to look").called("SECONDS").of(.Unsigned { lo: 1, hi: 60 }).or("5"),
+            ic.cli.flag("follow", """
+                List them at once and again at every change, until standard input ends (five minutes at most)
+                """),
+            ic.cli.flag("json", json),
+        ]),
+        ic.cli.command("show", """
+            What one scanner can do: {"address","name","source","sources":[{"id","color","gray","dpis","papers"}]}. `source`
+            is where it would scan from now
+            """, [ic.cli.operand("address", which), user.clone(), password.clone(), ic.cli.flag("json", json)]),
+        ic.cli.command("scan", """
+            Scan into ~/Downloads/Scan.pdf, or wherever --to says: {"done":{"pages","files","problem"}}. Nothing that is there
+            is written over. Ctrl+C stops the scanner
+            """, [
+            ic.cli.operand("address", which),
+            ic.cli.option("source", """
+                The glass, the paper in the feeder, or both sides of it; otherwise the feeder when it has paper in it, where the
+                scanner says so, and else the glass
+                """).one_of(["glass", "feeder", "both-sides"]),
+            ic.cli.option("color", "In colour, or in grey").one_of(["on", "off"]),
+            ic.cli.option("dpi", "How fine, in dots per inch; the closest the scanner has is taken, and 300 otherwise").called("N").of(.Unsigned { lo: 50, hi: 1200 }),
+            ic.cli.option("paper", "The paper, by its id from `show`; otherwise the first one there").called("PAPER"),
+            ic.cli.option("to", "The file, a .pdf with every page or a .jpg for each").called("FILE"),
+            ic.cli.option("into", """
+                A folder for the pages as they come, with a line of JSON for each: {"page":{"file","width","height","dpi"}}.
+                `save` makes a file of them
+                """).called("DIR").not_with(["to"]),
+            user, password, ic.cli.flag("json", json),
+        ]),
+        ic.cli.command("save", """
+            Make one file of pages a scan left in a folder: {"files":[]}. Nothing that is there is written over
+            """, [
+            ic.cli.operand("page", "The pages, in order").must().repeated(),
+            ic.cli.option("to", "The file, a .pdf with every page or a .jpg for each").called("FILE").must(),
             ic.cli.flag("json", json),
         ]),
     ])

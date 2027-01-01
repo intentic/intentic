@@ -1,0 +1,173 @@
+namespace ic.os.scanners
+
+/// The contract's examples, off this computer's own disk.
+priv fn golden(of: str) -> Vec<std.json.Value> needs { std.sys.Fs } {
+    ic.json.list(ic.fake.shared("_shared/sandbox-contract/golden/intentic-os.json"), of)
+}
+
+const AT: str = "http://192.168.1.40:80/eSCL"
+
+priv fn desk() needs { std.sys.Fs } fails { std.sys.IoError } {
+    ic.fake.file("/usr/lib/intentic-os/release.json", r#"{"edition":"desktop","version":"1.2.3"}"#)
+    ic.fake.file("/var/lib/os/timezone", "Europe/Warsaw")
+}
+
+priv fn bed(name: str, high: u64) -> str {
+    """
+    <scan:${name}InputCaps><scan:MaxWidth>2550</scan:MaxWidth><scan:MaxHeight>$high</scan:MaxHeight><scan:SettingProfiles><scan:SettingProfile><scan:ColorModes><scan:ColorMode>Grayscale8</scan:ColorMode>
+    <scan:ColorMode>RGB24</scan:ColorMode></scan:ColorModes><scan:DocumentFormats><pwg:DocumentFormat>image/jpeg</pwg:DocumentFormat></scan:DocumentFormats><scan:SupportedResolutions><scan:DiscreteResolutions>
+    <scan:DiscreteResolution><scan:XResolution>75</scan:XResolution><scan:YResolution>75</scan:YResolution></scan:DiscreteResolution>
+    <scan:DiscreteResolution><scan:XResolution>300</scan:XResolution><scan:YResolution>300</scan:YResolution></scan:DiscreteResolution>
+    </scan:DiscreteResolutions></scan:SupportedResolutions></scan:SettingProfile></scan:SettingProfiles></scan:${name}InputCaps>
+    """
+}
+
+/// What an all-in-one with a feeder says it can do.
+priv fn office_jet() -> fetch.Canned {
+    words("<scan:ScannerCapabilities><pwg:Version>2.0</pwg:Version><pwg:MakeAndModel>HP OfficeJet Pro 9010 series</pwg:MakeAndModel><scan:Platen>${bed("Platen", 3508)}</scan:Platen><scan:Adf>${bed("AdfSimplex", 4200)}</scan:Adf></scan:ScannerCapabilities>")
+}
+
+priv fn words(text: str) -> fetch.Canned { fetch.Canned { body: std.bytes.of_str(text) } }
+
+priv fn doing(state: str, stack: str) -> fetch.Canned { words("<scan:ScannerStatus><pwg:State>$state</pwg:State><scan:AdfState>$stack</scan:AdfState></scan:ScannerStatus>") }
+
+/// A JPEG as far as anybody here reads one.
+priv fn page(n: u8) -> Vec<u8> { [0xff, 0xd8, 0xff, 0xc0, 0, 11, 8, 0x0d, 0xb4, 0x09, 0xb0, 3, 1, 0x11, 0, 0xff, 0xda, 0, 2, n, 0xff, 0xd9] }
+
+priv fn said() -> Vec<std.json.Value> needs { std.sys.Stdio.CaptureControl } fails { ic.Fail } {
+    [ic.json.parse(line) ?? .Null for line in ((try std.sys.Stdio.Capture.stdout_text()).ok() ?? "").lines()]
+}
+
+test "the network's scanners and the ones on a cable are listed once each" {
+    let wanted = provide { std.sys.Host } { golden("/nearbyScanners") }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        desk()?
+        ic.fake.file("/run/os/printing/usb.json", r#"{"printers":[{"maker":"HP","model":"HP ENVY 5530 series","serial":"CN1","vendor":"03f0","product":"c311","itself":true}],"scanners":[{"vendor":"04a9","product":"1904"}]}"#)
+        ic.fake.file("/var/lib/os/printing/usb/dev/03f0-c311-CN1-x.state", "http-port = 60000\n")
+        fetch.Http.Stub.on(.Get, "http://localhost:60000/eSCL/ScannerCapabilities", office_jet())
+        bounded.Script.on("${ic.os.scanners.sane.PROGRAM} -f", bounded.said("genesys:libusb:001:004\tCanon\tLiDE 110\nnonsense\n"))
+        for (service, port) in [("_uscans._tcp.local", 443u16), ("_uscan._tcp.local", 80u16)] {
+            ic.os.mdns.Voices.says(ic.os.mdns.offered("HP OfficeJet Pro 9010 [E0F1A2]", service, "hp.local", [192, 168, 1, 40], port, ["rs=eSCL", "ty=HP OfficeJet Pro 9010 series", "is=platen,adf"]))
+        }
+        let found = search(ic.os.Paths.here(), std.time.seconds(5), |_| true)?
+        assert listed(found) == wanted[0]
+    }
+}
+
+test "one that is plugged in while somebody looks is there as soon as it answers" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        desk()?
+        let lists: Vec<u64> = []
+        let found = search(ic.os.Paths.here(), std.time.seconds(20), |all| {
+            lists.push(all.len())
+            if lists.len() == 2 {
+                ic.fake.file("/run/os/printing/usb.json", r#"{"printers":[{"maker":"HP","model":"HP ENVY 5530 series","serial":"CN1","vendor":"03f0","product":"c311","itself":true}],"scanners":[]}"#)
+                ic.fake.file("/var/lib/os/printing/usb/dev/03f0-c311-CN1-x.state", "http-port = 60000\n")
+                // It takes a while from there.
+                fetch.Http.Stub.on(.Get, "http://localhost:60000/eSCL/ScannerCapabilities", fetch.Canned { status: 503 })
+                fetch.Http.Stub.on(.Get, "http://localhost:60000/eSCL/ScannerCapabilities", office_jet())
+            }
+            true
+        })?
+        assert [f.name.clone() for f in found] == ["HP ENVY 5530"] && lists[0] == 0 && lists[2] == 0
+    }
+}
+
+test "one scanner says what it can do as the contract shows it" {
+    let wanted = provide { std.sys.Host } { golden("/scanner") }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        desk()?
+        fetch.Http.Stub.on(.Get, "$AT/ScannerCapabilities", office_jet())
+        fetch.Http.Stub.on(.Get, "$AT/ScannerStatus", doing("Idle", "ScannerAdfLoaded"))
+        show(.Some("192.168.1.40"), .None, false, true)?
+        assert said()?[0] == wanted[0]
+    }
+}
+
+test "a stack of paper becomes a PDF, and what is there already stays" {
+    let wanted = provide { std.sys.Host } { golden("/scanned") }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        desk()?
+        let paths = ic.os.Paths.here()
+        ic.fake.file("${paths.downloads()}/Scan.pdf", "mine")
+        fetch.Http.Stub.on(.Get, "$AT/ScannerCapabilities", office_jet())
+        fetch.Http.Stub.on(.Get, "$AT/ScannerStatus", doing("Idle", "ScannerAdfLoaded"))
+        fetch.Http.Stub.on(.Post, "$AT/ScanJobs", fetch.Canned { status: 503 })
+        // Some of them call themselves by an address nobody can reach.
+        fetch.Http.Stub.on(.Post, "$AT/ScanJobs", fetch.Canned { status: 201, headers: [("Location", "http://[fe80/eSCL/ScanJobs/7")] })
+        for one in [fetch.Canned { status: 503 }, fetch.Canned { body: page(1) }, fetch.Canned { body: page(2) }, fetch.Canned { status: 404 }] { fetch.Http.Stub.on(.Get, "$AT/ScanJobs/7/NextDocument", one) }
+        fetch.Http.Stub.on(.Delete, "$AT/ScanJobs/7", fetch.Canned {})
+        scan(.Some(AT), ic.commands.OsScan { dpi: .Some(200), paper: .Some("iso_a5_148x210mm") }, .None, false, true)?
+        assert said()?[0] == wanted[2]
+        let made = (try std.sys.Fs.read("${paths.downloads()}/Scan (2).pdf")).ok() ?? []
+        assert std.text.from_utf8_lossy(made).contains("/Count 2") && ic.files.text("${paths.downloads()}/Scan.pdf") == .Some("mine")
+        let seen = fetch.Http.Stub.seen()
+        let order = [std.text.from_utf8_lossy(s.body) for s in seen if s.method is .Post][0].clone()
+        assert order.contains(">Feeder<") && order.contains("<scan:XResolution>300<") && order.contains("<pwg:Width>1748</pwg:Width>")
+        let last = seen[seen.len() - 1].clone()
+        assert last.method is .Delete && last.url == "$AT/ScanJobs/7"
+    }
+}
+
+test "pages go into a folder one behind another, and are made one file later" {
+    let wanted = provide { std.sys.Host } { golden("/scanned") }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        desk()?
+        ic.fake.file("/run/user/1000/scan/note", "x")
+        ic.fake.file("/run/user/1000/scan/1.jpg", "x")
+        fetch.Http.Stub.on(.Get, "$AT/ScannerCapabilities", office_jet())
+        fetch.Http.Stub.on(.Post, "$AT/ScanJobs", fetch.Canned { status: 201, headers: [("Location", "/eSCL/ScanJobs/8")] })
+        fetch.Http.Stub.on(.Get, "$AT/ScanJobs/8/NextDocument", fetch.Canned { body: page(1) })
+        scan(.Some(AT), ic.commands.OsScan { source: .Some("glass"), into: .Some("/run/user/1000/scan") }, .None, false, true)?
+        assert said()? == wanted[..2]
+        let pages: [str; 2] = ["/run/user/1000/scan/2.jpg", "/run/user/1000/scan/2.jpg"]
+        assert saved(pages, "/home/a/Lease.jpg")? == ["/home/a/Lease 1.jpg", "/home/a/Lease 2.jpg"] && saved(pages[..1], "/home/a/Lease.JPEG")? == ["/home/a/Lease.JPEG"]
+        assert saved(pages, "/home/a/Lease.pdf")? == ["/home/a/Lease.pdf"] && [e.name.clone() for e in ic.files.list("/home/a") if e.name.contains("part")].is_empty()
+        for (pages, to) in [(["/run/user/1000/scan/1.jpg"], "/home/a/b.pdf"), (["/none"], "/home/a/b.pdf"), (["/run/user/1000/scan/2.jpg"], "/home/a/b.png")] { assert (try saved(pages, to)) is .Err(_) }
+        assert !ic.files.exists("/home/a/b.pdf")
+    }
+}
+
+test "what keeps it from scanning is said, and nothing is left behind" {
+    let wanted = provide { std.sys.Host } { golden("/scanned") }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        desk()?
+        fetch.Http.Stub.on(.Get, "$AT/ScannerCapabilities", office_jet())
+        fetch.Http.Stub.on(.Get, "$AT/ScannerStatus", doing("Idle", "ScannerAdfEmpty"))
+        let empty = try scan(.Some(AT), ic.commands.OsScan { source: .Some("feeder") }, .None, false, true)
+        assert empty is .Err(e) && e.said == "There is no paper in HP OfficeJet Pro 9010's feeder." && said()?[0] == wanted[3]
+        assert !fetch.Http.Stub.seen().any({ s => s.method is .Post })
+        let both = try scan(.Some(AT), ic.commands.OsScan { source: .Some("both-sides") }, .None, false, false)
+        assert both is .Err(e) && e.said.contains("has no feeder that turns the paper")
+        fetch.Http.Stub.on(.Post, "$AT/ScanJobs", fetch.Canned { status: 409 })
+        let other = try scan(.Some(AT), ic.commands.OsScan {}, .None, false, false)
+        assert other is .Err(e) && e.said == "HP OfficeJet Pro 9010 did not scan: it said no (409)."
+        assert (try scan(.Some(AT), ic.commands.OsScan { to: .Some("a.png") }, .None, false, false)) is .Err(_)
+        assert (try scan(.Some("nobody"), ic.commands.OsScan {}, .None, false, false)) is .Err(e) && e.said.starts_with("No scanner answered at nobody")
+        ic.fake.file("/usr/lib/intentic-os/release.json", r#"{"edition":"server"}"#)
+        assert (try look(1, false, true)) is .Err(e) && e.code == ic.os.sway.NO_SCREEN
+    }
+}
+
+test "a scanner that asks for a name has a code of its own, and hears it where nobody listens" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        desk()?
+        let asks = fetch.Canned { status: 401, headers: [("WWW-Authenticate", "Basic realm=\"x\"")] }
+        fetch.Http.Stub.on(.Get, "$AT/ScannerCapabilities", asks.clone())
+        let safe = "https://192.168.1.40:443/eSCL/ScannerCapabilities"
+        for one in [asks.clone(), asks.clone(), office_jet()] { fetch.Http.Stub.on(.Get, safe, one) }
+        assert (try show(.Some(AT), .None, false, false)) is .Err(e) && e.code == ic.os.sign_in.SIGN_IN
+        show(.Some(AT), .Some("ann"), false, true)?
+        assert ic.json.text(said()?[0], "/address") == .Some("https://192.168.1.40:443/eSCL")
+        assert fetch.Http.Stub.seen().all({ s => s.url == safe || !s.headers.any({ h => h.0 == "authorization" }) })
+    }
+}
+
+test "the paper people write on comes first, and only paper that fits" {
+    let bed = scans.escl.Bed { wide: 2550, high: 3508, color: true, gray: true, dpis: [300] }
+    assert papers(bed, false)[..3] == ["iso_a4_210x297mm", "na_letter_8.5x11in", "iso_a5_148x210mm"] && papers(bed, true)[0] == "na_letter_8.5x11in"
+    assert papers(scans.escl.Bed { wide: 1050, high: 650, ..bed }, false) == ["om_bed_88x55mm"]
+    for zone in ["America/New_York", "America/Toronto", "America/Mexico_City", "Asia/Manila", "America/Argentina/Buenos_Aires", "America/Sao_Paulo", "Europe/Warsaw", ""] {
+        assert writes_on_letter(zone) == (zone.contains("York") || zone.contains("Toronto") || zone.contains("Mexico") || zone.contains("Manila"))
+    }
+}

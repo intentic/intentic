@@ -7,9 +7,11 @@ namespace ipp
 
 /// What can be asked (`operations-supported`).
 pub const PRINT_JOB: u16 = 0x0002
+pub const VALIDATE_JOB: u16 = 0x0004
 pub const CANCEL_JOB: u16 = 0x0008
 pub const GET_JOBS: u16 = 0x000a
 pub const GET_PRINTER: u16 = 0x000b
+pub const RELEASE_JOB: u16 = 0x000d
 pub const RESUME_PRINTER: u16 = 0x0011
 pub const CUPS_GET_PRINTERS: u16 = 0x4002
 pub const CUPS_ADD_PRINTER: u16 = 0x4003

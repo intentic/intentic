@@ -10,9 +10,11 @@ const FOLDER = "/srv/papers";
 
 const printing = (run: IcRun) => {
     const asked: (readonly string[])[] = [];
+    const inputs: (string | undefined)[] = [];
     const tools = printersTools({
-        ic: async (args) => {
+        ic: async (args, { input }) => {
             asked.push(args);
+            inputs.push(input);
             return run;
         },
     });
@@ -20,7 +22,7 @@ const printing = (run: IcRun) => {
         const tool = tools.find((entry) => entry.name === name);
         return saidBy((await tool?.call(args, grantWith(["sandboxes"], { roots: FOLDER }))) ?? {});
     };
-    return { asked, call };
+    return { asked, inputs, call };
 };
 const JOB = { job: 14, printer: "hp-officejet-pro-9010" };
 
@@ -43,4 +45,15 @@ test("a printer that is not there is said so, and any other refusal in ic's own 
     await expect(none.call("os_printers_prefer", { id: "laser" })).rejects.toThrow(/has no such printer added.*error: no printer is called laser$/s);
     const refused = printing({ code: 1, output: "error: Brother HL-2030 is plugged in: unplug it first." });
     await expect(refused.call("os_printers_remove", { id: "brother-hl-2030" })).rejects.toThrow("Brother HL-2030 is plugged in: unplug it first.");
+});
+
+test("a printer that wants a name and a password gets them on stdin, and a refusal says where a person gives them", async () => {
+    const asks = printing({ code: 9, output: "error: it did not take the password of ann" });
+    await expect(asks.call("os_printers_add", { address: "192.168.1.40" })).rejects.toThrow(/Do not ask the owner to paste them into chat.*System settings ▸ Printers and scanners/s);
+    await expect(asks.call("os_printers_sign_in", { id: "ricoh", user: "ann", password: "hunter22" })).rejects.toThrow(/refused the ones it got/);
+    expect(asks.asked).toEqual([
+        ["os", "printers", "add", "192.168.1.40", "--json"],
+        ["os", "printers", "sign-in", "ricoh", "--user=ann", "--password-stdin", "--json"],
+    ]);
+    expect(asks.inputs).toEqual([undefined, "hunter22"]);
 });

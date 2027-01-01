@@ -15,7 +15,7 @@ use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 
 use super::{
-    answer, call, change, intentic_os, not_here, off_thread, owned, percent, said_as, Answer,
+    answer, call, change, intentic_os, made, not_here, off_thread, owned, percent, said_as, Answer,
     CHANGE_LIMIT, READ_LIMIT,
 };
 use crate::os::{self, Image};
@@ -24,6 +24,9 @@ const STATUS_ARGS: [&str; 4] = ["os", "printers", "status", "--json"];
 
 /// ic could not make sense of the line. For the status, which is always asked the same, this is an ic from before printers.
 const EXIT_MISTAKE: i32 = 2;
+
+/// A printer or a scanner wants a name and a password, or refused the ones it got.
+pub(super) const EXIT_SIGN_IN: i32 = 9;
 
 /// One look: as the contract bounds it (`icOsPrintersLookArgs`).
 const MOST_SECONDS: u8 = 60;
@@ -58,6 +61,8 @@ pub enum State {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Problem {
+    /// It wants a name and a password, and what was sent is kept until it has them.
+    SignIn,
     NoPaper,
     Jam,
     InkLow,
@@ -107,6 +112,13 @@ pub struct Job {
     pub at: u64,
 }
 
+/// Who a printer prints for; nobody's name where it prints for anybody.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SignedIn {
+    pub user: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Printer {
@@ -119,6 +131,8 @@ pub struct Printer {
     pub preferred: bool,
     pub color: bool,
     pub two_sided: bool,
+    /// None for one that cannot ask, such as one on a cable.
+    pub sign_in: Option<SignedIn>,
     /// The paper it has by itself first.
     pub papers: Vec<Paper>,
     pub supplies: Vec<Supply>,
@@ -164,6 +178,8 @@ pub struct Nearby {
     pub name: String,
     pub connection: Connection,
     pub works: Works,
+    /// It says that it wants a name and a password.
+    pub sign_in: bool,
     pub added: bool,
 }
 
@@ -206,6 +222,34 @@ pub enum Sides {
     Short,
 }
 
+/// A name and a password for a printer or a scanner. The password goes on ic's stdin, never on its command line.
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Login {
+    user: String,
+    password: String,
+}
+
+impl Login {
+    /// What makes ic ask for the password, and the line it reads it from.
+    pub(super) fn args(&self) -> Result<[String; 2], String> {
+        let plain = |text: &str, most: usize| {
+            (1..=most).contains(&text.encode_utf16().count()) && !text.contains(char::is_control)
+        };
+        if !plain(&self.user, 120) || self.user.contains(':') {
+            return Err("A name to sign in with has from 1 to 120 letters, and no colon.".into());
+        }
+        if !plain(&self.password, 512) {
+            return Err("A password is one line of at most 512 letters.".into());
+        }
+        Ok([format!("--user={}", self.user), "--password-stdin".into()])
+    }
+
+    pub(super) fn line(&self) -> Vec<u8> {
+        format!("{}\n", self.password).into_bytes()
+    }
+}
+
 /// How a file goes on paper; what is left out is the printer's own way.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -225,7 +269,7 @@ fn is_printer_id(text: &str) -> bool {
 }
 
 /// One from a look, or a host or an address a person typed: no spaces, and nothing that reads as a flag. Pure.
-fn is_address(text: &str) -> bool {
+pub(super) fn is_address(text: &str) -> bool {
     (1..=1024).contains(&text.encode_utf16().count())
         && !text.starts_with('-')
         && !text.contains(|letter: char| letter.is_whitespace() || letter == '\0')
@@ -245,7 +289,7 @@ fn is_pages(text: &str) -> bool {
 }
 
 /// A paper's id, as a printer's `papers` names it (`iso_a4_210x297mm`). Pure.
-fn is_paper(text: &str) -> bool {
+pub(super) fn is_paper(text: &str) -> bool {
     (1..=127).contains(&text.len())
         && text.starts_with(|first: char| first.is_ascii_lowercase())
         && text.bytes().all(|byte| {
@@ -276,11 +320,23 @@ fn look_args(seconds: u8) -> Result<Vec<String>, String> {
     ]))
 }
 
-fn add_args(address: &str) -> Result<Vec<String>, String> {
+fn add_args(address: &str, login: Option<&Login>) -> Result<Vec<String>, String> {
     if !is_address(address) {
         return Err(format!("{address:?} is not a printer's address"));
     }
-    Ok(owned(&["os", "printers", "add", address, "--json"]))
+    let mut args = owned(&["os", "printers", "add", address]);
+    if let Some(login) = login {
+        args.extend(login.args()?);
+    }
+    args.push("--json".into());
+    Ok(args)
+}
+
+fn sign_in_args(id: &str, login: &Login) -> Result<Vec<String>, String> {
+    let mut args = printer_args("sign-in", id)?;
+    args.extend(login.args()?);
+    args.push("--json".into());
+    Ok(args)
 }
 
 /// As the contract spells it (`icOsPrintersPrintArgs`). Pure.
@@ -371,12 +427,30 @@ pub async fn os_printers_look(seconds: u8) -> Result<NearbyPrinters, String> {
     .await
 }
 
-/// `ic os printers add <address>`.
+/// Whether the printer let it in. False: it wants a name and a password, or refused these.
+fn let_in(image: &Image, args: &[String], login: Option<&Login>) -> Result<bool, String> {
+    let line = login.map(Login::line);
+    let ran = call(image, args, line.as_deref(), ADD_LIMIT)?;
+    if ran.code == Some(EXIT_SIGN_IN) {
+        return Ok(false);
+    }
+    made(ran, args).map(|_| true)
+}
+
+/// `ic os printers add <address>`, and [`let_in`].
 #[tauri::command]
-pub async fn os_printers_add(address: String) -> Result<(), String> {
+pub async fn os_printers_add(address: String, login: Option<Login>) -> Result<bool, String> {
     intentic_os()?;
-    let args = add_args(&address)?;
-    off_thread(move |image| change(image, &args, ADD_LIMIT).map(drop)).await
+    let args = add_args(&address, login.as_ref())?;
+    off_thread(move |image| let_in(image, &args, login.as_ref())).await
+}
+
+/// `ic os printers sign-in <id>`, and [`let_in`]: what was kept for want of it goes on paper.
+#[tauri::command]
+pub async fn os_printers_sign_in(id: String, login: Login) -> Result<bool, String> {
+    intentic_os()?;
+    let args = sign_in_args(&id, &login)?;
+    off_thread(move |image| let_in(image, &args, Some(&login))).await
 }
 
 async fn change_printer(verb: &str, id: &str) -> Result<(), String> {
@@ -525,14 +599,32 @@ mod tests {
         );
         assert!(look_args(0).is_err() && look_args(61).is_err());
         assert_eq!(
-            add_args("usb://Brother/HL-2030%20series?serial=J5J1")
+            add_args("usb://Brother/HL-2030%20series?serial=J5J1", None)
                 .unwrap()
                 .join(" "),
             "os printers add usb://Brother/HL-2030%20series?serial=J5J1 --json"
         );
-        assert_eq!(add_args("192.168.1.40").unwrap().last().unwrap(), "--json");
+        let ann = Login {
+            user: "-ann".into(),
+            password: "hunter22".into(),
+        };
+        assert_eq!(
+            add_args("192.168.1.40", Some(&ann)).unwrap().join(" "),
+            "os printers add 192.168.1.40 --user=-ann --password-stdin --json"
+        );
+        assert_eq!(
+            sign_in_args("ricoh", &ann).unwrap().join(" "),
+            "os printers sign-in ricoh --user=-ann --password-stdin --json"
+        );
         for odd in ["", "--json", "my printer", "a\0b"] {
-            assert!(add_args(odd).is_err(), "{odd:?}");
+            assert!(add_args(odd, None).is_err(), "{odd:?}");
+        }
+        for (user, password) in [("", "a"), ("ann:a", "a"), ("ann", ""), ("ann", "a\nb")] {
+            let odd = Login {
+                user: user.into(),
+                password: password.into(),
+            };
+            assert!(odd.args().is_err(), "{user:?} {password:?}");
         }
         assert_eq!(
             printer_args("remove", "brother-hl-2030").unwrap(),
@@ -618,6 +710,25 @@ mod tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_printer_gets_its_password_on_stdin_and_says_whether_it_took_it() {
+        let script = r#"read word; [ "$word" = hunter22 ] && echo '{"printers":[]}' || { echo 'error: no' >&2; exit 9; }"#;
+        let (_ic, image) = Scripted::new(script);
+        let login = |password: &str| Login {
+            user: "ann".into(),
+            password: password.into(),
+        };
+        let args = owned(&["os", "printers", "add", "ricoh"]);
+        assert_eq!(let_in(&image, &args, Some(&login("hunter22"))), Ok(true));
+        assert_eq!(let_in(&image, &args, Some(&login("else"))), Ok(false));
+        let (_ic, image) = Scripted::new("echo 'error: No printer answers.' >&2; exit 1");
+        assert_eq!(
+            let_in(&image, &args, None),
+            Err("No printer answers.".into())
+        );
     }
 
     #[cfg(unix)]

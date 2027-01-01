@@ -186,7 +186,7 @@ the first sandbox paired with a box is the one meant to look after it. Its OS ha
 
 Its settings have tools too, the same things a person changes in System settings on its own screen: \`os_wifi_*\`,
 \`os_network_status\`, \`os_sound_*\`, \`os_display_*\`, \`os_keyboard_*\`, \`os_pointer_*\`, \`os_brightness_*\`, \`os_games_*\`,
-\`os_bluetooth_*\`, \`os_printers_*\`, \`os_power_*\`, \`os_screen_rest\`, \`os_sleep\`, \`os_clock_status\`, \`os_time_zone_set\` and
+\`os_bluetooth_*\`, \`os_printers_*\`, \`os_scanners_*\`, \`os_power_*\`, \`os_screen_rest\`, \`os_sleep\`, \`os_clock_status\`, \`os_time_zone_set\` and
 \`os_drive*\`.
 **Read \`${DEVICE_REFERENCES}/device-intentic-os.md\` before you change one**: turning Wi-Fi off, forgetting its network or
 putting it to sleep cuts every sandbox here off, and only a person at the machine can undo that.

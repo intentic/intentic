@@ -25,6 +25,7 @@ import {
     IntenticOsPrintedSchema,
     IntenticOsPrintersSchema,
 } from "@intentic/sandbox-contract/schemas/intentic-os-printers";
+import { IntenticOsNearbyScannersSchema, IntenticOsScannerSchema } from "@intentic/sandbox-contract/schemas/intentic-os-scanners";
 import { IntenticOsUsageSchema } from "@intentic/sandbox-contract/schemas/intentic-os-usage";
 import type { ZodType } from "zod";
 
@@ -55,6 +56,8 @@ export const GOLDEN = {
     printers: read(`printers`, IntenticOsPrintersSchema),
     nearbyPrinters: read(`nearbyPrinters`, IntenticOsNearbyPrintersSchema),
     printed: read(`printed`, IntenticOsPrintedSchema),
+    nearbyScanners: read(`nearbyScanners`, IntenticOsNearbyScannersSchema),
+    scanner: read(`scanner`, IntenticOsScannerSchema),
     powerState: read(`powerState`, IntenticOsPowerStateSchema),
     timeZones: read(`timeZones`, IntenticOsTimeZonesSchema),
     usage: read(`usage`, IntenticOsUsageSchema),

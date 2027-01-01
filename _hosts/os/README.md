@@ -31,6 +31,8 @@ An update goes into the spare of two slots and starts once. It becomes permanent
 - A stick's root has another partition id than the same root on a disk, and a kernel of its own that looks for it ([image/assemble.sh](image/assemble.sh)). With one id for both, a stick with the version a PC has would start the PC's copy.
 - Bluetooth is proven with emulated devices ([test/bluetooth.py](test/bluetooth.py)), not with real ones. The base runs BlueZ and a message bus of its own only while the machine has an adapter and Bluetooth is on.
 - Printing is proven with CUPS' own emulated printer and an old laser made of its USB messages ([test/printers.py](test/printers.py)), and each driver family by what it sends for a known model, not by paper. CUPS and `ipp-usb` are in an account of their own and run only while there is something to print ([base/printing.blood](base/printing.blood)). [nix/printing.nix](nix/printing.nix) mends CUPS' raster functions: without that some drivers send a page without a dot. After an update of CUPS or a driver, print on one of each family again.
+- A printer's password is in CUPS' own list alone, which only its account reads, and never on a command line. CUPS keeps the list as it was before the last change too, so the base removes that copy ([base/printing.blood](base/printing.blood)).
+- Scanning is proven with emulated scanners ([test/office.py](test/office.py)), not with real ones. No service scans: `ic` reads from the scanner itself, and for an old one on a cable through SANE's drivers ([nix/scanning.nix](nix/scanning.nix)), which run as the owner. The base opens only the scanners on that build's list to them. SANE's make-believe scanner is for the test and stays out of the image.
 - Only the base writes the panel's brightness. Whatever turns it down for a while asks for that (`DimScreen`). A dark screen is switched off instead, and a sleep puts the brightness back.
 
 ## Secure Boot
@@ -210,7 +212,7 @@ The `controllers` VM test uses a virtual gamepad. No physical controller has bee
 - [base/install.blood](base/install.blood) and [base/repair.blood](base/repair.blood): installing, and putting the system back.
 - [base/recovery.blood](base/recovery.blood) and [base/verdict.blood](base/verdict.blood): the recovery menu, and when a start counts as good.
 - [base/bluetooth.blood](base/bluetooth.blood) and [base/backlight.blood](base/backlight.blood): Bluetooth and brightness.
-- [base/printing.blood](base/printing.blood) and [ic's printers](../ic/src/os/printers.blood): what starts printing, and what finds printers and prints.
+- [base/printing.blood](base/printing.blood) and [ic's printers](../ic/src/os/printers.blood): what starts printing, and what finds printers and prints. [ic's scanners](../ic/src/os/scanners.blood) scan.
 - [base/control/wire.blood](base/control/wire.blood): every request a machine accepts.
 - [base/engine/asks.blood](base/engine/asks.blood): what a program may ask of Docker.
 - [test/system.py](test/system.py): what is known to work.

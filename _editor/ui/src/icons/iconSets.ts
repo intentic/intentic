@@ -159,6 +159,7 @@ export const ICONS = {
     plug: OBJECT_GLYPHS[`plug`],
     presentation: OBJECT_GLYPHS[`presentation`],
     print: OBJECT_GLYPHS[`print`],
+    scan: OBJECT_GLYPHS[`scan`],
     plus: NAVIGATION_GLYPHS[`plus`],
     "plus-circle": STATUS_GLYPHS[`plus-circle`],
     "pull-request": OBJECT_GLYPHS[`pull-request`],

@@ -438,7 +438,7 @@
                 "sound": "Son",
                 "displays": "Écrans",
                 "input": "Clavier et pointeur",
-                "printers": "Imprimantes",
+                "printers": "Imprimantes et scanners",
                 "power": "Énergie",
                 "clock": "Date et heure",
                 "lock": "Verrouillage de l’écran",
@@ -465,6 +465,8 @@
                 "printing": "Impression de {name}",
                 "notPrinted": "Impossible d'imprimer {name}",
                 "noPrinter": "Aucune ajoutée",
+                "scanning": "Numérisation",
+                "unsavedScan": "{count} page non enregistrée | {count} pages non enregistrées",
                 "lock": "Activé",
                 "darkAfter": "Écran éteint après {count} minute | Écran éteint après {count} minutes",
                 "neverDark": "L’écran reste allumé",
@@ -749,6 +751,7 @@
             "away": "Éteinte ou hors de portée. Ce que vous imprimez l'attend.",
             "unplugged": "Éteinte ou débranchée. Ce que vous imprimez l'attend.",
             "problem": {
+                "sign-in": "Demande un nom et un mot de passe",
                 "no-paper": "Plus de papier",
                 "jam": "Bourrage papier",
                 "ink-low": "Il reste peu d'encre ou de toner",
@@ -787,11 +790,74 @@
                 "remove": "Impossible de retirer {name}",
                 "prefer": "Impossible d'utiliser {name} par défaut",
                 "cancel": "Impossible d'annuler {name}",
-                "test": "Impossible d'imprimer une page de test sur {name}"
+                "test": "Impossible d'imprimer une page de test sur {name}",
+                "signIn": "Impossible de se connecter à {name}"
             },
             "test": {
                 "title": "Page de test",
                 "reads": "Si vous pouvez lire cette ligne, l'imprimante fonctionne."
+            }
+        },
+        "signIn": {
+            "asks": "{name} demande un nom et un mot de passe.",
+            "wrong": "{name} n'a pas accepté ce nom et ce mot de passe. Vérifiez-les et réessayez.",
+            "user": "Nom",
+            "password": "Mot de passe",
+            "submit": "Se connecter",
+            "menu": "Se connecter…",
+            "change": "Se connecter sous un autre nom…"
+        },
+        "scanners": {
+            "title": "Scanners",
+            "help": "Aucun scanner trouvé pour l'instant. Allumez-le et connectez-le à ce réseau, ou branchez-le. Il apparaîtra ici.",
+            "open": "Numériser…",
+            "openOf": "Numériser avec {name}",
+            "asking": "Le scanner indique ce qu'il sait faire…",
+            "from": "Le papier est",
+            "source": {
+                "glass": "Sur la vitre",
+                "feeder": "Dans le chargeur",
+                "both-sides": "Dans le chargeur, recto verso"
+            },
+            "colors": "Couleurs",
+            "color": "Couleur",
+            "gray": "Niveaux de gris",
+            "paper": "Papier",
+            "resolution": "Résolution",
+            "dpi": "{count} ppp",
+            "start": "Numériser",
+            "more": "Continuer la numérisation",
+            "stop": "Arrêter",
+            "scanning": "Numérisation…",
+            "problem": {
+                "no-paper": "Il n'y a pas de papier dans le chargeur.",
+                "jam": "Du papier est coincé dans le scanner. Les pages précédentes sont conservées.",
+                "open": "Un capot du scanner est ouvert.",
+                "busy": "Le scanner est occupé. Réessayez dans un instant.",
+                "away": "Le scanner ne répond plus. Vérifiez qu'il est allumé.",
+                "stopped": "La numérisation a été arrêtée.",
+                "sign-in": "Le scanner demande un nom et un mot de passe.",
+                "other": "Le scanner n'a pas pu numériser ceci."
+            },
+            "pages": "Pages numérisées",
+            "look": "Regarder la page {page}",
+            "throwOf": "Retirer la page {page}",
+            "throw": "Abandonner",
+            "clear": "Effacer",
+            "throwTitle": "Abandonner {count} page ? | Abandonner {count} pages ?",
+            "throwBody": "Elles ne sont encore dans aucun fichier.",
+            "unsaved": "{count} page, pas encore enregistrée | {count} pages, pas encore enregistrées",
+            "savePdf": "Enregistrer en PDF",
+            "savePictures": "Enregistrer en images",
+            "savedAs": "Enregistré dans Téléchargements : {name} | Enregistré dans Téléchargements : {count} images, la première est {name}",
+            "openIt": "Ouvrir",
+            "file": "Numérisation",
+            "couldNot": {
+                "look": "Impossible de chercher des scanners",
+                "show": "Impossible de joindre {name}",
+                "scan": "Impossible de numériser avec {name}",
+                "save": "Impossible d'enregistrer les pages",
+                "open": "Impossible d'ouvrir {name}"
             }
         },
         "sound": {

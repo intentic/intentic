@@ -1,10 +1,8 @@
-/// Looking for printers: on the machine's own networks ([[ic.os.printers.mdns]]) and on its cables.
+/// Looking for printers: on the machine's own networks ([[ic.os.mdns]]) and on its cables.
 namespace ic.os.printers
 
-/// The question is asked again after these: an answer can get lost, above all over Wi-Fi.
-const AGAIN: [u64; 4] = [1_000, 3_000, 9_000, 27_000]
-/// How long what a printer left out is waited for before it is asked for.
-const COMPLETE_AFTER: std.time.Duration = std.time.millis(250)
+/// How a printer can be printed on, the best first.
+const WAYS: [(str, str); 4] = [("_ipp._tcp.local", "ipp"), ("_ipps._tcp.local", "ipps"), ("_pdl-datastream._tcp.local", "socket"), ("_printer._tcp.local", "lpd")]
 
 /// A printer that is not added yet, or found again.
 @derive(Eq, Show)
@@ -15,21 +13,26 @@ struct Near {
     cable: str = ""
     /// The driver it needs; empty for one that needs none, none where there is none for it.
     driver: Option<str> = .Some("")
+    /// It wants a name and a password before it prints.
+    asks: bool = false
 }
 
 fn Near.value(n: Near, book: Book) -> std.json.Value {
     let works = match n.driver { .None => "no", .Some(d) => if d.is_empty() { "itself" } else { "driver" } }
     ic.json.object([
         ("address", ic.json.str(n.address)), ("name", ic.json.str(n.name)), ("connection", ic.json.str(if n.cable.is_empty() { "network" } else { "usb" })),
-        ("works", ic.json.str(works)), ("added", ic.json.bool(book.printers.any({ k => same(k, n) }))),
+        ("works", ic.json.str(works)), ("signIn", ic.json.bool(n.asks)), ("added", ic.json.bool(book.printers.any({ k => same(k, n) }))),
     ])
 }
 
 /// Whether what was found is one that is added.
 fn same(k: Known, n: Near) -> bool {
     if !n.cable.is_empty() || k.is_on_a_cable() { return k.cable == n.cable }
-    k.address == n.address || (!k.uuid.is_empty() && k.uuid == n.uuid)
+    place_of(k.address) == place_of(n.address) || (!k.uuid.is_empty() && k.uuid == n.uuid)
 }
+
+/// An address without how it is spoken to there: `ipp` and `ipps` are one printer's.
+priv fn place_of(address: str) -> str { address.replace("ipps://", "ipp://") }
 
 /// The printers on cables, the ones that need no driver as soon as `ipp-usb` has them.
 fn on_cables(paths: ic.os.Paths) -> Vec<Near> needs { ic.os.printers.cups.Spooler, std.sys.Env, std.sys.Fs } fails { ic.Fail } {
@@ -59,7 +62,7 @@ fn address_on_cable(c: Cable, plugged: [ic.os.printers.cups.Plugged], only: bool
 }
 
 /// What the network's printers said, as printers: each once, by the best way to print on it.
-fn on_networks(offers: [ic.os.printers.mdns.Offer], mut drivers: Map<str, Option<str>>) -> Vec<Near>
+fn on_networks(offers: [ic.os.mdns.Offer], mut drivers: Map<str, Option<str>>) -> Vec<Near>
     needs { ic.os.printers.cups.Spooler, std.sys.Env } fails { ic.Fail }
 {
     let found: Vec<Near> = []
@@ -69,6 +72,9 @@ fn on_networks(offers: [ic.os.printers.mdns.Offer], mut drivers: Map<str, Option
         // Every way this one offers stands together, the best first.
         let ways = [o.clone() for o in offers if o.called == offers[i].called]
         let best = ways[0].clone()
+        // A password goes to it unread by others on the way, where there is such a way.
+        let asks = best.way.starts_with("ipp") && asks_who(best)
+        if asks { for o in ways { if o.way == "ipps" { best = o.clone() } } }
         let itself = best.way.starts_with("ipp") && prints_itself(best)
         // Without that, the plain old port is what every driver was written for.
         if !itself { for o in ways { if o.way == "socket" { best = o.clone(); break } } }
@@ -79,7 +85,7 @@ fn on_networks(offers: [ic.os.printers.mdns.Offer], mut drivers: Map<str, Option
             if !drivers.contains(best.called) { let _ = drivers.insert(best.called.clone(), ic.os.printers.cups.driver_for(id_of(best), name)?) }
             driver = drivers.get(best.called) ?? .None
         }
-        found.push(Near { address: address_of(best), name: name.clone(), uuid: ic.os.printers.device.uuid_of(best.word("UUID")), driver })
+        found.push(Near { address: address_of(best), name: name.clone(), uuid: ic.os.printers.device.uuid_of(best.word("UUID")), driver, asks: asks && itself })
         names.push(name)
     }
     // Two of a kind are told apart by the names somebody gave them.
@@ -89,13 +95,19 @@ fn on_networks(offers: [ic.os.printers.mdns.Offer], mut drivers: Map<str, Option
     found
 }
 
-priv fn prints_itself(o: ic.os.printers.mdns.Offer) -> bool {
+priv fn prints_itself(o: ic.os.mdns.Offer) -> bool {
     if !o.word("URF").is_empty() { return true }
     o.word("pdl").ascii_lower_str().split(",").any({ f => f == "image/pwg-raster" || f == "image/urf" || f == "application/pdf" })
 }
 
+/// What it asks for before it prints (`air`, CUPS' and AirPrint's word): `none`, or `username,password`.
+priv fn asks_who(o: ic.os.mdns.Offer) -> bool {
+    let wanted = o.word("air").ascii_lower_str()
+    !wanted.is_empty() && wanted != "none"
+}
+
 /// What the printer says of itself for a driver to be chosen by, as it would over a cable.
-priv fn id_of(o: ic.os.printers.mdns.Offer) -> str {
+priv fn id_of(o: ic.os.mdns.Offer) -> str {
     let speaks = o.word("usb_CMD")
     if speaks.is_empty() {
         let kinds = o.word("pdl").ascii_lower_str()
@@ -104,7 +116,7 @@ priv fn id_of(o: ic.os.printers.mdns.Offer) -> str {
     "MFG:${o.word("usb_MFG")};MDL:${o.word("usb_MDL")};CMD:$speaks;"
 }
 
-fn address_of(o: ic.os.printers.mdns.Offer) -> str {
+fn address_of(o: ic.os.mdns.Offer) -> str {
     let path = o.word("rp")
     match o.way {
         "socket" => "socket://${o.host}:${o.port}",
@@ -115,52 +127,31 @@ fn address_of(o: ic.os.printers.mdns.Offer) -> str {
 
 /// Listens for `seconds`, and hands every list there is on the way to `each`, which says whether to go on.
 fn search(paths: ic.os.Paths, long: std.time.Duration, each: |[Near]| -> bool) -> Vec<Near>
-    needs { ic.os.printers.cups.Spooler, ic.os.printers.mdns.Air, std.sys.Clock, std.sys.Env, std.sys.Fs } fails { ic.Fail }
+    needs { ic.os.printers.cups.Spooler, ic.os.mdns.Air, std.sys.Clock, std.sys.Env, std.sys.Fs } fails { ic.Fail }
 {
-    let began = std.sys.Clock.now()
-    let end = began + long.ns.to_u64()
     let cables = on_cables(paths)?
-    let ears = try { ic.os.printers.mdns.Air.open()? } catch { e => {
+    let ears = try { ic.os.mdns.Air.open()? } catch { e => {
         // No network is no reason not to see the one on the desk.
         if cables.is_empty() { fail e }
         let _ = each(cables)
         return cables
     } }
-    defer ic.os.printers.mdns.Air.close(move ears)
-    let heard: Vec<ic.os.printers.mdns.Record> = []
+    defer ic.os.mdns.Air.close(move ears)
     let drivers = Map.new<str, Option<str>>()
     let last = cables.clone()
     if !each(last) { return last }
-    ic.os.printers.mdns.Air.ask(ears, ic.os.printers.mdns.question().view_of())
-    let next: u64 = 0
-    // Set while something heard is still to be looked at.
-    let news: Option<u64> = .None
-    while std.sys.Clock.now() < end {
-        let now = std.sys.Clock.now()
-        if next < AGAIN.len() && now >= began + AGAIN[next] * 1_000_000 {
-            ic.os.printers.mdns.Air.ask(ears, ic.os.printers.mdns.question().view_of())
-            next += 1
+    let hunt = ic.os.mdns.hunt(ears, [ic.os.mdns.Way { service: way.0.clone(), called: way.1.clone() } for way in WAYS], long)
+    while true {
+        match hunt.step(ears) {
+            .Over => break,
+            .Quiet => (),
+            .News { offers } => {
+                let all = cables.clone()
+                for one in move on_networks(offers, mut drivers)? { all.push(move one) }
+                last = all
+            },
         }
-        if news is .Some(due) && now >= due {
-            news = .None
-            if ic.os.printers.mdns.more(heard) is .Some(question) { ic.os.printers.mdns.Air.ask(ears, question.view_of()) }
-            let all = cables.clone()
-            for one in move on_networks(ic.os.printers.mdns.offers(heard), mut drivers)? { all.push(move one) }
-            if all != last { last = all; if !each(last) { return last } }
-        }
-        let until = std.num.min(news ?? end, end)
-        if next < AGAIN.len() { until = std.num.min(until, began + AGAIN[next] * 1_000_000) }
-        // At most a second, so that whoever stopped wanting to know is heard.
-        let within = std.time.nanos(std.num.min(until.saturating_sub(std.sys.Clock.now()), 1_000_000_000))
-        let .Some(said) = ic.os.printers.mdns.Air.hear(ears, within) else { if !each(last) { return last }; continue }
-        for one in move ic.os.printers.mdns.records(said) { if !heard.contains(one) && heard.len() < 4_000 { heard.push(move one) } }
-        if news is .None { news = .Some(std.sys.Clock.now() + COMPLETE_AFTER.ns.to_u64()) }
-    }
-    if news is .Some(_) {
-        let all = cables.clone()
-        for one in move on_networks(ic.os.printers.mdns.offers(heard), mut drivers)? { all.push(move one) }
-        last = all
-        let _ = each(last)
+        if !each(last) { break }
     }
     last
 }

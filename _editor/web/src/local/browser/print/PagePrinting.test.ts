@@ -38,6 +38,7 @@ const PRINTER: IntenticOsPrinter = {
     preferred: true,
     color: true,
     twoSided: true,
+    signIn: null,
     papers: [A4, A5],
     supplies: [],
     jobs: [],

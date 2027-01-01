@@ -1,0 +1,181 @@
+/// AS MUCH XML AS SCANNERS SAY: elements in one another, with text. Names are without what is before their colon, as every
+/// maker calls its spaces something else. It is read as from a stranger: what does not fit ends the reading, nothing is
+/// looked up elsewhere, and elements are in one another only so deep.
+namespace scans.xml
+
+/// A scanner's are some ten deep.
+const DEEPEST: u64 = 32
+
+@derive(Eq, Show)
+pub struct Element {
+    pub name: str
+    pub marks: Vec<(str, str)> = []
+    /// Its own text, without what is around it.
+    pub text: str = ""
+    pub inside: Vec<Element> = []
+}
+
+/// The one element a document is. `.None` for anything else.
+pub fn read(text: str) -> Option<Element> {
+    let open: Vec<Element> = []
+    let at: u64 = 0
+    while at < text.len() {
+        if text.byte(at) != '<' {
+            let end = next(text, at, "<") ?? text.len()
+            if open.is_empty() { if !text[at..end].trim().is_empty() && at > 0 { return .None } } else {
+                let last = open.len() - 1
+                open[last].text.push(plain(text[at..end].clone()))
+            }
+            at = end
+            continue
+        }
+        let rest = text[at..]
+        if rest.starts_with("<!--") { at = (next(text, at + 4, "-->")?) + 3; continue }
+        if rest.starts_with("<![CDATA[") {
+            let end = next(text, at + 9, "]]>")?
+            if open.is_empty() { return .None }
+            let last = open.len() - 1
+            open[last].text.push(text[at + 9..end])
+            at = end + 3
+            continue
+        }
+        // What a document says of itself is nothing to us, and one that brings words of its own is none we read.
+        if rest.starts_with("<?") { at = (next(text, at + 2, "?>")?) + 2; continue }
+        if rest.starts_with("<!") { return .None }
+        let end = tag_end(text, at + 1)?
+        let (closes, whole) = (text.byte(at + 1) == '/', text.byte(end - 1) == '/')
+        let said = text[(if closes { at + 2 } else { at + 1 })..(if whole && !closes { end - 1 } else { end })].clone()
+        at = end + 1
+        if closes {
+            let .Ok(done) = try open.pop() else { return .None }
+            if done.name != local(said.trim()) { return .None }
+            if finish(mut open, move done) is .Some(whole) { return .Some(whole) }
+            continue
+        }
+        if open.len() == DEEPEST { return .None }
+        let one = element(said)?
+        if whole { if finish(mut open, move one) is .Some(all) { return .Some(all) } } else { open.push(move one) }
+    }
+    .None
+}
+
+/// Puts an element that ended into the one around it, or answers it when there is none.
+priv fn finish(mut open: Vec<Element>, move done: Element) -> Option<Element> {
+    done.text = done.text.trim()
+    if open.is_empty() { return .Some(move done) }
+    let last = open.len() - 1
+    open[last].inside.push(move done)
+    .None
+}
+
+priv fn next(text: str, from: u64, what: str) -> Option<u64> {
+    if from > text.len() { return .None }
+    if (try text[from..].find(what)) is .Ok(at) { .Some(from + at) } else { .None }
+}
+
+/// Where the `>` of a tag is, past those in quotes.
+priv fn tag_end(text: str, from: u64) -> Option<u64> {
+    let quote: u8 = 0
+    for i in from..text.len() {
+        let c = text.byte(i)
+        if quote != 0 { if c == quote { quote = 0 }; continue }
+        if c == '"' || c == '\'' { quote = c } else if c == '>' { return if i == from { .None } else { .Some(i) } }
+    }
+    .None
+}
+
+priv fn local(name: str) -> str { if (try name.split_once(":")) is .Ok(two) { two.after } else { name.clone() } }
+
+/// `scan:Platen version="2"`.
+priv fn element(said: str) -> Option<Element> {
+    let at: u64 = 0
+    while at < said.len() && !is_space(said.byte(at)) { at += 1 }
+    if at == 0 { return .None }
+    let one = Element { name: local(said[..at].clone()) }
+    while at < said.len() {
+        if is_space(said.byte(at)) { at += 1; continue }
+        let equals = next(said, at, "=")?
+        let from = equals + 1
+        while from < said.len() && is_space(said.byte(from)) { from += 1 }
+        if from >= said.len() || (said.byte(from) != '"' && said.byte(from) != '\'') { return .None }
+        let end = next(said, from + 1, if said.byte(from) == '"' { "\"" } else { "'" })?
+        one.marks.push((local(said[at..equals].trim()), plain(said[from + 1..end].clone())))
+        at = end + 1
+    }
+    .Some(one)
+}
+
+priv fn is_space(c: u8) -> bool { c == ' ' || c == '\t' || c == '\n' || c == '\r' }
+
+/// Text with the signs that stand for others put back. One nobody knows stays as it is written.
+priv fn plain(text: str) -> str {
+    if !text.contains("&") { return text.clone() }
+    let out = ""
+    let at: u64 = 0
+    while at < text.len() {
+        let sign = next(text, at, "&") ?? text.len()
+        out.push(text[at..sign])
+        if sign == text.len() { break }
+        let end = next(text, sign, ";") ?? text.len()
+        let known = if end == text.len() || end - sign > 9 { Option<str>.None } else { meant(text[sign + 1..end]) }
+        if known is .Some(c) { out.push(c); at = end + 1 } else { out.push("&"); at = sign + 1 }
+    }
+    out
+}
+
+priv fn meant(name: str) -> Option<str> {
+    match name { "amp" => return .Some("&"), "lt" => return .Some("<"), "gt" => return .Some(">"), "quot" => return .Some("\""), "apos" => return .Some("'"), _ => {} }
+    if !name.starts_with("#") { return .None }
+    let hex = name.starts_with("#x")
+    let code: u32 = 0
+    for c in std.bytes.of_str(name[(if hex { 2u64 } else { 1u64 })..]) {
+        let digit: u32 = if c >= '0' && c <= '9' { (c - '0').to_u32() } else if hex && (c | 0x20) >= 'a' && (c | 0x20) <= 'f' { ((c | 0x20) - 'a').to_u32() + 10 } else { return .None }
+        code = code * (if hex { 16 } else { 10 }) + digit
+        if code > 0x10ffff { return .None }
+    }
+    if code < 0x20 || code >= 0xd800 && code < 0xe000 { return .None }
+    let out = ""
+    out.push_scalar(code)
+    .Some(out)
+}
+
+/// Text as it goes into a document.
+pub fn safe(text: str) -> str { text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;") }
+
+// Reading one.
+
+/// The first element called this directly in `e`.
+pub fn Element.at(e: Element, name: str) -> Option<Element> {
+    for one in e.inside { if one.name == name { return .Some(one.clone()) } }
+    .None
+}
+
+/// Every element called one of these, however deep.
+pub fn Element.all(e: Element, names: [str]) -> Vec<Element> {
+    let found: Vec<Element> = []
+    for one in e.inside {
+        if names.any({ n => n == one.name }) { found.push(one.clone()) }
+        for deeper in move one.all(names) { found.push(move deeper) }
+    }
+    found
+}
+
+/// What the first element of this name says, however deep; empty where there is none.
+pub fn Element.word(e: Element, name: str) -> str {
+    for one in e.inside {
+        if one.name == name { return one.text.clone() }
+        let deeper = one.word(name)
+        if !deeper.is_empty() { return deeper }
+    }
+    ""
+}
+
+/// The same as a whole number. `.None` for anything else.
+pub fn Element.number(e: Element, name: str) -> Option<u64> { whole(e.word(name)) }
+
+pub fn whole(text: str) -> Option<u64> {
+    if text.is_empty() || text.len() > 9 { return .None }
+    let n: u64 = 0
+    for c in std.bytes.of_str(text) { if c < '0' || c > '9' { return .None }; n = n * 10 + (c - '0').to_u64() }
+    .Some(n)
+}

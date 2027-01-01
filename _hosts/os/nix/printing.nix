@@ -15,10 +15,32 @@ let
   # Since 2.4.20 or so it reads and writes the dots of one whole line at a time or none, and says no more than that. Filters
   # take a colour's part of a line (pdftoraster, SpliX) or many lines (Epson's), and went on without a dot: their pages came
   # out white, or not at all.
+  #
+  # It prints with the name and password in a printer's address, but asked the same printer without them what it can do.
   cups = pkgs.cups.overrideAttrs (was: {
     postPatch = (was.postPatch or "") + ''
       test $(grep -c ' || len != r->header.cupsBytesPerLine)$' cups/raster-stream.c) = 2
       sed -i 's/ || len != r->header.cupsBytesPerLine)$/)/' cups/raster-stream.c
+      substituteInPlace scheduler/ipp.c \
+        --replace-fail "/*
+     * 'create_local_bg_thread()'" "static const char *signs_in(const char *prompt, http_t *http, const char *method, const char *resource, void *data)
+    {
+      const char **password = data, *once = *password;
+      *password = NULL;
+      return (once);
+    }
+
+    /*
+     * 'create_local_bg_thread()'" \
+        --replace-fail "  if ((http = httpConnect2(host, port, NULL, AF_UNSPEC, encryption, 1, 30000, NULL)) == NULL)" "  char *password = strchr(userpass, ':');
+      if (password)
+      {
+        *password++ = '\\0';
+        cupsSetUser(userpass);
+        cupsSetPasswordCB2(signs_in, &password);
+        httpAssembleURI(HTTP_URI_CODING_ALL, device_uri, sizeof(device_uri), scheme, NULL, host, port, resource);
+      }
+      if ((http = httpConnect2(host, port, NULL, AF_UNSPEC, encryption, 1, 30000, NULL)) == NULL)"
     '';
   });
 
@@ -147,7 +169,7 @@ let
   backends = [ "ipp" "ipps" "socket" "lpd" "usb" ];
 in
 # One folder of each kind, as CUPS wants its programs and its data (../image/desktop/usr/lib/os/printing/cups-files.conf).
-pkgs.runCommand "intentic-os-printing" { passthru = { inherit poppler libcupsfilters libppd filters drivers ipp-usb; }; } ''
+pkgs.runCommand "intentic-os-printing" { passthru = { inherit cups poppler libcupsfilters libppd filters drivers ipp-usb; }; } ''
   mkdir -p $out/{bin,lib/cups/{backend,daemon,driver,filter},share/cups/{banners,drv,mime,model,ppdc,usb}}
   ln -s ${cups}/bin/cupsd ${ipp-usb}/bin/ipp-usb $out/bin/
   ln -s ${ipp-usb}/share/ipp-usb/quirks $out/share/ipp-usb-quirks

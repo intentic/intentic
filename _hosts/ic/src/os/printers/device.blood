@@ -25,23 +25,53 @@ fn web_address(address: str) -> Option<str> {
     .Some("$scheme://$host:${parts.port ?? 631}${if parts.path.is_empty() { "/" } else { parts.path.clone() }}")
 }
 
-/// What it says of itself. `.None` when it does not answer, or not in IPP.
-pub fn ask(address: str, limit: std.time.Duration) -> Option<ipp.Group> needs { fetch.Http, std.sys.Clock } {
-    let url = web_address(address)?
+@derive(Eq, Show)
+pub enum Heard {
+    /// Nobody answers there, or not in IPP.
+    Nothing,
+    /// It is there, and wants a name and a password or refused the ones it got ([[ic.os.sign_in]]).
+    Asks { known: bool },
+    Says { of: ipp.Group },
+}
+
+/// What it says of itself.
+pub fn ask(address: str, limit: std.time.Duration, login: Option<ic.os.sign_in.Login> = .None) -> Heard needs { awslc.Native, fetch.Http, std.sys.Clock } {
     let end = std.sys.Clock.now() + limit.ns.to_u64()
     let (version, all) = (20u8, false)
     // An old one knows only 1.1, and some refuse to be asked for things by name.
     for _ in 0..3 {
-        let left = end.saturating_sub(std.sys.Clock.now())
-        if left == 0 { return .None }
         let wanted: Vec<ipp.Attribute> = [ipp.is("printer-uri", ipp.uri(address))]
         if !all { wanted.push(ipp.words("requested-attributes", WANTED)) }
         let m = ipp.asking(ipp.GET_PRINTER, move wanted)
         m.version = version
+        let said = match asked(address, m, end, login) { .Said { it } => it, .Asks { known } => return .Asks { known }, .Nothing => return .Nothing }
+        if said.worked() { return .Says { of: said.first(ipp.PRINTER) } }
+        if said.code == ipp.VERSION_NOT_SUPPORTED && version == 20 { version = 11 } else if said.code == ipp.BAD_REQUEST && !all { all = true } else { return .Nothing }
+    }
+    .Nothing
+}
+
+/// Whether it would print for `login`, without printing.
+pub fn lets_in(address: str, login: Option<ic.os.sign_in.Login>) -> Heard needs { awslc.Native, fetch.Http, std.sys.Clock } {
+    let m = ipp.asking(ipp.VALIDATE_JOB, [
+        ipp.is("printer-uri", ipp.uri(address)), ipp.is("requesting-user-name", ipp.name(if login is .Some(who) { who.user.clone() } else { "intentic" })), ipp.is("job-name", ipp.name("Intentic OS")),
+    ])
+    match asked(address, m, std.sys.Clock.now() + PATIENCE.ns.to_u64(), login) { .Said { it } => .Says { of: it.first(ipp.OPERATION) }, .Asks { known } => .Asks { known }, .Nothing => .Nothing }
+}
+
+priv enum Reply { Nothing, Asks { known: bool }, Said { it: ipp.Message } }
+
+/// Asked twice where nothing came of it and there is time left: one that sleeps, or is busy, drops a connection now and then,
+/// and none of these questions does anything. Each goes over a connection of its own, as the last one may be closing.
+priv fn asked(address: str, m: ipp.Message, end: u64, login: Option<ic.os.sign_in.Login>) -> Reply needs { awslc.Native, fetch.Http, std.sys.Clock } {
+    let .Some(url) = web_address(address) else { return .Nothing }
+    for _ in 0..2 {
+        let left = end.saturating_sub(std.sys.Clock.now())
+        if left == 0 { break }
         let request = fetch.Request {
             url: url.clone()
             method: .Post
-            headers: [("content-type", "application/ipp")]
+            headers: [("content-type", "application/ipp"), ("connection", "close")]
             body: .Bytes(m.bytes().into_vec())
             limits: fetch.Limits { total: .Some(left) }
             direct: true
@@ -50,13 +80,16 @@ pub fn ask(address: str, limit: std.time.Duration) -> Option<ipp.Group> needs { 
             redirects: 0
             gzip: false
         }
-        let answer = (try fetch.call(request, LONGEST)).ok()?
-        if !answer.head.is_success() { return .None }
-        let said = (try ipp.parse(answer.body)).ok()?
-        if said.worked() { return .Some(said.first(ipp.PRINTER)) }
-        if said.code == ipp.VERSION_NOT_SUPPORTED && version == 20 { version = 11 } else if said.code == ipp.BAD_REQUEST && !all { all = true } else { return .None }
+        match ic.os.sign_in.call(move request, LONGEST, login) {
+            .Nothing => {},
+            .Asks { known } => return .Asks { known },
+            .Answer(answer) => {
+                if !answer.head.is_success() { return .Nothing }
+                return match try ipp.parse(answer.body) { .Ok(it) => .Said { it }, .Err(_) => .Nothing }
+            },
+        }
     }
-    .None
+    .Nothing
 }
 
 /// Whether it prints what every system can send: then it needs no driver.
@@ -179,8 +212,8 @@ pub fn papers(said: ipp.Group) -> std.json.Value {
     ic.json.items(found)
 }
 
-/// A paper's name says how large it is: `na_letter_8.5x11in`, `iso_a4_210x297mm`.
-fn paper_of(id: str) -> Option<std.json.Value> {
+/// A paper's name says how large it is: `na_letter_8.5x11in`, `iso_a4_210x297mm`. Both sides in tenths of a millimetre.
+pub fn size_of(id: str) -> Option<(u64, u64)> {
     if id.len() > 127 || id.is_empty() || !(id.byte(0) >= 'a' && id.byte(0) <= 'z') { return .None }
     for c in std.bytes.of_str(id) { if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_' || c == '.' || c == '-') { return .None } }
     let last = id.rfind("_") ?? return .None
@@ -191,7 +224,12 @@ fn paper_of(id: str) -> Option<std.json.Value> {
     let sides = bare.split("x")
     if sides.len() != 2 { return .None }
     let (wide, high) = (tenths(sides[0], inches)?, tenths(sides[1], inches)?)
-    if wide == 0 || high == 0 { return .None }
+    if wide == 0 || high == 0 { .None } else { .Some((wide, high)) }
+}
+
+pub fn paper_of(id: str) -> Option<std.json.Value> {
+    let (wide, high) = size_of(id)?
+    let last = id.rfind("_") ?? return .None
     let name = "${shown(wide)} × ${shown(high)} mm"
     for (known, called) in NAMED { if id[..last] == known { name = called.clone() } }
     .Some(ic.json.object([

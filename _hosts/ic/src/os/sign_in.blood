@@ -1,0 +1,228 @@
+/// A DEVICE THAT ASKS WHO IS THERE. Many an office printer or scanner answers only to a name and a password, asked for over
+/// HTTP in one of two ways (RFC 7617 Basic, RFC 7616 Digest). [[call]] asks first without them, as every device says by
+/// itself which way it knows, and then answers in the safest one.
+///
+/// A password never rides on a command line, where anyone on the machine reads it: ic takes it on its stdin.
+namespace ic.os.sign_in
+
+/// The exit code for a printer or scanner that needs a name and a password it was not given, or refused the ones given (the
+/// contract's IC_OS_SIGN_IN_EXIT).
+pub const SIGN_IN: u8 = 9
+
+/// The most either may be: CUPS reads both, and the sign between them, into 256 bytes.
+const MOST: u64 = 120
+/// The most of stdin that is read for a password.
+const PASSWORD_MOST: u64 = 4096
+
+/// It has no `Show`: nothing prints one by mistake.
+@derive(Eq)
+pub struct Login { pub user: str, pub password: str }
+
+pub enum Heard {
+    /// Nobody is there, or none that speaks HTTP.
+    Nothing,
+    /// It wants a name and a password, or refused the ones it got. `known` is false where it asks in a way nothing here can
+    /// answer, such as a company's own sign-in (Kerberos).
+    Asks { known: bool },
+    Answer(fetch.Answer),
+}
+
+/// What `request` is answered, as `login` where it has to be.
+pub fn call(move request: fetch.Request, most: u64, login: Option<Login>) -> Heard needs { awslc.Native, fetch.Http } {
+    let cancel = fetch.Cancel.new()
+    defer cancel.release()
+    call_until(move request, most, login, cancel)
+}
+
+/// [[call]] that another thread can call off; then there is nothing either.
+pub fn call_until(move request: fetch.Request, most: u64, login: Option<Login>, cancel: fetch.Cancel) -> Heard needs { awslc.Native, fetch.Http } {
+    let .Ok(first) = try fetch.call_until(request, most, cancel) else { return .Nothing }
+    if first.head.status != 401 { return .Answer(move first) }
+    let asked = challenges(first.head.headers.all("www-authenticate"))
+    // One that only says no asks in no way at all, and it is Basic that it means.
+    let known = asked.is_empty() || asked.any({ c => c.rank() is .Some(_) })
+    if !known { return .Asks { known } }
+    let .Some(who) = login else { return .Asks { known } }
+    let once: [u8; 16] = [0; 16]
+    if (try awslc.random_into(mut once)).is_err() { return .Nothing }
+    let .Some(word) = word_for(asked, request.method.name(), target_of(request.url), who, std.enc.hex_str(once)) else { return .Asks { known: false } }
+    request.headers.push(("authorization", word))
+    let .Ok(second) = try fetch.call_until(request, most, cancel) else { return .Nothing }
+    if second.head.status == 401 || second.head.status == 403 { .Asks { known } } else { .Answer(move second) }
+}
+
+/// The path and the query of a URL, which Digest signs.
+priv fn target_of(url: str) -> str {
+    let .Ok(parts) = try url.split_once("://") else { return "/" }
+    if (try parts.after.find("/")) is .Ok(at) { parts.after[at..].clone() } else { "/" }
+}
+
+/// One way a device offers to be signed in to, with what it says about it.
+@derive(Eq, Show)
+struct Challenge { way: str, says: Vec<(str, str)> = [] }
+
+priv fn Challenge.word(c: Challenge, key: str) -> str {
+    for (name, value) in c.says { if name == key { return value.clone() } }
+    ""
+}
+
+/// How good a way is, the lowest first. `.None` for one that is not known here.
+fn Challenge.rank(c: Challenge) -> Option<u64> {
+    if c.way == "basic" { return .Some(2) }
+    if c.way != "digest" { return .None }
+    let qop = c.word("qop")
+    if !qop.is_empty() && !qop.split(",").any({ q => std.text.eq_ignore_ascii_case(q.trim(), "auth") }) { return .None }
+    match c.word("algorithm").ascii_lower_str() { "sha-256" | "sha-256-sess" => .Some(0), "" | "md5" | "md5-sess" => .Some(1), _ => .None }
+}
+
+/// The ways in `WWW-Authenticate`, which may name several in a line: `Digest realm="a, b", nonce="x", Basic realm="c"`.
+fn challenges(lines: [str]) -> Vec<Challenge> {
+    let all: Vec<Challenge> = []
+    for line in lines {
+        let at: u64 = 0
+        while at < line.len() {
+            let from = at
+            while at < line.len() && !is_between(line.byte(at)) { at += 1 }
+            if at == from { at += 1; continue }
+            let word = line[from..at].clone().ascii_lower_str()
+            let next = at
+            while next < line.len() && line.byte(next) == ' ' { next += 1 }
+            if all.is_empty() || next == line.len() || line.byte(next) != '=' { all.push(Challenge { way: word }); continue }
+            at = next + 1
+            let value = value_at(line, mut at)
+            let last = all.len() - 1
+            all[last].says.push((word, value))
+        }
+    }
+    all
+}
+
+priv fn is_between(c: u8) -> bool { c == ' ' || c == '\t' || c == ',' || c == '=' }
+
+/// A value, in quotes or not. Afterwards `at` is behind it.
+priv fn value_at(line: str, mut at: u64) -> str {
+    while at < line.len() && line.byte(at) == ' ' { at += 1 }
+    let out = ""
+    if at == line.len() || line.byte(at) != '"' {
+        while at < line.len() && line.byte(at) != ',' && line.byte(at) != ' ' { out.push_byte(line.byte(at)); at += 1 }
+        return out
+    }
+    at += 1
+    while at < line.len() && line.byte(at) != '"' {
+        if line.byte(at) == '\\' && at + 1 < line.len() { at += 1 }
+        out.push_byte(line.byte(at))
+        at += 1
+    }
+    at += 1
+    out
+}
+
+/// The `Authorization` for the best way there is.
+fn word_for(asked: [Challenge], method: str, target: str, who: Login, once: str) -> Option<str> needs { awslc.Native } {
+    let basic = "Basic ${std.enc.base64_str("${who.user}:${who.password}", .Standard)}"
+    if asked.is_empty() { return .Some(basic) }
+    for rank in 0..3u64 { for c in asked { if c.rank() == .Some(rank) { return .Some(if rank == 2 { basic } else { digest(c, method, target, who, once) }) } } }
+    .None
+}
+
+/// RFC 7616, for the first and only time this nonce is used.
+priv fn digest(c: Challenge, method: str, target: str, who: Login, once: str) -> str needs { awslc.Native } {
+    let algorithm = c.word("algorithm")
+    let (kind, realm, nonce) = (algorithm.ascii_lower_str(), c.word("realm"), c.word("nonce"))
+    let long = kind.starts_with("sha")
+    let secret = summed(long, "${who.user}:$realm:${who.password}")
+    if kind.ends_with("-sess") { secret = summed(long, "$secret:$nonce:$once") }
+    let what = summed(long, "$method:$target")
+    let counted = !c.word("qop").is_empty()
+    let proof = summed(long, if counted { "$secret:$nonce:00000001:$once:auth:$what" } else { "$secret:$nonce:$what" })
+    let said = "Digest username=${quoted(who.user)}, realm=${quoted(realm)}, nonce=${quoted(nonce)}, uri=${quoted(target)}, response=\"$proof\""
+    if !algorithm.is_empty() { said.push(", algorithm=$algorithm") }
+    if counted { said.push(", qop=auth, nc=00000001, cnonce=\"$once\"") }
+    let opaque = c.word("opaque")
+    if !opaque.is_empty() { said.push(", opaque=${quoted(opaque)}") }
+    said
+}
+
+priv fn quoted(text: str) -> str { "\"${text.replace("\\", "\\\\").replace("\"", "\\\"")}\"" }
+
+priv fn summed(long: bool, text: str) -> str needs { awslc.Native } {
+    if long { ic.util.sha256_hex(std.bytes.of_str(text)) } else { std.enc.hex_str(md5(std.bytes.of_str(text))) }
+}
+
+const TURNS: [u32; 16] = [7, 12, 17, 22, 5, 9, 14, 20, 4, 11, 16, 23, 6, 10, 15, 21]
+const SINES: [u32; 64] = [
+    0xd76aa478, 0xe8c7b756, 0x242070db, 0xc1bdceee, 0xf57c0faf, 0x4787c62a, 0xa8304613, 0xfd469501, 0x698098d8, 0x8b44f7af, 0xffff5bb1, 0x895cd7be
+    0x6b901122, 0xfd987193, 0xa679438e, 0x49b40821, 0xf61e2562, 0xc040b340, 0x265e5a51, 0xe9b6c7aa, 0xd62f105d, 0x02441453, 0xd8a1e681, 0xe7d3fbc8
+    0x21e1cde6, 0xc33707d6, 0xf4d50d87, 0x455a14ed, 0xa9e3e905, 0xfcefa3f8, 0x676f02d9, 0x8d2a4c8a, 0xfffa3942, 0x8771f681, 0x6d9d6122, 0xfde5380c
+    0xa4beea44, 0x4bdecfa9, 0xf6bb4b60, 0xbebfbc70, 0x289b7ec6, 0xeaa127fa, 0xd4ef3085, 0x04881d05, 0xd9d4d039, 0xe6db99e5, 0x1fa27cf8, 0xc4ac5665
+    0xf4292244, 0x432aff97, 0xab9423a7, 0xfc93a039, 0x655b59c3, 0x8f0ccc92, 0xffeff47d, 0x85845dd1, 0x6fa87e4f, 0xfe2ce6e0, 0xa3014314, 0x4e0811a1
+    0xf7537e82, 0xbd3af235, 0x2ad7d2bb, 0xeb86d391
+]
+
+/// MD5 (RFC 1321): broken for everything else, and the only one most printers know.
+fn md5(text: [u8]) -> [u8; 16] {
+    let whole = std.bytes.Bytes.new()
+    whole.push_bytes(text)
+    whole.push_byte(0x80)
+    while whole.len() % 64 != 56 { whole.push_byte(0) }
+    let bits = text.len() * 8
+    for i in 0..8u64 { whole.push_byte((bits >> (i * 8) & 0xff).to_u8()) }
+    let (a, b, c, d) = (0x67452301u32, 0xefcdab89u32, 0x98badcfeu32, 0x10325476u32)
+    for from in 0..whole.len() / 64 {
+        let (w, x, y, z) = (a, b, c, d)
+        for i in 0..64u64 {
+            let (mixed, at) = match i / 16 {
+                0 => ((x & y) | (~x & z), i),
+                1 => ((z & x) | (~z & y), (5 * i + 1) % 16),
+                2 => (x ^ y ^ z, (3 * i + 5) % 16),
+                _ => (y ^ (x | ~z), 7 * i % 16),
+            }
+            let part: u32 = 0
+            for j in 0..4u64 { part = part | whole.byte(from * 64 + at * 4 + j).to_u32() << (j * 8).to_u32() }
+            let sum = w.wrapping_add(mixed).wrapping_add(SINES[i]).wrapping_add(part)
+            let by = TURNS[i / 16 * 4 + i % 4]
+            w = z
+            z = y
+            y = x
+            x = x.wrapping_add(sum << by | sum >> (32 - by))
+        }
+        a = a.wrapping_add(w)
+        b = b.wrapping_add(x)
+        c = c.wrapping_add(y)
+        d = d.wrapping_add(z)
+    }
+    let out: [u8; 16] = [0; 16]
+    let words = [a, b, c, d]
+    for i in 0..16u64 { out[i] = (words[i / 4] >> (i % 4 * 8).to_u32() & 0xff).to_u8() }
+    out
+}
+
+// Who a person says they are.
+
+/// The name from the command line with the password from stdin. A device may go by the name alone, and then it is empty.
+pub fn told(user: Option<str>, password_stdin: bool) -> Option<Login> needs { std.sys.Stdio } fails { ic.Fail } {
+    let password = if password_stdin { ic.os.network.password_from_stdin()? ?? "" } else { "" }
+    let .Some(name) = user else {
+        if password_stdin { fail ic.Fail { said: "Say whose password it is with --user." } }
+        return .None
+    }
+    if name.is_empty() || name.contains(":") { fail ic.Fail { said: "A name to sign in with has at least one letter, and no colon." } }
+    if name.len() > MOST || password.len() > MOST { fail ic.Fail { said: "A name and a password to sign in with have at most $MOST letters each." } }
+    if std.bytes.of_str("$name$password").any({ c => c < 0x20 || c == 0x7f }) { fail ic.Fail { said: "A name and a password to sign in with are one line each." } }
+    .Some(Login { user: name.clone(), password })
+}
+
+/// What a person at a terminal is asked, when `name` needs a name and a password and got none.
+pub fn asked(name: str) -> Option<Login> needs { ic.ui.Screen, ic.tty.Person } {
+    let user = ic.ui.word("$name asks who is there.", "The name and the password come from whoever looks after it.", "Name: ")?
+    let password = ic.ui.secret("The password of ${user.trim()}.", "It is kept on this machine for this printer alone.") ?? ""
+    if user.trim().is_empty() { .None } else { .Some(Login { user: user.trim(), password }) }
+}
+
+/// Why it goes no further.
+pub fn refused(name: str, given: bool, known: bool) -> ic.Fail {
+    let said = if !known { "$name signs people in by a company's own system, which Intentic OS does not know." } else if given {
+        "$name did not take that name and password."
+    } else { "$name needs a name and a password: give them with --user, and --password-stdin." }
+    ic.Fail { said, code: SIGN_IN }
+}

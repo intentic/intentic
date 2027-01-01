@@ -391,11 +391,16 @@ export const DEVICE_TOOLS = {
     // A printer names itself too, and its jobs are named by whoever printed them.
     os_printers_status: { effect: "read", provenance: "outside", shows: [] },
     os_printers_look: { effect: "read", provenance: "outside", shows: ["seconds"] },
-    os_printers_add: { effect: "write", provenance: "outside", shows: ["address"] },
+    // The `password` of these is not shown.
+    os_printers_add: { effect: "write", provenance: "outside", shows: ["address", "user"] },
+    os_printers_sign_in: { effect: "write", provenance: "outside", shows: ["id", "user"] },
     os_printers_remove: { effect: "write", provenance: "outside", shows: ["id"] },
     os_printers_prefer: { effect: "write", provenance: "outside", shows: ["id"] },
     os_printers_cancel: { effect: "write", provenance: "outside", shows: ["job"] },
     os_printers_print: { effect: "write", provenance: "outside", shows: ["file", "printer", "copies", "pages", "color", "sides", "paper", "title"] },
+    os_scanners_look: { effect: "read", provenance: "outside", shows: ["seconds"] },
+    os_scanners_show: { effect: "read", provenance: "outside", shows: ["address", "user"] },
+    os_scanners_scan: { effect: "write", provenance: "outside", shows: ["address", "to", "source", "color", "dpi", "paper", "user"] },
     os_power_state: { effect: "read", provenance: "control", shows: [] },
     os_screen_rest: { effect: "write", provenance: "control", shows: ["screen"] },
     os_sleep: { effect: "write", provenance: "control", shows: [] },

@@ -21,6 +21,7 @@ it(`says how a printer stands: what it does, what is wrong with it, and that pri
         { ...office, state: `stopped` as const, problems: [`no-paper`, `other`, `open`, `no-paper`] as const },
         { ...office, state: `stopped` as const, problems: [] },
         { ...office, state: `stopped` as const, problems: [`other`] as const },
+        { ...office, state: `stopped` as const, problems: [`sign-in`] as const },
     ].map((printer) => standsOf({ ...printer, problems: [...printer.problems] }))).toEqual([
         `Printing · Ink or toner is low`,
         `Off or unplugged. What you print waits for it.`,
@@ -31,6 +32,7 @@ it(`says how a printer stands: what it does, what is wrong with it, and that pri
         `Out of paper · A cover is open`,
         `The printer needs a look`,
         `The printer needs a look`,
+        `Needs your name and password`,
     ]);
     expect(office.supplies.map(isLow)).toEqual([false, true]);
     expect(laser.supplies.map(isLow)).toEqual([false]);
@@ -47,8 +49,8 @@ it(`says the one thing of them all beside the section's name: what stops one, th
 
 it(`names the host a find answers at, and nothing for a cable or a name only the network's own lookup knows`, () => {
     const at = (address: string, connection: IntenticOsNearbyPrinter[`connection`] = `network`): string | undefined =>
-        hostOf({ address, connection, name: ``, works: `itself`, added: false });
-    expect(near.map(hostOf)).toEqual([undefined, `192.168.1.40`, `192.168.1.41`]);
+        hostOf({ address, connection });
+    expect(near.map(hostOf)).toEqual([undefined, `192.168.1.40`, `192.168.1.41`, `192.168.1.42`]);
     expect(at(`ipps://printer.local:443/ipp/print`)).toBe(`printer.local`);
     expect(at(`dnssd://HP%20OfficeJet._ipp._tcp.local/?uuid=1`)).toBeUndefined();
     expect(at(`printer`)).toBeUndefined();
@@ -60,6 +62,7 @@ it(`keeps a find where it is for a look that missed it, drops it after two, and 
         name: address,
         connection: `network`,
         works: `itself`,
+        signIn: false,
         added: false,
         ...more,
     });

@@ -111,19 +111,30 @@ pub fn queues() -> Vec<ipp.Group> needs { Spooler, std.sys.Env } fails { ic.Fail
 /// Everything sent and not on paper yet, the oldest first.
 pub fn waiting() -> Vec<ipp.Group> needs { Spooler, std.sys.Env } fails { ic.Fail } {
     // Without the last CUPS leaves the names of stopped ones out: it reads those from their file only when asked for more.
-    let wanted = ["job-id", "job-name", "job-state", "job-printer-uri", "time-at-creation", "job-printer-state-message"]
+    let wanted = ["job-id", "job-name", "job-state", "job-printer-uri", "time-at-creation", "job-printer-state-message", "job-state-reasons"]
     ask(ipp.asking(ipp.GET_JOBS, [
         ipp.is("printer-uri", ipp.uri("ipp://localhost/")), ipp.is("which-jobs", ipp.word("not-completed")), ipp.words("requested-attributes", wanted),
     ]))?.all(ipp.JOB)
 }
 
+/// Where a printer is for CUPS, with who it signs in as. It tells nobody the second half.
+fn address_as(address: str, login: Option<ic.os.sign_in.Login>) -> str {
+    let .Some(who) = login else { return address.clone() }
+    let .Ok(two) = try address.split_once("://") else { return address.clone() }
+    let marked = ""
+    std.url.encode_component(mut marked, who.user)
+    marked.push(":")
+    std.url.encode_component(mut marked, who.password)
+    "${two.before}://$marked@${two.after}"
+}
+
 /// Makes a queue, or changes the one that is there. `driver` is one from [[driver_for]]; empty has CUPS ask the printer.
-pub fn set_up(id: str, name: str, address: str, driver: str) needs { Spooler, std.sys.Env } fails { ic.Fail } {
+pub fn set_up(id: str, name: str, address: str, driver: str, login: Option<ic.os.sign_in.Login> = .None) needs { Spooler, std.sys.Env } fails { ic.Fail } {
     let m = ipp.asking(ipp.CUPS_ADD_PRINTER, [ipp.is("printer-uri", ipp.uri(queue_uri(id))), ipp.is("requesting-user-name", ipp.name("intentic"))])
     m.groups.push(ipp.Group {
         tag: ipp.PRINTER
         attributes: [
-            ipp.is("device-uri", ipp.uri(address)), ipp.is("ppd-name", ipp.name(if driver.is_empty() { "everywhere" } else { driver.clone() })),
+            ipp.is("device-uri", ipp.uri(address_as(address, login))), ipp.is("auth-info-required", ipp.word("none")), ipp.is("ppd-name", ipp.name(if driver.is_empty() { "everywhere" } else { driver.clone() })),
             ipp.is("printer-info", ipp.text(name)), ipp.is("printer-state", ipp.named(3)), ipp.is("printer-is-accepting-jobs", .Yes { yes: true }),
             ipp.is("printer-is-shared", .Yes { yes: false }),
         ]
@@ -132,10 +143,11 @@ pub fn set_up(id: str, name: str, address: str, driver: str) needs { Spooler, st
     if !said.worked() { fail ic.Fail { said: "$name could not be set up: ${refusal(said)}." } }
 }
 
-/// The same printer at another address.
-pub fn move_to(id: str, address: str) needs { Spooler, std.sys.Env } fails { ic.Fail } {
+/// The same printer at another address, or with another name to sign in with. Without one it is signed in to no more.
+pub fn move_to(id: str, address: str, login: Option<ic.os.sign_in.Login> = .None) needs { Spooler, std.sys.Env } fails { ic.Fail } {
     let m = ipp.asking(ipp.CUPS_ADD_PRINTER, [ipp.is("printer-uri", ipp.uri(queue_uri(id))), ipp.is("requesting-user-name", ipp.name("intentic"))])
-    m.groups.push(ipp.Group { tag: ipp.PRINTER, attributes: [ipp.is("device-uri", ipp.uri(address))] })
+    // What CUPS learned of a printer that said no is forgotten with it.
+    m.groups.push(ipp.Group { tag: ipp.PRINTER, attributes: [ipp.is("device-uri", ipp.uri(address_as(address, login))), ipp.is("auth-info-required", ipp.word("none"))] })
     let _ = ask(m)?
 }
 

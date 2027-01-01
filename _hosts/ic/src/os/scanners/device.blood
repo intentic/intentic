@@ -1,0 +1,180 @@
+/// A SCANNER THAT CAN SAY ITSELF WHAT IT IS TOLD: every one made for AirScan or Mopria, which is nearly all since about 2012.
+/// It is asked over HTTP ([[scans.escl]]), on the machine's own network or over its cable, where `ipp-usb` carries it.
+///
+/// What makers do differently is sane-airscan's to have found out.
+namespace ic.os.scanners.device
+
+/// For a list a person is looking at.
+pub const GLANCE: std.time.Duration = std.time.millis(2000)
+/// For one a person just picked, which may have to wake up.
+pub const PATIENCE: std.time.Duration = std.time.seconds(10)
+/// A page on its way: the lamp warms up, and the finest take minutes.
+const PAGE_LIMIT: std.time.Duration = std.time.seconds(900)
+const SILENCE: std.time.Duration = std.time.seconds(150)
+
+const WORDS: u64 = 4 << 20
+/// A large page at its finest is some 100 MiB.
+const LARGEST: u64 = 512 << 20
+
+const AGAIN: std.time.Duration = std.time.seconds(1)
+/// How often a scanner that is busy with somebody else's pages is asked again.
+const BUSY: u64 = 10
+/// How often one is asked for a page it is not done with.
+const WAITS: u64 = 90
+
+/// A scanner that answered, and how it likes to be spoken to.
+@derive(Eq)
+pub struct Scanner {
+    /// `http://192.168.1.40:80/eSCL`
+    pub address: str
+    pub can: scans.escl.Scanner
+    /// What it wants to be called in `Host`; empty for its address.
+    priv host: str = ""
+    priv login: Option<ic.os.sign_in.Login> = .None
+}
+
+pub enum Heard {
+    /// Nobody answers there, or it is no scanner.
+    Nothing,
+    Asks { known: bool },
+    Says { of: Scanner },
+}
+
+/// Why there are no pages, or no more.
+@derive(Eq, Show)
+pub enum Trouble {
+    NoPaper,
+    Jam,
+    Open,
+    /// It scans for somebody else.
+    Busy,
+    Away,
+    /// Whoever asked for it stopped it.
+    Stopped,
+    Asks { known: bool },
+    Other { why: str },
+}
+
+/// Over a connection of its own each time: a scanner may be closing the last one just as an order goes out on it, and an
+/// order cannot be given twice.
+priv fn request(method: fetch.Method, url: str, host: str, limits: fetch.Limits) -> fetch.Request {
+    let r = fetch.Request { url: url.clone(), method, headers: [("connection", "close")], limits, direct: true, verify: .Anyone, redirects: 0, gzip: false }
+    if !host.is_empty() { r.headers.push(("host", host.clone())) }
+    r
+}
+
+priv fn within(limit: std.time.Duration) -> fetch.Limits { fetch.Limits { total: .Some(limit.ns.to_u64()) } }
+
+/// The one at this address, asked what it can do.
+pub fn reach(address: str, limit: std.time.Duration, login: Option<ic.os.sign_in.Login> = .None) -> Heard needs { awslc.Native, fetch.Http } {
+    match ic.os.sign_in.call(request(.Get, "$address/ScannerCapabilities", "", within(limit)), WORDS, login) {
+        .Nothing => .Nothing,
+        .Asks { known } => .Asks { known },
+        .Answer(answer) => {
+            if !answer.head.is_success() { return .Nothing }
+            let .Some(can) = scans.escl.scanner(std.text.from_utf8_lossy(answer.body)) else { return .Nothing }
+            .Says { of: Scanner { address: address.clone(), can, host: host_for(answer.head.headers.get("server") ?? "", address), login: login.clone() } }
+        },
+    }
+}
+
+/// Some of HP's office printers serve only who calls them `localhost`, and Epson's want their port said even where it is the
+/// usual one.
+priv fn host_for(server: str, address: str) -> str {
+    if server == "HP_Compact_Server" { return "localhost" }
+    let .Ok(url) = try std.url.parse(address) else { return "" }
+    if server.ascii_lower_str().starts_with("epson") && !url.host.contains(":") { "${url.host}:${url.port ?? (if url.scheme == "https" { 443 } else { 80 })}" } else { "" }
+}
+
+/// How it is doing. `.None` where it does not say.
+pub fn Scanner.status(s: Scanner) -> Option<scans.escl.Status> needs { awslc.Native, fetch.Http } {
+    match ic.os.sign_in.call(request(.Get, "${s.address}/ScannerStatus", s.host, within(PATIENCE)), WORDS, s.login) {
+        .Answer(answer) => scans.escl.status(std.text.from_utf8_lossy(answer.body)),
+        _ => .None,
+    }
+}
+
+/// Scans, and hands over every page as it came, until `each` has enough. A single page from the glass, and every one from
+/// the stack.
+pub fn Scanner.scan(s: Scanner, wish: scans.escl.Wish, cancel: fetch.Cancel, each: |[u8]| -> bool) needs { awslc.Native, fetch.Http, std.sys.Clock } fails { Trouble } {
+    let bed = s.can.bed(wish.source) ?? fail Trouble.Other { why: "it cannot scan from there" }
+    let stack = !(wish.source is .Glass)
+    // An order for an empty stack makes some of them wait for paper for minutes, and some scan the glass.
+    if stack && s.status() is .Some(now) { if of_the_stack(now.stack) is .Some(trouble) { fail trouble } }
+    let job = s.ordered(s.can.order(bed, wish), stack, cancel)?
+    defer {
+        let _ = ic.os.sign_in.call(request(.Delete, job, s.host, within(GLANCE)), WORDS, s.login)
+    }
+    let pages: u64 = 0
+    while s.page(job, pages, stack, cancel)? is .Some(page) {
+        pages += 1
+        if !each(page) || !stack { break }
+        // Brother's lose the next order, or page, to one that is too quick.
+        if s.can.name.starts_with("Brother") { std.sys.Clock.sleep(std.time.millis(500)) }
+    }
+    if pages == 0 { fail s.why(stack, 404) }
+    // The rest is still in there.
+    if stack && s.status() is .Some(now) && now.stack is .Jam { fail Trouble.Jam }
+}
+
+priv fn of_the_stack(stack: scans.escl.Stack) -> Option<Trouble> {
+    match stack { .Empty => .Some(.NoPaper), .Jam => .Some(.Jam), .Open => .Some(.Open), .Loaded | .Unknown => .None }
+}
+
+/// Gives the order, and answers where its pages are to be had.
+priv fn Scanner.ordered(s: Scanner, order: str, stack: bool, cancel: fetch.Cancel) -> str needs { awslc.Native, fetch.Http, std.sys.Clock } fails { Trouble } {
+    for _ in 0..BUSY {
+        let r = request(.Post, "${s.address}/ScanJobs", s.host, within(std.time.seconds(60)))
+        r.headers.push(("content-type", "text/xml"))
+        r.body = .Bytes(std.bytes.of_str(order))
+        let answer = match ic.os.sign_in.call_until(move r, WORDS, s.login, cancel) {
+            .Answer(answer) => answer,
+            .Asks { known } => fail Trouble.Asks { known },
+            .Nothing => fail if cancel.is_cancelled() { Trouble.Stopped } else { Trouble.Away },
+        }
+        if answer.head.is_success() {
+            // The rest of what they write there is not to be relied on: some call themselves by half an address.
+            let place = answer.head.headers.get("location") ?? ""
+            let .Ok(two) = try place.split_once("/ScanJobs/") else { fail Trouble.Other { why: "it took the order and did not say where its pages are" } }
+            return "${s.address}/ScanJobs/${two.after.trim()}"
+        }
+        if answer.head.status != 503 { fail s.why(stack, answer.head.status) }
+        rest(cancel)?
+    }
+    fail s.why(stack, 503)
+}
+
+priv fn rest(cancel: fetch.Cancel) needs { std.sys.Clock } fails { Trouble } {
+    if cancel.is_cancelled() { fail Trouble.Stopped }
+    std.sys.Clock.sleep(AGAIN)
+}
+
+/// The next page. `.None` after the last.
+priv fn Scanner.page(s: Scanner, job: str, before: u64, stack: bool, cancel: fetch.Cancel) -> Option<Vec<u8>>
+    needs { awslc.Native, fetch.Http, std.sys.Clock } fails { Trouble }
+{
+    let limits = fetch.Limits { connect: .Some(PATIENCE.ns.to_u64()), idle: .Some(SILENCE.ns.to_u64()), total: .Some(PAGE_LIMIT.ns.to_u64()) }
+    for waited in 0..WAITS {
+        let answer = match ic.os.sign_in.call_until(request(.Get, "$job/NextDocument", s.host, limits), LARGEST, s.login, cancel) {
+            .Answer(answer) => answer,
+            .Asks { known } => fail Trouble.Asks { known },
+            .Nothing => fail if cancel.is_cancelled() { Trouble.Stopped } else { Trouble.Away },
+        }
+        if answer.head.is_success() { return if answer.body.is_empty() { .None } else { .Some(answer.body.clone()) } }
+        let over = answer.head.status == 404 || answer.head.status == 410
+        // Some say that there is none while the lamp still warms up for the first.
+        if over && (before > 0 || waited == 10 || s.status() is .Some(now) && now.free) { return .None }
+        if !over && answer.head.status != 503 { fail s.why(stack, answer.head.status) }
+        rest(cancel)?
+    }
+    fail Trouble.Busy
+}
+
+/// What keeps it from scanning, by what it says of itself after it said no with `status`.
+priv fn Scanner.why(s: Scanner, stack: bool, status: u16) -> Trouble needs { awslc.Native, fetch.Http } {
+    if s.status() is .Some(now) {
+        if stack { if of_the_stack(now.stack) is .Some(trouble) { return trouble } }
+        if !now.free { return .Busy }
+    }
+    if status == 503 { .Busy } else { .Other { why: "it said no ($status)" } }
+}

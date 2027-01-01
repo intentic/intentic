@@ -1,0 +1,156 @@
+/// A SCANNER'S PICTURES AS PAGES. Each is a JPEG, and goes into a PDF as it came: nothing is squeezed a second time, and a
+/// page is as large as the paper was.
+namespace scans.pictures
+
+@derive(Copy, Eq, Show)
+pub struct Picture {
+    pub wide: u64
+    pub high: u64
+    pub color: bool
+    /// Its height was behind its picture, as some scanners write it that learn only at the end how long a page was.
+    pub late: bool = false
+}
+
+/// How large a JPEG is. `.None` for anything that is none, or one no reader of PDF takes.
+pub fn jpeg(b: [u8]) -> Option<Picture> {
+    if b.len() < 4 || b[0] != 0xff || b[1] != 0xd8 { return .None }
+    let at: u64 = 2
+    while at + 4 <= b.len() {
+        if b[at] != 0xff { return .None }
+        let kind = b[at + 1]
+        // One may be preceded by any number of these.
+        if kind == 0xff { at += 1; continue }
+        if kind == 0x01 || kind >= 0xd0 && kind <= 0xd7 { at += 2; continue }
+        let long = wide(b, at + 2)
+        if long < 2 { return .None }
+        // A frame: every kind that is a picture (0xc4, 0xc8 and 0xcc are tables).
+        if kind >= 0xc0 && kind <= 0xcf && kind != 0xc4 && kind != 0xc8 && kind != 0xcc {
+            if at + 10 > b.len() || b[at + 4] != 8 || (kind != 0xc0 && kind != 0xc1 && kind != 0xc2) { return .None }
+            let (high, across, parts) = (wide(b, at + 5), wide(b, at + 7), b[at + 9])
+            if across == 0 || (parts != 1 && parts != 3) { return .None }
+            if high != 0 { return .Some(Picture { wide: across, high, color: parts == 3 }) }
+            return .Some(Picture { wide: across, high: height_behind(b)?, color: parts == 3, late: true })
+        }
+        if kind == 0xda || kind == 0xd9 { return .None }
+        at += 2 + long
+    }
+    .None
+}
+
+/// The height written behind the picture (`DNL`).
+priv fn height_behind(b: [u8]) -> Option<u64> {
+    let at = b.len()
+    while at >= 8 {
+        at -= 1
+        if b[at - 6] == 0xff && b[at - 5] == 0xdc && wide(b, at - 4) == 4 { let high = wide(b, at - 2); return if high == 0 { .None } else { .Some(high) } }
+    }
+    .None
+}
+
+/// The same JPEG as every reader takes it: with its height where it is looked for, and saying how many of its dots an inch
+/// has, which many a scanner leaves out.
+pub fn finished(b: [u8], dpi: u64) -> Vec<u8> {
+    let .Some(one) = jpeg(b) else { return b.to_vec() }
+    let (near, far) = ((dpi >> 8 & 0xff).to_u8(), (dpi & 0xff).to_u8())
+    let out = std.bytes.Bytes.new()
+    out.push_bytes([0xff, 0xd8, 0xff, 0xe0, 0, 16, 'J', 'F', 'I', 'F', 0, 1, 1, 1, near, far, near, far, 0, 0])
+    let at: u64 = 2
+    while at + 10 <= b.len() {
+        let kind = b[at + 1]
+        if kind == 0xff { at += 1; continue }
+        if kind == 0x01 || kind >= 0xd0 && kind <= 0xd7 { at += 2; continue }
+        let end = at + 2 + wide(b, at + 2)
+        // Its own word on the same, with a small picture of itself at most.
+        let own = kind == 0xe0 && end - at >= 9 && b[at + 4..at + 8] == std.bytes.of_str("JFIF")
+        if !own {
+            if kind == 0xc0 || kind == 0xc1 || kind == 0xc2 {
+                out.push_bytes(b[at..at + 5])
+                out.push_u16_be(one.high.to_u16())
+                out.push_bytes(b[at + 7..])
+                return out.into_vec()
+            }
+            out.push_bytes(b[at..end])
+        }
+        at = end
+    }
+    b.to_vec()
+}
+
+/// How many dots an inch has, as [[finished]] wrote it.
+pub fn dpi(b: [u8]) -> Option<u64> {
+    if b.len() < 20 || b[2] != 0xff || b[3] != 0xe0 || b[6..10] != std.bytes.of_str("JFIF") || b[13] != 1 { return .None }
+    let n = wide(b, 14)
+    if n == 0 { .None } else { .Some(n) }
+}
+
+priv fn wide(b: [u8], at: u64) -> u64 { b[at].to_u64() << 8 | b[at + 1].to_u64() }
+
+/// A PDF on its way, one piece after another, so that a stack of pages is never in memory as a whole.
+pub struct Pdf {
+    /// Where each of its objects begins. The first two are the book itself, which is written last.
+    priv starts: Vec<u64> = [0, 0]
+    priv at: u64 = 0
+}
+
+pub fn pdf() -> Pdf { Pdf {} }
+
+/// The beginning of one. What each of these answers goes behind what came before.
+pub fn Pdf.begin(mut p: Pdf) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    out.push_str("%PDF-1.4\n%")
+    out.push_bytes([0xe2, 0xe3, 0xcf, 0xd3, 10])
+    p.at = out.len()
+    out
+}
+
+/// One more page. `.None` for what is no JPEG.
+pub fn Pdf.page(mut p: Pdf, picture: [u8], dpi: u64) -> Option<std.bytes.Bytes> {
+    let one = jpeg(picture)?
+    let out = std.bytes.Bytes.new()
+    let me = p.starts.len() + 1
+    let (across, down) = (points(one.wide, dpi), points(one.high, dpi))
+    p.object(mut out, "<</Type/Page/Parent 2 0 R/MediaBox[0 0 $across $down]/Contents ${me + 1} 0 R/Resources<</XObject<</P ${me + 2} 0 R>>>>>>")
+    let draw = "q $across 0 0 $down 0 0 cm /P Do Q"
+    p.object(mut out, "<</Length ${draw.len()}>>stream\n$draw\nendstream")
+    p.starts.push(p.at + out.len())
+    let space = if one.color { "/DeviceRGB" } else { "/DeviceGray" }
+    out.push_str("${me + 2} 0 obj\n<</Type/XObject/Subtype/Image/Width ${one.wide}/Height ${one.high}/ColorSpace$space/BitsPerComponent 8/Filter/DCTDecode/Length ${picture.len()}>>stream\n")
+    out.push_bytes(picture)
+    out.push_str("\nendstream\nendobj\n")
+    p.at += out.len()
+    .Some(out)
+}
+
+/// Its end, which says where everything is.
+pub fn Pdf.end(mut p: Pdf) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    let (kids, count) = ("", 0u64)
+    let page: u64 = 3
+    while page <= p.starts.len() { kids.push("$page 0 R "); count += 1; page += 3 }
+    p.starts[0] = p.at
+    out.push_str("1 0 obj\n<</Type/Catalog/Pages 2 0 R>>\nendobj\n")
+    p.starts[1] = p.at + out.len()
+    out.push_str("2 0 obj\n<</Type/Pages/Count $count/Kids[$kids]>>\nendobj\n")
+    let table = p.at + out.len()
+    out.push_str("xref\n0 ${p.starts.len() + 1}\n0000000000 65535 f \n")
+    for at in p.starts { out.push_str("${padded(at)} 00000 n \n") }
+    out.push_str("trailer\n<</Size ${p.starts.len() + 1}/Root 1 0 R>>\nstartxref\n$table\n%%EOF\n")
+    out
+}
+
+priv fn Pdf.object(mut p: Pdf, mut out: std.bytes.Bytes, said: str) {
+    p.starts.push(p.at + out.len())
+    out.push_str("${p.starts.len()} 0 obj\n$said\nendobj\n")
+}
+
+/// Dots as the 72nds of an inch PDF measures in, to a hundredth.
+priv fn points(dots: u64, dpi: u64) -> str {
+    let hundredths = (dots * 7200 + dpi / 2) / std.num.max(dpi, 1)
+    let rest = hundredths % 100
+    "${hundredths / 100}.${if rest < 10 { "0" } else { "" }}$rest"
+}
+
+priv fn padded(n: u64) -> str {
+    let text = "$n"
+    "${"0".repeat(10 - std.num.min(text.len(), 10))}$text"
+}

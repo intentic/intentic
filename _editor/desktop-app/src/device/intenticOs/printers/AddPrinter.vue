@@ -2,12 +2,15 @@
 import type { IntenticOsNearbyPrinter } from "@intentic/sandbox-contract/schemas/intentic-os-printers";
 import { Button, Row, RowGroup, RowNote, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import type { OsLogin } from "../../../osSettings";
 import { hostOf } from "./printerCard";
-import { addingPrinter, addPrinter, lookForPrinters, lookingForPrinters, nearbyPrinters, stopLookingForPrinters } from "./printers";
+import { addingPrinter, addPrinter, askToSignIn, lookForPrinters, lookingForPrinters, nearbyPrinters, signingIn, stopLookingForPrinters, stopSigningIn } from "./printers";
+import SignInForm from "./SignInForm.vue";
 
 // ADD A PRINTER: what is on the network and plugged in, looked for as long as this is open, and an address for one that no
-// look finds (another network, a printer that does not say it is there).
+// look finds (another network, a printer that does not say it is there). One that wants to know who prints asks for a name
+// and a password before it is added.
 
 const t = useT();
 onMounted(() => void lookForPrinters());
@@ -22,13 +25,23 @@ const aboutOf = (printer: IntenticOsNearbyPrinter): string => {
     return host === undefined ? where : `${where} · ${host}`;
 };
 
+const add = ({ address, name, signIn }: IntenticOsNearbyPrinter): void => {
+    if (signIn) {
+        askToSignIn(address);
+        return;
+    }
+    void addPrinter(address, name);
+};
+
 const typed = ref(``);
-const addTyped = async (): Promise<void> => {
-    const address = typed.value.trim();
-    if (address !== `` && (await addPrinter(address, address))) {
+const address = computed(() => typed.value.trim());
+const addTyped = async (login?: OsLogin): Promise<void> => {
+    if (address.value !== `` && (await addPrinter(address.value, address.value, login))) {
         typed.value = ``;
     }
 };
+/** Not one of the finds', whose form is under it. */
+const typedAsks = computed(() => address.value !== `` && signingIn.value?.to === address.value);
 </script>
 
 <template>
@@ -49,9 +62,10 @@ const addTyped = async (): Promise<void> => {
             :title="printer.name"
             :description="aboutOf(printer)"
             one-line
+            indent
             :data-find="printer.address"
         >
-            <template v-if="printer.works !== `no`" #control>
+            <template v-if="printer.works !== `no` && signingIn?.to !== printer.address" #control>
                 <Button
                     size="small"
                     tier="boring"
@@ -59,12 +73,21 @@ const addTyped = async (): Promise<void> => {
                     :aria-label="t(`desktop.os.printers.addOf`, { name: printer.name })"
                     :loading="addingPrinter === printer.address"
                     :disabled="addingPrinter !== undefined"
-                    @click="addPrinter(printer.address, printer.name)"
+                    @click="add(printer)"
+                />
+            </template>
+            <template v-if="signingIn?.to === printer.address" #below>
+                <SignInForm
+                    :name="printer.name"
+                    :wrong="signingIn.wrong"
+                    :busy="addingPrinter === printer.address"
+                    @login="(login) => addPrinter(printer.address, printer.name, login)"
+                    @cancel="stopSigningIn"
                 />
             </template>
         </Row>
         <RowNote variant="block">
-            <form class="flex flex-col gap-1.5" @submit.prevent="addTyped">
+            <form class="flex flex-col gap-1.5" @submit.prevent="addTyped()">
                 <label for="printer-address" class="text-2xs text-muted">{{ t(`desktop.os.printers.typed`) }}</label>
                 <span class="flex items-center gap-2">
                     <input
@@ -82,11 +105,20 @@ const addTyped = async (): Promise<void> => {
                         size="small"
                         tier="boring"
                         :label="t(`desktop.os.printers.addIt`)"
-                        :loading="addingPrinter !== undefined && addingPrinter === typed.trim()"
-                        :disabled="typed.trim() === `` || addingPrinter !== undefined"
+                        :loading="addingPrinter !== undefined && addingPrinter === address && !typedAsks"
+                        :disabled="address === `` || addingPrinter !== undefined"
                     />
                 </span>
             </form>
+            <SignInForm
+                v-if="typedAsks"
+                class="pt-3"
+                :name="address"
+                :wrong="signingIn?.wrong"
+                :busy="addingPrinter === address"
+                @login="addTyped"
+                @cancel="stopSigningIn"
+            />
         </RowNote>
     </RowGroup>
 </template>

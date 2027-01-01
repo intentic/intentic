@@ -66,10 +66,12 @@ const CALLS: Record<string, Record<string, unknown>> = {
     os_bluetooth_disconnect: { address: "AC:DE:48:00:11:22" },
     os_bluetooth_forget: { address: "AC:DE:48:00:11:22" },
     os_printers_add: { address: "192.168.1.40" },
+    os_printers_sign_in: { id: "brother-hl-2030", user: "ann", password: "hunter22" },
     os_printers_remove: { id: "brother-hl-2030" },
     os_printers_prefer: { id: "brother-hl-2030" },
     os_printers_cancel: { job: 14 },
     os_printers_print: { file: join(homedir(), "Invoice.pdf") },
+    os_scanners_scan: { to: join(homedir(), "Lease.pdf") },
     os_time_zone_set: { zone: "Europe/Warsaw" },
     os_screen_rest: { screen: "dark" },
     os_power_set: { darkAfterMinutes: 10 },
@@ -114,8 +116,10 @@ test("a value that is no name, level or path here is refused before ic is asked,
         ["os_games_set", { screen: "--json", tearing: true }],
         ["os_bluetooth_pair", { address: "--json" }],
         ["os_printers_add", { address: "--json" }],
+        ["os_printers_sign_in", { id: "ricoh", user: "ann:a", password: "x" }],
         ["os_printers_remove", { id: "../spool" }],
         ["os_printers_print", { file: "/tmp/a.pdf", pages: "3-" }],
+        ["os_scanners_show", { address: "--json" }],
     ] as const) {
         expect(await tools.get(name)?.call(args, scopes()), name).toMatchObject({ isError: true });
     }

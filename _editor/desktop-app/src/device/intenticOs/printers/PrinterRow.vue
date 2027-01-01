@@ -5,10 +5,12 @@ import { formatPercent, formatWhen } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, useTemplateRef } from "vue";
 import { isLow, standsOf } from "./printerCard";
-import { cancelPrint, preferPrinter, printTestPage, removePrinter } from "./printers";
+import { askToSignIn, cancelPrint, preferPrinter, printTestPage, removePrinter, signingIn, signingInTo, signInTo, stopSigningIn } from "./printers";
+import SignInForm from "./SignInForm.vue";
 
 // ONE PRINTER ADDED HERE: its name and how it stands, its ink or toner where it says, and what waits to be printed on it,
-// each with its Cancel, or could not be, with why and its Remove. What is done with a printer now and then is in its ⋯ menu.
+// each with its Cancel, or could not be, with why and its Remove. What is done with a printer now and then is in its ⋯ menu;
+// one that waits for a name and a password asks for them here.
 
 const t = useT();
 const { printer } = defineProps<{
@@ -16,6 +18,11 @@ const { printer } = defineProps<{
     /** Beside others: the one a page goes to when nobody picks is marked. */
     among: boolean;
 }>();
+
+const asks = computed(() => printer.problems.includes(`sign-in`));
+const signing = computed(() => (signingIn.value?.to === printer.id ? signingIn.value : undefined));
+const signedIn = computed(() => printer.signIn !== null && printer.signIn.user !== null);
+const signInLabel = computed(() => t(signedIn.value ? `desktop.os.signIn.change` : `desktop.os.signIn.menu`));
 
 /** It prints nothing until a person has been to it. */
 const stopped = computed(() => printer.state === `stopped`);
@@ -25,6 +32,7 @@ const items = computed(() =>
     menuGroups(
         [
             { label: t(`desktop.os.printers.testPage`), icon: `file`, command: () => void printTestPage(printer) },
+            ...(printer.signIn === null ? [] : [{ label: signInLabel.value, icon: `key`, command: () => askToSignIn(printer.id) }]),
             ...(printer.preferred ? [] : [{ label: t(`desktop.os.printers.prefer`), icon: `check`, command: () => void preferPrinter(printer) }]),
         ],
         [{ label: t(`desktop.os.printers.remove`), icon: `trash`, danger: true, command: () => void removePrinter(printer) }],
@@ -46,14 +54,24 @@ const openMenu = (event: MouseEvent): void => menu.value?.show(event);
         </template>
         <template #meta>{{ t(`desktop.os.printers.${printer.connection}`) }}</template>
         <template #control>
+            <Button v-if="asks && !signing" size="small" tier="boring" :label="t(`desktop.os.signIn.submit`)" @click="askToSignIn(printer.id)" />
             <Button size="small" tier="quiet" aria-haspopup="menu" :aria-label="t(`desktop.os.printers.moreOf`, { name: printer.name })" v-tooltip.top="t(`ui.action.moreActions`)" @click="openMenu">
                 <template #icon><Icon name="ellipsis" /></template>
             </Button>
             <ContextMenu ref="menu" :model="items" :header="printer.name" />
         </template>
 
-        <template v-if="printer.supplies.length > 0 || printer.jobs.length > 0" #below>
+        <template v-if="signing || printer.supplies.length > 0 || printer.jobs.length > 0" #below>
             <div class="flex flex-col gap-3 pb-1">
+                <SignInForm
+                    v-if="signing"
+                    :name="printer.name"
+                    :said="asks"
+                    :wrong="signing.wrong"
+                    :busy="signingInTo === printer.id"
+                    @login="(login) => signInTo(printer, login)"
+                    @cancel="stopSigningIn"
+                />
                 <ul v-if="printer.supplies.length > 0" class="grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-x-6 gap-y-2.5">
                     <li v-for="(supply, at) in printer.supplies" :key="at" class="flex min-w-0 flex-col gap-1.5 text-2xs text-muted">
                         <span class="flex min-w-0 items-center gap-2">

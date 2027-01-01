@@ -1,0 +1,63 @@
+namespace ic.os.sign_in
+
+priv fn who() -> Login { Login { user: "Mufasa", password: "Circle of Life" } }
+
+test "MD5 is the one of its own book" {
+    for (text, sum) in [
+        ("", "d41d8cd98f00b204e9800998ecf8427e"), ("abc", "900150983cd24fb0d6963f7d28e17f72"), ("message digest", "f96b697d7cb7938d525a2f31aaf161d0"),
+        ("12345678901234567890123456789012345678901234567890123456789012345678901234567890", "57edf4a22be3c955ac49da2e2107b67a"),
+    ] { assert std.enc.hex_str(md5(std.bytes.of_str(text))) == sum }
+}
+
+test "a device's ways to sign in are read, whatever is in their quotes" {
+    let all = challenges([r#"Digest realm="http-auth, \"us\"", qop="auth, auth-int", algorithm=SHA-256, nonce = "7yp=", Basic realm="b""#, "Negotiate"])
+    assert [c.way.clone() for c in all] == ["digest", "basic", "negotiate"]
+    assert all[0].says == [("realm", r#"http-auth, "us""#), ("qop", "auth, auth-int"), ("algorithm", "SHA-256"), ("nonce", "7yp=")] && all[1].says == [("realm", "b")]
+    assert [c.rank() for c in all] == [Option.Some(0u64), Option.Some(2u64), Option<u64>.None]
+    for bad in ["", ",,,", "=", "\"", "Digest realm=\"", "Digest realm", "a=\\"] { let _ = challenges([bad.clone()]) }
+}
+
+test "the answers are those of RFC 7616" {
+    provide { ic.fake.Device } {
+        let says = r#"realm="http-auth@example.org", qop="auth, auth-int", nonce="7ypf/xlj9XXwfDPEoM4URrv/xwf94BcCAzFZH4GiTo0v", opaque="FQhe/qaU925kfnzjCev0ciny7QMkPqMAFRtzCUYo5tdS""#
+        let once = "f2/wE4q74E6zIJEtWaHKaf5wv/H5QzzpXusqGemxURZJ"
+        for (ways, proof) in [
+            ("Digest $says, algorithm=MD5", "8ca523f5e9506fed4657c9700eebdbec"),
+            ("Basic realm=\"x\", Digest $says, algorithm=MD5, Digest $says, algorithm=SHA-256", "753927fa0e85d155564e2e272a28d1802ca10daf4496794697cf8db5856cb6c1"),
+        ] {
+            let word = word_for(challenges([ways.clone()]), "GET", "/dir/index.html", who(), once) ?? ""
+            assert word.contains("response=\"$proof\"") && word.contains("username=\"Mufasa\", realm=\"http-auth@example.org\"") && word.contains("qop=auth, nc=00000001, cnonce=\"$once\"")
+        }
+        // Of before there was a count (RFC 2069).
+        let old = word_for(challenges([r#"Digest realm="testrealm@host.com", nonce="dcd98b7102dd2f0e8b11d0f600bfb0c093""#]), "GET", "/dir/index.html", Login { user: "Mufasa", password: "Circle Of Life" }, once) ?? ""
+        assert old.contains("response=\"670fd8c2df070c60b045671b8b24ff02\"") && !old.contains("qop")
+        assert word_for(challenges(["Basic realm=\"x\""]), "GET", "/", who(), once) == .Some("Basic TXVmYXNhOkNpcmNsZSBvZiBMaWZl")
+        assert word_for(challenges(["Negotiate"]), "GET", "/", who(), once) is .None
+    }
+}
+
+priv fn asks(how: str) -> fetch.Canned { fetch.Canned { status: 401, headers: [("WWW-Authenticate", how.clone())] } }
+
+test "nothing is said to one that does not ask, and a wrong password is told from nobody there" {
+    provide { ic.fake.Device } {
+        let at = "http://desk:631/a?b"
+        assert call(fetch.Request { url: at.clone() }, 100, .Some(who())) is .Nothing
+        fetch.Http.Stub.on(.Get, at, fetch.Canned { body: [1] })
+        let plain = call(fetch.Request { url: at.clone() }, 100, .Some(who()))
+        assert plain is .Answer(a) && a.body == [1u8]
+        assert !fetch.Http.Stub.seen()[0].headers.any({ h => h.0 == "authorization" })
+        fetch.Http.Stub.on(.Get, "http://firm:631/", asks("Negotiate"))
+        assert call(fetch.Request { url: "http://firm:631/" }, 100, .Some(who())) is .Asks { known } && !known
+        fetch.Http.Stub.on(.Get, "http://attic:631/", asks("Basic realm=\"x\""))
+        assert call(fetch.Request { url: "http://attic:631/" }, 100, .Some(who())) is .Asks { known } && known
+        let seen = fetch.Http.Stub.seen()
+        assert seen[seen.len() - 1].headers.any({ h => h.0 == "authorization" && h.1 == "Basic TXVmYXNhOkNpcmNsZSBvZiBMaWZl" })
+    }
+}
+
+test "a name that could be taken for more than one is none" {
+    provide { ic.fake.Device } {
+        for name in ["", "a:b", "a".repeat(121), "a\nb"] { assert (try told(.Some(name.clone()), false)) is .Err(_) }
+        assert (try told(.None, false)) == .Ok(Option<Login>.None) && (try told(.Some("ann"), false)) == .Ok(Option.Some(Login { user: "ann", password: "" }))
+    }
+}

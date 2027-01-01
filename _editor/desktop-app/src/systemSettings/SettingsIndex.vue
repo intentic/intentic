@@ -10,6 +10,7 @@ import { keyboardNameOf } from "../device/intenticOs/keyboardCard";
 import { power } from "../device/intenticOs/power";
 import { nowOf } from "../device/intenticOs/printers/printerCard";
 import { printers } from "../device/intenticOs/printers/printers";
+import { table, unsaved } from "../device/intenticOs/scanners/scanners";
 import { screenStatus } from "../device/intenticOs/screen/sandboxWindows";
 import { lock } from "../device/intenticOs/screen/security";
 import { displays, keyboard, network, sound } from "../device/intenticOs/settings";
@@ -72,7 +73,14 @@ const printersNow = computed<Standing>(() => {
         return { icon: `print` };
     }
     const { now, warn } = nowOf(printers.value.printers);
-    return warn ? { icon: `print`, now, tone: `warning` } : { icon: `print`, now };
+    if (warn) {
+        return { icon: `print`, now, tone: `warning` };
+    }
+    if (table.value.scanning) {
+        return { icon: `print`, now: t(`desktop.os.settings.now.scanning`) };
+    }
+    // What lies there is lost when the computer goes off.
+    return { icon: `print`, now: unsaved.value > 0 ? t(`desktop.os.settings.now.unsavedScan`, { count: unsaved.value }, unsaved.value) : now };
 });
 const powerNow = computed(() => {
     const minutes = power.value?.darkAfterMinutes;

@@ -126,7 +126,7 @@ priv fn usb(uri: str, id: str, model: str) -> ipp.Group {
 
 /// One printer, by one way.
 priv fn offered(called: str, service: str, ip: [u8; 4], port: u16, words: [str]) -> Vec<u8> {
-    ic.os.printers.mdns.offered(called, service, "${called.replace(" ", "-")}.local", ip, port, words)
+    ic.os.mdns.offered(called, service, "${called.replace(" ", "-")}.local", ip, port, words)
 }
 
 test "the network's printers are listed once each, by the best way to print on them" {
@@ -138,11 +138,13 @@ test "the network's printers are listed once each, by the best way to print on t
             ipp.is("device-uri", ipp.uri("usb://Brother/HL-2030%20series?serial=J5J123456")), ipp.is("device-id", ipp.text("MFG:Brother;CMD:PCL;MDL:HL-2030 series;")),
         ] }]))
         for said in [
+            offered("Ricoh", "_ipp._tcp.local", [192, 168, 1, 42], 631, ["rp=printers/office", "ty=Ricoh IM C3000", "URF=W8", "air=username,password"]),
+            offered("Ricoh", "_ipps._tcp.local", [192, 168, 1, 42], 443, ["rp=printers/office", "ty=Ricoh IM C3000", "URF=W8", "air=username,password"]),
             offered("HP OfficeJet Pro 9010 [E0F1A2]", "_printer._tcp.local", [192, 168, 1, 40], 515, ["ty=HP OfficeJet Pro 9010 series"]),
             offered("HP OfficeJet Pro 9010 [E0F1A2]", "_ipp._tcp.local", [192, 168, 1, 40], 631, ["rp=ipp/print", "ty=HP OfficeJet Pro 9010 series", "URF=W8", "UUID=564e4333-4e30-3336-3434-c8d9d2e0f1a2"]),
             offered("Kyocera", "_ipp._tcp.local", [192, 168, 1, 41], 631, ["rp=ipp/lp", "ty=Kyocera FS-1040", "pdl=application/octet-stream"]),
             offered("Kyocera", "_pdl-datastream._tcp.local", [192, 168, 1, 41], 9100, ["ty=Kyocera FS-1040"]),
-        ] { ic.os.printers.mdns.Voices.says(said) }
+        ] { ic.os.mdns.Voices.says(said) }
         let paths = ic.os.Paths.here()
         let found = search(paths, std.time.seconds(5), |all| true)?
         let book = read_book(paths)
@@ -155,7 +157,7 @@ test "a printer that moved is printed on where it is now" {
     provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
         desk()?
         ic.fake.file("/tmp/Boarding pass.pdf", "%PDF-1.7")
-        ic.os.printers.mdns.Voices.says(offered("HP", "_ipp._tcp.local", [192, 168, 1, 77], 631, ["rp=ipp/print", "URF=W8", "UUID=564E4333-4e30-3336-3434-c8d9d2e0f1a2"]))
+        ic.os.mdns.Voices.says(offered("HP", "_ipp._tcp.local", [192, 168, 1, 77], 631, ["rp=ipp/print", "URF=W8", "UUID=564E4333-4e30-3336-3434-c8d9d2e0f1a2"]))
         ic.os.printers.cups.Queues.answers(ipp.PRINT_JOB, answer(0, [ipp.Group { tag: ipp.JOB, attributes: [ipp.is("job-id", ipp.number(14))] }]))
         let how = ic.commands.OsPrint { copies: .Some(2), pages: .Some("5,1-2,2-3"), color: .Some(false), sides: .Some("long"), paper: .Some("iso_a4_210x297mm") }
         print("/tmp/Boarding pass.pdf", how, true)?
@@ -212,18 +214,71 @@ test "a host somebody types is asked, and a printer that says no to it is not ad
         ic.fake.file("/usr/lib/intentic-os/release.json", r#"{"edition":"desktop"}"#)
         ic.fake.file("/var/lib/intentic-os/printers.json", "")
         fetch.Http.Stub.on(.Post, "http://192.168.1.40:631/ipp/print", on_the_web(office_jet()))
-        add("192.168.1.40", false)?
+        add("192.168.1.40", .None, false, false)?
         let book = read_book(ic.os.Paths.here())
         assert book.preferred == HP && book.printers[0].uuid == "564e4333-4e30-3336-3434-c8d9d2e0f1a2"
-        add("ipp://192.168.1.40:631/ipp/print", false)?
+        add("ipp://192.168.1.40:631/ipp/print", .None, false, false)?
         assert read_book(ic.os.Paths.here()) == book
-        for bad in ["http://x", "a b", "-x", "../x"] { assert (try add(bad, false)) is .Err(_) }
+        for bad in ["http://x", "a b", "-x", "../x"] { assert (try add(bad, .None, false, false)) is .Err(_) }
         let refused = answer(0x0500, [])
         refused.groups[0].attributes.push(ipp.is("status-message", ipp.text("Unable to do that.")))
         ic.os.printers.cups.Queues.answers(ipp.CUPS_ADD_PRINTER, refused)
-        assert (try add("192.168.1.40", false)) is .Err(e) && e.said == "HP OfficeJet Pro 9010 could not be set up: Unable to do that."
+        assert (try add("192.168.1.40", .None, false, false)) is .Err(e) && e.said == "HP OfficeJet Pro 9010 could not be set up: Unable to do that."
         remove(HP)?
         assert read_book(ic.os.Paths.here()) == Book {}
+    }
+}
+
+test "a printer that asks for a name gets it where nobody listens, and only CUPS keeps the password" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.fake.file("/usr/lib/intentic-os/release.json", r#"{"edition":"desktop"}"#)
+        ic.fake.file("/var/lib/intentic-os/printers.json", "")
+        let asks = fetch.Canned { status: 401, headers: [("WWW-Authenticate", "Basic realm=\"desk\"")] }
+        fetch.Http.Stub.on(.Post, URL, asks.clone())
+        let refused = try add("192.168.1.40", .None, false, false)
+        assert refused is .Err(e) && e.code == ic.os.sign_in.SIGN_IN && e.said.starts_with("192.168.1.40 needs a name and a password")
+        let safe = URL.replace("http:", "https:")
+        // Asked who it is, with a wrong name, and then with the right one.
+        for said in [asks.clone(), asks.clone(), asks.clone(), asks.clone(), on_the_web(office_jet()), asks.clone(), on_the_web(answer(0, []))] { fetch.Http.Stub.on(.Post, safe, said) }
+        assert (try add("192.168.1.40", .Some("bob"), false, false)) is .Err(e) && e.said == "192.168.1.40 did not take that name and password."
+        add("192.168.1.40", .Some("ann"), false, false)?
+        let k = read_book(ic.os.Paths.here()).printers[0]
+        assert k.address == "ipps://192.168.1.40:631/ipp/print" && k.user == "ann"
+        let queue = [h.0.first(ipp.PRINTER) for h in ic.os.printers.cups.Queues.heard() if h.0.code == ipp.CUPS_ADD_PRINTER][0]
+        assert queue.text("device-uri") == "ipps://ann:@192.168.1.40:631/ipp/print" && queue.text("auth-info-required") == "none"
+        let said = [s.url.clone() for s in fetch.Http.Stub.seen() if s.headers.any({ h => h.0 == "authorization" })]
+        assert !said.is_empty() && said.all({ url => url == safe })
+    }
+}
+
+test "what CUPS keeps back for a password is printed once there is one" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        desk()?
+        fetch.Http.Stub.on(.Post, URL, on_the_web(office_jet()))
+        let held = job(12, "Invoice.pdf", 4, 1)
+        held.attributes.push(ipp.words("job-state-reasons", ["cups-held-for-authentication"]))
+        ic.os.printers.cups.Queues.answers(ipp.GET_JOBS, answer(0, [held, job(13, "Boarding pass", 3, 2)]))
+        let shown = ic.fake.part(read(ic.os.Paths.here())?, "/printers/0")
+        assert ic.json.text(shown, "/state") == .Some("stopped") && ic.json.texts(shown, "/problems") == ["sign-in", "ink-low"]
+        assert ic.fake.part(shown, "/signIn") == ic.json.object([("user", .Null)]) && in_words(shown).contains("it needs a name and a password")
+        assert (try sign_in(HP, .None, false, false)) is .Err(e) && e.code == ic.os.sign_in.SIGN_IN
+        assert (try sign_in(BROTHER, .Some("ann"), false, false)) is .Err(e) && e.said.ends_with("asks nobody for a name and a password.")
+        sign_in(HP, .Some("ann"), false, false)?
+        let released = [h.0.first(ipp.OPERATION).text("job-uri") for h in ic.os.printers.cups.Queues.heard() if h.0.code == ipp.RELEASE_JOB]
+        assert released == ["ipp://localhost/jobs/12"] && (read_book(ic.os.Paths.here()).find(HP) ?? fail ic.Fail { said: "gone" }).user == "ann"
+    }
+}
+
+test "a printer that says it moved is not told the password" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        desk()?
+        let paths = ic.os.Paths.here()
+        let book = read_book(paths)
+        book.printers[1].user = "ann"
+        book.keep(paths)?
+        move_with(paths, [Near { address: "ipp://192.168.1.66:631/ipp/print", name: "HP", uuid: "564e4333-4e30-3336-3434-c8d9d2e0f1a2" }])?
+        assert read_book(paths).printers[1].user == "" && read_book(paths).printers[1].address.contains("192.168.1.66")
+        assert ic.os.printers.cups.Queues.heard()[0].0.first(ipp.PRINTER).text("device-uri") == "ipp://192.168.1.66:631/ipp/print"
     }
 }
 

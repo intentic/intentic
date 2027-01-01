@@ -2,9 +2,12 @@ import { sleep } from "@intentic/base/async";
 import type { IntenticOsNearbyPrinter, IntenticOsPrinter, IntenticOsPrintJob, IntenticOsPrintOptions } from "@intentic/sandbox-contract/schemas/intentic-os-printers";
 
 /* THE PRINTERS OF A DEV SERVER'S COMPUTER (devOs.ts): `?printers=one` (as it is without) has one on the network and
-   finds another, `none` has none yet, and `many` has one of each state a reader can meet, and a file that
+   finds others, `none` has none yet, and `many` has one of each state a reader can meet, and a file that
    could not be printed. What is printed takes some
-   seconds; a plugged-in one cannot be removed, and only the finds and `192.168.…` can be added. */
+   seconds; a plugged-in one cannot be removed, and only the finds and `192.168.…` can be added. The office's copiers want a
+   name, and the password `harbor`. */
+
+export const DEV_PASSWORD = `harbor`;
 
 export type Printing = `one` | `none` | `many`;
 
@@ -14,6 +17,7 @@ interface Given {
     readonly id?: string | number;
     readonly job?: number;
     readonly options?: IntenticOsPrintOptions;
+    readonly login?: { readonly user: string; readonly password: string } | null;
 }
 
 const A4 = { id: `iso_a4_210x297mm`, name: `A4`, width: 210, height: 297 };
@@ -29,6 +33,7 @@ const printer = (id: string, name: string, more: Partial<IntenticOsPrinter> = {}
     preferred: false,
     color: false,
     twoSided: true,
+    signIn: null,
     papers: [A4, LETTER],
     supplies: [],
     jobs: [],
@@ -53,13 +58,15 @@ const MANY: readonly IntenticOsPrinter[] = [
     { ...OFFICE, state: `printing`, problems: [`ink-low`], jobs: [job(3, `Invoice.pdf`, { printing: true }), job(2, `Boarding pass Gdansk to Lisbon, 14 January, seat 12A, both passengers.pdf`)] },
     printer(`quay-laser`, `Quay HL-2030`, { connection: `usb`, state: `away`, supplies: [ink(`Toner`, null, null)], jobs: [job(5, `Minutes`)] }),
     printer(`pier-copier`, `Pier imageRUNNER ADVANCE DX C5840i, second floor, beside the kitchen`, { state: `stopped`, problems: [`no-paper`, `open`], jobs: [job(9, `Lease.pdf`)] }),
+    printer(`jetty-copier`, `Jetty MP C3004`, { state: `stopped`, problems: [`sign-in`], signIn: { user: `mara` }, color: true, jobs: [job(10, `Minutes.pdf`)] }),
     printer(`lighthouse`, `Lighthouse Photo`, { state: `stopped`, problems: [`other`], color: true }),
     printer(`dock-label`, `Dock Label`, { connection: `usb`, problems: [`ink-low`], jobs: [job(12, `Payslip December.pdf`, { failed: `password` })] }),
 ];
 const NEAR: readonly Omit<IntenticOsNearbyPrinter, `added`>[] = [
-    { address: `ipp://192.168.1.40:631/ipp/print`, name: OFFICE.name, connection: `network`, works: `itself` },
-    { address: `ipp://192.168.1.52:631/ipp/print`, name: `Breakwater LaserJet`, connection: `network`, works: `itself` },
-    { address: `socket://192.168.1.41:9100`, name: `Kestrel FS-1040`, connection: `network`, works: `no` },
+    { address: `ipp://192.168.1.40:631/ipp/print`, name: OFFICE.name, connection: `network`, works: `itself`, signIn: false },
+    { address: `ipp://192.168.1.52:631/ipp/print`, name: `Breakwater LaserJet`, connection: `network`, works: `itself`, signIn: false },
+    { address: `ipps://192.168.1.60:443/ipp/print`, name: `Lagoon MP C2011`, connection: `network`, works: `itself`, signIn: true },
+    { address: `socket://192.168.1.41:9100`, name: `Kestrel FS-1040`, connection: `network`, works: `no`, signIn: false },
 ];
 
 /** What each command of the printers' answers, over a list of its own. */
@@ -79,15 +86,28 @@ export const printerVerbs = (which: Printing): Readonly<Record<string, (given: G
             await sleep(seconds * 1000);
             return { printers: NEAR.map((near) => ({ ...near, added: added.some((one) => one.name === near.name) })) };
         },
-        os_printers_add: async ({ address = `` }) => {
+        os_printers_sign_in: async ({ id, login }) => {
+            await sleep(900);
+            if (login?.password !== DEV_PASSWORD) {
+                return false;
+            }
+            change(id, () => ({ state: `ready`, problems: [], signIn: { user: login.user }, jobs: [] }));
+            return true;
+        },
+        os_printers_add: async ({ address = ``, login }) => {
             await sleep(1500);
             const near = NEAR.find((one) => one.address === address);
             if (near === undefined && !address.startsWith(`192.168.`)) {
                 throw new Error(`No printer answers at ${address}.`);
             }
+            // `.60` of every network here asks.
+            if ((near?.signIn === true || address.endsWith(`.60`)) && login?.password !== DEV_PASSWORD) {
+                return false;
+            }
             const name = near?.name ?? address;
-            added = [...added, printer(name.toLowerCase().replaceAll(/[^a-z0-9]+/g, `-`), name, { preferred: added.length === 0 })];
-            return null;
+            const signIn = { user: login?.user ?? null };
+            added = [...added, printer(name.toLowerCase().replaceAll(/[^a-z0-9]+/g, `-`), name, { preferred: added.length === 0, signIn })];
+            return true;
         },
         os_printers_remove: ({ id }) => {
             const one = added.find((each) => each.id === id);

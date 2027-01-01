@@ -55,10 +55,19 @@ import {
     icOsPrintersLookArgs,
     icOsPrintersPreferArgs,
     icOsPrintersPrintArgs,
+    icOsPrintersSignInArgs,
     IntenticOsNearbyPrintersSchema,
     IntenticOsPrintedSchema,
     IntenticOsPrintersSchema,
 } from "./intentic-os-printers.js";
+import {
+    icOsScannersLookArgs,
+    icOsScannersScanArgs,
+    icOsScannersShowArgs,
+    IntenticOsNearbyScannersSchema,
+    IntenticOsScannedSchema,
+    IntenticOsScannerSchema,
+} from "./intentic-os-scanners.js";
 import { icOsBrightnessArgs, IntenticOsBrightnessSchema } from "./intentic-os-brightness.js";
 import { icOsGamesSetArgs, IntenticOsGamesSchema } from "./intentic-os-games.js";
 import { icOsPointerSetArgs, icOsPointerVisibilityArgs, IntenticOsPointerStatusSchema } from "./intentic-os-pointer.js";
@@ -141,6 +150,9 @@ test("every settings answer in the golden reads back field for field", () => {
         printers: IntenticOsPrintersSchema,
         nearbyPrinters: IntenticOsNearbyPrintersSchema,
         printed: IntenticOsPrintedSchema,
+        nearbyScanners: IntenticOsNearbyScannersSchema,
+        scanner: IntenticOsScannerSchema,
+        scanned: IntenticOsScannedSchema,
         clockStatus: IntenticOsClockStatusSchema,
         timeZones: IntenticOsTimeZonesSchema,
         drives: IntenticOsDrivesSchema,
@@ -212,6 +224,21 @@ test("a file to print keeps its own name past the flags, and only what was chose
     expect(
         icOsPrintersPrintArgs("/tmp/a.pdf", { printer: "brother-hl-2030", copies: 2, pages: "1-3,5", color: false, sides: "long", paper: "iso_a4_210x297mm", title: "-A" }),
     ).toEqual(['os', 'printers', 'print', '--json', '--printer', 'brother-hl-2030', '--copies', '2', '--pages', '1-3,5', '--color', 'off', '--sides', 'long', '--paper', 'iso_a4_210x297mm', '--title=-A', '--', '/tmp/a.pdf']);
+});
+
+test("a name to sign in with goes on the command line, and its password only ever to stdin", () => {
+    expect(icOsPrintersAddArgs("192.168.1.40")).toEqual(["os", "printers", "add", "192.168.1.40", "--json"]);
+    expect(icOsPrintersAddArgs("192.168.1.40", "-ann")).toEqual(["os", "printers", "add", "192.168.1.40", "--user=-ann", "--password-stdin", "--json"]);
+    expect(icOsPrintersSignInArgs("ricoh", "ann")).toEqual(["os", "printers", "sign-in", "ricoh", "--user=ann", "--password-stdin", "--json"]);
+    expect(icOsScannersShowArgs("sane:genesys:libusb:001:004", "ann")).toEqual(["os", "scanners", "show", "sane:genesys:libusb:001:004", "--user=ann", "--password-stdin", "--json"]);
+});
+
+test("a scan says where its file goes, and of the rest only what was chosen", () => {
+    expect(icOsScannersScanArgs(undefined, {}, "/tmp/Lease.pdf")).toEqual(["os", "scanners", "scan", "--json", "--to=/tmp/Lease.pdf"]);
+    expect(icOsScannersScanArgs("desk", { source: "both-sides", color: false, dpi: 600, paper: "iso_a4_210x297mm" }, "-a.JPG", "ann")).toEqual([
+        ...["os", "scanners", "scan", "desk", "--json", "--source", "both-sides", "--color", "off", "--dpi", "600"],
+        ...["--paper", "iso_a4_210x297mm", "--to=-a.JPG", "--user=ann", "--password-stdin"],
+    ]);
 });
 
 test("numbers reach ic as it takes them: a whole volume, a refresh rate to three places and no trailing zeros", () => {
@@ -299,6 +326,12 @@ test("a value that would reach ic as a flag, a path out, or nothing to change ne
         () => icOsPrintersLookArgs(0),
         () => icOsPrintersAddArgs("--json"),
         () => icOsPrintersAddArgs("my printer"),
+        () => icOsPrintersAddArgs("desk", "ann:secret"),
+        () => icOsPrintersSignInArgs("desk", ""),
+        () => icOsScannersLookArgs(0),
+        () => icOsScannersShowArgs("--json"),
+        () => icOsScannersScanArgs("desk", {}, "/a.png"),
+        () => icOsScannersScanArgs("desk", { dpi: 5 }, "/a.pdf"),
         () => icOsPrintersPreferArgs("../spool"),
         () => icOsPrintersCancelArgs(0),
         () => icOsPrintersPrintArgs("", {}),
