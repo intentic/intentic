@@ -1,7 +1,9 @@
 <!-- The browser's tab strip: the selected tab stands on a plate of its own with the strip all round it, the same whether
      a bar is under the strip or the page itself, the others sit on the strip with a hairline between them, each shrinks as more
      open, and the + rides right after the last, always there. The lifted shape is one piece that slides from tab to tab
-     rather than a background that jumps, and a tab grows in as it opens and folds away as it closes. Middle-click closes
+     rather than a background that jumps, and as a tab opens or closes all of the strip moves as one (strip/stripMotion.ts).
+     Closed by a press on the strip, the others keep their width until the pointer leaves it, so that nothing before the closed
+     one moves and the × of the next is under the pointer. Middle-click closes
      a tab and double-clicking the empty strip opens one, the two gestures a browser's own strip answers to. Double-clicking a
      tab the reader may pin (`pin`) pins it or lets it go, as it keeps a file's tab in the Workspace; both answer on all of a tab
      at any width, a pinned one's too, which has room for no button. What a tab has no button for its hover says. Pinned tabs
@@ -18,11 +20,13 @@
 <script setup lang="ts">
 import { ContextMenu, Icon, SandboxLogo, type TipWay, type TooltipValue, ui, useDevice, vMiddleclick } from "@intentic/ui";
 import type { MenuItem } from "primevue/menuitem";
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, type StyleValue, watch } from "vue";
 import { useT } from "@intentic/ui/i18n";
 import { swallowRest } from "../../lib/swallowClick";
 import { wheelSideways } from "../../lib/wheelSideways";
 import { type Point, type StripCarrier, useStripCarry } from "./strip/stripCarry";
+import { useStripKept } from "./strip/stripKept";
+import { LEAVING, useStripMotion } from "./strip/stripMotion";
 import type { StripSide } from "./strip/stripPlace";
 import ViewBadgeChip from "../../workbench/views/ViewBadgeChip.vue";
 import AccountMark from "./strip/AccountMark.vue";
@@ -93,9 +97,9 @@ const indicator = ref<{ left: number; width: number } | undefined>();
 const gliding = ref(false);
 
 // A tab on its way out still carries the mark it had; the shape goes to the one staying.
-const SELECTED = `.browser-tab[data-selected="true"]:not(.tab-leave-active)`;
+const SELECTED = `.browser-tab[data-selected="true"]:not([${LEAVING}])`;
 
-const FRONT = `.browser-tab[data-front="true"]:not(.tab-leave-active)`;
+const FRONT = `.browser-tab[data-front="true"]:not([${LEAVING}])`;
 
 // So narrow that a tab no longer shows its name (the template's 4.5rem), which is when a list of them is worth a press. Wide
 // enough again a little later than that: the press takes room of theirs.
@@ -105,7 +109,7 @@ const NAMED_REM = 5.25;
 const crowds = (): boolean => {
     const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
     const least = (crowded.value ? NAMED_REM : NAMELESS_REM) * rem;
-    const named = stripEl.value?.querySelectorAll<HTMLElement>(`.browser-tab:not([data-compact], .tab-enter-active, .tab-leave-active)`) ?? [];
+    const named = stripEl.value?.querySelectorAll<HTMLElement>(`.browser-tab:not([data-compact], [${LEAVING}])`) ?? [];
     return [...named].some((tab) => tab.offsetWidth > 0 && tab.offsetWidth <= least);
 };
 
@@ -120,25 +124,40 @@ const measure = (): void => {
     crowded.value = crowds();
 };
 
-// Tabs growing in or folding away move every tab beside them for as long as the fold lasts, so the shape is re-read
-// every frame of it rather than once at the start.
-const FOLLOW_MS = 320;
-let frame = 0;
-let followUntil = 0;
-const tick = (): void => {
-    measure();
-    frame = performance.now() < followUntil ? requestAnimationFrame(tick) : 0;
-};
-const follow = (): void => {
-    followUntil = performance.now() + FOLLOW_MS;
-    if (frame === 0) {
-        tick();
-    }
-};
-
 // Keeps the selected tab in view, so a crowded strip can't leave the page on screen off it: as tabs come and go, and as
 // the strip narrows under them.
 const reveal = (): void => stripEl.value?.querySelector(SELECTED)?.scrollIntoView({ block: `nearest`, inline: `nearest` });
+
+const motion = useStripMotion({
+    strip: () => stripEl.value,
+    rest: async () => {
+        measure();
+        // A list of them may have come beside the +, or gone, with the room that takes.
+        await nextTick();
+        measure();
+        reveal();
+    },
+    lift: () => indicator.value,
+    isCarrying: () => carry.busy(),
+    moved: () => carry.busy() && carry.changed(),
+});
+
+const { kept, closes, stands, letGo } = useStripKept(
+    tabs.map((tab) => tab.id),
+    (gone, last) => {
+        const [strip, el] = [stripEl.value, tabEl(gone)];
+        const wide = tabs.flatMap((tab) => {
+            const stays = tab.compact === true ? undefined : tabEl(tab.id);
+            return stays === null || stays === undefined ? [] : [[tab.id, motion.widthOf(stays)] as const];
+        });
+        return {
+            widths: new Map(wide),
+            lost: el === null || el === undefined ? 0 : motion.widthOf(el),
+            last,
+            scroll: { at: strip?.scrollLeft ?? 0, shown: strip?.clientWidth ?? 0, all: strip?.scrollWidth ?? 0 },
+        };
+    },
+);
 // One that comes from another window is shown at the strip's end, which has to be in sight for that.
 watch(
     () => tabs.find((tab) => tab.arriving === true)?.id,
@@ -152,12 +171,38 @@ watch(
     },
 );
 
+// What stands on the strip, and how. Before it is drawn, and again once it is.
 watch(
-    () => [activeId, tabs.map((tab) => `${tab.id}/${tab.split ?? ``}`).join(` `)],
+    () => tabs.map((tab) => `${tab.key ?? tab.id}/${tab.split ?? ``}/${tab.compact === true}/${tab.pinned}/${tab.group?.id ?? ``}`).join(` `),
     async () => {
+        motion.before();
+        stands(tabs.map((tab) => tab.id));
         await nextTick();
-        follow();
-        reveal();
+        await motion.play();
+    },
+);
+watch(kept, async (now) => {
+    if (now === undefined) {
+        motion.before();
+        await nextTick();
+        await motion.play();
+    }
+});
+watch(
+    () => activeId,
+    async () => {
+        // Picked while the strip is on its way, the shape goes there with it.
+        const isOnWay = motion.playing.value;
+        if (isOnWay) {
+            motion.before();
+        }
+        await nextTick();
+        if (isOnWay || motion.playing.value) {
+            await motion.play();
+        } else {
+            measure();
+            reveal();
+        }
     },
 );
 watch(
@@ -169,8 +214,11 @@ let resize: ResizeObserver | undefined;
 onMounted(() => {
     measure();
     resize = new ResizeObserver(() => {
-        measure();
-        reveal();
+        // As wide as what is on it, the strip is another size in every frame of that.
+        if (!motion.playing.value) {
+            measure();
+            reveal();
+        }
     });
     if (stripEl.value !== undefined) {
         resize.observe(stripEl.value);
@@ -180,11 +228,11 @@ onMounted(() => {
 });
 onBeforeUnmount(() => {
     resize?.disconnect();
-    cancelAnimationFrame(frame);
 });
 
 const close = (tab: StripTab): void => {
     if (tab.closable) {
+        closes(tab.id, stripEl.value?.matches(`:hover`) === true);
         emit(`close`, tab);
     }
 };
@@ -207,7 +255,7 @@ const openMenu = (event: MouseEvent, tab: StripTab): void => {
 // ===== Dragging a tab along its run, or off the strip =====
 
 const tabEl = (id: string): HTMLElement | null | undefined =>
-    stripEl.value?.querySelector<HTMLElement>(`[data-tab-id="${CSS.escape(id)}"]:not(.tab-leave-active)`);
+    stripEl.value?.querySelector<HTMLElement>(`[data-tab-id="${CSS.escape(id)}"]:not([${LEAVING}])`);
 const tabOf = (id: string): StripTab | undefined => tabs.find((tab) => tab.id === id);
 const onTab = (does: ((tab: StripTab, at: Point) => void) | undefined) => (id: string, at: Point) => {
     const tab = tabOf(id);
@@ -323,7 +371,7 @@ const onSeam = (tab: StripTab): void => {
     }
 };
 // By a third press the two have moved apart, and what is under the pointer is the close of one.
-const letGo = (tab: StripTab): void => {
+const letApart = (tab: StripTab): void => {
     swallowRest();
     emit(`separate`, tab);
 };
@@ -353,9 +401,14 @@ const lift = computed(() => {
     const span = carry.spanOf(ids);
     const alone = ids.length === 1;
     return span === undefined
-        ? { at: indicator.value, alone, glides: gliding.value }
+        ? { at: indicator.value, alone, glides: gliding.value && !motion.playing.value }
         : { at: span, alone, glides: gliding.value && !ids.every(isLoose) };
 });
+// Drawn aside for one that is carried, and no wider than the pointer that closed one found it.
+const styleOf = ({ id }: StripTab): StyleValue => {
+    const [aside, width] = [carry.shiftOf(id), kept.value?.widths.get(id)];
+    return [aside === 0 ? undefined : { translate: `${aside}px` }, width === undefined ? undefined : { "--tab-kept": `${width}px` }];
+};
 // What it does by a press that nothing on it shows: pinning, and closing where its × has no room.
 const waysOf = (tab: StripTab): readonly TipWay[] => [
     ...(tab.pin === undefined
@@ -377,7 +430,7 @@ const hoverOf = (tab: StripTab): TooltipValue => {
 <template>
     <!-- The tabs scroll on their own once even their narrowest no longer fit, so the + after them never scrolls away. -->
     <!-- A tab is as high as the bar it is in, whatever is drawn of it: at the top of a screen, a pointer thrown there is on it. -->
-    <div class="@container/strip flex min-w-0 flex-1 items-stretch self-stretch">
+    <div class="@container/strip flex min-w-0 flex-1 items-stretch self-stretch" @pointerleave="letGo">
         <!-- a browser's page tabs, each closable, dragged and lifted onto the page: documents, not the parts of one view.
              Nothing here is words to pick out, which a press beside a tab's own button and dragged over names would do. -->
         <div
@@ -385,11 +438,12 @@ const hoverOf = (tab: StripTab): TooltipValue => {
             role="tablist"
             class="scrollbar-none relative flex min-w-0 select-none items-stretch px-2"
             :class="roams ? `` : `overflow-x-auto overflow-y-hidden`"
+            :style="kept === undefined || kept.room === 0 ? undefined : { paddingRight: `calc(0.5rem + ${kept.room}px)` }"
             @wheel="wheelSideways($event, stripEl)"
             @click.capture="onClick"
         >
             <StripLift v-if="lift.at" :at="lift.at" :alone="lift.alone" :glide="lift.glides" />
-            <TransitionGroup name="tab">
+            <TransitionGroup :css="false" @leave="motion.leave">
                 <template v-for="item in items" :key="item.key">
                     <!-- A window's mark: whose tabs follow, and the one press that puts that window in front. A glyph or
                          a letter, never the name: a name stood longer than the tabs it introduced and pushed them along
@@ -442,7 +496,7 @@ const hoverOf = (tab: StripTab): TooltipValue => {
                                   : '',
                             carry.lifted.value === item.tab.id ? 'opacity-45' : '',
                         ]"
-                        :style="carry.shiftOf(item.tab.id) === 0 ? undefined : { translate: `${carry.shiftOf(item.tab.id)}px` }"
+                        :style="styleOf(item.tab)"
                         v-middleclick="() => close(item.tab)"
                         @pointerdown="onPress($event, item.tab)"
                         @contextmenu.prevent="openMenu($event, item.tab)"
@@ -460,7 +514,7 @@ const hoverOf = (tab: StripTab): TooltipValue => {
                             "
                             @pointerdown.stop="item.tab.movable === true && carry.press($event, item.tab.id, true)"
                             @click.stop="onSeam(item.tab)"
-                            @dblclick.stop="letGo(item.tab)"
+                            @dblclick.stop="letApart(item.tab)"
                         />
                         <button
                             type="button"
@@ -646,10 +700,10 @@ const hoverOf = (tab: StripTab): TooltipValue => {
 <style scoped>
 /* PSEUDO-ELEMENTS, SIBLING STATE AND TRANSITION CLASSES, which no utility on the template can reach: what a tab stands on by
    where it is among those that stand as one, and the plate under the selected one of them, the hairline between tabs that steps
-   aside for whichever one is in front or under the pointer (read off the NEXT tab through `:has()`), and the classes Vue's
-   TransitionGroup puts on a tab as it grows in and folds away. */
+   aside for whichever one is in front or under the pointer (read off the NEXT tab through `:has()`), and what a tab that is
+   closed goes away as (strip/stripMotion.ts). */
 .browser-tab {
-    max-width: var(--tab-most, 12rem);
+    max-width: min(var(--tab-most, 12rem), var(--tab-kept, 100vw));
     --tab-start: var(--radius-lg);
     --tab-end: var(--radius-lg);
     --tab-gap-start: 1px;
@@ -688,15 +742,29 @@ const hoverOf = (tab: StripTab): TooltipValue => {
     right: var(--tab-gap-end);
     border-radius: var(--tab-start) var(--tab-end) var(--tab-end) var(--tab-start);
     pointer-events: none;
+    /* With the words on it, which turn as slowly. */
+    transition:
+        background-color 150ms,
+        box-shadow 150ms;
+}
+
+/* In front it has the lifted shape right under it, which one on its way out would dim. */
+.browser-tab[data-front="true"] .tab-ground {
+    transition: none;
+}
+
+/* Over others it is solid from the start, or their names are read through it. */
+:is(.tab-carried, .browser-tab[data-passing]) .tab-ground {
+    transition: box-shadow 150ms;
 }
 
 /* Behind, the ones that stand as one are on a faint tray. Fainter than the plate below, or a pair behind reads as on screen too. */
-.browser-tab[data-unit][data-front="false"]:not(.tab-carried, [data-joining]) .tab-ground {
+.browser-tab[data-unit][data-front="false"]:not(.tab-carried, [data-passing], [data-joining]) .tab-ground {
     background: color-mix(in srgb, var(--ui-light) 3.5%, transparent);
 }
 
-/* A tab under the pointer previews the lifted one at half strength. */
-.browser-tab[data-front="false"]:not(.tab-carried, [data-joining]):hover .tab-ground {
+/* A tab under the pointer previews the lifted one at half strength, once that is not over it any more. */
+.browser-tab[data-front="false"]:not(.tab-carried, [data-passing], [data-unlit], [data-joining]):hover .tab-ground {
     background: color-mix(in srgb, var(--color-card) 55%, transparent);
 }
 
@@ -871,30 +939,52 @@ const hoverOf = (tab: StripTab): TooltipValue => {
     transition: translate 150ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
-.tab-enter-active,
-.tab-leave-active {
-    overflow: hidden;
-    transition:
-        max-width 200ms cubic-bezier(0.2, 0.8, 0.2, 1),
-        min-width 200ms cubic-bezier(0.2, 0.8, 0.2, 1),
-        opacity 160ms ease;
-}
-
-/* A tab that folds away is closed already: there is nothing to press or to carry on it. */
-.tab-leave-active {
+/* A TAB THAT GOES is closed already: there is nothing to press or to carry on it. It goes as it was: under the pointer, or the
+   last one, with the shape that lifted it. The line before it is the next one's too, and there is one. */
+.browser-tab[data-leaving] {
     pointer-events: none;
 }
 
-.tab-enter-from,
-.tab-leave-to {
-    min-width: 0;
-    max-width: 0;
+.browser-tab[data-leaving][data-hovered] {
+    color: var(--color-content);
+}
+
+.browser-tab[data-leaving][data-hovered] > button {
+    opacity: 1;
+}
+
+.browser-tab[data-leaving][data-hovered][data-front="false"] .tab-ground {
+    background: color-mix(in srgb, var(--color-card) 55%, transparent);
+}
+
+.browser-tab[data-leaving][data-lit] .tab-ground {
+    background: var(--ui-plate), var(--ui-plate), var(--color-card);
+    box-shadow: var(--ui-plate-shadow);
+}
+
+/* ONE THAT GOES PAST OTHERS to another place on the strip, pinned or let go, is over them on a ground of its own, as one carried
+   there is: their names were to be read through it. */
+.browser-tab[data-passing] {
+    z-index: 10;
+}
+
+.browser-tab[data-passing] .tab-ground {
+    background: var(--color-card);
+}
+
+.browser-tab[data-passing][data-selected="true"]:not([data-unit]) .tab-ground {
+    background: var(--ui-plate), var(--ui-plate), var(--color-card);
+}
+
+[data-leaving][data-seam="true"] + [data-seam="true"]::before {
     opacity: 0;
 }
 
+.browser-tab:has(+ [data-leaving]:last-child) .tab-rule {
+    display: none;
+}
+
 /* Each by its own name, or Vue marks `:root` as this component's and none of them matches. */
-:root[data-motion="reduced"] .tab-enter-active,
-:root[data-motion="reduced"] .tab-leave-active,
 :root[data-motion="reduced"] .tab-stepping,
 :root[data-motion="reduced"] .tab-seam::after {
     transition: none;

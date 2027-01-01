@@ -1,5 +1,6 @@
 <!-- THE ONE LIFTED SHAPE OF A STRIP: what is in front, on a ground of its own with the strip all round it. Whoever draws the
-     strip says where it stands (`at`, in the strip's pixels); it slides there from where it was. With no place said it fills what
+     strip says where it stands (`at`, in the strip's pixels); it slides there from where it was, and goes along with the tabs
+     where those are on their way too (stripMotion.ts). With no place said it fills what
      it is in, which is a mark of the strip's own (local/browser/strip/DesktopMark.vue). A strip has one at most: that, or its
      tabs' (LiveTabStrip.vue).
      IT JOINS NOTHING UNDER IT (2026-12-30): until then it ran into the bar with the address by two concave feet, which stood on
@@ -10,7 +11,7 @@ defineProps<{
     at?: { readonly left: number; readonly width: number } | undefined;
     // One tab by itself, which is in use: on the plate. Of a few side by side only one is, and has the plate to itself.
     alone?: boolean;
-    // Slide to a new place; not on the first one, nor under a pointer that carries it.
+    // Slide to a new place by itself; not on the first one, nor under a pointer that carries it or with tabs that move.
     glide?: boolean;
 }>();
 </script>
@@ -36,6 +37,7 @@ defineProps<{
     background: var(--ui-plate), var(--ui-plate);
     box-shadow: var(--ui-plate-shadow);
     opacity: 0;
+    transition: opacity 160ms ease;
 }
 
 .strip-lift[data-alone]::before {
@@ -48,12 +50,8 @@ defineProps<{
         width 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
-.strip-lift-glide::before {
-    transition: opacity 160ms ease;
-}
-
 :root[data-motion="reduced"] .strip-lift-glide,
-:root[data-motion="reduced"] .strip-lift-glide::before {
+:root[data-motion="reduced"] .strip-lift::before {
     transition: none;
 }
 </style>
