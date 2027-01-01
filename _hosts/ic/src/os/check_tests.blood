@@ -123,20 +123,20 @@ test "controller and microphone return only a local observation" {
     }
 }
 
-test "the PC report uses public model shapes, buses and known drivers only" {
-    assert recognised("Framework", "Laptop 13")
-    assert recognised("LENOVO", "ThinkPad T14s Gen 4")
-    assert recognised("Dell Inc.", "Latitude 5420")
-    assert recognised("Dell Inc.", "XPS 15 9520")
-    assert !recognised("Dell Inc.", "Latitude 5420 1234")
-    assert !recognised("ASUS", "ROG Strix G731GV 1234")
-    assert id_ok("acpi", "PNP0C0A") && !id_ok("acpi", "OFFICEPC") && !id_ok("acpi", "INé01AF")
-    for value in ["K1N0CV00P", "office-pc2", "mywifi", "Sarah WiFi", "192.168.0.1", "aa:bb:cc:dd:ee:ff", "person@host.io", "my.txt", "all good", "ROG Strix G731GV SN012345"] {
+test "a report takes what real PCs, their parts and their drivers are called, and no address, file or sentence" {
+    for (maker, model) in [("Framework", "Laptop"), ("LENOVO", "ThinkPad X1 Carbon 7th"), ("Dell Inc.", "XPS 15 9520"), ("HP", "HP ProBook 450 15.6 inch G10 Notebook PC"), ("ASUSTeK COMPUTER INC.", "ROG Zephyrus G14 GA401IV"), ("Micro-Star International Co. Ltd.", "MS-7C91")] {
+        assert recognised(maker, model)
+    }
+    assert !recognised("ROG Strix G731GV", "ROG Strix G731GV") && !recognised("HP", "") && !recognised("HP", "HP  15")
+    assert id_ok("acpi", "PNP0C0A") && id_ok("acpi", "MSHW0101") && !id_ok("acpi", "OFFICEPC") && !id_ok("acpi", "INé01AF")
+    assert driver_ok("sof-audio-pci-intel-mtl") && driver_ok("snd_hda_codec_alc269")
+    for value in ["office-pc", "mywifi", "Sarah WiFi", "192.168.0.1", "aa:bb:cc:dd:ee:ff", "person@host.io", "my.txt", "a0 b1 c2 d3 e4 f5", "all good", "4c4c4544-0042-3510-8052-b4c04f4a4e32"] {
         let poison = laptop()
         poison.model = value.clone()
         assert document(poison, []).is_null()
-        assert !driver_ok(value) && !answer_ok(value) && !id_ok("acpi", value)
+        assert !answer_ok(value) && !id_ok("acpi", value)
     }
+    for value in ["K1N0CV00P", "Sarah WiFi", "192.168.0.1", "aa:bb:cc:dd:ee:ff", "person@host.io", "my.txt"] { assert !driver_ok(value) }
 }
 
 test "typing the share word sends exactly the preview once and no repeated choice survives" {

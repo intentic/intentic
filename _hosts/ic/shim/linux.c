@@ -838,6 +838,7 @@ int32_t ico_read_at(int32_t fd, uint64_t from, uint8_t *out, size_t out_len) {
 
 // Take one YUYV frame, keeping only a 64 by 24 view in memory. All geometry and
 // buffer lengths come from the driver. No compressed input or padding is interpreted.
+// It is the last of up to fifteen: a webcam's first ones are black until it has found the light.
 static int preview(int fd, uint8_t *out) {
   struct v4l2_format f = {.type = V4L2_BUF_TYPE_VIDEO_CAPTURE};
   f.fmt.pix = (struct v4l2_pix_format){.width = 320, .height = 240, .pixelformat = V4L2_PIX_FMT_YUYV};
@@ -866,13 +867,15 @@ static int preview(int fd, uint8_t *out) {
   struct v4l2_buffer b = {.type = f.type, .memory = V4L2_MEMORY_MMAP};
   struct pollfd wait = {.fd = fd, .events = POLLIN};
   if (ioctl(fd, VIDIOC_STREAMON, &f.type) == 0) {
-    if (poll(&wait, 1, 2000) > 0 && ioctl(fd, VIDIOC_DQBUF, &b) == 0 && b.index < mapped &&
-        !(b.flags & V4L2_BUF_FLAG_ERROR) && b.bytesused <= sizes[b.index] && b.bytesused >= p.height * p.bytesperline) {
-      const uint8_t *data = frames[b.index];
-      for (unsigned y = 0; y < 24; ++y)
-        for (unsigned x = 0; x < 64; ++x)
-          out[y * 64 + x] = data[y * p.height / 24 * p.bytesperline + 2 * (x * p.width / 64)];
-      ok = 1;
+    for (int seen = 0; seen < 15 && poll(&wait, 1, ok ? 250 : 2000) > 0 && ioctl(fd, VIDIOC_DQBUF, &b) == 0 && b.index < mapped; ++seen) {
+      if (!(b.flags & V4L2_BUF_FLAG_ERROR) && b.bytesused <= sizes[b.index] && b.bytesused >= p.height * p.bytesperline) {
+        const uint8_t *data = frames[b.index];
+        for (unsigned y = 0; y < 24; ++y)
+          for (unsigned x = 0; x < 64; ++x)
+            out[y * 64 + x] = data[y * p.height / 24 * p.bytesperline + 2 * (x * p.width / 64)];
+        ok = 1;
+      }
+      if (ioctl(fd, VIDIOC_QBUF, &b) < 0) break;
     }
     ioctl(fd, VIDIOC_STREAMOFF, &f.type);
   }

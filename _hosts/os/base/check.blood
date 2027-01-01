@@ -31,6 +31,10 @@ pub struct CheckFacts {
     pub vendor: str = ""
     pub product: str = ""
     pub productVersion: str = ""
+    pub boardVendor: str = ""
+    pub board: str = ""
+    /// The numbers this one PC is told from all others by. They are read to keep them back, and never said.
+    pub own: Vec<str> = []
     pub version: str = ""
     pub pci: Vec<PciSeen> = []
     pub usb: Vec<UsbSeen> = []
@@ -90,9 +94,14 @@ pub fn check_reply(facts: CheckFacts) -> CheckReply {
     if facts.lastWake > 0 && facts.lastWake >= facts.lastSleep && facts.lastSleep > 0 { questions.push("wake") }
     let sound = if facts.playback && facts.capture { "both" } else if facts.playback { "playback" } else if facts.capture { "capture" } else { "none" }
     let boot = if facts.secureBoot == "on" || facts.secureBoot == "off" { facts.secureBoot.clone() } else { "absent" }
+    let maker = facts.vendor.clone()
+    let model = kept_name(model_name(facts.vendor, facts.product, facts.productVersion))
+    // Who builds a PC from parts leaves its name empty. Its mainboard has one.
+    let board = kept_name(model_name("", facts.board, ""))
+    if model == "" && board != "" { maker = facts.boardVendor.clone(); model = board }
     CheckReply {
-        maker: kept_name(model_name("", facts.vendor, "")),
-        model: kept_name(model_name(facts.vendor, facts.product, facts.productVersion)),
+        maker: kept_name(model_name("", maker, "")),
+        model: if names_this_one(model, facts.own) { "" } else { model },
         version: if version_ok(facts.version) { facts.version.clone() } else { "" },
         devices,
         questions,
@@ -110,12 +119,26 @@ pub fn check_reply(facts: CheckFacts) -> CheckReply {
     }
 }
 
-/// The check, from this machine. Serial numbers, network names and addresses are not among the files it reads.
+/// Whether one of the PC's own numbers is its model's name or in it, where some sellers and repair shops write it.
+fn names_this_one(model: str, own: Vec<str>) -> bool {
+    let said = plain_of(model)
+    own.any({ one => plain_of(one).len() >= 5 && said.contains(plain_of(one)) })
+}
+
+/// Its letters, small, and its digits.
+fn plain_of(text: str) -> str {
+    std.text.from_utf8_lossy([b for b in std.bytes.of_str(text.lower()) if std.text.is_ascii_alnum(b)])
+}
+
+/// The check, from this machine. Network names and addresses are not among the files it reads.
 pub fn check_now() -> CheckReply needs { Kernel } {
     let facts = CheckFacts {
         vendor: read_text("/sys/class/dmi/id/sys_vendor") ?? "",
         product: read_text("/sys/class/dmi/id/product_name") ?? "",
         productVersion: read_text("/sys/class/dmi/id/product_version") ?? "",
+        boardVendor: read_text("/sys/class/dmi/id/board_vendor") ?? "",
+        board: read_text("/sys/class/dmi/id/board_name") ?? "",
+        own: [read_text("/sys/class/dmi/id/$file") ?? "" for file in ["product_serial", "board_serial", "chassis_serial", "chassis_asset_tag", "product_uuid"]],
         version: release().version,
         pci: pci_now(),
         usb: usb_now(),

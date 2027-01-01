@@ -41,7 +41,7 @@ describe("opt-in PC reports", () => {
             { model: "laptop.local" },
             { answers: { camera: "a sentence" } },
             { devices: [{ ...report.devices[0], address: "aa:bb:cc:dd:ee:ff" }] },
-            { devices: [{ ...report.devices[0], driver: "someone" }] },
+            { devices: [{ ...report.devices[0], driver: "Some One" }] },
         ]) {
             expect((await post({ ...report, ...invalid })).status).toBe(400);
         }

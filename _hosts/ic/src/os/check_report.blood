@@ -1,11 +1,9 @@
-/// The vocabulary is pinned by _shared/api-contract/src/ingress/pc-compat.test.ts.
+/// What a report may say. The server holds it to the same rules (_shared/api-contract/src/ingress/pc-compat.ts, whose test
+/// pins the lists here).
 namespace ic.os.check
 
-const MAKERS: [str; 11] = ["ASUSTeK COMPUTER INC.|ASUS|ASUSTeK Computer Inc.", "Dell Inc.|Dell|Alienware", "LENOVO|Lenovo", "HP|Hewlett-Packard", "Framework", "Microsoft Corporation", "Acer", "Apple Inc.", "Micro-Star International Co. Ltd.|MSI", "System76", "Intel Corporation|Intel Client Systems"]
-const MODELS: [str; 11] = ["ROG Strix|ROG Zephyrus|ROG Flow|ASUS TUF Gaming|ASUS Zenbook|ZenBook|VivoBook|ASUS Vivobook|ASUS Laptop|ROG;@###@@ @###@ @###@@@ @####@@ @####@@@ @@###@@ @@###@@@ G## G##@ G##@#", "Latitude|Inspiron|Vostro|Precision|OptiPlex|XPS|Alienware;#### ### ## R# m##", "ThinkPad|ThinkBook|IdeaPad|Legion;@## @##s @### @###s @# @##v @##p @##t # ## ##@@@#", "HP EliteBook|HP ProBook|HP ZBook|HP Pavilion|HP Laptop|HP ENVY|HP Spectre|HP EliteDesk|HP ProDesk|OMEN by HP;### ###x ###r ## ##-@@#### ##-@@#xxx ##-@@###xx ##-@@####xx", "Laptop|Framework Laptop;##", "Surface Laptop|Surface Pro|Surface Book|Surface Go|Surface Laptop Studio;# ## #+", "Aspire|Swift|Predator|Nitro;@###-## @###-##@ @@###-## @@###-##@ # ###", "MacBookPro|MacBookAir|iMac|Macmini|MacPro;## #", "Modern|Katana|Stealth|Raider|Prestige|GF;## @##@@ @@##", "Lemur Pro|Oryx Pro|Galago Pro|Pangolin|Thelio;# ##", "NUC;##@@@# ##@@@#@ #@@@#"]
-const DRIVERS: [str; 127] = ["ahci", "amdgpu", "amdxhci", "apple-gmux", "ath10k_pci", "ath11k_pci", "ath12k_pci", "ath9k", "atl1c", "atl1e", "atlantic", "ax88179_178a", "battery", "bnx2", "brcmfmac", "brcmsmac", "btusb", "button", "cdc_acm", "cdc_ether", "cdc_mbim", "cdc_ncm", "cdc_wdm", "cdc_eem", "cdrom", "coretemp", "dell_laptop", "dw_dmac_pci", "dwc3", "e1000", "e1000e", "ehci-pci", "ehci_hcd", "elants_i2c", "evdi", "fan", "firewire_ohci", "forcedeth", "ftdi_sio", "hid-generic", "hid-multitouch", "hid-sony", "hid-playstation", "hid-steam", "hid-nintendo", "i2c_designware", "i2c_hid_acpi", "i2c_i801", "i801_smbus", "i915", "ideapad_acpi", "igb", "igc", "intel-hid", "intel-lpss", "intel-lpss-pci", "intel_pch_thermal", "intel_rapl_msr", "intel_vsec", "iosf_mbi", "ipheth", "iwlwifi", "ixgbe", "kvm_intel", "lpc_ich", "mei_me", "mt7921e", "mt7925e", "nouveau", "nvme", "nvidia", "nvidia-gpu", "nvidia_drm", "ohci-pci", "pcieport", "pinctrl_alderlake", "pinctrl_tigerlake", "processor", "psmouse", "qmi_wwan", "r8152", "r8169", "radeon", "rndis_host", "rtc_cmos", "rtl8192ce", "rtl8xxxu", "rtsx_pci", "rtsx_usb", "rtw88_8822ce", "rtw89_8852ae", "rtw89_8852be", "rtw89_8852ce", "serial", "serial8250", "sdhci-pci", "snd_hda_intel", "snd_hda_codec_generic", "snd_hda_codec_hdmi", "snd_hda_codec_realtek", "snd_hda_codec_cirrus", "snd_sof_pci_intel_tgl", "snd_sof_pci_intel_cnl", "snd-usb-audio", "snd_usb_audio", "sof-audio-pci-intel-tgl", "sof-audio-pci-intel-cnl", "thunderbolt", "thermal", "tpm_crb", "tpm_tis", "uas", "ucsi_acpi", "uhci_hcd", "usb-storage", "usbhid", "uvcvideo", "vfio-pci", "video", "virtio-pci", "vmd", "vmwgfx", "wacom", "xpad", "xhci_hcd", "xhci-pci", "xe"]
-const ACPI: [str; 27] = ["ACPI", "AMD", "AMDI", "ASUS", "ATK", "BCM", "DELL", "DLL", "ELAN", "ETD", "FTE", "GPI", "HPQ", "I2C", "INTC", "INT", "LEN", "LNX", "MSFT", "NVDA", "PNP", "QCOM", "QEMU", "SYNA", "SYN", "WAC", "WCOM"]
-const SUFFIXES: [str; 11] = ["", "####", "Gen #|Gen ##|Gen #i|Gen #a|Carbon Gen #|Carbon Gen ##", "G#|G##|## inch G# Notebook PC|## inch G## Notebook PC", "", "", "", "", "", "", ""]
+const MAKERS: [str; 97] = ["acemagic", "acer", "alienware", "anbernic", "aoostar", "apple inc.", "asrock", "asus", "asustek computer inc.", "aya neo", "ayadevice", "ayaneo", "ayn", "azw", "beelink", "biostar", "biostar group", "bosgame", "chuwi", "clevo", "compaq", "dell", "dell computer corporation", "dell inc.", "dynabook inc.", "emachines", "entroware", "evga", "framework", "fujitsu", "fujitsu client computing limited", "fujitsu siemens", "gateway", "geekom", "gigabyte", "gigabyte technology co. ltd.", "gmktec", "google", "gpd", "hasee computer", "hewlett-packard", "honor", "hp", "huananzhi", "huawei", "ibm", "infinix", "intel", "intel corporation", "intel r client systems", "lenovo", "lg electronics", "machenike", "mechrevo", "medion", "micro computer hk tech limited", "micro electronics inc", "micro-star", "micro-star international co. ltd", "micro-star international co. ltd.", "microsoft corporation", "minisforum", "msi", "nec", "notebook", "nzxt", "one-netbook technology co. ltd.", "orangepi", "packard bell", "panasonic connect co. ltd.", "panasonic corporation", "positivo tecnologia s.a.", "protectli", "purism", "razer", "samsung electronics co. ltd.", "schenker", "sharp", "slimbook", "sony corporation", "star labs", "supermicro", "system76", "teclast", "thunderobot", "timi", "topton", "toshiba", "trigkey", "tuxedo", "vaio corporation", "valve", "wortmann ag", "xiaomi", "xiaomi inc", "xmg", "zotac"]
+const PLAIN: [str; 24] = ["air", "aya neo founder", "darter pro", "flip", "flip ds", "galago pro", "galileo", "gazelle", "geek", "jupiter", "kudu", "laptop", "lemur pro", "loki max", "loki zero", "micropc", "omen transcend gaming laptop", "oryx pro", "pangolin", "slide", "surface book", "surface go", "surface laptop", "surface pro"]
 const QUESTIONS: [str; 7] = ["sound", "microphone", "camera", "bluetooth", "controller", "secondScreen", "wake"]
 
 const REPORT_URL: str = "https://api.intentic.dev/compat/pcs"
@@ -49,39 +47,25 @@ fn hex_n(text: str, n: u64) -> bool {
     true
 }
 
-fn fits(word: str, mask: str) -> bool {
-    if word.len() != mask.len() { return false }
-    for i in 0..word.len() {
-        let c = word.byte(i)
-        let m = mask.byte(i)
-        if m == '#' {
-            if c < '0' || c > '9' { return false }
-        } else if m == '@' {
-            if c < 'A' || c > 'Z' { return false }
-        } else if c != m { return false }
-    }
-    true
+/// Whether this is what a real PC calls itself: one of the makers, and beside it a model's shape. A serial number can have that
+/// shape too, and the system has kept those back already (base/check.blood).
+fn recognised(maker: str, model: str) -> bool {
+    if maker.len() > 40 || model.len() > 40 || !listed(MAKERS, maker.lower()) { return false }
+    if listed(PLAIN, model.lower()) { return true }
+    let bytes = std.bytes.of_str(model)
+    if !bytes.any({ b => std.text.is_ascii_digit(b) }) || !bytes.any({ b => std.text.is_ascii_alnum(b) && !std.text.is_ascii_digit(b) }) { return false }
+    let pairs = model.lower().replace("-", " ").split(" ")
+    if pairs.len() == 6 && pairs.all({ p => hex_n(p, 2) }) { return false }
+    model.split(" ").all({ word => word_ok(word) })
 }
 
-fn recognised(maker: str, model: str) -> bool {
-    if maker.len() > 40 || model.len() > 40 { return false }
-    for i in 0..MAKERS.len() {
-        if !listed(MAKERS[i].split("|"), maker) { continue }
-        let rule = MODELS[i].split(";")
-        if rule.len() != 2 { return false }
-        for name in rule[0].split("|") {
-            if !model.starts_with("$name ") { continue }
-            let tail = model[name.len() + 1..].clone()
-            let part = tail.split(" ")[0].clone()
-            if !rule[1].split(" ").any({ mask => fits(part, mask) }) { continue }
-            if tail.len() == part.len() { return true }
-            if i == 1 && (name != "XPS" || part.len() != 2) { continue }
-            for mask in SUFFIXES[i].split("|") {
-                if mask != "" && fits(tail[part.len() + 1..], mask) { return true }
-            }
-        }
+/// Letters, digits and hyphens, or a number with a point in it, as in `15.6`.
+fn word_ok(word: str) -> bool {
+    let parts = word.split(".")
+    if parts.len() == 2 {
+        return parts.all({ p => p.len() >= 1 && p.len() <= 3 && std.bytes.of_str(p).all({ b => std.text.is_ascii_digit(b) }) })
     }
-    false
+    word.len() >= 1 && word.len() <= 20 && std.bytes.of_str(word).all({ b => std.text.is_ascii_alnum(b) || b == '-' })
 }
 
 fn version_ok(text: str) -> bool {
@@ -96,16 +80,22 @@ fn version_ok(text: str) -> bool {
 
 fn id_ok(bus: str, id: str) -> bool {
     if bus == "acpi" {
+        // A vendor's three or four letters and its number for the part.
         if id.len() != 7 && id.len() != 8 { return false }
-        for prefix in ACPI {
-            if !id.starts_with(prefix) || id.len() != prefix.len() + 4 { continue }
-            let rest = id[prefix.len()..].clone()
-            return rest == rest.ascii_upper_str() && hex_n(rest.lower(), 4)
+        for i in 0..id.len() {
+            let b = id.byte(i)
+            let digit = b >= '0' && b <= '9'
+            let most: u8 = if i < id.len() - 4 { 'Z' } else { 'F' }
+            if !(b >= 'A' && b <= most) && !(digit && i > 0) { return false }
         }
-        return false
+        return true
     }
     let parts = id.split(":")
     parts.len() == 2 && hex_n(parts[0], 4) && hex_n(parts[1], 4)
 }
 
-fn driver_ok(name: str) -> bool { name == "" || listed(DRIVERS, name) }
+/// The kernel we ship names its drivers, never a person or a device.
+fn driver_ok(name: str) -> bool {
+    if name == "" { return true }
+    name.len() <= 64 && name.byte(0) != '-' && std.bytes.of_str(name).all({ b => (b >= 'a' && b <= 'z') || std.text.is_ascii_digit(b) || b == '_' || b == '-' })
+}

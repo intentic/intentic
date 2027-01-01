@@ -56,6 +56,18 @@ test "an address, a station name and a serial do not become the maker or the mod
     assert check_reply(CheckFacts { vendor: "ASUS", product: "ROG", version: "2026.12" }).version == ""
 }
 
+test "a PC's own number in its model's name keeps the name back, and a PC built from parts has its mainboard's" {
+    for (model, number) in [("K1N0CV00P", "K1N0CV00P"), ("ROG Strix G731GV SN012345", "SN-012345"), ("Latitude 5420 12345678", "12345678 ")] {
+        assert check_reply(CheckFacts { vendor: "Dell Inc.", product: model.clone(), own: ["", "None", number.clone()] }).model == ""
+        assert check_reply(CheckFacts { vendor: "Dell Inc.", product: model.clone(), own: ["", "None", "Default string", "5420", "99999999"] }).model == model
+    }
+    let built = check_reply(CheckFacts { vendor: "ASUS", product: "System Product Name", boardVendor: "ASUSTeK COMPUTER INC.", board: "PRIME B550-PLUS", own: ["Default string"] })
+    assert built.maker == "ASUSTeK COMPUTER INC." && built.model == "PRIME B550-PLUS"
+    assert check_reply(CheckFacts { vendor: "ASUS", product: "System Product Name", board: "Default string" }).maker == "ASUS"
+    let encoded = std.json.encode(check_reply(CheckFacts { vendor: "Dell Inc.", product: "Latitude 5420", own: ["7XK2QN3"] }))
+    assert encoded.contains("Latitude 5420") && !encoded.contains("7XK2QN3")
+}
+
 test "a free-text driver, a bad id and a path are not kept, and questions follow the hardware" {
     let reply = check_reply(CheckFacts {
         vendor: "Framework",
