@@ -14,5 +14,6 @@ export const tipText = (value: TooltipValue): string | undefined => {
     const rows = (value.rows ?? [])
         .filter((row) => row.label.trim() !== `` && String(row.value).trim() !== ``)
         .map((row) => `${row.label} ${row.value}`);
-    return [value.title, value.quote ?? ``, ...rows, value.note ?? ``].filter((part) => part.trim() !== ``).join(`, `);
+    const ways = (value.ways ?? []).map((way) => `${way.label} ${way.press}`);
+    return [value.title, value.quote ?? ``, ...rows, value.note ?? ``, ...ways].filter((part) => part.trim() !== ``).join(`, `);
 };

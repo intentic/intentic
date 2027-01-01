@@ -2,7 +2,7 @@
      it a list of them, this strip's first and then the others'. Its field has the keyboard, which the list is gone through
      with; one picked is gone to wherever it is. -->
 <script setup lang="ts">
-import { AnchoredOverlay, SearchBar, ui } from "@intentic/ui";
+import { AnchoredOverlay, SearchBar, ui, vMiddleclick } from "@intentic/ui";
 import Icon from "@intentic/ui/icon";
 import { useT } from "@intentic/ui/i18n";
 import { computed, nextTick, ref, shallowRef, useId, useTemplateRef, watch } from "vue";
@@ -68,6 +68,13 @@ const pick = (tab: StripTab | undefined): void => {
         emit(`pick`, tab);
     }
 };
+// Another strip's tab is gone to, and closed there.
+const closes = (tab: StripTab, index: number): boolean => index < here.value.length && tab.closable;
+const close = (tab: StripTab, index: number): void => {
+    if (closes(tab, index)) {
+        emit(`close`, tab);
+    }
+};
 const STEPS: Readonly<Record<string, number>> = { ArrowDown: 1, ArrowUp: -1 };
 const onKey = (event: KeyboardEvent): void => {
     const step = STEPS[event.key];
@@ -124,6 +131,7 @@ const onKey = (event: KeyboardEvent): void => {
                         :aria-selected="index === at"
                         class="group/row flex h-8 shrink-0 cursor-pointer items-center gap-2.5 rounded-md pl-2 pr-1 text-xs"
                         :class="index === at ? `bg-content/8` : ``"
+                        v-middleclick="() => close(tab, index)"
                         @pointermove="at = index"
                         @click="pick(tab)"
                     >
@@ -134,12 +142,12 @@ const onKey = (event: KeyboardEvent): void => {
                         }}</span>
                         <span v-if="tab.account" class="sr-only">, {{ tab.account.name }}</span>
                         <button
-                            v-if="index < here.length && tab.closable"
+                            v-if="closes(tab, index)"
                             type="button"
                             tabindex="-1"
                             :class="ui.iconButton({ size: `xs`, round: true }, index === at ? `` : `opacity-0`)"
                             :aria-label="t(`browsers.browsers.closeTab`)"
-                            @click.stop="emit(`close`, tab)"
+                            @click.stop="close(tab, index)"
                         >
                             <Icon name="times" class="text-3xs" />
                         </button>

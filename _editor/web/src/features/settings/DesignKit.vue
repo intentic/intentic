@@ -704,6 +704,13 @@ const pickedTier = ref(`collaborator`);
                     <Button data-kit-tip="brief" size="small" tier="boring" v-tooltip.bottom="{ title: `Starts now`, tone: `warning`, note: `Risk: slowdown, killed processes` }"
                         >Title and note</Button
                     >
+                    <Button
+                        data-kit-tip="ways"
+                        size="small"
+                        tier="boring"
+                        v-tooltip.bottom="{ title: `Inbox`, note: `mail.test`, ways: [{ label: `Unpin`, press: `Double-click` }, { label: `Close`, press: `Middle-click` }] }"
+                        >Ways</Button
+                    >
                 </div>
             </section>
 

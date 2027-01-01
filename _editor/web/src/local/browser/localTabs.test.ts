@@ -192,8 +192,17 @@ it(`offers each site once on a new tab, by its best page, eight at most`, () => 
     ]);
 });
 
-it(`holds a pinned tab where a stray press does not close it, ahead of every other`, () => {
-    expect([named(tab(1, { pinned: true })).closable, named(tab(1)).closable]).toEqual([false, true]);
+it(`draws a pinned tab as its icon alone, and says of each whether it is pinned, but of what cannot be`, () => {
+    const of = (one: LocalBrowserTab) => [named(one).pin, named(one).compact];
+    expect([of(tab(1, { pinned: true })), of(tab(1))]).toEqual([
+        [`on`, true],
+        [`off`, false],
+    ]);
+    // A new tab, and a program's window.
+    expect([of(tab(1, { url: `` }))[0], of(tab(1, { program: `app` }))[0]]).toEqual([undefined, undefined]);
+});
+
+it(`keeps the pinned tabs ahead of every other, wherever one is dragged`, () => {
     const tabs = [tab(1, { pinned: true }), tab(2, { pinned: true }), tab(3), tab(4)];
     expect([placeOnStrip(tabs, 2, 0), placeOnStrip(tabs, 4, 0)]).toEqual([0, 2]);
 });

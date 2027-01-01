@@ -20,6 +20,7 @@ use super::{address, draw, editor, history, pinned_site, programs, tell, Browser
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager, Url};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -41,16 +42,34 @@ pub struct Stands {
     pub by_hand: bool,
 }
 
+/// A press on the tab in front turns the bar at once, and two of them pin that tab or let it go: one this short before that was
+/// the first of the two. As long as a system waits for the second, and the time it takes to hear of both.
+const TWICE: Duration = Duration::from_secs(1);
+
+/// What was said of a site or an app before the last press.
+#[derive(Debug)]
+struct Before {
+    key: String,
+    private: bool,
+    was: Option<bool>,
+    at: Instant,
+}
+
 #[derive(Debug, Default)]
 pub struct Folds {
     file: PathBuf,
     known: Known,
+    before: Option<Before>,
 }
 
 impl Folds {
     pub fn load(file: PathBuf) -> Self {
         let known = super::history::read(&file).unwrap_or_default();
-        Folds { file, known }
+        Folds {
+            file,
+            known,
+            before: None,
+        }
     }
 
     fn keep(&self) {
@@ -104,7 +123,31 @@ impl Folds {
     /// Whether what was said by hand of `key` is news to save. It is kept where the bar would be so anyway too, for the
     /// arrow it is had back by.
     fn says(&mut self, key: &str, folded: bool, private: bool) -> bool {
+        self.before = Some(Before {
+            key: key.to_string(),
+            private,
+            was: self.known.said.own(key, private),
+            at: Instant::now(),
+        });
         self.known.said.tell(key, folded, !folded, private)
+    }
+
+    /// `tab` was pinned, or let go, at `now`: the press just before, if it turned the bar over it, was the first of two and is
+    /// unsaid. Whether there was one.
+    pub(super) fn unsays(&mut self, tab: &Tab, private: bool, now: Instant) -> bool {
+        let is_its = |before: &Before| {
+            before.private == private
+                && now.saturating_duration_since(before.at) < TWICE
+                && key_of(tab).is_some_and(|key| key == before.key)
+        };
+        let Some(before) = self.before.take().filter(is_its) else {
+            return false;
+        };
+        self.known.said.put_back(&before.key, before.was, private);
+        if !private {
+            self.keep();
+        }
+        true
     }
 
     /// How it stands over the tabs in front, of which it is about `active`: away only where each of them has it so, for it would
@@ -223,6 +266,15 @@ pub(super) fn turn(app: &AppHandle, id: u32, folded: bool) {
         if folded {
             draw(app, &label);
         }
+        tell(app, &label);
+    }
+}
+
+/// Every window draws what is in front of it, and has it told, for the bar over it may stand otherwise now.
+pub(super) fn tell_all(app: &AppHandle) {
+    let labels: Vec<String> = app.state::<Browser>().hosts().keys().cloned().collect();
+    for label in labels {
+        draw(app, &label);
         tell(app, &label);
     }
 }
@@ -414,6 +466,28 @@ mod tests {
         assert_eq!(folds.of(&mail, false, false), stands(true, false));
         say(&mut folds, &mail, false);
         assert_eq!(folds.of(&mail, false, false), stands(false, true));
+    }
+
+    #[test]
+    fn the_first_of_two_presses_that_pin_a_tab_says_nothing_of_the_bar() {
+        let mut folds = Folds::default();
+        let stands = |away, by_hand| Some(Stands { away, by_hand });
+        let mail = pinned(1, "https://mail.test/");
+        say(&mut folds, &mail, false);
+        assert!(folds.unsays(&mail, false, Instant::now()));
+        assert_eq!(folds.of(&mail, false, false), stands(true, false));
+        // What was said before it stays said.
+        say(&mut folds, &mail, false);
+        say(&mut folds, &mail, true);
+        assert!(folds.unsays(&mail, false, Instant::now()));
+        assert_eq!(folds.of(&mail, false, false), stands(false, true));
+        // A press some time before, one on another tab, and the one that is unsaid already are none of it.
+        say(&mut folds, &mail, true);
+        assert!(!folds.unsays(&mail, false, Instant::now() + TWICE));
+        say(&mut folds, &mail, true);
+        assert!(!folds.unsays(&pinned(2, "https://news.test/"), false, Instant::now()));
+        assert!(!folds.unsays(&mail, false, Instant::now()));
+        assert_eq!(folds.of(&mail, false, false), stands(true, true));
     }
 
     #[test]

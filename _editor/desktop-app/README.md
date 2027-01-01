@@ -14,6 +14,7 @@ The main window holds two webviews: the local editor, built into the app, and th
 - A tab is on one strip and no other. Moved to another window or monitor (`browser/moving.rs`), it goes with its page still running, and nothing of it stays behind.
 - Two or three tabs can stand side by side: they share a `split` (`browser/tabs.rs`), and the address bar is about the one with the keyboard.
 - What is pressed is what moves: a tab dragged onto another and rested there joins it, one pulled out of its pair leaves alone, and the seam between two moves both. A double-click on the seam, or on the divider between the pages, separates them. Where a tab comes is `_editor/web/src/features/browsers/strip/stripPlace.ts`.
+- A double-click on a tab pins it or lets it go, and a middle press closes it, pinned or not. Whatever a tab has no button for, its hover names. The first of two presses never counts as one for the bar (`Folds::unsays`).
 - Opening something never takes the page away to ask what: the + and its keys only ask the strip's page to list it (`Ask::NewTab`), and an act says where it goes (`beside`).
 - On Intentic OS every open thing is a tab: no window floats but the app's cards, a program's own dialogs, which stay over its tab, and the small window of a video whose tab was left (`shell/programs.rs`). Each monitor has its own strip.
 - There is no This computer there: the main window shows one page at a time, in a tab (`TAB_PAGES` in `windows.rs`), and the PC's sandboxes are in System settings. Repair must open with every sandbox broken.

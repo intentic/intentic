@@ -31,6 +31,12 @@ export interface TipRow {
     readonly tone?: TipTone | undefined;
 }
 
+/** One press a thing answers to that nothing on it shows: what it does, and the press. */
+export interface TipWay {
+    readonly label: string;
+    readonly press: string;
+}
+
 /** A hover card, for what a one- or two-word label cannot say. Every part stays short: it is glanced at, not read.
  *  An absent part may be passed as `undefined`, so a card is one literal rather than a chain of conditional spreads. */
 export interface Tip {
@@ -47,6 +53,9 @@ export interface Tip {
     readonly quote?: string | undefined;
     /** One closing line of a few words: "Can't be undone". */
     readonly note?: string | undefined;
+    /** What the thing under the pointer does without a button for it, one per row, the press in a key cap: "Pin", by
+     *  "Double-click". Last, and in the quiet ink: a reader learns it once and reads past it from then on. */
+    readonly ways?: readonly TipWay[] | undefined;
 }
 
 /** What `v-tooltip` takes: a short label, a tip card, or nothing (no box). */
@@ -210,6 +219,15 @@ const drawTip = (doc: Document, body: HTMLElement, tip: Tip): void => {
     }
     if (tip.note !== undefined && tip.note.trim() !== ``) {
         body.appendChild(part(doc, `div`, `ui-tip-note`, tip.note));
+    }
+    const ways = tip.ways ?? [];
+    if (ways.length > 0) {
+        const list = part(doc, `dl`, `ui-tip-ways`);
+        for (const way of ways) {
+            list.appendChild(part(doc, `dt`, ``, way.label));
+            list.appendChild(part(doc, `dd`, ``)).appendChild(part(doc, `kbd`, `ui-tip-keys`, way.press));
+        }
+        body.appendChild(list);
     }
 };
 

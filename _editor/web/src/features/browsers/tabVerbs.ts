@@ -168,6 +168,7 @@ const menuWords = () => ({
     yoursName: t(`browsers.browsers.yourBrowser`),
     openIn: t(`browsers.browsers.openIn`),
     close: t(`browsers.browsers.closeTab`),
+    closeBy: t(`browsers.browsers.middleClick`),
     closeOthers: t(`browsers.browsers.closeOtherTabs`),
     closeRight: t(`browsers.browsers.closeTabsRight`),
     reopen: t(`browsers.browsers.reopenClosedTab`),

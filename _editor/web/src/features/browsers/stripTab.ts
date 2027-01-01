@@ -27,6 +27,7 @@ export interface StripTab {
     readonly tint?: string | undefined;
     // The glyph turns while the tab is on its way (an app starting, a page loading).
     readonly spin?: boolean | undefined;
+    // It can be closed: by a middle press anywhere on it, and by its × where it has one (not `compact`).
     readonly closable: boolean;
     // It can be dragged along its own run (one window's pages), and has a menu of its own on a right-click.
     readonly movable?: boolean | undefined;
@@ -34,7 +35,10 @@ export interface StripTab {
     readonly pinned: boolean;
     // Among them only for being side by side with one: by itself it is among the others.
     readonly pinnedBeside?: boolean | undefined;
-    // Drawn as its icon alone, as a browser draws the tabs a person pinned.
+    // Whether the reader has pinned it themselves, where that is theirs to turn: pressed twice, it goes the other way.
+    readonly pin?: `on` | `off` | undefined;
+    // Drawn as its icon alone, as a browser draws the tabs a person pinned. It has no ×, which would take most of it from the
+    // press that goes to it.
     readonly compact?: boolean | undefined;
     // The logo of the sandbox whose own page it is, drawn in place of the glyph: where the thing in it runs.
     readonly place?: { readonly name: string; readonly image: string | null } | undefined;

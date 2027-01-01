@@ -43,6 +43,28 @@ impl Sites {
         true
     }
 
+    fn said(&mut self, private: bool) -> &mut BTreeMap<String, bool> {
+        if private {
+            &mut self.private
+        } else {
+            &mut self.kept
+        }
+    }
+
+    /// What was chosen of `site` in windows of this kind alone, for [`Sites::put_back`].
+    pub fn own(&mut self, site: &str, private: bool) -> Option<bool> {
+        self.said(private).get(site).copied()
+    }
+
+    /// Of `site` is chosen again what `was`, or nothing.
+    pub fn put_back(&mut self, site: &str, was: Option<bool>, private: bool) {
+        let said = self.said(private);
+        match was {
+            Some(is) => said.insert(site.to_string(), is),
+            None => said.remove(site),
+        };
+    }
+
     /// The last private window closed.
     pub fn private_gone(&mut self) {
         self.private.clear();

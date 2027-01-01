@@ -162,6 +162,12 @@ describe(`a web page tab's own menu`, () => {
         expect(rows(other)).toBe(`<Reload | Duplicate | Pin tab | Copy address> | — | Close tab`);
         const held = tabMenu({ page: page(`a`), pages, pinned: new Set([`a`, `b`]), closed: [], words: said, act: pinning });
         expect(rows(held)).toBe(`<Reload | Duplicate | Unpin tab | Copy address> | — | Close tab | Close other tabs | Close tabs to the right`);
+        // Where a reader who came for the row learns the press that does without it.
+        const taught = tabMenu({ page: page(`c`), pages, closed: [], words: { ...said, pinBy: `Double-click`, closeBy: `Middle-click` }, act: pinning });
+        expect(menuPresses(taught).flatMap((one) => (one[`shortcut`] === undefined ? [] : [[one.label, one[`shortcut`]]]))).toEqual([
+            [`Pin tab`, `Double-click`],
+            [`Close tab`, `Middle-click`],
+        ]);
         run(other, `Pin tab`);
         run(held, `Unpin tab`);
         expect(act.calls).toEqual([`pin`, `unpin`]);

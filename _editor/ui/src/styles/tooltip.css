@@ -76,7 +76,8 @@
         color: var(--ui-tip-muted);
     }
 
-    .ui-tip-rows {
+    .ui-tip-rows,
+    .ui-tip-ways {
         display: grid;
         grid-template-columns: minmax(0, auto) minmax(0, auto);
         column-gap: calc(var(--spacing) * 4);
@@ -86,8 +87,18 @@
         border-top: 1px solid var(--ui-tip-rule);
     }
 
-    .ui-tip-rows dt {
+    .ui-tip-ways {
+        align-items: center;
+    }
+
+    .ui-tip-rows dt,
+    .ui-tip-ways dt {
         color: var(--ui-tip-muted);
+    }
+
+    .ui-tip-ways dd {
+        margin: 0;
+        text-align: right;
     }
 
     .ui-tip-rows dd {

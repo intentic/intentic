@@ -2,7 +2,9 @@
      a bar is under the strip or the page itself, the others sit on the strip with a hairline between them, each shrinks as more
      open, and the + rides right after the last, always there. The lifted shape is one piece that slides from tab to tab
      rather than a background that jumps, and a tab grows in as it opens and folds away as it closes. Middle-click closes
-     a tab and double-clicking the empty strip opens one, the two gestures a browser's own strip answers to. Pinned tabs
+     a tab and double-clicking the empty strip opens one, the two gestures a browser's own strip answers to. Double-clicking a
+     tab the reader may pin (`pin`) pins it or lets it go, as it keeps a file's tab in the Workspace; both answer on all of a tab
+     at any width, a pinned one's too, which has room for no button. What a tab has no button for its hover says. Pinned tabs
      (a live app, the desktop, a window on it) lead, set off from the web pages by a hairline. When the web pages come
      from more than one window, each window's run of tabs opens with a small mark of whose it is. A web page shows
      its site's icon at rest and a speaker while it plays sound (pressed, it mutes); a right-click opens the tab's own
@@ -14,7 +16,7 @@
      another (`joins`) comes to stand as one with it, and is drawn so before it is let go. What a tab IS stays the caller's:
      this draws, it decides nothing. -->
 <script setup lang="ts">
-import { ContextMenu, Icon, SandboxLogo, type TooltipValue, ui, useDevice, vMiddleclick } from "@intentic/ui";
+import { ContextMenu, Icon, SandboxLogo, type TipWay, type TooltipValue, ui, useDevice, vMiddleclick } from "@intentic/ui";
 import type { MenuItem } from "primevue/menuitem";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useT } from "@intentic/ui/i18n";
@@ -59,6 +61,8 @@ const {
 const emit = defineEmits<{
     pick: [tab: StripTab];
     close: [tab: StripTab];
+    // Pressed twice: pinned, it is let go, and otherwise pinned.
+    pin: [tab: StripTab];
     pickGroup: [group: StripGroup];
     open: [anchor: HTMLElement];
     quickOpen: [];
@@ -274,13 +278,30 @@ const onPress = (event: PointerEvent, tab: StripTab): void => {
 // Pressed twice from behind, a tab is picked once: it is in front by the second, and a press there may do something else
 // (`folded`).
 let cameBy: string | undefined;
+// The tab that had the first of two presses. A press that moves the strip (a × that closes its tab) brings another under the
+// pointer, and the second one on that is no double-click of it.
+let firstOn: string | undefined;
+const onClick = ({ target, detail }: MouseEvent): void => {
+    if (detail < 2) {
+        cameBy = undefined;
+        const name = target instanceof Element ? target.closest(`[role="tab"]`) : null;
+        firstOn = name?.closest<HTMLElement>(`[data-tab-id]`)?.dataset[`tabId`];
+    }
+};
 const pick = (tab: StripTab, press = 1): void => {
     if (press < 2) {
         cameBy = tab.id === activeId ? undefined : tab.id;
-    } else if (cameBy === tab.id) {
+    } else if (cameBy === tab.id || (tab.pin !== undefined && firstOn === tab.id)) {
         return;
     }
     emit(`pick`, tab);
+};
+// It goes elsewhere on the strip by that, and a third press would be on whatever is there then.
+const onTwice = (tab: StripTab): void => {
+    if (tab.pin !== undefined && firstOn === tab.id) {
+        swallowRest();
+        emit(`pin`, tab);
+    }
 };
 // The strip as it would be, let go now: what a tab is drawn as one with while one is carried in among them, or out.
 const drawn = computed((): readonly StripTab[] =>
@@ -321,7 +342,7 @@ const front = computed(() => new Set(unitOf(tabs, activeId).map((tab) => tab.id)
 // Where the selected tab, squeezed, gives up its glyph: for its name, and by itself for good. On the plate it has the glyph back
 // once the name is gone too, or the plate would have nothing on it.
 const glyphGoes = (tab: StripTab): string => {
-    if (tab.id !== activeId || !tab.closable) {
+    if (tab.id !== activeId || !tab.closable || tab.compact === true) {
         return ``;
     }
     return front.value.size > 1 ? `@max-[5.5rem]:@min-[4.5rem]:hidden` : `@max-[5.5rem]:hidden`;
@@ -335,15 +356,21 @@ const lift = computed(() => {
         ? { at: indicator.value, alone, glides: gliding.value }
         : { at: span, alone, glides: gliding.value && !ids.every(isLoose) };
 });
+// What it does by a press that nothing on it shows: pinning, and closing where its × has no room.
+const waysOf = (tab: StripTab): readonly TipWay[] => [
+    ...(tab.pin === undefined
+        ? []
+        : [{ label: tab.pin === `on` ? t(`browsers.browsers.unpin`) : t(`browsers.browsers.pin`), press: t(`browsers.browsers.doubleClick`) }]),
+    ...(tab.closable && (tab.compact === true || crowded.value) ? [{ label: t(`ui.action.close`), press: t(`browsers.browsers.middleClick`) }] : []),
+];
 // What a tab says of itself under the pointer; nothing while one is carried over it.
 const hoverOf = (tab: StripTab): TooltipValue => {
     if (carry.busy() || carry.lifted.value !== undefined) {
         return undefined;
     }
-    if (tab.compact === true) {
-        return tab.account === undefined ? tab.label : { title: tab.label, note: tab.account.name };
-    }
-    return tab.note === undefined || tab.note === `` ? undefined : { title: tab.label, note: tab.note };
+    const note = tab.compact === true ? tab.account?.name : tab.note;
+    const ways = waysOf(tab);
+    return tab.compact !== true && (note ?? ``) === `` && ways.length === 0 ? undefined : { title: tab.label, note, ways };
 };
 </script>
 
@@ -359,6 +386,7 @@ const hoverOf = (tab: StripTab): TooltipValue => {
             class="scrollbar-none relative flex min-w-0 select-none items-stretch px-2"
             :class="roams ? `` : `overflow-x-auto overflow-y-hidden`"
             @wheel="wheelSideways($event, stripEl)"
+            @click.capture="onClick"
         >
             <StripLift v-if="lift.at" :at="lift.at" :alone="lift.alone" :glide="lift.glides" />
             <TransitionGroup name="tab">
@@ -428,7 +456,7 @@ const hoverOf = (tab: StripTab): TooltipValue => {
                             v-tooltip.bottom="
                                 carry.busy() || carry.lifted.value !== undefined
                                     ? undefined
-                                    : { title: t(`browsers.browsers.seam`), note: t(`browsers.browsers.seamBy`) }
+                                    : { title: t(`browsers.browsers.seam`), note: t(`browsers.browsers.doubleClick`) }
                             "
                             @pointerdown.stop="item.tab.movable === true && carry.press($event, item.tab.id, true)"
                             @click.stop="onSeam(item.tab)"
@@ -443,6 +471,7 @@ const hoverOf = (tab: StripTab): TooltipValue => {
                             :aria-label="item.tab.compact === true ? [item.tab.label, item.tab.account?.name].filter(Boolean).join(`, `) : undefined"
                             v-tooltip.bottom="hoverOf(item.tab)"
                             @click="pick(item.tab, $event.detail)"
+                            @dblclick="onTwice(item.tab)"
                         >
                             <!-- Squeezed, a tab gives up what a browser's does: the selected one its glyph and then its title, keeping
                                  its close; the rest their title, keeping the glyph that still says what each is. -->
@@ -536,7 +565,7 @@ const hoverOf = (tab: StripTab): TooltipValue => {
                             <Icon :name="item.tab.sound === `muted` ? `volume-off` : `volume-up`" class="text-3xs" />
                         </button>
                         <button
-                            v-if="item.tab.closable"
+                            v-if="item.tab.closable && item.tab.compact !== true"
                             type="button"
                             :class="
                                 ui.iconButton(
@@ -550,7 +579,7 @@ const hoverOf = (tab: StripTab): TooltipValue => {
                                 )
                             "
                             :aria-label="t(`browsers.browsers.closeTab`)"
-                            v-tooltip.bottom="t(`browsers.browsers.closeTab`)"
+                            v-tooltip.bottom="{ title: t(`browsers.browsers.closeTab`), keys: t(`browsers.browsers.middleClick`) }"
                             @click="close(item.tab)"
                         >
                             <Icon name="times" class="text-3xs" />

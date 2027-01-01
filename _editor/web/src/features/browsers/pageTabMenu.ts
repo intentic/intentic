@@ -59,6 +59,8 @@ export interface TabMenuWords {
     readonly duplicate: string;
     readonly pin?: string | undefined;
     readonly unpin?: string | undefined;
+    // The press on the tab itself that does the same, which the menu is where a reader learns.
+    readonly pinBy?: string | undefined;
     readonly pinnedPage?: string | undefined;
     // Alone, and under `moveTo` beside the windows there are.
     readonly newWindow?: string | undefined;
@@ -72,6 +74,7 @@ export interface TabMenuWords {
     readonly yoursName: string;
     readonly openIn: string;
     readonly close: string;
+    readonly closeBy?: string | undefined;
     readonly closeOthers: string;
     readonly closeRight: string;
     readonly reopen: string;
@@ -116,7 +119,7 @@ const mutePress = ({ page, words, act }: TabMenuInput): MenuItem[] => {
 const pinPress = ({ page, pinned = NONE_PINNED, words, act }: TabMenuInput): MenuItem[] => {
     const { pin } = act;
     const held = pinned.has(page.id);
-    return pin === undefined ? [] : [{ label: held ? words.unpin : words.pin, icon: `pin`, command: () => pin(!held) }];
+    return pin === undefined ? [] : [{ label: held ? words.unpin : words.pin, icon: `pin`, shortcut: words.pinBy, command: () => pin(!held) }];
 };
 
 const amongRows = (join: TabMenuJoin | undefined, icon: IconName): MenuItem[] => {
@@ -193,7 +196,7 @@ const closeRows = ({ page, pages, pinned = NONE_PINNED, words, act }: TabMenuInp
     const at = pages.findIndex((listed) => listed.id === page.id);
     const goes = (listed: BrowserPage): boolean => listed.id !== page.id && !pinned.has(listed.id);
     return [
-        { label: words.close, icon: `times`, command: act.close },
+        { label: words.close, icon: `times`, shortcut: words.closeBy, command: act.close },
         ...(pages.some(goes) ? [{ label: words.closeOthers, command: act.closeOthers }] : []),
         ...(at >= 0 && pages.slice(at + 1).some(goes) ? [{ label: words.closeRight, command: act.closeRight }] : []),
     ];

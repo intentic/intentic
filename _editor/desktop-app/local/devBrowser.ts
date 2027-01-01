@@ -32,7 +32,7 @@ import { downloadVerbs } from "./devDownloads";
 import { deskLeft, onDesk, underDesk } from "./devDesk";
 import { dialogsPicture, layDialogs } from "./devDialog";
 import { looked } from "./devFind";
-import { foldSaid, placeWith, turnFold } from "./devFold";
+import { foldSaid, placeWith, turnFold, unsayFold } from "./devFold";
 import { historyIcons, historyVerbs, wentTo } from "./devHistory";
 import { installDevOs, osVerb } from "./devOs";
 import { beginPlaying, playingVerbs } from "./devPlaying";
@@ -778,7 +778,9 @@ const act = (asked: LocalBrowserAct): void => {
             setTabs(moved(state.tabs, asked.id, asked.to));
             break;
         case `pin`: {
-            const { drawn, sandbox } = state.tabs.find((tab) => tab.id === asked.id) ?? {};
+            const pressed = state.tabs.find((tab) => tab.id === asked.id);
+            unsayFold(pressed);
+            const { drawn, sandbox } = pressed ?? {};
             if (drawn === `editor` && sandbox !== undefined) {
                 pinSandbox(sandbox, asked.pinned);
             } else {

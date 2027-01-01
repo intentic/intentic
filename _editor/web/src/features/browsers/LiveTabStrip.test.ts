@@ -129,6 +129,50 @@ test(`a close is pressed and never dragged by, a tab pressed twice from behind i
     expect(said).toEqual([`separate p3`, `close p2`]);
 });
 
+test(`pressed twice a tab is pinned or let go, with no second pick, and a middle press closes it, pinned or not`, async () => {
+    const said: string[] = [];
+    const host = mount(LiveTabStrip, {
+        tabs: [{ ...tab(`p1`), pinned: true, compact: true, pin: `on`, folded: { open: false } }, { ...tab(`p2`), pin: `off` }, tab(`p3`)],
+        activeId: `p1`,
+        onPick: (one: StripTab) => said.push(`pick ${one.id}`),
+        onPin: (one: StripTab) => said.push(`pin ${one.id}`),
+        onClose: (one: StripTab) => said.push(`close ${one.id}`),
+    });
+    await nextTick();
+    const tabOf = (id: string): HTMLElement => host.querySelector<HTMLElement>(`[data-tab-id="${id}"]`)!;
+    const nameOf = (id: string): HTMLElement => tabOf(id).querySelector<HTMLElement>(`[role="tab"]`)!;
+    const press = (on: HTMLElement, type: `click` | `dblclick`, detail: number): boolean =>
+        on.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, detail }));
+    const twice = (id: string): string[] => {
+        said.length = 0;
+        press(nameOf(id), `click`, 1);
+        press(nameOf(id), `click`, 2);
+        press(nameOf(id), `dblclick`, 2);
+        // What comes under the pointer by a third press is not what was pressed.
+        press(nameOf(`p3`), `click`, 3);
+        return [...said];
+    };
+    expect(twice(`p1`)).toEqual([`pick p1`, `pin p1`]);
+    expect(twice(`p2`)).toEqual([`pick p2`, `pin p2`]);
+    // One the reader has no pin for is only gone to.
+    expect(twice(`p3`)[0]).toBe(`pick p3`);
+    expect(said.filter((one) => one.startsWith(`pin`))).toEqual([]);
+
+    // A × closes its tab and the next one is under the second press, which is no double-click of that one.
+    press(nameOf(`p2`), `click`, 1);
+    said.length = 0;
+    press(tabOf(`p3`).querySelector<HTMLElement>(`button:not([role="tab"])`)!, `click`, 1);
+    press(nameOf(`p2`), `click`, 2);
+    press(nameOf(`p2`), `dblclick`, 2);
+    expect(said).toEqual([`close p3`, `pick p2`]);
+
+    // No × to hit on the way to a pinned one.
+    expect([tabOf(`p1`).querySelectorAll(`button`).length, tabOf(`p2`).querySelectorAll(`button`).length]).toEqual([1, 2]);
+    said.length = 0;
+    tabOf(`p1`).dispatchEvent(new MouseEvent(`auxclick`, { bubbles: true, cancelable: true, button: 1 }));
+    expect(said).toEqual([`close p1`]);
+});
+
 test(`one tab in front stands on the plate; of two side by side the shape is under both, and the plate is the selected one's`, async () => {
     const liftOf = async (tabs: StripTab[]): Promise<HTMLElement | null> => {
         const host = mount(LiveTabStrip, { tabs, activeId: `p2` });

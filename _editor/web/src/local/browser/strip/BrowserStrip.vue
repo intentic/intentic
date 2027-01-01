@@ -120,7 +120,9 @@ const strip = computed(() =>
 );
 // With the one another window's reader holds over this one, which is no tab of this strip before it is let go.
 const withArriving = computed((): readonly StripTab[] =>
-    state?.arriving === undefined ? strip.value : [...strip.value, { ...stripTab(state.arriving), movable: false, closable: false, arriving: true }],
+    state?.arriving === undefined
+        ? strip.value
+        : [...strip.value, { ...stripTab(state.arriving), movable: false, closable: false, pin: undefined, arriving: true }],
 );
 const elsewhere = async (): Promise<readonly StripTab[]> => (await host.elsewhere()).map(stripTab);
 // And in the ones that are not open, on the way to them, but for while a new tab says it of each. The clock of Intentic OS's
@@ -261,6 +263,7 @@ const menuOf = (tab: StripTab): MenuItem[] => {
             duplicate: t(`browsers.browsers.duplicateTab`),
             pin: t(`local.browser.pinTab`),
             unpin: t(`local.browser.unpinTab`),
+            pinBy: t(`browsers.browsers.doubleClick`),
             pinnedPage: t(`local.browser.pinnedPage`),
             newWindow: t(`local.browser.tabPlace.newWindow`),
             newWindowName: t(`local.browser.tabPlace.newWindowName`),
@@ -272,6 +275,7 @@ const menuOf = (tab: StripTab): MenuItem[] => {
             yoursName: t(`browsers.browsers.yourBrowser`),
             openIn: t(`browsers.browsers.openIn`),
             close: t(`browsers.browsers.closeTab`),
+            closeBy: t(`browsers.browsers.middleClick`),
             closeOthers: t(`browsers.browsers.closeOtherTabs`),
             closeRight: t(`browsers.browsers.closeTabsRight`),
             reopen: t(`browsers.browsers.reopenClosedTab`),
@@ -320,6 +324,7 @@ const menuOf = (tab: StripTab): MenuItem[] => {
             :new-tab-open="state?.private === true ? undefined : opener?.isOpen === true"
             @pick="(tab) => (tab.folded === undefined ? onTab(`select`, tab) : emit(`bar`))"
             @close="(tab) => onTab(`close`, tab)"
+            @pin="(tab) => act({ do: `pin`, id: idOf(tab), pinned: tab.pin !== `on` })"
             @quick-open="openNew"
             @mute="(tab) => does(idOf(tab), { do: `mute`, on: tab.sound === `playing` })"
             @move="(tab, to) => act({ do: `move`, id: idOf(tab), to: placeOnStrip(tabs, idOf(tab), to) })"

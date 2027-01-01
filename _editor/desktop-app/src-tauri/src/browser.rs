@@ -82,6 +82,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::Instant;
 pub use tabs::Program;
 use tabs::{Drawn, Going, Side, Tab, Tabs};
 use tauri::{AppHandle, Manager, Webview, WindowEvent};
@@ -1998,6 +1999,7 @@ fn do_act(app: &AppHandle, label: &str, act: Act) {
     // A sandbox whose tab it was that was pinned, or let go: the person's choice wherever they sign in.
     let mut kept = None;
     let mut pinned = None;
+    let mut unsaid = false;
     {
         let mut hosts = browser.hosts();
         let host = hosts.entry(label.to_string()).or_default();
@@ -2112,6 +2114,10 @@ fn do_act(app: &AppHandle, label: &str, act: Act) {
             } => {
                 host.tabs.pin(id, is_pinned);
                 pinned = Some(id);
+                let private = host.private.is_some();
+                if let Some(tab) = host.tabs.get(id) {
+                    unsaid = browser.folds().unsays(tab, private, Instant::now());
+                }
                 let tab = host.tabs.get(id).filter(|_| host.private.is_none());
                 if let Some(tab) = tab {
                     browser.folds().sees(tab);
@@ -2275,6 +2281,9 @@ fn do_act(app: &AppHandle, label: &str, act: Act) {
     }
     if let Some(id) = pinned {
         pinned_site::hold(app, id);
+    }
+    if unsaid {
+        fold::tell_all(app);
     }
     if let Some(window) = ended {
         crate::seams::screen().ends(app, window, true);

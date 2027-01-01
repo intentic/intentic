@@ -2,7 +2,7 @@
 // is a card of headline, figures and key cap, and neither can put markup on screen.
 import "@intentic/testing/dom";
 import { createApp, h, ref, withDirectives } from "vue";
-import { type TooltipValue, vTooltip } from "@intentic/ui";
+import { tipText, type TooltipValue, vTooltip } from "@intentic/ui";
 
 const anchored = (value: TooltipValue) => {
     const held = ref<TooltipValue>(value);
@@ -32,6 +32,18 @@ it(`never renders a tip's words as markup`, () => {
     hover(anchor);
     expect(box()?.querySelector(`b, i`)).toBeNull();
     expect(box()?.querySelector(`.ui-tip-title`)?.textContent).toBe(`<b>bold</b>`);
+    done();
+});
+
+it(`says last what a press does that has no button, in a card and in one line`, () => {
+    const tip = { title: `Inbox`, note: `mail.test`, ways: [{ label: `Unpin`, press: `Double-click` }] };
+    const { anchor, done } = anchored(tip);
+    hover(anchor);
+    expect([box()?.querySelector(`.ui-tip-note + .ui-tip-ways dt`)?.textContent, box()?.querySelector(`.ui-tip-ways kbd`)?.textContent]).toEqual([
+        `Unpin`,
+        `Double-click`,
+    ]);
+    expect(tipText(tip)).toBe(`Inbox, mail.test, Unpin Double-click`);
     done();
 });
 

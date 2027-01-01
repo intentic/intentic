@@ -89,8 +89,10 @@ export const stripTabOf = (tab: LocalBrowserTab, words: TabWords, box: LocalBrow
     favicon: tab.favicon,
     spin: isUnderWay(tab),
     agent: tab.agent,
-    closable: tab.pinned !== true,
+    closable: true,
     movable: true,
+    // A new tab has nothing to pin, nor has a program's window (the app's browser/tabs.rs `pin`).
+    pin: tab.url === `` || tab.program !== undefined ? undefined : tab.pinned === true ? `on` : `off`,
     pinned: leads,
     pinnedBeside: leads && tab.pinned !== true,
     compact: tab.pinned === true,
