@@ -44,9 +44,11 @@ On 1 January 2027 a test build of NVIDIA's driver could switch [our patch](../ke
 
 The page does not say that a game runs beside a full processor.
 
-## The pointer on a TV
+## A TV
 
-The same laptop on a 3840×2160 TV at 29.97 Hz, on the NVIDIA card's HDMI port, while the Intel chip draws. A made-up mouse moves right at 800 points a second for 5 seconds, and what the card shows is read at each refresh. This is not on the page.
+The same laptop on a 3840×2160 TV, on the NVIDIA card's HDMI port, while the Intel chip draws. What the card shows is read at each refresh. This is not on the page.
+
+At 29.97 Hz a made-up mouse moves right at 800 points a second for 5 seconds:
 
 | 1 January 2027 | Pointer drawn into the picture | [Our patch](../nix/wlroots-second-card.patch): the card's own pointer |
 | --- | --- | --- |
@@ -57,7 +59,20 @@ The same laptop on a 3840×2160 TV at 29.97 Hz, on the NVIDIA card's HDMI port, 
 | Copied into it | 893 to 1028 MB/s | nothing |
 | sway, of one thread | 29% | 5% |
 
-So the patch takes the work away and not the steps: those are the TV's 30 refreshes a second. An earlier figure here, 128 pictures and 563 ms without one, was the measuring program's mistake: it had begun to count before the mouse moved.
+So that patch takes the work away and not the steps: those are the TV's 30 refreshes a second.
+
+At 60 Hz with halved colours, a window of 1200×700 moves for 4 seconds:
+
+| 1 January 2027 | Before | [Without the wait](../nix/wlroots-leave.patch) |
+| --- | --- | --- |
+| New pictures, of 240 refreshes | about 120 | 240 |
+| The same beside 11 busy programs | about 120 | 223 to 240 |
+| A window as large as the screen | not measured | 239 to 240 |
+| A program of the Intel chip that fills the screen, with vsync | not measured | 237 |
+| sway, of one thread | 87% | 6% |
+| Places of the pointer, of 300 refreshes | 297 to 300 | 300 |
+
+The right column is from a driver that was made to believe in the TV, by the data the TV had sent before: the card does all its work, and only the cable is missing. NVIDIA card with a still screen: 28 W when it draws each refresh, and 10 W now that it leaves out [those that change nothing](../kernel/nvidia/05-say-when-a-drawn-picture-is-done.patch).
 
 ## Sound
 

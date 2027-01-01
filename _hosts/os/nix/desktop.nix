@@ -119,7 +119,7 @@ let
   # follows the hand more closely where the graphics chip is quick enough (`max_render_time auto`), and moves as smoothly on
   # a screen of the second graphics card. A picture of a window has nothing around that window.
   sway = (pkgs.sway-unwrapped.override {
-    wlroots_0_20 = pkgs.wlroots_0_20.overrideAttrs (was: { patches = (was.patches or [ ]) ++ [ ./wlroots-clock.patch ./wlroots-busy.patch ./wlroots-picture.patch ./wlroots-second-card.patch ]; });
+    wlroots_0_20 = pkgs.wlroots_0_20.overrideAttrs (was: { patches = (was.patches or [ ]) ++ [ ./wlroots-clock.patch ./wlroots-busy.patch ./wlroots-picture.patch ./wlroots-second-card.patch ./wlroots-leave.patch ]; });
   }).overrideAttrs (was: { patches = was.patches ++ [ ./sway-unseen.patch ./sway-pace.patch ./sway-again.patch ./sway-picture.patch ./sway-dark.patch ]; });
 
   # The Print Screen key's clipboard and recorder (the app's shell/capture.rs), without what only their packages bring: a

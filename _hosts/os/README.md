@@ -159,14 +159,15 @@ A dark or locked screen stops nothing. Asleep, the hardware stops, and every san
 ## Screens on HDMI
 
 - 4K at 60 Hz needs a cable and a port for 18 Gbit/s. With a slower one the screen stays black while the driver and sway both report a good link. [ic's link task](../ic/src/os/display/link.blood) asks the screen itself, over the wires its EDID comes on. When no picture gets through, it has the colours of four pixels sent as one, which takes half the signal, and only then a slower mode. The mode the owner chose stays in the settings.
-- Only NVIDIA's driver can be told to halve the colours, with [our patch](kernel/nvidia/03-halve-the-colours-for-a-slow-cable.patch). On other cards the slower mode comes at once.
+- Only NVIDIA's driver can be told to halve the colours, with [our patch](kernel/nvidia/03-halve-the-colours-for-a-slow-cable.patch). On other cards the slower mode comes at once. GTX 16 and RTX 20 cards have to draw such a picture once more at each refresh: [this patch](kernel/nvidia/05-say-when-a-drawn-picture-is-done.patch) makes that work under Wayland, and leaves out the refreshes at which nothing changed.
 - NVIDIA's driver leaves open whether a TV may cut the edges off, and many then do. [Our patch](kernel/nvidia/02-cut-nothing-off-on-a-tv.patch) says no, as Linux says for every other card.
 - NVIDIA's I²C adapters answer single-byte reads only. A write and a read in one transfer give the same wrong byte each time.
 
 ## The pointer
 
 - A picture drawn late in a refresh has a newer pointer in it, but one that is late misses the refresh. [nix/sway-pace.patch](nix/sway-pace.patch) adds `max_render_time auto`, which takes the latest start that the screen's own pictures are quick enough for: 8, 12, 16 or 24 ms before the refresh. `swaymsg -t get_outputs` shows which holds right now, 0 for none. Above 111 Hz it is always off.
-- A laptop's HDMI port is often on the other graphics card than the one that draws. NVIDIA's shows a pointer of its own only from plain memory, which wlroots does not try, so each move of the hand copied a whole 4K picture. [nix/wlroots-second-card.patch](nix/wlroots-second-card.patch) tries it, and copies only what changed ([measured](test/measured.md#the-pointer-on-a-tv)).
+- A laptop's HDMI port is often on the other graphics card than the one that draws. NVIDIA's shows a pointer of its own only from plain memory, which wlroots does not try, so each move of the hand copied a whole 4K picture. [nix/wlroots-second-card.patch](nix/wlroots-second-card.patch) tries it, and copies only what changed ([measured](test/measured.md#a-tv)).
+- Nothing in sway may wait for a graphics card: a picture's fence says when it is done. NVIDIA's driver waited all the same each time sway left its context, which halved a 4K TV's pictures. [nix/wlroots-leave.patch](nix/wlroots-leave.patch) asks it not to.
 
 ## Sound
 

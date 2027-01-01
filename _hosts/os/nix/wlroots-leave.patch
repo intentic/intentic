@@ -1,0 +1,84 @@
+Pictures reached a second card's 4K screen at 30 a second and not at 60: after each, sway waited until the card had drawn it.
+egl.c asks that leaving a context does not do that. The fence of the picture says when it is done. That wait also kept a
+program from drawing into a picture while it was copied to the other card, so renderer.c holds the picture itself now.
+
+--- a/backend/drm/renderer.c
++++ b/backend/drm/renderer.c
+@@ -53,6 +53,7 @@
+ 	wlr_drm_syncobj_timeline_unref(surf->timeline);
+ 	wlr_swapchain_destroy(surf->swapchain);
+ 	wlr_damage_ring_finish(&surf->damage);
++	wlr_buffer_unlock(surf->source);
+ 
+ 	*surf = (struct wlr_drm_surface){0};
+ }
+@@ -150,6 +151,12 @@
+ 
+ 	wlr_texture_destroy(tex);
+ 
++	// INTENTIC OS: NOBODY DRAWS INTO A PICTURE THAT IS BEING COPIED. Its program gets it back once the next one is copied, and
++	// that is after this one was shown.
++	wlr_buffer_lock(buffer);
++	wlr_buffer_unlock(surf->source);
++	surf->source = buffer;
++
+ 	return dst;
+ 
+ error_dst:
+--- a/include/backend/drm/renderer.h
++++ b/include/backend/drm/renderer.h
+@@ -27,6 +27,9 @@
+ 
+ 	/* INTENTIC OS: what each of the swapchain's buffers lacks of the source */
+ 	struct wlr_damage_ring damage;
++
++	/* INTENTIC OS: what was copied last, which the card may be reading still */
++	struct wlr_buffer *source;
+ };
+ 
+ bool init_drm_renderer(struct wlr_drm_backend *drm,
+--- a/include/render/egl.h
++++ b/include/render/egl.h
+@@ -15,6 +15,7 @@
+ 		bool EXT_image_dma_buf_import;
+ 		bool EXT_image_dma_buf_import_modifiers;
+ 		bool IMG_context_priority;
++		bool KHR_context_flush_control;
+ 		bool EXT_create_context_robustness;
+ 
+ 		// Device extensions
+--- a/render/egl.c
++++ b/render/egl.c
+@@ -365,6 +365,8 @@
+ 
+ 	egl->exts.IMG_context_priority =
+ 		check_egl_ext(display_exts_str, "EGL_IMG_context_priority");
++	egl->exts.KHR_context_flush_control =
++		check_egl_ext(display_exts_str, "EGL_KHR_context_flush_control");
+ 
+ 	wlr_log(WLR_INFO, "Using EGL %d.%d", (int)major, (int)minor);
+ 	wlr_log(WLR_INFO, "Supported EGL display extensions: %s", display_exts_str);
+@@ -409,7 +411,7 @@
+ 	}
+ 
+ 	size_t atti = 0;
+-	EGLint attribs[7];
++	EGLint attribs[9];
+ 	attribs[atti++] = EGL_CONTEXT_CLIENT_VERSION;
+ 	attribs[atti++] = 2;
+ 
+@@ -429,6 +431,14 @@
+ 		attribs[atti++] = EGL_LOSE_CONTEXT_ON_RESET_EXT;
+ 	}
+ 
++	// INTENTIC OS: LEAVING THE CONTEXT DOES NOT WAIT FOR THE PICTURE. By default it flushes, and NVIDIA's driver then waits, with
++	// the processor spinning, until the card has finished everything, where the context asks to be told of a reset as this one
++	// does. render_pass_submit() has flushed already, and hands out a fence that others wait on.
++	if (egl->exts.KHR_context_flush_control) {
++		attribs[atti++] = EGL_CONTEXT_RELEASE_BEHAVIOR_KHR;
++		attribs[atti++] = EGL_CONTEXT_RELEASE_BEHAVIOR_NONE_KHR;
++	}
++
+ 	attribs[atti++] = EGL_NONE;
+ 	assert(atti <= sizeof(attribs)/sizeof(attribs[0]));
+ 

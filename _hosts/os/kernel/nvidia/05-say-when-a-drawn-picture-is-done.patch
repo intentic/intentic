@@ -1,0 +1,425 @@
+Pictures on a screen for which the card itself draws the signal's colours.
+
+On GTX 16 and RTX 20 cards the part that drives the screen cannot send YCbCr 4:2:0 (03-halve-the-colours…), so NVIDIA's
+driver lets the graphics engine draw each refresh once more ("head surface"). That was written for X, which never asks when
+a picture is done. nvidia-drm does, for every one, and was refused: the screen stayed on its first picture, and whoever had
+sent it waited for an answer for ever.
+
+Now the answer comes, by the hardware's own rule: once the screen leaves a picture, for the next one or for another mode.
+
+And a refresh that would look like the last one is not drawn. A still desktop kept the card at 28 W, and now takes 10. Four
+times a second it is drawn all the same, for programs that draw into the picture that is shown, as the text console does.
+
+--- a/src/nvidia-modeset/include/nvkms-headsurface-config.h
++++ b/src/nvidia-modeset/include/nvkms-headsurface-config.h
+@@ -160,10 +160,19 @@
+ 
+     NVHsChannelConfig channelConfig;
+ 
+-    /* The initial surfaces to read from when initializing headSurface. */
++    /*
++     * The initial surfaces to read from when initializing headSurface, and
++     * what the client is owed once we flip away from them: a semaphore release
++     * and an event.
++     */
+     struct {
+         NVSurfaceEvoPtr pSurfaceEvo[NVKMS_MAX_EYES];
++        NVFlipSyncObjectEvoHwState syncObject;
++        NvBool awaken;
+     } layer[NVKMS_MAX_LAYERS_PER_HEAD];
++
++    /* The head is not in the modeset request: it keeps what it shows. */
++    NvBool keepsSurfaces;
+ } NVHsConfigOneHead;
+ 
+ typedef struct {
+--- a/src/nvidia-modeset/include/nvkms-headsurface-priv.h
++++ b/src/nvidia-modeset/include/nvkms-headsurface-priv.h
+@@ -272,6 +272,13 @@
+     NvBool usingRgIntrForSwapGroups;
+ 
+     /*
++     * Whether the cursor or the viewport changed since the last frame, and how
++     * many refreshes in a row were not rendered because nothing did.
++     */
++    NvBool changed;
++    NvU8 nUnchanged;
++
++    /*
+      * Pointer to the RG line interrupt callback object. This is needed to
+      * enabled and disable the RG interrupt callback.
+      */
+--- a/src/nvidia-modeset/include/nvkms-headsurface.h
++++ b/src/nvidia-modeset/include/nvkms-headsurface.h
+@@ -72,7 +72,8 @@
+     const NVHsLayerRequestedFlipState *pHwState);
+ 
+ void nvHsDrainFlipQueue(
+-    NVHsChannelEvoPtr pHsChannel);
++    NVHsChannelEvoPtr pHsChannel,
++    const NvBool keepsLast);
+ 
+ NvBool nvHsIdleFlipQueue(
+     NVHsChannelEvoPtr pHsChannel,
+--- a/src/nvidia-modeset/src/nvkms-headsurface-config.c
++++ b/src/nvidia-modeset/src/nvkms-headsurface-config.c
+@@ -476,10 +476,42 @@
+             if (!ret) {
+                 return FALSE;
+             }
++
++            /*
++             * nvHsConfigPatchSetModeRequest() replaces the client's flip, and
++             * its semaphores and completion notifier with it.  Remember here
++             * what to release and that the client asked for an event: a
++             * semaphore never released is never free again for nvidia-drm.
++             * The acquire does not hold up a modeset.
++             */
++            if (pFlipParams->layer[layer].syncObjects.specified &&
++                !pFlipParams->layer[layer].syncObjects.val.useSyncpt) {
++                NVFlipSyncObjectEvoHwState *pSyncObject =
++                    &pHsConfigOneHead->layer[layer].syncObject;
++
++                if (!nvAssignSemaphoreEvoHwState(
++                        pDevEvo,
++                        pOpenDevSurfaceHandles,
++                        0 /* sd */,
++                        &pFlipParams->layer[layer].syncObjects.val,
++                        pSyncObject)) {
++                    return FALSE;
++                }
++
++                nvkms_memset(&pSyncObject->u.semaphores.acquireSurface, 0,
++                             sizeof(pSyncObject->u.semaphores.acquireSurface));
++            }
++
++            pHsConfigOneHead->layer[layer].awaken =
++                pFlipParams->layer[layer].completionNotifier.specified &&
++                (pFlipParams->layer[layer].completionNotifier.val.
++                    surface.surfaceHandle != 0) &&
++                pFlipParams->layer[layer].completionNotifier.val.awaken;
+         } else {
+             nvkms_memset(pHsConfigOneHead->layer[layer].pSurfaceEvo,
+                          0,
+                          sizeof(pHsConfigOneHead->layer[layer].pSurfaceEvo));
++            pHsConfigOneHead->layer[layer].awaken = FALSE;
+         }
+     }
+ 
+@@ -692,6 +724,7 @@
+     NvU8 eye, layer;
+ 
+     pHsConfigOneHead->channelConfig = pHsChannel->config;
++    pHsConfigOneHead->keepsSurfaces = TRUE;
+ 
+     /*
+      * Initialize the surfaces to be used by pHsConfigOneHead.  We use the
+@@ -723,6 +756,9 @@
+             pHsConfigOneHead->layer[layer].pSurfaceEvo[eye] =
+                 pFlipState->pSurfaceEvo[eye];
+         }
++
++        pHsConfigOneHead->layer[layer].awaken =
++            pFlipState->completionNotifier.awaken;
+     }
+ }
+ 
+@@ -1900,6 +1936,10 @@
+                 pHsConfigOneHead->layer[layer].pSurfaceEvo[eye];
+         }
+ 
++        hwState.syncObject = pHsConfigOneHead->layer[layer].syncObject;
++        hwState.completionNotifier.awaken =
++            pHsConfigOneHead->layer[layer].awaken;
++
+         nvHsPushFlipQueueEntry(pHsChannel, layer, &hwState);
+     }
+ }
+@@ -2242,7 +2282,9 @@
+ 
+         if (pHsChannel != NULL) {
+             nvHsFreeStatistics(pHsChannel);
+-            nvHsDrainFlipQueue(pHsChannel);
++            nvHsDrainFlipQueue(
++                pHsChannel,
++                pHsConfig->apiHead[0][apiHead].keepsSurfaces);
+ 
+             HsConfigRestoreMainLayerSurface(
+                 pDispEvo,
+--- a/src/nvidia-modeset/src/nvkms-headsurface-ioctl.c
++++ b/src/nvidia-modeset/src/nvkms-headsurface-ioctl.c
+@@ -94,10 +94,7 @@
+     pHsChannel->config.cursor.x = x;
+     pHsChannel->config.cursor.y = y;
+ 
+-    /*
+-     * XXX NVKMS HEADSURFACE TODO: record that this head is dirty, so
+-     * headSurface knows it needs to rerender the frame.
+-     */
++    pHsChannel->changed = TRUE;
+ }
+ 
+ /*!
+@@ -187,10 +184,7 @@
+ 
+     pHsChannel->config.cursor.pSurfaceEvo = pSurfaceEvo;
+ 
+-    /*
+-     * XXX NVKMS HEADSURFACE TODO: record that this head is dirty, so
+-     * headSurface knows it needs to rerender the frame.
+-     */
++    pHsChannel->changed = TRUE;
+ }
+ 
+ /*!
+@@ -244,10 +238,7 @@
+     pHsChannel->config.viewPortIn.x = pViewPortPointIn->x;
+     pHsChannel->config.viewPortIn.y = pViewPortPointIn->y;
+ 
+-    /*
+-     * XXX NVKMS HEADSURFACE TODO: record that this head is dirty, so
+-     * headSurface knows it needs to rerender the frame.
+-     */
++    pHsChannel->changed = TRUE;
+ }
+ 
+ /*!
+@@ -415,17 +406,18 @@
+             pFlipState->dirty.layer[layer] = TRUE;
+         }
+ 
+-        if (pParams->layer[layer].completionNotifier.specified &&
+-            (pParams->layer[layer].completionNotifier.val.surface.surfaceHandle != 0)) {
+-
++        if (!pHsChannel->config.neededForSwapGroup) {
+             /*
+-             * HeadSurface only supports client notifiers when running in
+-             * swapgroup mode where each flip IOCTL will result in a real
+-             * flip in HW.
++             * pFlipState starts as a copy of the last flip, whose notifier and
++             * event are that flip's own.
+              */
+-            if (!pHsChannel->config.neededForSwapGroup) {
+-                return FALSE;
+-            }
++            nvkms_memset(&pFlipState->layer[layer].completionNotifier,
++                         0,
++                         sizeof(pFlipState->layer[layer].completionNotifier));
++        }
++
++        if (pParams->layer[layer].completionNotifier.specified &&
++            (pParams->layer[layer].completionNotifier.val.surface.surfaceHandle != 0)) {
+ 
+             NvBool ret = nvAssignCompletionNotifierEvoHwState(
+                       pDevEvo,
+--- a/src/nvidia-modeset/src/nvkms-headsurface.c
++++ b/src/nvidia-modeset/src/nvkms-headsurface.c
+@@ -576,6 +576,33 @@
+         HsChangeSurfaceFlipRefCount(
+             pDevEvo, pFlipState->syncObject.u.semaphores.releaseSurface.pSurfaceEvo, increase);
+     }
++
++    HsChangeSurfaceFlipRefCount(
++        pDevEvo, pFlipState->completionNotifier.surface.pSurfaceEvo, increase);
++}
++
++/*!
++ * Write the client's completion notifier of the flip queue entry that just
++ * became current, as the hardware does when a flip begins.
++ *
++ * With SwapGroups, HsUpdateClientNotifier() does this when the flip completes.
++ */
++static void HsBeginFlipQueueEntry(
++    const NVHsChannelEvoRec *pHsChannel,
++    const NVHsLayerRequestedFlipState *pFlipState)
++{
++    const NVFlipNIsoSurfaceEvoHwState *pNotifier =
++        &pFlipState->completionNotifier.surface;
++
++    if (pHsChannel->config.neededForSwapGroup ||
++        (pNotifier->pSurfaceEvo == NULL) ||
++        (pNotifier->pSurfaceEvo->cpuAddress[0] == NULL)) {
++        return;
++    }
++
++    nvKmsSetNotifier(pNotifier->offsetInWords / 4,
++                     pNotifier->pSurfaceEvo->cpuAddress[0],
++                     nvkms_get_usec() * 1000);
+ }
+ 
+ /*!
+@@ -584,6 +611,7 @@
+ static void HsReleaseFlipQueueEntry(
+     NVDevEvoPtr pDevEvo,
+     NVHsChannelEvoPtr pHsChannel,
++    const NvU8 layer,
+     const NVHsLayerRequestedFlipState *pFlipState)
+ {
+     /*
+@@ -613,6 +641,17 @@
+      * decrement their reference counts.
+      */
+     HsUpdateFlipQueueEntrySurfaceRefCount(pDevEvo, pFlipState, FALSE);
++
++    /*
++     * The hardware raises the event of a flip that asked for one when it flips
++     * away from that flip's surface, by another flip or by a modeset, and
++     * clients such as nvidia-drm count on exactly that: do the same.
++     */
++    if (pFlipState->completionNotifier.awaken &&
++        !pHsChannel->config.neededForSwapGroup) {
++        nvSendFlipOccurredEventEvo(pHsChannel->pDispEvo, pHsChannel->apiHead,
++                                   layer);
++    }
+ }
+ 
+ /*!
+@@ -672,10 +711,11 @@
+          * it, and replace it with the entry in pEntry.
+          */
+ 
+-        HsReleaseFlipQueueEntry(pDevEvo, pHsChannel,
++        HsReleaseFlipQueueEntry(pDevEvo, pHsChannel, layer,
+                                 &pHsChannel->flipQueue[layer].current);
+ 
+         pHsChannel->flipQueue[layer].current = pEntry->hwState;
++        HsBeginFlipQueueEntry(pHsChannel, &pEntry->hwState);
+ 
+         nvListDel(&pEntry->flipQueueEntry);
+         nvFree(pEntry);
+@@ -803,10 +843,11 @@
+          * We have a new flip queue entry to place in current.  Release the old
+          * current flip queue entry, and replace it with the popped entry.
+          */
+-        HsReleaseFlipQueueEntry(pDevEvo, pHsChannel,
++        HsReleaseFlipQueueEntry(pDevEvo, pHsChannel, layer,
+                                 &pHsChannel->flipQueue[layer].current);
+ 
+         pHsChannel->flipQueue[layer].current = newCurrent;
++        HsBeginFlipQueueEntry(pHsChannel, &newCurrent);
+     }
+ }
+ 
+@@ -817,7 +858,8 @@
+  * .current, as well as all entries in the queue.
+  */
+ void nvHsDrainFlipQueue(
+-    NVHsChannelEvoPtr pHsChannel)
++    NVHsChannelEvoPtr pHsChannel,
++    const NvBool keepsLast)
+ {
+     NVDevEvoPtr pDevEvo = pHsChannel->pDispEvo->pDevEvo;
+     NvU8 layer;
+@@ -825,7 +867,27 @@
+     for (layer = 0; layer < ARRAY_LEN(pHsChannel->flipQueue); layer++) {
+         NVListRec *pFlipQueue = &pHsChannel->flipQueue[layer].queue;
+ 
+-        HsReleaseFlipQueueEntry(pDevEvo, pHsChannel,
++        /*
++         * If the last surface stays up across the modeset, we are not flipping
++         * away from it: its event is due when a later flip replaces it, and
++         * HsConfigInitFlipQueue() carries that over.
++         */
++        if (keepsLast) {
++            NVHsLayerRequestedFlipState *pLast =
++                &pHsChannel->flipQueue[layer].current;
++
++            if (!nvListIsEmpty(pFlipQueue)) {
++                NVHsChannelFlipQueueEntry *pEntry =
++                    nvListLastEntry(pFlipQueue,
++                                    NVHsChannelFlipQueueEntry,
++                                    flipQueueEntry);
++                pLast = &pEntry->hwState;
++            }
++
++            pLast->completionNotifier.awaken = FALSE;
++        }
++
++        HsReleaseFlipQueueEntry(pDevEvo, pHsChannel, layer,
+                                 &pHsChannel->flipQueue[layer].current);
+ 
+         nvkms_memset(&pHsChannel->flipQueue[layer].current, 0,
+@@ -838,7 +900,8 @@
+                                  NVHsChannelFlipQueueEntry,
+                                  flipQueueEntry);
+ 
+-            HsReleaseFlipQueueEntry(pDevEvo, pHsChannel, &pEntry->hwState);
++            HsReleaseFlipQueueEntry(pDevEvo, pHsChannel, layer,
++                                    &pEntry->hwState);
+ 
+             nvListDel(&pEntry->flipQueueEntry);
+             nvFree(pEntry);
+@@ -1724,6 +1787,9 @@
+         }
+     }
+ 
++    pHsChannel->changed = FALSE;
++    pHsChannel->nUnchanged = 0;
++
+     HsFlushL2(pDevEvo, pHsChannel);
+ 
+     if (workArea.doFlipToNextIndex) {
+@@ -2134,6 +2200,40 @@
+     return NV_FALSE;
+ }
+ 
++/*
++ * A client may draw into the surface it shows without a flip, as the console
++ * does.  So a frame that looks unchanged is rendered again after this many
++ * refreshes: four times a second at 60 Hz.
++ */
++#define NVKMS_HEAD_SURFACE_MAX_UNCHANGED 15
++
++/*!
++ * Whether the next frame would be the same as the one on the screen.
++ */
++static NvBool HsIsUnchanged(
++    NVHsChannelEvoRec *pHsChannel)
++{
++    NvU8 layer;
++
++    if (pHsChannel->config.neededForSwapGroup || pHsChannel->changed) {
++        return FALSE;
++    }
++
++    for (layer = 0; layer < ARRAY_LEN(pHsChannel->flipQueue); layer++) {
++        if (!nvListIsEmpty(&pHsChannel->flipQueue[layer].queue)) {
++            return FALSE;
++        }
++    }
++
++    if (pHsChannel->nUnchanged >= NVKMS_HEAD_SURFACE_MAX_UNCHANGED - 1) {
++        return FALSE;
++    }
++
++    pHsChannel->nUnchanged++;
++
++    return TRUE;
++}
++
+ /*!
+  * Receive RG line 1 callback, in process context with nvkms_lock held.
+  */
+@@ -2251,17 +2351,12 @@
+         return;
+     }
+ 
+-    HsProcFsRecordScanline(pDispEvo, apiHead);
++    if (HsIsUnchanged(pHsChannel)) {
++        HsProcFsRecordOmittedNonSgHsUpdate(pHsChannel);
++        return;
++    }
+ 
+-    /*
+-     * XXX NVKMS HEADSURFACE TODO: evaluate whether there has been
+-     * damage to the source buffer since the last headSurface frame.
+-     * Only if so, perform the headSurface transformation and flip to
+-     * the resulting headSurface buffer.
+-     *
+-     * For headSurface bringup purposes, just always flip to the next
+-     * headSurface buffer.
+-     */
++    HsProcFsRecordScanline(pDispEvo, apiHead);
+ 
+     /*
+      * When fullscreen swapgroup flipping, updating
