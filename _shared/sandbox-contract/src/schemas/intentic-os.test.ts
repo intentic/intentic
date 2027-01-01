@@ -235,10 +235,7 @@ test("a name to sign in with goes on the command line, and its password only eve
 
 test("a scan says where its file goes, and of the rest only what was chosen", () => {
     expect(icOsScannersScanArgs(undefined, {}, "/tmp/Lease.pdf")).toEqual(["os", "scanners", "scan", "--json", "--to=/tmp/Lease.pdf"]);
-    expect(icOsScannersScanArgs("desk", { source: "both-sides", color: false, dpi: 600, paper: "iso_a4_210x297mm" }, "-a.JPG", "ann")).toEqual([
-        ...["os", "scanners", "scan", "desk", "--json", "--source", "both-sides", "--color", "off", "--dpi", "600"],
-        ...["--paper", "iso_a4_210x297mm", "--to=-a.JPG", "--user=ann", "--password-stdin"],
-    ]);
+    expect(icOsScannersScanArgs("desk", { source: "both-sides", color: false, dpi: 600, paper: "iso_a4_210x297mm" }, "-a.JPG", "ann")).toEqual(['os', 'scanners', 'scan', 'desk', '--json', '--source', 'both-sides', '--color', 'off', '--dpi', '600', '--paper', 'iso_a4_210x297mm', '--to=-a.JPG', '--user=ann', '--password-stdin']);
 });
 
 test("numbers reach ic as it takes them: a whole volume, a refresh rate to three places and no trailing zeros", () => {
