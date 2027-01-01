@@ -13,6 +13,8 @@ export interface VendorTurn<S> {
     // A throw ends the turn with its message, or `unopened` when it carries none.
     readonly open: () => Promise<S> | S;
     readonly unopened: string;
+    // A throw from `open` the loop has a frame of its own for; undefined leaves it to the sentence above.
+    readonly unopenedFrame?: (error: unknown) => Extract<AgentEvent, { kind: "error" }> | undefined;
     // The turn itself, under the one rulebook gate minted for it, and the taint bit that gate reads: what the loop hands
     // the daemon's own tools (turn-relay.ts) so a result that brought the outside in marks the turn.
     readonly serve: (handle: S, gate: CommandGuard, taint: TurnTaint) => AsyncGenerator<AgentEvent>;
@@ -31,7 +33,7 @@ export async function* vendorTurn<S>(
     try {
         handle = await turn.open();
     } catch (error) {
-        yield { kind: "error", message: error instanceof Error ? error.message : turn.unopened };
+        yield turn.unopenedFrame?.(error) ?? { kind: "error", message: error instanceof Error ? error.message : turn.unopened };
         yield { kind: "done" };
         return;
     }

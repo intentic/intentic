@@ -4,6 +4,8 @@ import { createLogger } from "../../logger.js";
 import type { TerminalRunner } from "../../terminal/terminal-run.js";
 import { type AcpConnection, createAcpConnections, type TurnHooks, withConnection } from "./acp-connection.js";
 import { type AcpLaunch, acpLaunchOf } from "./acp-spawn.js";
+import { type AcpTurnOptions, createAcpAgent } from "./acp-agent.js";
+import type { AgentRequest, ContainerCredential } from "../../agent/providers/agent-request.js";
 import { failureOn } from "./acp-session-setup.js";
 import type { HeldTurn } from "./acp-held-connection.js";
 
@@ -124,6 +126,27 @@ test.each([
     const sessionId = await openSession(connection);
     const failure = await connection.agent.request(methods.agent.session.prompt, { sessionId, prompt: [{ type: "text", text: "go" }] }).catch((error: unknown) => error);
     expect(await failureOn(failure, connection)).toBe(said);
+});
+
+// An owner's own script refused by a port nothing listened on read as a fault of the sandbox's (2027-01-01).
+test("a program that ends before it answers is the owner's to repair where they added it, and uncoded where we install it", async () => {
+    jest.useRealTimers();
+    const stillborn = acpLaunchOf({ command: "bun src/runtimes/acp/__fixtures__/fake-acp-process.ts stillborn 1" });
+    const request = unstubbed<AgentRequest<ContainerCredential>>("request", {
+        spec: { prompt: "hi", cwd: process.cwd() },
+        policy: {},
+        signal: new AbortController().signal,
+    });
+    const endingOf = (options: AcpTurnOptions) => Array.fromAsync(createAcpAgent(connections)("stillborn", stillborn, request, options));
+    const [failed, done] = await endingOf({ ownersProgram: true });
+    expect(failed).toEqual({
+        kind: "error",
+        code: "agent-program-stopped",
+        own: true,
+        message: "This agent's own program exited (1) as it started, before it could take the message. stderr: ConnectionRefusedError: nothing listens",
+    });
+    expect(done).toEqual({ kind: "done" });
+    expect((await endingOf({}))[0]).toEqual({ kind: "error", message: expect.stringMatching(/^ACP initialize failed: .*nothing listens$/su) });
 });
 
 test("an agent the daemon ended is not said to have ended by itself", async () => {

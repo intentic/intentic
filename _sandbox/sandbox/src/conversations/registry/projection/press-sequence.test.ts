@@ -2,7 +2,7 @@ import { IN_MEMORY } from "@intentic/base/sqlite";
 import { unstubbed } from "@intentic/testing";
 import { pino } from "pino";
 import { AgentErrorCodeSchema } from "@intentic/sandbox-contract/events/agent-events";
-import { failureCourseOf } from "@intentic/sandbox-contract/policy/failure-codes";
+import { climbsStopLadder, failureCourseOf } from "@intentic/sandbox-contract/policy/failure-codes";
 import type { ResumeReason } from "@intentic/sandbox-contract/events/resume";
 import type { AgentPress } from "@intentic/sandbox-contract/schemas/agent-press";
 import { offerOf } from "@intentic/sandbox-contract/schemas/chat-state";
@@ -143,7 +143,7 @@ const leftBy = (code: string | undefined, armed: boolean): Left => {
         case "flagged":
             return { status: "error", reason: "flagged", resume: "flagged" };
         case "carry":
-            if (code === undefined) {
+            if (climbsStopLadder(code)) {
                 return armed ? { status: "resuming", reason: "none" } : { status: "error", reason: "stopped", resume: "stopped" };
             }
             return { status: "error", reason: "stopped", pressOnly: true, resume: "stopped" };

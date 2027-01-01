@@ -1,6 +1,6 @@
 import type { AgentCapabilities, ClientApp, ClientConnection } from "@agentclientprotocol/sdk/unstable";
 import { acpSdk } from "./acp-sdk.js";
-import { within, withTimeout } from "@intentic/base/async";
+import { TimeoutError, within, withTimeout } from "@intentic/base/async";
 import { z } from "zod";
 import { opt } from "../../opt.js";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
@@ -39,6 +39,18 @@ const IDLE_REAP_MS = 15 * 60_000;
 const UNHELD_GRACE_MS = 30_000;
 // How long a closed connection waits to hear how its process ended, and then for the last of what it printed.
 const LAST_WORDS_MS = 1_000;
+
+/** An agent process that ended by itself before it answered `initialize`. */
+export class AgentStoppedStarting extends Error {
+    constructor(
+        message: string,
+        /** How it ended, as `endedBy` words it. */
+        readonly how: string,
+        readonly stderr: string,
+    ) {
+        super(message);
+    }
+}
 // How long a held turn waits for the process before it to let go of their session: longer than one has to put it away and
 // end (acp-held-connection.ts windDown), then to be killed.
 const LETS_GO_WITHIN_MS = 5_000;
@@ -433,11 +445,17 @@ const connect = async (
             },
         }),
         INIT_TIMEOUT_MS,
-    ).catch((error: unknown) => {
+    ).catch(async (error: unknown) => {
+        // Heard before the kill below, which would make the end ours. One that never answered is still running.
+        const how = error instanceof TimeoutError ? undefined : await within(exited.promise, LAST_WORDS_MS, undefined);
+        if (how !== undefined) {
+            await within(proc.drained, LAST_WORDS_MS, undefined);
+        }
         kill();
         const reason = error instanceof Error ? error.message : "initialize failed";
         const detail = proc.stderrTail().trim();
-        throw new Error(detail === "" ? `ACP initialize failed: ${reason}` : `ACP initialize failed: ${reason}: ${detail}`);
+        const message = detail === "" ? `ACP initialize failed: ${reason}` : `ACP initialize failed: ${reason}: ${detail}`;
+        throw how === undefined ? new Error(message) : new AgentStoppedStarting(message, how, detail);
     });
     if (launch.authenticate !== undefined) {
         await signIn(conn.agent, init.authMethods ?? [], launch.authenticate.meta).catch((error: unknown) => {

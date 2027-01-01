@@ -1,3 +1,4 @@
+import { climbsStopLadder } from "@intentic/sandbox-contract/policy/failure-codes";
 import { readableProviderText } from "../../../engines/provider-error-text.js";
 import type { Services } from "../../../composition.js";
 import { opt } from "../../../opt.js";
@@ -86,7 +87,7 @@ const relayed = (met: ErrorFrame, decided: ErrorFrame): ErrorFrame =>
    request did answer it, a runtime killed under the turn goes by its own rule (memory-death.ts), and a model on the
    owner's own hardware needs no internet to answer. A runner's mirror leaves it to its parent, as everything else. */
 const lostInternet = async (services: Services, event: ErrorFrame, turn: FailedTurn): Promise<boolean> => {
-    const suspect = event.code === "provider-outage" ? event.throttle !== true : event.code === undefined && !runtimeKilled(event.message);
+    const suspect = event.code === "provider-outage" ? event.throttle !== true : climbsStopLadder(event.code) && !runtimeKilled(event.message);
     if (!suspect || turn.input.conversationId === undefined || turn.elsewhere?.memoryKilled === true || (await onLocalServer(services, turn.provider))) {
         return false;
     }

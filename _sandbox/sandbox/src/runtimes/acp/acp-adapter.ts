@@ -28,7 +28,7 @@ export const planAcpTurn = doorServed<AcpAdapterDeps, ContainerCredential>(async
     const launch = acpLaunchOf(capability.config);
     // The model a spawn or a pin names, taken from the session's own model option (acp-agent.ts settleModel). The picker
     // offers an installed agent no list and sends an empty model, so a chat keeps the agent's own pick.
-    const options = input.model === undefined || input.model === "" ? {} : { model: input.model };
+    const options = input.model === undefined || input.model === "" ? { ownersProgram: true as const } : { ownersProgram: true as const, model: input.model };
     return {
         ok: true,
         loop: (request) => services.acpAgent(provider, launch, request, options),

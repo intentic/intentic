@@ -86,6 +86,8 @@ export interface FailureTraits {
     readonly repeats?: true;
     // On a conversation that runs on a runner, that machine's own refusal: moved off it, the next turn gets past it.
     readonly runners?: true;
+    // A `carry` the stop ladder may send again by itself, as it does a failure nothing coded: one that can pass in seconds.
+    readonly laddered?: true;
 }
 
 // Every code the wire names, with its kind and its course. The privacy shield's own refusals (privacy-egress.ts
@@ -162,6 +164,8 @@ export const FAILURE_CODES = {
     // clock, since a re-run on a timer is the runaway the ceiling exists to stop.
     "turn-cap": { kind: "cutShort", course: "carry", whose: "theirs" },
     "harness-incomplete": { kind: "cutShort", course: "carry", whose: "ours" },
+    // (2027-01-01) Uncoded, an owner's own script refused by a port nothing listened on was reported as a fault of ours.
+    "agent-program-stopped": { kind: "cutShort", course: "carry", whose: "theirs", laddered: true },
     "engine-version-floor": { kind: "update", course: "door", whose: "ours" },
     "safeguard-flagged": { kind: "flagged", course: "flagged", whose: "provider" },
 } as const satisfies Record<AgentErrorCode, FailureTraits>;
@@ -186,6 +190,9 @@ export const failureCourseOf = (code: string | undefined): FailureCourse => {
     }
     return failureTraitsOf(code)?.course ?? "bare";
 };
+
+/** Whether a turn a failure stopped may be sent again by the stop ladder, rather than by a person's press alone. */
+export const climbsStopLadder = (code: string | undefined): boolean => code === undefined || failureTraitsOf(code)?.laddered === true;
 
 /**
  * Whether an error frame is how its turn ended. An advisory (the `note` course) rides the same frame for a turn that went

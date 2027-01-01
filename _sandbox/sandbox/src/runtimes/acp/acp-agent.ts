@@ -10,6 +10,8 @@ import type { CommandGuard } from "../../guard/command-guard.js";
 import type { TurnTaint } from "../../guard/turn-taint.js";
 import { type Person, personOfTurn } from "../../agent/person/person.js";
 import { imageBlock } from "../../agent/prompt/attachment-images.js";
+import { runtimeKilled } from "../../agent/subagents/child-death.js";
+import { withStderrTail } from "../../engines/failure-sentences.js";
 import { commandFirstTexts } from "../../agent/run/command-turn.js";
 import type { PlanPhaseResult } from "../decorators/plan-mode.js";
 import {
@@ -26,7 +28,7 @@ import {
 import { answerVendorAsk } from "../decorators/vendor-ask.js";
 import { whenAborted } from "@intentic/base/async";
 import { textPlanTurn, vendorTurn } from "../decorators/vendor-turn.js";
-import { type AcpConnection, type AcpConnections, releasingSession, type TurnHooks } from "./acp-connection.js";
+import { type AcpConnection, type AcpConnections, AgentStoppedStarting, releasingSession, type TurnHooks } from "./acp-connection.js";
 import type { HeldTurn } from "./acp-held-connection.js";
 import type { AcpLaunch, AcpSessionMeta } from "./acp-spawn.js";
 import { answerElicitation, answerVendorQuestion } from "./acp-elicitation.js";
@@ -36,7 +38,7 @@ import { allowedBy, refusePermission } from "@intentic/acp-events/answers";
 import { admittedPrograms, callAskOf, decidePermission, type PermissionPhase, permissionCommand } from "./acp-permissions.js";
 import { acpTerminalShell, terminalProgram } from "./acp-terminal.js";
 import { type AcpTimeouts, cancelOnStop, openToolCalls, phasePull, sealedWords } from "./acp-prompt.js";
-import { failureFrame, failureOn, openPhaseSession } from "./acp-session-setup.js";
+import { type ErrorFrame, failureFrame, failureOn, openPhaseSession } from "./acp-session-setup.js";
 import { tmuxRunEnabled } from "../../agent/tools/agent-terminals.js";
 import { opt } from "../../opt.js";
 
@@ -56,7 +58,21 @@ export interface AcpTurnOptions {
     // A value the session's model option offers (acp-events model.ts): the session is switched to it before the prompt and the
     // turn announces it. Absent, the agent keeps its own pick and nothing is announced.
     readonly model?: string | undefined;
+    // The program is one the owner added, not one the sandbox installs: its exiting as it starts is theirs to repair.
+    readonly ownersProgram?: true;
 }
+
+// A program of the owner's that ended by itself as it started, in the sandbox's words with its output behind them. One
+// killed stays uncoded, since a kill for memory is known by those words (child-death.ts).
+const ownersProgramStopped = (error: unknown): ErrorFrame | undefined =>
+    error instanceof AgentStoppedStarting && !runtimeKilled(error.how)
+        ? {
+              kind: "error",
+              code: "agent-program-stopped",
+              own: true,
+              message: withStderrTail(`This agent's own program ${error.how} as it started, before it could take the message.`, error.stderr),
+          }
+        : undefined;
 
 // The plan card is the daemon's on every ACP agent, whatever modes it advertises: the protocol has no signal that a plan
 // is ready for a yes, so the emulation (plan-mode.ts) runs the two phases, with the agent's own plan mode under the first
@@ -417,6 +433,7 @@ export const createAcpAgent = (connections: AcpConnections, timeouts: AcpTimeout
             // after the short grace rather than the idle reap (acp-connection.ts).
             close: (connection) => connection.letGo(),
             unopened: "ACP agent failed to start",
+            ...(options.ownersProgram === true ? { unopenedFrame: ownersProgramStopped } : {}),
             // A session/new failure or a connection torn down mid-turn, with the agent's own stderr folded in.
             failure: failureOn,
             async *serve (connection, gate, taint) {

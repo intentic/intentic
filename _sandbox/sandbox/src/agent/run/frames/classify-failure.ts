@@ -1,5 +1,5 @@
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
-import { endsTurn, failureCourseOf } from "@intentic/sandbox-contract/policy/failure-codes";
+import { climbsStopLadder, endsTurn, failureCourseOf } from "@intentic/sandbox-contract/policy/failure-codes";
 import type { ResumeReason } from "@intentic/sandbox-contract/events/resume";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { breakArmed, RETRY_LADDER_TRIES, type TurnBreak, type TurnBreakPolicy } from "@intentic/sandbox-contract/schemas/turn-break";
@@ -632,9 +632,10 @@ const dress = async (event: ErrorFrame, context: FailureContext, queries: Failur
             return dressOverflow(event, context, conversationId);
         case "flagged":
             return dressFlagged(event, context, conversationId);
-        // A death nothing coded climbs the stop ladder on the conversation's answer; a coded stop waits for a press.
+        // A death nothing coded climbs the stop ladder on the conversation's answer, and so does an owner's program that
+        // ended as it started (`npx` with the registry out of reach); any other coded stop waits for a press.
         case "carry":
-            return event.code === undefined && context.pressOnly !== true ? dressDeath(event, context, conversationId, queries) : dressCarry(event, context, conversationId);
+            return climbsStopLadder(event.code) && context.pressOnly !== true ? dressDeath(event, context, conversationId, queries) : dressCarry(event, context, conversationId);
         // An outage past its attempt budget, or with no breaker state, comes back by nothing.
         case "outage":
         // Refused before the model saw a word: the words wait in the queue, or with the sandbox that started the turn,

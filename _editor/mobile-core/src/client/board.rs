@@ -589,7 +589,7 @@ impl AgentSummary {
 pub(crate) fn failure_kind_of(code: &str) -> Option<FailureKind> {
     use FailureKind::*;
     Some(match code {
-        "session-not-found" | "turn-cap" | "harness-incomplete" => CutShort,
+        "session-not-found" | "turn-cap" | "harness-incomplete" | "agent-program-stopped" => CutShort,
         "rate_limit" | "trial-exhausted" => Limit,
         "codex-advisory" => Advisory,
         "codex-reauth" | "acp-auth-required" | "claude-reauth" | "claude-token-refused" => {

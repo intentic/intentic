@@ -447,7 +447,7 @@ priv fn kind_named(kind: str) -> Option<mobile.bridge.FailureKind> {
 /// compat(daemon<1.470.0): AgentSummary.failureKind. The contract's table (`policy/failure-codes.ts`) as it stood then.
 fn kind_of_code(code: str) -> Option<mobile.bridge.FailureKind> {
     match code {
-        "session-not-found" | "turn-cap" | "harness-incomplete" => .Some(.CutShort)
+        "session-not-found" | "turn-cap" | "harness-incomplete" | "agent-program-stopped" => .Some(.CutShort)
         "rate_limit" | "trial-exhausted" => .Some(.Limit)
         "codex-advisory" => .Some(.Advisory)
         "codex-reauth" | "acp-auth-required" | "claude-reauth" | "claude-token-refused" => .Some(.SignedOut)

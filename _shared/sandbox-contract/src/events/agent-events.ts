@@ -140,6 +140,9 @@ export const AgentErrorCodeSchema = z.enum([
     // The harness ended the turn without succeeding, with no modelled reason; the vendor's subtype rides
     // verbatim.
     "harness-incomplete",
+    // The program behind an agent the owner added (an `agent` capability) exited by itself before it answered: the
+    // owner's command, a script whose own server is not running, say. Its output rides behind the sentence.
+    "agent-program-stopped",
     // The installed engine is too old for the model; the provider names the version required, on `engine`.
     "engine-version-floor",
     // The provider's safety classifier stopped the turn partway, often a false positive on ordinary work.
