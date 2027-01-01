@@ -104,6 +104,14 @@ impl Driver {
     }
 }
 
+/// What the owner says to Synaptics' program for DisplayLink docks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DockScreens {
+    /// They accept its agreement, and the system fetches it.
+    Accept,
+    Remove,
+}
+
 /// A change to the OS, run and followed to its end. `apply` reboots into what it staged or queued.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Verb {
@@ -115,6 +123,8 @@ pub enum Verb {
     Channel(Channel),
     /// Use this driver for the older NVIDIA card from the next start on.
     Graphics(Driver),
+    /// The program that screens on a DisplayLink dock take.
+    Displaylink(DockScreens),
     /// Restart into whatever waits, the orderly way.
     Reboot,
     /// Restart into the menu that repairs this computer, before anything on it starts.
@@ -142,6 +152,10 @@ impl Verb {
             }
             Verb::Channel(channel) => args.extend(["channel", channel.as_str()]),
             Verb::Graphics(driver) => args.extend(["graphics", driver.as_str()]),
+            Verb::Displaylink(DockScreens::Accept) => {
+                args.extend(["displaylink", "get", "--accept-licence"]);
+            }
+            Verb::Displaylink(DockScreens::Remove) => args.extend(["displaylink", "remove"]),
             Verb::Reboot => args.push("reboot"),
             Verb::Recovery => args.extend(["reboot", "--recovery"]),
             Verb::Shutdown => args.push("shutdown"),
@@ -156,6 +170,7 @@ impl Verb {
             Verb::Rollback { .. } => "rollback",
             Verb::Channel(_) => "channel",
             Verb::Graphics(_) => "graphics",
+            Verb::Displaylink(_) => "displaylink",
             Verb::Reboot => "reboot",
             Verb::Recovery => "recovery",
             Verb::Shutdown => "shutdown",
@@ -170,6 +185,7 @@ impl Verb {
             Verb::Rollback { .. } => "os-rollback",
             Verb::Channel(_) => "os-channel",
             Verb::Graphics(_) => "os-graphics",
+            Verb::Displaylink(_) => "os-displaylink",
             Verb::Reboot => "os-reboot",
             Verb::Recovery => "os-recovery",
             Verb::Shutdown => "os-shutdown",
@@ -180,7 +196,7 @@ impl Verb {
     pub fn restarts(self) -> bool {
         match self {
             Verb::Update { apply } | Verb::Rollback { apply } => apply,
-            Verb::Channel(_) | Verb::Graphics(_) => false,
+            Verb::Channel(_) | Verb::Graphics(_) | Verb::Displaylink(_) => false,
             Verb::Reboot | Verb::Recovery | Verb::Shutdown => true,
         }
     }
@@ -221,7 +237,7 @@ pub fn check_from(stdout: &str) -> Option<Value> {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RunEnd {
-    /// `update`, `rollback`, `channel`, `graphics`, `reboot`, `recovery` or `shutdown`.
+    /// `update`, `rollback`, `channel`, `graphics`, `displaylink`, `reboot`, `recovery` or `shutdown`.
     pub verb: &'static str,
     /// It was to restart this computer into what it staged or queued, or to turn it off.
     pub apply: bool,
@@ -616,6 +632,18 @@ pub async fn os_graphics(app: AppHandle, driver: String) -> Result<RunEnd, Strin
     change(app, Verb::Graphics(driver)).await
 }
 
+/// `ic os displaylink get --accept-licence` or `remove`: whether this computer has Synaptics' program for the screens on a
+/// DisplayLink dock. The page says that the press accepts the agreement, beside the way to read it.
+#[tauri::command]
+pub async fn os_displaylink(app: AppHandle, accept: bool) -> Result<RunEnd, String> {
+    let wish = if accept {
+        DockScreens::Accept
+    } else {
+        DockScreens::Remove
+    };
+    change(app, Verb::Displaylink(wish)).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -677,7 +705,7 @@ mod tests {
 
     #[test]
     fn each_change_is_its_verb_on_ics_command_line() {
-        let cases: [(Verb, &[&str]); 11] = [
+        let cases: [(Verb, &[&str]); 13] = [
             (Verb::Update { apply: false }, &["os", "update"]),
             (Verb::Update { apply: true }, &["os", "update", "--apply"]),
             (Verb::Rollback { apply: false }, &["os", "rollback"]),
@@ -694,6 +722,14 @@ mod tests {
             (
                 Verb::Graphics(Driver::Nouveau),
                 &["os", "graphics", "nouveau"],
+            ),
+            (
+                Verb::Displaylink(DockScreens::Accept),
+                &["os", "displaylink", "get", "--accept-licence"],
+            ),
+            (
+                Verb::Displaylink(DockScreens::Remove),
+                &["os", "displaylink", "remove"],
             ),
             (Verb::Reboot, &["os", "reboot"]),
             (Verb::Recovery, &["os", "reboot", "--recovery"]),
@@ -716,6 +752,7 @@ mod tests {
         assert!(Verb::Rollback { apply: true }.restarts());
         assert!(!Verb::Channel(Channel::Beta).restarts());
         assert!(!Verb::Graphics(Driver::Nvidia).restarts());
+        assert!(!Verb::Displaylink(DockScreens::Accept).restarts());
         assert!(Verb::Reboot.restarts());
         assert!(Verb::Recovery.restarts());
         assert!(Verb::Shutdown.restarts());
@@ -725,6 +762,7 @@ mod tests {
             Verb::Rollback { apply: false },
             Verb::Channel(Channel::Stable),
             Verb::Graphics(Driver::Nouveau),
+            Verb::Displaylink(DockScreens::Remove),
             Verb::Reboot,
         ] {
             assert!(verb.run().starts_with("os-"), "{verb:?}");

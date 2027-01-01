@@ -199,6 +199,24 @@ pub fn fetch_driver() needs { ic.Machine, ic.ui.Screen } fails { ic.Fail } {
     done?
 }
 
+/// Downloads Synaptics' program for DisplayLink's docks from Synaptics and hands it to the base, which knows it by its hash.
+pub fn fetch_displaylink() needs { ic.Machine, ic.ui.Screen } fails { ic.Fail } {
+    let text = ic.files.text(ic.os.Paths.here().at(base.DISPLAYLINK_KNOWN)) ?? ""
+    let part = try { std.json.decode<base.DisplaylinkPart>(text)? } catch { _ => fail ic.Fail { said: "this system has nothing for DisplayLink's docks." } }
+    let folder = own_folder()?
+    let done = try {
+        let cancel = fetch.Cancel.new()
+        defer fetch.Cancel.release(move cancel)
+        let what = fetch.Download { url: part.url.clone(), into: "${folder.path}/${base.DISPLAYLINK_FILE}" }
+        if (try fetch.download(what, fetch.Stamina {}, cancel, { _, _ => () })) is .Err(why) {
+            fail ic.Fail { said: "Synaptics' program could not be downloaded: ${why.message()}" }
+        }
+        ic.os.base.tell(.TakeDisplaylink { folder: folder.path.clone() }, STAGE_LIMIT)?
+    }
+    folder.gone()
+    done?
+}
+
 priv fn put(path: str, bytes: [u8]) needs { std.sys.Fs } fails { ic.Fail } {
     try { ic.files.write(path, bytes)? } catch { e => fail ic.Fail { said: "could not write $path: ${bounded.words(e.kind)}" } }
 }

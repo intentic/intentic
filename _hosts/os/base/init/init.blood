@@ -253,7 +253,7 @@ pub fn is_fresh_record(text: str, now_wall_ms: u64) -> bool {
 /// (BlueZ up to 900 ms, nvidia-powerd up to 1400 ms) with container shutdown instead of adding to it.
 pub fn early_stop_service(name: str) -> bool {
     match name {
-        "bluetooth" | "boost" | "updates" | "rest" | "input" | "buttons" | "printing" | "programs" | "ssh" => true
+        "bluetooth" | "boost" | "updates" | "rest" | "input" | "buttons" | "printing" | "displaylink" | "programs" | "ssh" => true
         _ => false
     }
 }

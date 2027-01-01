@@ -638,6 +638,21 @@
             "nvidia": "Usar el de NVIDIA",
             "nouveau": "Usar el libre"
         },
+        "docks": "Bases DisplayLink",
+        "dock": {
+            "asks": "Pantallas: falta software de Synaptics",
+            "missing": "El software de Synaptics ({size} MB) se está descargando.",
+            "unfetched": "El software de Synaptics no se pudo descargar. Se vuelve a intentar solo.",
+            "starts": "Sus pantallas se encienden en un momento.",
+            "runs": "Las pantallas conectadas a ella funcionan con software de Synaptics.",
+            "failed": "El software de Synaptics se cierra cada vez que arranca, así que sus pantallas siguen apagadas.",
+            "rests": "Las pantallas conectadas a ellas funcionan con software de Synaptics."
+        },
+        "dockUse": {
+            "terms": "Leer el acuerdo",
+            "accept": "Aceptar y descargar",
+            "remove": "Quitar"
+        },
         "isolationTitle": "Aislamiento de los sandboxes",
         "isolation": {
             "auto": "MicroVM para los sandboxes que pueden usar Docker; contenedor para el resto.",
@@ -665,6 +680,7 @@
             "channel": "Cambiando de canal",
             "channelTo": "Cambiando a {channel}",
             "graphics": "Cambiando el controlador gráfico",
+            "displaylink": "Cambiando el software de las bases",
             "reboot": "Reiniciando este ordenador",
             "recovery": "Reiniciando en el menú de recuperación",
             "shutdown": "Apagando este ordenador"
@@ -678,6 +694,7 @@
             "rollback": "La vuelta atrás no terminó",
             "channel": "El cambio de canal no terminó",
             "graphics": "El controlador gráfico no se cambió",
+            "displaylink": "El software de las bases no se cambió",
             "reboot": "El reinicio no se produjo",
             "recovery": "El reinicio no se produjo",
             "shutdown": "Este ordenador no se apagó"

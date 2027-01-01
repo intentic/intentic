@@ -141,6 +141,18 @@ if [ "${OS_EDITION:-}" = desktop ]; then
   fi
 fi
 
+# ---- the screens of USB docks, the same way
+export EVDI_MODULES=$work/evdi$trace
+if [ "${OS_EDITION:-}" = desktop ]; then
+  want=$(cat "$work/kernel$trace.built")-$(sum "$here/kernel/build-evdi.sh" <(echo "$EVDI_SOURCE"))
+  if [ "$(cat "$work/evdi$trace.built" 2> /dev/null)" != "$want" ]; then
+    rm -f "$work/evdi$trace.built"
+    bash "$here/kernel/build-evdi.sh" "$EVDI_SOURCE" "$KERNEL_OUT" "$work/evdi-src" "$EVDI_MODULES" \
+      > "$work/evdi.log" 2>&1 || { tail -30 "$work/evdi.log"; exit 1; }
+    echo "$want" > "$work/evdi$trace.built"
+  fi
+fi
+
 # ---- the base
 export BASE=$work/base
 # Blood keeps what it built in the home of whoever builds; that belongs in the work folder. Said by --db, because it takes
@@ -153,7 +165,7 @@ echo 'Workspace { members: [".", "program"] }' > "$work/base-src/workspace.blood
 [ -z "${OS_NO_FIRMWARE:-}" ] || OS_FIRMWARE=""
 if [ "${OS_ONLY:-}" = inputs ]; then
   { cat "$work/env"; [ -n "${OS_NO_NVIDIA:-}" ] || { cat "$work/nvidia-env"; echo "export NVIDIA_MODULES=$NVIDIA_MODULES OLDER_NVIDIA_MODULES=$OLDER_NVIDIA_MODULES"; }
-    [ "${OS_EDITION:-}" != desktop ] || { cat "$work/desktop-env"; echo "export OS_KEYRING=$OS_KEYRING CAMERA_MODULES=$CAMERA_MODULES"; }; echo "export OS_TRACE=${OS_TRACE:-}"; printf 'export KERNEL_SRC=%s KERNEL_OUT=%s BASE=%s OS_FIRMWARE=%s\n' "$KERNEL_SRC" "$KERNEL_OUT" "$BASE" "$OS_FIRMWARE"; } > "$work/inputs"
+    [ "${OS_EDITION:-}" != desktop ] || { cat "$work/desktop-env"; echo "export OS_KEYRING=$OS_KEYRING CAMERA_MODULES=$CAMERA_MODULES EVDI_MODULES=$EVDI_MODULES"; }; echo "export OS_TRACE=${OS_TRACE:-}"; printf 'export KERNEL_SRC=%s KERNEL_OUT=%s BASE=%s OS_FIRMWARE=%s\n' "$KERNEL_SRC" "$KERNEL_OUT" "$BASE" "$OS_FIRMWARE"; } > "$work/inputs"
   exit 0
 fi
 "$here/image/assemble.sh" "$1"

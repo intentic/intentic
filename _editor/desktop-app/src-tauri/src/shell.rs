@@ -2,6 +2,7 @@
 
 mod captive;
 pub(crate) mod cover;
+mod dock;
 mod left_behind;
 pub mod lock;
 pub mod recording;

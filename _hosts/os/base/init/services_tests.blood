@@ -67,7 +67,7 @@ test "a freshly written expected-running record skips duplicate recording on shu
 }
 
 test "only services containers do not need overlap engine shutdown" {
-    for name in ["bluetooth", "boost", "updates", "rest", "input", "buttons", "printing", "programs", "ssh"] { assert early_stop_service(name) }
+    for name in ["bluetooth", "boost", "updates", "rest", "input", "buttons", "printing", "displaylink", "programs", "ssh"] { assert early_stop_service(name) }
     for name in ["engine", "containerd", "network", "session", "seat", "telemetry", "control", "watchdog", "docker"] { assert !early_stop_service(name) }
 }
 

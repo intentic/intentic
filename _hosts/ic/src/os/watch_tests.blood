@@ -27,10 +27,10 @@ test "a reading is the bars shape with the lock beside it" {
         "power": {"battery": false, "percent": null, "charging": null},
         "updateStaged": false,
         "lock": {"enabled": false, "ask": false},
-        "bluetooth": null, "brightness": null, "recording": []
+        "bluetooth": null, "brightness": null, "dockAsks": null, "recording": []
     }"#)
     assert jsonx.encode(Reading {}.value())
-        == "{\"bluetooth\":null,\"brightness\":null,\"lock\":null,\"network\":null,\"power\":null,\"recording\":[],\"sound\":null,\"updateStaged\":false}"
+        == "{\"bluetooth\":null,\"brightness\":null,\"dockAsks\":null,\"lock\":null,\"network\":null,\"power\":null,\"recording\":[],\"sound\":null,\"updateStaged\":false}"
 }
 
 test "the state reads as a line for a person" {

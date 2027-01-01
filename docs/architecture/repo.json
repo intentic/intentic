@@ -1007,6 +1007,7 @@
                 "intentic-os-microphone",
                 "intentic-os-printers",
                 "intentic-os-nvidia",
+                "intentic-os-docks",
                 "intentic-os-scanners",
                 "intentic-os-ssh",
                 "intentic-os-recovery",

@@ -4,7 +4,7 @@
 /// loaded or linked to start one. A foreign one is a program from the verified root.
 namespace base
 
-@derive(Copy, std.Eq) pub enum Task { Devices, Graphics, GraphicsDriver, Memory, Network, Clock, Engine, Control, Welcome, Verdict, Programs, Updates, Buttons, Keys, Session, Ahead, Watchdog, Power, Rest, Brightness, Bluetooth, Telemetry, Boost, Door, Browser, Passwords, Printing, Ssh }
+@derive(Copy, std.Eq) pub enum Task { Devices, Graphics, GraphicsDriver, Memory, Network, Clock, Engine, Control, Welcome, Verdict, Programs, Updates, Buttons, Keys, Session, Ahead, Watchdog, Power, Rest, Brightness, Bluetooth, Telemetry, Boost, Door, Browser, Passwords, Printing, Displaylink, Ssh }
 
 pub enum Run { Own(Task), Foreign { path: str, args: Vec<str> } }
 
@@ -91,6 +91,7 @@ pub fn services(edition: str, has: Extras) -> Vec<Service> {
         // Before the session, whose sound server looks for the message bus as it starts.
         list.push(Service { name: "bluetooth", run: .Own(.Bluetooth), need: .Data })
         list.push(Service { name: "printing", run: .Own(.Printing), need: .Data })
+        list.push(Service { name: "displaylink", run: .Own(.Displaylink), need: .Data })
         // Ends at once where there is no such card.
         list.push(Service { name: "boost", run: .Own(.Boost), need: .Nothing, once: true })
         // Starts the browser for the session's app, in an account of its own.

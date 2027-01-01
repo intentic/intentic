@@ -638,6 +638,21 @@
             "nvidia": "NVIDIAs Treiber verwenden",
             "nouveau": "Freien Treiber verwenden"
         },
+        "docks": "DisplayLink-Docks",
+        "dock": {
+            "asks": "Bildschirme brauchen Synaptics-Software",
+            "missing": "Die Software von Synaptics ({size} MB) wird geladen.",
+            "unfetched": "Die Software von Synaptics konnte nicht geladen werden. Es wird von selbst erneut versucht.",
+            "starts": "Die Bildschirme gehen gleich an.",
+            "runs": "Bildschirme daran funktionieren mit Software von Synaptics.",
+            "failed": "Die Software von Synaptics endet bei jedem Start. Bildschirme daran bleiben aus.",
+            "rests": "Bildschirme daran funktionieren mit Software von Synaptics."
+        },
+        "dockUse": {
+            "terms": "Vereinbarung lesen",
+            "accept": "Zustimmen und laden",
+            "remove": "Entfernen"
+        },
         "isolationTitle": "Trennung der Sandboxes",
         "isolation": {
             "auto": "MicroVMs für Sandboxes, die Docker nutzen können, sonst Container.",
@@ -665,6 +680,7 @@
             "channel": "Kanal wird gewechselt",
             "channelTo": "Wechsel zu {channel}",
             "graphics": "Grafiktreiber wird gewechselt",
+            "displaylink": "Software für Docks wird geändert",
             "reboot": "Dieser Computer wird neu gestartet",
             "recovery": "Neustart ins Wiederherstellungsmenü",
             "shutdown": "Dieser Computer wird heruntergefahren"
@@ -678,6 +694,7 @@
             "rollback": "Die Rückkehr wurde nicht abgeschlossen",
             "channel": "Der Wechsel wurde nicht abgeschlossen",
             "graphics": "Der Grafiktreiber wurde nicht gewechselt",
+            "displaylink": "Die Software für Docks wurde nicht geändert",
             "reboot": "Der Neustart hat nicht stattgefunden",
             "recovery": "Der Neustart hat nicht stattgefunden",
             "shutdown": "Dieser Computer wurde nicht heruntergefahren"

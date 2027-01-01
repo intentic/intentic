@@ -638,6 +638,21 @@
             "nvidia": "Użyj sterownika NVIDII",
             "nouveau": "Użyj otwartego sterownika"
         },
+        "docks": "Stacje DisplayLink",
+        "dock": {
+            "asks": "Ekrany wymagają programu Synaptics",
+            "missing": "Pobieranie oprogramowania firmy Synaptics ({size} MB).",
+            "unfetched": "Nie udało się pobrać oprogramowania firmy Synaptics. Kolejna próba nastąpi sama.",
+            "starts": "Jej ekrany zaraz się włączą.",
+            "runs": "Ekrany podłączone do niej działają dzięki oprogramowaniu firmy Synaptics.",
+            "failed": "Oprogramowanie firmy Synaptics kończy się przy każdym uruchomieniu, więc jej ekrany są wyłączone.",
+            "rests": "Ekrany podłączone do nich działają dzięki oprogramowaniu firmy Synaptics."
+        },
+        "dockUse": {
+            "terms": "Przeczytaj umowę",
+            "accept": "Zaakceptuj i pobierz",
+            "remove": "Usuń"
+        },
         "isolationTitle": "Izolacja sandboxów",
         "isolation": {
             "auto": "Mikromaszyny dla sandboxów z dostępem do Dockera, kontenery dla reszty.",
@@ -665,6 +680,7 @@
             "channel": "Zmiana kanału",
             "channelTo": "Przełączanie na kanał {channel}",
             "graphics": "Zmiana sterownika karty graficznej",
+            "displaylink": "Zmiana oprogramowania stacji",
             "reboot": "Ponowne uruchamianie tego komputera",
             "recovery": "Ponowne uruchamianie do menu odzyskiwania",
             "shutdown": "Wyłączanie tego komputera"
@@ -678,6 +694,7 @@
             "rollback": "Powrót nie został ukończony",
             "channel": "Zmiana kanału nie została ukończona",
             "graphics": "Sterownik karty graficznej nie został zmieniony",
+            "displaylink": "Oprogramowanie stacji nie zostało zmienione",
             "reboot": "Ponowne uruchomienie nie nastąpiło",
             "recovery": "Ponowne uruchomienie nie nastąpiło",
             "shutdown": "Ten komputer się nie wyłączył"

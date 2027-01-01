@@ -349,6 +349,9 @@ rec {
   # The sandboxes' cameras (../kernel/build-camera.sh). Only its source: this kernel is not one of Nixpkgs'.
   camera = pkgs.linuxPackages.v4l2loopback.src;
 
+  # The screens of USB docks (../kernel/build-evdi.sh), and what the image knows of the program they take.
+  displaylink = import ./displaylink.nix { inherit pkgs; };
+
   nvidia = import ./nvidia.nix { inherit pkgs; };
 
   # Apart as well: a gigabyte to fetch, which an image for virtual machines does without.
@@ -365,9 +368,9 @@ rec {
     export OS_HOSTLDFLAGS="${lib.concatMapStringsSep " " (p: "-L${lib.getLib p}/lib -Wl,-rpath,${lib.getLib p}/lib") headers}"
     export PKG_CONFIG_PATH=${lib.concatMapStringsSep ":" (p: "${lib.getDev p}/lib/pkgconfig") headers}
     export BLOOD_CC=${bloodCC} BLOOD_CPU=generic BLOOD_MUSL_SYSROOT=${muslSysroot}
-    export OS_FIRMWARE=${firmware} SOUND_LICENSES=${soundFirmware}/licenses CAMERA_LICENSES=${cameraLicenses} OS_MICROCODE_FROM=${microcode} CAMERA_SOURCE=${camera} PARTS=${parts} CONSOLE_FONTS=${consoleFonts}
+    export OS_FIRMWARE=${firmware} SOUND_LICENSES=${soundFirmware}/licenses CAMERA_LICENSES=${cameraLicenses} OS_MICROCODE_FROM=${microcode} CAMERA_SOURCE=${camera} EVDI_SOURCE=${displaylink.source} DISPLAYLINK_PART=${displaylink.part} PARTS=${parts} CONSOLE_FONTS=${consoleFonts}
     # For the tests: an access point is made with the first one's help, a firmware that trusts one key with the second's.
-    export WPA_CLI=${static.wpa_supplicant}/bin/wpa_cli STUCK_ROUTER=${stuckRouter} TEST_PAD=${testPad} TEST_CARD=${testCard} TEST_CALL=${testCall} VIRT_FW_VARS=${pkgs.python3Packages.virt-firmware}/bin/virt-fw-vars
+    export WPA_CLI=${static.wpa_supplicant}/bin/wpa_cli STUCK_ROUTER=${stuckRouter} TEST_PAD=${testPad} TEST_CARD=${testCard} TEST_CALL=${testCall} TEST_DOCK=${displaylink.testing} VIRT_FW_VARS=${pkgs.python3Packages.virt-firmware}/bin/virt-fw-vars
     # How an image made for testing is reached over a network (../test/on-a-pc.sh).
     export DROPBEAR=${static.dropbear}
     export QEMU=${pkgs.qemu_kvm}/bin/qemu-system-x86_64 OVMF=${ovmf.fd}/FV

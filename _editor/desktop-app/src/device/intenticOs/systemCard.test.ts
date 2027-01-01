@@ -5,6 +5,7 @@ import {
     canRollBack,
     canSwitchChannel,
     checkSaidOf,
+    dockOf,
     endSaidOf,
     foldRun,
     graphicsOf,
@@ -113,6 +114,29 @@ it.each<[driver: string, next: string, standing: string, step: string | undefine
     const graphics = { card: `NVIDIA GeForce GTX 1060 6GB`, id: `10de:1c03`, driver, next, version: `580.196.11`, bytes: 397_402_112 };
     expect(graphicsOf({ ...BOOTED, graphics })).toEqual({ card: graphics.card, standing, megabytes: 397, step } as ReturnType<typeof graphicsOf>);
     expect(graphicsOf(BOOTED)).toBeUndefined();
+});
+
+it.each<[state: string, step: string, onItsWay: boolean]>([
+    [`asks`, `accept`, false],
+    [`missing`, `remove`, true],
+    [`unfetched`, `remove`, false],
+    [`starts`, `remove`, true],
+    [`runs`, `remove`, false],
+    [`failed`, `remove`, false],
+    [`rests`, `remove`, false],
+])(`with a DisplayLink dock that %s, its row offers %s`, (state, step, onItsWay) => {
+    const displaylink = { dock: `Universal Dock`, plugged: true, state, version: `6.4.0`, bytes: 6_760_036, licence: `2026`, terms: `https://a.test/terms` };
+    expect(dockOf({ ...BOOTED, displaylink })).toEqual({
+        dock: `Universal Dock`,
+        standing: state,
+        megabytes: 7,
+        terms: `https://a.test/terms`,
+        step,
+        onItsWay,
+    } as ReturnType<typeof dockOf>);
+    // A state of a newer system's has no words here, and neither has a computer without a dock.
+    expect(dockOf({ ...BOOTED, displaylink: { ...displaylink, state: `of a newer system` } })).toBeUndefined();
+    expect(dockOf(BOOTED)).toBeUndefined();
 });
 
 it(`names what has no driver by what it is for its owner, a kind it does not know being a device, and nothing where the system does not say`, () => {

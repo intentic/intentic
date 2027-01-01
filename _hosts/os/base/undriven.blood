@@ -16,7 +16,7 @@ namespace base
     /// There is a driver, and it did not get it going.
     pub failed: bool
 }
-@derive(std.Json) pub struct HardwareReply { pub lacking: Vec<Lacking>, @std.Json(omit_empty: true) pub graphics: Option<GraphicsReply> = .None }
+@derive(std.Json) pub struct HardwareReply { pub lacking: Vec<Lacking>, @std.Json(omit_empty: true) pub graphics: Option<GraphicsReply> = .None, @std.Json(omit_empty: true) pub displaylink: Option<DisplaylinkReply> = .None }
 
 /// A device on PCIe as /sys has it. `driver` is empty without one.
 pub struct OnPci { at: str, class: str, vendor: str, device: str, driver: str }
@@ -30,7 +30,9 @@ pub fn lacking() -> Vec<Lacking> needs { Kernel } {
     if own_camera_works() || !has_sensor_power() { working.push(NO_CAMERA_FAILED.clone()) }
     let all = pci_lacking(on_pci(), working)
     if amd_camera_lacking() is .Some(one) { all.push(one) }
-    for one in move usb_lacking(on_usb()) { all.push(one) }
+    // What these docks take is no driver, and is told apart (displaylink.blood).
+    let docks_have_theirs = exists(DISPLAYLINK_KNOWN)
+    for one in move usb_lacking(on_usb()) { if !docks_have_theirs || !one.id.starts_with("17e9:") { all.push(one) } }
     if touchpad_lacking(read_text("/proc/bus/input/devices") ?? "") is .Some(one) { all.push(one) }
     all
 }

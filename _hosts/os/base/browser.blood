@@ -356,7 +356,7 @@ fn walls(w: Wanted, engine: str, h264: bool, drivers: str, here: Vec<str>) -> Ve
     a
 }
 
-priv fn put_words(mut a: Vec<str>, words: str) { for x in words.split_whitespace() { a.push(x.clone()) } }
+fn put_words(mut a: Vec<str>, words: str) { for x in words.split_whitespace() { a.push(x.clone()) } }
 
 /// What is `from` the rooms, at `to`.
 priv fn put_bind(mut a: Vec<str>, how: str, from: str, to: str) { a.push(how.clone()); a.push("$ROOMS/$from"); a.push(to.clone()) }

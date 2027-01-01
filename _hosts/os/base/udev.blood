@@ -83,16 +83,17 @@ priv fn note_device(kind: str, name: str, at: str) -> Vec<str> needs { Kernel } 
     for f in facts { text = "${text}E:$f\n" }
     let _ = try save_file("$NOTES/${note_name(kind, name, major, minor)}", text, 0o644)
     let node = read_text("$at/uevent") ?? ""
-    for l in node.lines() { if l.starts_with("DEVNAME=") { open_to_owner(kind, name, "/dev/${l[8..l.len()]}") } }
+    for l in node.lines() { if l.starts_with("DEVNAME=") { open_to_owner(kind, name, "/dev/${l[8..l.len()]}", if kind == "drm" && is_a_docks_card(at) { DISPLAYLINK } else { 0 }) } }
     facts
 }
 
-/// Every device file belongs to root when the kernel makes it. The owner's own programs draw, play and record.
-priv fn open_to_owner(kind: str, name: str, node: str) needs { Kernel } {
+/// Every device file belongs to root when the kernel makes it. The owner's own programs draw, play and record. `keeper` is who
+/// it belongs to after that.
+priv fn open_to_owner(kind: str, name: str, node: str, keeper: u64) needs { Kernel } {
     // Of a laptop's own camera the browser gets the picture and not the parts (built_in_camera.blood).
     if kind == "media" || (kind == "video4linux" && (!name.starts_with("video") || is_raw_camera(name))) { to_owner(node); return () }
     let group: u64 = match kind { "sound" => 63, "drm" => if node.contains("render") { 105 } else { 39 }, "video4linux" => 39, _ => return () }
-    let _ = try chown(node, 0, group)
+    let _ = try chown(node, keeper, group)
     let _ = try chmod(node, 0o660)
 }
 

@@ -39,6 +39,7 @@ pub fn suspend(until: u64) -> Reply needs { Kernel } {
     // itself (NVreg_UseKernelSuspendNotifiers, on by default) and has no /proc/driver/nvidia/suspend to write to. The older one
     // is told.
     let told = older_sleeps() catch { std.os.Errno { code } => return Reply.Refused { why: "the graphics card cannot sleep now: ${errno_text(code)}" } }
+    let docks = displaylink_sleeps()
     // The clock that stands still in a sleep, and the one that does not.
     let (awake, all) = (clock_ns(1), clock_ns(7))
     let began = clock_ns(0) / 1_000_000_000
@@ -48,6 +49,7 @@ pub fn suspend(until: u64) -> Reply needs { Kernel } {
     let running = (clock_ns(1) - awake) / 1_000_000
     let asleep = if passed > running { passed - running } else { 0u64 }
     older_wakes(told)
+    displaylink_wakes(docks)
     let _ = try put_text(ALARM, "0")
     // Some firmware wakes a laptop's screen at a light of its own.
     restore_brightness()

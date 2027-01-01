@@ -292,6 +292,9 @@ const QUIT_ENGINE_TOLD: &str = "quit-engine-told.json";
 /// Whether this PC's own terminal is let on Intentic OS ([`AppState::own_terminal`]).
 const OWN_TERMINAL: &str = "own-terminal.json";
 
+/// The docks this PC's owner was told of ([`AppState::dock_is_news`]).
+const DOCKS_TOLD: &str = "docks-told.json";
+
 /// What a quit does about work under way without asking ([`QuitBusy`]).
 const QUIT_BUSY: &str = "quit-busy.json";
 
@@ -484,6 +487,19 @@ impl AppState {
         }
         *held = true;
         write_json(&self.config_dir.join(QUIT_ENGINE_TOLD), &true);
+    }
+
+    /// Whether nobody was told yet what the screens on this dock need (shell/dock.rs). They are now: some have such a dock for
+    /// its network alone, and hear of it once.
+    pub fn dock_is_news(&self, dock: &str) -> bool {
+        let at = self.config_dir.join(DOCKS_TOLD);
+        let mut told: Vec<String> = read_json(&at).unwrap_or_default();
+        if told.iter().any(|one| one == dock) {
+            return false;
+        }
+        told.push(dock.to_string());
+        write_json(&at, &told);
+        true
     }
 
     /// Whether a terminal on the PC itself may be opened on Intentic OS, where work is in sandboxes: not until somebody turns

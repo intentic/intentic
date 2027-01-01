@@ -37,6 +37,10 @@ pub const STATUS_SOCKET: str = "/run/os/status.sock"
     TakeDriver { folder: str }
     /// `nvidia` or `nouveau`, for an older card of NVIDIA's from the next start on (older_card.blood).
     ChooseDriver { driver: str }
+    /// Keeps Synaptics' program for DisplayLink's docks, out of the folder it was downloaded to (displaylink.blood).
+    TakeDisplaylink { folder: str }
+    /// The owner accepts the agreement of that name, which the program comes under. Without a name they want it gone.
+    ChooseDisplaylink { licence: str }
     /// Goes back to the system in the other slot at the next start.
     GoBack
     /// The running system is good: keep starting it.

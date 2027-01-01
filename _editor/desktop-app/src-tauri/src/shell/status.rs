@@ -54,6 +54,9 @@ pub struct OsStatus {
     pub brightness: Option<u8>,
     /// The sandboxes that hear or see this computer now, and those that want to (recording.rs).
     pub recording: Vec<Recording>,
+    /// The name of a dock whose screens wait for the owner's yes. Told once, by a notification (dock.rs).
+    #[serde(skip)]
+    pub dock_asks: Option<String>,
     /// Whoever sits here is still to be asked for a PIN (`ic os lock`). The app's to ask ([`ask_pin`]), so no page is told.
     #[serde(skip)]
     pub ask_pin: bool,
@@ -126,6 +129,7 @@ fn keep(app: &AppHandle, next: OsStatus) {
         tell(app, &next);
         super::captive::heard(app, next.network.as_ref());
         super::recording::heard(app, &next.recording);
+        super::dock::heard(app, next.dock_asks.as_deref());
         ask_pin(app);
     }
 }
@@ -158,6 +162,7 @@ fn reading_of(line: &str) -> Option<OsStatus> {
         bluetooth: os_settings::watched(&line["bluetooth"]),
         brightness: brightness::watched(&line["brightness"]),
         recording: serde_json::from_value(line["recording"].clone()).unwrap_or_default(),
+        dock_asks: line["dockAsks"].as_str().map(str::to_string),
         ask_pin: line["lock"]["ask"] == true,
     })
 }
@@ -284,6 +289,7 @@ mod tests {
                 microphone: Some(Use::Open),
                 camera: None,
             }],
+            dock_asks: Some("Dell D6000".into()),
             ask_pin: true,
         }
     }
@@ -311,6 +317,7 @@ mod tests {
             bluetooth: None,
             brightness: None,
             recording: Vec::new(),
+            dock_asks: None,
             ask_pin: false,
         };
         assert_eq!(
@@ -366,7 +373,7 @@ mod tests {
     /// bar's parts is none of the bar's.
     #[test]
     fn a_watch_line_is_read_part_by_part_and_a_bad_part_is_null() {
-        let line = r#"{"network":{"connected":true,"kind":"wifi","name":"Home Fiber","signal":72},"sound":{"volume":40,"muted":false,"output":null},"power":{"battery":true,"percent":80,"charging":false},"updateStaged":true,"bluetooth":{"enabled":true,"connected":[]},"brightness":59,"recording":[{"slug":"chat","name":"Chat","microphone":"open","camera":null}],"lock":{"enabled":false,"ask":true}}"#;
+        let line = r#"{"network":{"connected":true,"kind":"wifi","name":"Home Fiber","signal":72},"sound":{"volume":40,"muted":false,"output":null},"power":{"battery":true,"percent":80,"charging":false},"updateStaged":true,"bluetooth":{"enabled":true,"connected":[]},"brightness":59,"recording":[{"slug":"chat","name":"Chat","microphone":"open","camera":null}],"dockAsks":"Dell D6000","lock":{"enabled":false,"ask":true}}"#;
         assert_eq!(reading_of(line), Some(reading()));
         let odd = r#"{"network":{"connected":true,"kind":"wifi","name":"x","signal":180},"sound":null,"power":{"battery":"yes"},"updateStaged":"true","bluetooth":{"enabled":true},"brightness":0,"recording":[{"slug":"chat","microphone":"loud"}]}"#;
         assert_eq!(
@@ -379,6 +386,7 @@ mod tests {
                 bluetooth: None,
                 brightness: None,
                 recording: Vec::new(),
+                dock_asks: None,
                 ask_pin: false,
             })
         );

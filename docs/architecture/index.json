@@ -8132,6 +8132,11 @@
       "title": "Use Intentic Browser"
     },
     {
+      "id": "intentic-os-docks",
+      "oneLiner": "A dock's network, sound and USB sockets work as soon as it is plugged in.",
+      "title": "Screens on a USB dock with Intentic OS"
+    },
+    {
       "id": "intentic-os-games",
       "oneLiner": "Set up Intentic OS for games when they should run faster than the work beside them, or need a controller.",
       "title": "Play games on Intentic OS"

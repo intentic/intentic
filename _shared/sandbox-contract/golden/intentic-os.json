@@ -46,7 +46,8 @@
         { "kind": "sound", "name": "Intel", "id": "8086:7e28", "failed": true },
         { "kind": "touchpad", "name": "", "id": "ELAN0001", "failed": false }
       ],
-      "graphics": { "card": "NVIDIA GeForce GTX 1060 6GB", "id": "10de:1c03", "driver": "nouveau", "next": "missing", "version": "580.196.11", "bytes": 397402112 }
+      "graphics": { "card": "NVIDIA GeForce GTX 1060 6GB", "id": "10de:1c03", "driver": "nouveau", "next": "missing", "version": "580.196.11", "bytes": 397402112 },
+      "displaylink": { "dock": "DisplayLink USB3.0 Dual Video Dock", "plugged": true, "state": "asks", "version": "6.4.0", "bytes": 6760036, "licence": "2026", "terms": "https://www.synaptics.com/products/displaylink-usb-graphics-software-ubuntu-64?filetype=exe" }
     },
     {
       "os": "intentic-os",

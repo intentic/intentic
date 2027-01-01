@@ -51,6 +51,11 @@ not changed. The PC links them itself.
 The sandboxes' cameras: v4l2loopback, under the GPL, from the source of Nixpkgs' "linuxPackages.v4l2loopback.src" with the
 patches in _hosts/os/kernel/camera, by _hosts/os/kernel/build-camera.sh.
 
+The screens of USB docks: evdi, under the GPL and its library under the LGPL, from the source of Nixpkgs'
+"linuxPackages.evdi.src", by _hosts/os/kernel/build-evdi.sh and _hosts/os/nix/displaylink.nix, and libusb, under the LGPL,
+with the changes that file makes. Synaptics' program for those docks is not in the image: it has no source, and a PC fetches
+it from Synaptics once its owner has accepted Synaptics' agreement.
+
 The packages of the desktop, with their versions:
 
 T

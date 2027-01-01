@@ -15,6 +15,8 @@
 # OLDER_NVIDIA, OLDER_NVIDIA_MODULES, …   the same for the cards before, which is not in the image: it only knows the part
 #                          that ./older-card.sh makes of them (left out: nouveau drives those, and nothing is fetched)
 # CAMERA_MODULES           with OS_EDITION=desktop, the sandboxes' cameras for this kernel (../kernel/build-camera.sh)
+# EVDI_MODULES             with OS_EDITION=desktop, the screens of USB docks for it (../kernel/build-evdi.sh)
+# DISPLAYLINK_PART         with OS_EDITION=desktop, which program of Synaptics' those take (../nix/displaylink.nix)
 # IC                       the `ic` program (left out: a machine that runs containers and knows nothing of sandboxes)
 # OS_EDITION, OS_VERSION, OS_CHANNEL, OS_REPOSITORY
 # DESKTOP, DESKTOP_PATHS   with OS_EDITION=desktop, its programs and the list of everything they need (../nix/desktop.nix)
@@ -111,6 +113,9 @@ drivers=$root/usr/lib/modules/$version/kernel/drivers
 [ -n "${OS_HARNESS:-}" ] || rm -rf "$drivers"/media/test-drivers "$drivers"/media/common/v4l2-tpg
 if [ "${OS_EDITION:-server}" = desktop ]; then
   install -D -m 0644 -t "$drivers/media" "$CAMERA_MODULES"/*.ko
+  install -D -m 0644 -t "$drivers/gpu/drm/evdi" "$EVDI_MODULES"/*.ko
+  # The program itself goes from Synaptics to each PC that asks for it (../base/displaylink.blood).
+  install -m 0644 "$DISPLAYLINK_PART" "$root/usr/lib/os/displaylink.json"
 else
   # What a laptop's own camera gives is made into a picture in the session, which only the desktop edition has.
   rm -rf "$drivers"/media/{i2c,pci/intel,test-drivers} "$drivers"/staging/media

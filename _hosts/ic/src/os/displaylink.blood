@@ -1,0 +1,76 @@
+/// THE SCREENS OF DISPLAYLINK'S DOCKS: `ic os displaylink`. They take a program of Synaptics' that no image carries, since
+/// only Synaptics may hand it on: the owner accepts its agreement once, and the machine fetches the program from there. The
+/// base knows which one it is, checks it and runs it (`_hosts/os/base/displaylink.blood`), and asks for it by itself
+/// ([[ic.os.base.release.fetch_displaylink]]).
+namespace ic.os.displaylink
+
+/// Writing down a yes or a no.
+const CHOOSE_LIMIT: std.time.Duration = std.time.seconds(60)
+
+/// The docks as the status carries them.
+pub fn value(docks: base.DisplaylinkReply) -> std.json.Value {
+    ic.json.object([
+        ("dock", ic.json.str(docks.dock)), ("plugged", ic.json.bool(docks.plugged)), ("state", ic.json.str(docks.state)),
+        ("version", ic.json.str(docks.version)), ("bytes", ic.json.num(docks.bytes)), ("licence", ic.json.str(docks.licence)),
+        ("terms", ic.json.str(docks.terms)),
+    ])
+}
+
+/// What that says to a person.
+pub fn told(docks: std.json.Value) -> str {
+    let called = ic.json.text(docks, "/dock") ?? ""
+    let name = if called.len() > 0 { called } else { "DisplayLink docks" }
+    let version = ic.json.text(docks, "/version") ?? ""
+    let megabytes = (ic.json.count(docks, "/bytes") ?? 0) / 1_000_000
+    let how = match ic.json.text(docks, "/state") ?? "" {
+        "asks" => "screens on it take a program of Synaptics' ($megabytes MB). Read its agreement at ${ic.json.text(docks, "/terms") ?? ""} and then run `ic os displaylink get --accept-licence`"
+        "missing" => "Synaptics' program $version is being fetched"
+        "unfetched" => "Synaptics' program $version could not be fetched. It is tried again by itself"
+        "runs" => "Synaptics' program $version shows pictures on its screens"
+        "failed" => "Synaptics' program $version ends by itself each time it is started"
+        "rests" => "Synaptics' program $version is here, and no such dock is plugged in"
+        _ => "Synaptics' program $version is starting"
+    }
+    "$name: $how"
+}
+
+/// A dock that waits for the owner's yes, as the base has it written down.
+pub fn asks(paths: ic.os.Paths) -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    let name = ic.util.trimmed(ic.files.text(paths.at("/run/os/dock-asks")) ?? "")
+    if name == "" { .None } else { .Some(name) }
+}
+
+priv fn docks() -> Option<base.DisplaylinkReply> needs { ic.Device } fails { ic.Fail } { ic.os.base.hardware()?.displaylink }
+
+/// `ic os displaylink status [--json]`.
+pub fn status(json: bool) needs { ic.Device } fails { ic.Fail } {
+    if json { ic.ui.Screen.human_to_stderr() }
+    let now = docks()?
+    if json { return ic.os.emit_json(ic.json.object([("displaylink", if now is .Some(d) { value(d) } else { std.json.Value.Null })])) }
+    let .Some(found) = now else { return ic.ui.Screen.note("No DisplayLink dock is plugged in.") }
+    ic.ui.Screen.done("${told(value(found))}.")
+}
+
+/// `ic os displaylink get --accept-licence`. The base fetches it from there on.
+pub fn get(accepts: bool) needs { ic.Device } fails { ic.Fail } {
+    let .Some(found) = docks()? else { fail ic.Fail { said: "no DisplayLink dock is plugged in. Synaptics' program may only be used with one." } }
+    if found.state != "asks" { return ic.ui.Screen.done("${told(value(found))}.") }
+    if !accepts { fail ic.Fail { said: "Synaptics' program comes under its agreement (${found.terms}). Read it, and say --accept-licence if you accept it." } }
+    ic.os.base.tell(.ChooseDisplaylink { licence: found.licence.clone() }, CHOOSE_LIMIT)?
+    ic.ui.Screen.done("Synaptics' program ${found.version} is fetched now. The dock's screens turn on when it is here.")
+}
+
+/// `ic os displaylink fetch`: the base's own.
+pub fn fetch() needs { ic.Device } fails { ic.Fail } {
+    let .Some(found) = docks()? else { fail ic.Fail { said: "nobody asked for Synaptics' program on this machine." } }
+    if found.state != "missing" && found.state != "unfetched" { return ic.ui.Screen.done("${told(value(found))}.") }
+    ic.ui.Screen.note("downloading Synaptics' program ${found.version}…")
+    ic.os.base.release.fetch_displaylink()?
+    ic.ui.Screen.done("Synaptics' program ${found.version} is here.")
+}
+
+/// `ic os displaylink remove`.
+pub fn remove() needs { ic.Device } fails { ic.Fail } {
+    ic.os.base.tell(.ChooseDisplaylink { licence: "" }, CHOOSE_LIMIT)?
+    ic.ui.Screen.done("Synaptics' program is gone. Screens on a DisplayLink dock stay dark.")
+}

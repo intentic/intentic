@@ -122,9 +122,13 @@ test "every status the contract shows is what the mapping makes" {
             if ic.json.has(example, "/graphics") {
                 graphics = .Some(std.json.decode<base.GraphicsReply>(jsonx.encode(ic.fake.part(example, "/graphics")))?)
             }
+            let displaylink: Option<base.DisplaylinkReply> = .None
+            if ic.json.has(example, "/displaylink") {
+                displaylink = .Some(std.json.decode<base.DisplaylinkReply>(jsonx.encode(ic.fake.part(example, "/displaylink")))?)
+            }
             let status = status_value(Read {
                 release: named, channel, standing, health, policy: ic.os.policy.Policy { isolation },
-                kata: ic.json.flag(example, "/vmRuntime") == .Some(true), trials, lacking, graphics,
+                kata: ic.json.flag(example, "/vmRuntime") == .Some(true), trials, lacking, graphics, displaylink,
             })
             assert status == example
         }

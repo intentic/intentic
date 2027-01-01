@@ -434,10 +434,16 @@ fn monitors(outputs: &Value) -> Vec<Monitor> {
     on.into_iter().map(|(.., monitor)| monitor).collect()
 }
 
+/// How often sway is asked. It answers nobody while it lights a screen, which takes a slow computer with a USB dock longer than
+/// an answer is waited for, and no more news comes of that screen.
+const MONITOR_TRIES: u32 = 5;
+
 fn look_at_monitors(app: &AppHandle) {
-    match ipc::request(ipc::GET_OUTPUTS, "") {
-        Ok(outputs) => screen::monitors(app, &monitors(&outputs)),
-        Err(error) => eprintln!("intentic: sway did not say which monitors there are: {error}"),
+    for _ in 0..MONITOR_TRIES {
+        match ipc::request(ipc::GET_OUTPUTS, "") {
+            Ok(outputs) => return screen::monitors(app, &monitors(&outputs)),
+            Err(error) => eprintln!("intentic: sway did not say which monitors there are: {error}"),
+        }
     }
 }
 

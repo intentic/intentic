@@ -118,6 +118,21 @@ export type IntenticOsGraphics = z.infer<typeof IntenticOsGraphicsSchema>;
 export const IntenticOsGraphicsDriverSchema = z.enum(["nvidia", "nouveau"]);
 export type IntenticOsGraphicsDriver = z.infer<typeof IntenticOsGraphicsDriverSchema>;
 
+// A DisplayLink dock, whose screens take a program of Synaptics' (_hosts/os/base/displaylink.blood). `dock` is what it calls
+// itself, empty when none is plugged in or it has no name. `state`: `asks` for the owner's yes to the agreement at `terms`,
+// `missing` (being downloaded), `unfetched` (the last download failed, another follows by itself), `starts`, `runs`, `failed`
+// (the program ends each time it is started) or `rests` (no dock plugged in). `licence` is which agreement that is.
+export const IntenticOsDisplaylinkSchema = z.object({
+    dock: z.string(),
+    plugged: z.boolean(),
+    state: z.string(),
+    version: z.string(),
+    bytes: z.number(),
+    licence: z.string(),
+    terms: z.string(),
+});
+export type IntenticOsDisplaylink = z.infer<typeof IntenticOsDisplaylinkSchema>;
+
 // `ic os status --json`: one line. A key a newer ic adds is dropped, not refused.
 export const IntenticOsStatusSchema = z.object({
     os: z.literal(INTENTIC_OS_NAME),
@@ -145,6 +160,8 @@ export const IntenticOsStatusSchema = z.object({
     withoutDriver: z.array(IntenticOsUndrivenSchema).optional(),
     // Absent when every graphics card here has the driver its system comes with.
     graphics: IntenticOsGraphicsSchema.optional(),
+    // Absent when no such dock is plugged in and its program was never asked for.
+    displaylink: IntenticOsDisplaylinkSchema.optional(),
 });
 export type IntenticOsStatus = z.infer<typeof IntenticOsStatusSchema>;
 

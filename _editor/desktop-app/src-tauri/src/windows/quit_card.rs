@@ -237,8 +237,8 @@ fn work_said(run: &str) -> Option<Work> {
         repair if repair.starts_with("repair-") => "fix",
         "sync-setup" | "project-sync" => "sync",
         // A change to Intentic OS from its settings (os.rs): a download, a rollback queued, a restart on its way.
-        "os-update" | "os-rollback" | "os-channel" | "os-graphics" | "os-reboot"
-        | "os-recovery" | "os-shutdown" => "system",
+        "os-update" | "os-rollback" | "os-channel" | "os-graphics" | "os-displaylink"
+        | "os-reboot" | "os-recovery" | "os-shutdown" => "system",
         "os-drive-import" => "drive",
         "device-pair" => "pair",
         _ => "other",

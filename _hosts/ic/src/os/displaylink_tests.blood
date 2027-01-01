@@ -1,0 +1,59 @@
+namespace ic.os.displaylink
+
+fn docked(state: str) -> base.DisplaylinkReply {
+    base.DisplaylinkReply {
+        dock: "DisplayLink USB3.0 Dual Video Dock", plugged: state != "rests", state: state.clone(), version: "6.4.0", bytes: 6_760_036,
+        licence: "2026", terms: "https://synaptics.test/agreement",
+    }
+}
+
+priv fn answers(found: Option<base.DisplaylinkReply>) needs { ic.os.base.Replies } {
+    ic.os.base.scripted([(.Hardware, .Hardware(base.HardwareReply { lacking: [], displaylink: found.clone() }))])
+}
+
+test "a person is told what the dock waits for" {
+    assert told(value(docked("asks"))).contains("(6 MB). Read its agreement at https://synaptics.test/agreement")
+    assert told(value(docked("missing"))) == "DisplayLink USB3.0 Dual Video Dock: Synaptics' program 6.4.0 is being fetched"
+    let every: Set<str> = Set.new<str>()
+    for state in ["asks", "missing", "unfetched", "runs", "failed", "rests", "starts"] { let _ = every.insert(told(value(docked(state)))) }
+    assert every.len() == 7
+}
+
+test "the program is asked for only with a yes to its agreement, by the agreement's name" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        answers(.Some(docked("asks")))
+        let .Err(refused) = try get(false) else { assert false; return }
+        assert refused.said.contains("https://synaptics.test/agreement") && refused.said.contains("--accept-licence")
+        assert ic.os.base.Replies.heard().len() == 1
+        ic.os.base.scripted([(.ChooseDisplaylink { licence: "2026" }, .Done)])
+        get(true)?
+        assert [request.clone() for (_, request) in ic.os.base.Replies.heard()].contains("{\"ChooseDisplaylink\":{\"licence\":\"2026\"}}")
+    }
+}
+
+test "without a dock there is nothing to accept" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        answers(.None)
+        assert (try get(true)) is .Err(_)
+        status(true)?
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("{\"displaylink\":null}")
+    }
+}
+
+test "nothing is fetched before the yes, nor twice" {
+    for state in ["asks", "runs", "rests"] {
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            answers(.Some(docked(state)))
+            fetch()?
+            assert fetch.Http.Stub.seen().is_empty()
+        }
+    }
+}
+
+test "taking it away is a choice without an agreement" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.os.base.scripted([(.ChooseDisplaylink { licence: "" }, .Done)])
+        remove()?
+        assert [request.clone() for (_, request) in ic.os.base.Replies.heard()].contains("{\"ChooseDisplaylink\":{\"licence\":\"\"}}")
+    }
+}

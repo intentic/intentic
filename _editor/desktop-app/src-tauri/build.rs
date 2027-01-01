@@ -274,6 +274,7 @@ const COMMANDS: &[&str] = &[
     "os_shutdown",
     "os_channel",
     "os_graphics",
+    "os_displaylink",
     "os_lock_status",
     "os_lock_set_pin",
     "os_lock_off",

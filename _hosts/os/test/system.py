@@ -17,7 +17,7 @@ CRYPTSETUP = os.environ.get("CRYPTSETUP", "cryptsetup")
 work, images = pathlib.Path(sys.argv[1]).resolve(), pathlib.Path(sys.argv[2]).resolve()
 work.mkdir(parents=True, exist_ok=True)
 numbers = {}
-for tool, given in ("wpa_cli", "WPA_CLI"), ("router", "STUCK_ROUTER"), ("pad", "TEST_PAD"), ("card", "TEST_CARD"), ("call", "TEST_CALL"):
+for tool, given in ("wpa_cli", "WPA_CLI"), ("router", "STUCK_ROUTER"), ("pad", "TEST_PAD"), ("card", "TEST_CARD"), ("call", "TEST_CALL"), ("displaylink.deb", "TEST_DOCK"):
     if given in os.environ:
         (images / "tools").mkdir(exist_ok=True)
         # make-images.sh left one here already, read-only as the Nix store has it, which only root could write over.
@@ -1130,6 +1130,180 @@ def read_pdf(data):
     sizes = [tuple(round(float(n)) for n in re.findall(rb"[\d.]+", box)[2:]) for box in re.findall(rb"/MediaBox\s*\[([^\]]*)\]", data)]
     dots = [(int(w), int(h)) for w, h in re.findall(rb"/Width (\d+)\s*/Height (\d+)", data)]
     return list(zip(sizes, dots))
+
+
+class Dock(printers.Cable):
+    """A DisplayLink dock for dock.c, which is at the other end of the cable: what it sent, message by message."""
+
+    def __init__(self, at):
+        super().__init__(at, "Test", "USB 3.0 Dock", "D4711", "", (0x17E9, 0x6006))
+
+    def messages(self):
+        data, at = self.got, 0
+        while at + 8 <= len(data):
+            kind, length = data[at : at + 4].decode(), struct.unpack("<I", data[at + 4 : at + 8])[0]
+            if at + 8 + length > len(data):
+                return
+            yield kind, data[at + 8 : at + 8 + length]
+            at += 8 + length
+
+    def heard(self, kind):
+        return [body for one, body in self.messages() if one == kind]
+
+    def shows(self):
+        """How large the last picture is, and every eighth of its dots each way."""
+        pictures = self.heard("PICT")
+        return (struct.unpack("<HH", pictures[-1][:4]), pictures[-1][4:]) if pictures else ((0, 0), b"")
+
+    def waits(self, right, limit=20):
+        until = time.time() + limit
+        while not right(self):
+            assert time.time() < until, ([kind for kind, _ in self.messages()][-20:], self.shows()[0])
+            time.sleep(0.1)
+
+
+def test_docks():
+    """On the desktop `desktop` installed: a DisplayLink dock asks its owner once for Synaptics' program, and then its screen is
+    one more of the desktop's, over the plug pulled and a sleep. What stands in for that program is dock.c."""
+    folder, away = work / "desktop", "/run/os/displaylink"
+    args = [*USB_ONLY, "-device", "usb-kbd,bus=xhci.0", "-device", "usb-mouse,bus=xhci.0", "-chardev", f"socket,id=cable0,path={inside(folder)}/cable0,server=on,wait=off", "-device", "usb-redir,chardev=cable0"]
+    with VM(folder, [("main", folder / "disk.img", "nvme")], args=args, sleeps=True) as vm:
+        started(vm)
+        served()
+        vm.until("test -S /run/user/1000/sway.sock", 60)
+        vm.until(f"{SWAY} -t get_tree | grep -q intentic", 90)
+        if vm.run("pgrep -x swaylock || true"):
+            vm.type("4711\n")
+            vm.until("! pgrep -x swaylock", 20)
+        # What a run of this before it chose.
+        vm.run(session("ic os displaylink remove") + " 2>&1")
+        said = lambda: ic(vm, "status", family="displaylink")["displaylink"]
+        runs = lambda: vm.run("pgrep -f ^/package/ || true")
+        # A busy sway may not answer in time, which is no screen yet.
+        screen = lambda: next((one for one in json.loads(vm.run(f"{SWAY} -t get_outputs -r 2> /dev/null || echo []")) if one["name"].startswith("DVI")), None)
+
+        def until(right, what, limit=20):
+            end = time.time() + limit
+            while not (found := right()):
+                assert time.time() < end, (what, said(), screen(), vm.run("dmesg | grep -E 'displaylink|evdi|usb ' | tail -n 30"))
+                time.sleep(0.1)
+            return found
+
+        there = lambda: until(screen, "a screen")
+
+        def same(dock, limit=20):
+            """Until the dock shows what the desktop has on that screen. Most of it is background, which is no proof, so what is not
+            counts. A clock may have gone on between the two."""
+            name, end = there()["name"], time.time() + limit
+            while True:
+                _, _, whole = base64.b64decode(vm.run(session(f"grim -t ppm -o {name} - | base64 -w 0"), 30)).removeprefix(b"P6\n").partition(b"\n255\n")
+                (wide, high), seen = dock.shows()
+                wanted = [whole[at : at + 3] for y in range(0, high, 8) for at in range(y * wide * 3, (y * wide + wide) * 3, 24)]
+                got = [seen[at : at + 3] for at in range(0, len(seen), 3)]
+                ground = max(set(wanted), key=wanted.count, default=b"")
+                drawn = [a == b for a, b in zip(wanted, got) if a != ground or b != ground]
+                if len(drawn) >= 10 and sum(drawn) / len(drawn) > 0.9:
+                    return f"{sum(drawn)} of {len(drawn)}"
+                assert time.time() < end, f"{sum(drawn)} of {len(drawn)} dots are right"
+                time.sleep(0.5)
+
+        try:
+            # A PC without such a dock has nothing of it running.
+            assert said() is None and not runs() and not vm.run("lsmod | grep evdi || true"), said()
+            dock = Dock(folder / "cable0")
+            until(lambda: (said() or {}).get("state") == "asks", "asked about")
+            assert said()["dock"] == "Test USB 3.0 Dock" == vm.run("cat /run/os/dock-asks"), said()
+            # Without the agreement nothing is fetched.
+            assert "accept-licence" in vm.run(session("ic os displaylink get") + " 2>&1", check=False)
+            time.sleep(2)
+            assert said()["state"] == "asks" and vm.run("ls /var/lib/os/displaylink") == ""
+            began = time.time()
+            vm.run(session("ic os displaylink get --accept-licence") + " 2>&1")
+            until(screen, "a screen", 60)
+            dock.waits(lambda dock: dock.heard("PICT"))
+            note("docks, from the owner's yes to the first picture", time.time() - began)
+            assert said()["state"] == "runs" and vm.run("test -e /run/os/dock-asks || echo gone") == "gone", said()
+            mode, name = there()["current_mode"], there()["name"]
+            assert (mode["width"], mode["height"]) == (1280, 720) and there()["model"] == "Dock screen", there()
+
+            # It is the desktop that is on it, with a window of the app's own, and what changes there changes on it.
+            covered = lambda: next((one for one in json.loads(vm.run(f"{SWAY} -t get_tree -r"))["nodes"] if one["name"] == name and '"pid"' in json.dumps(one)), None)
+            until(covered, "a window on the dock's screen", 60)
+            note("docks, dots as the desktop has them", same(dock))
+            before = dock.shows()[1]
+            vm.run(f"{SWAY} output {name} scale 2")
+            note("docks, and twice as large", same(dock))
+            assert dock.shows()[1] != before
+            (folder / "dock.ppm").write_bytes(b"P6\n160 90\n255\n" + dock.shows()[1])
+            vm.run(f"{SWAY} output {name} scale 1")
+            same(dock)
+
+            # What Synaptics' program can get at: itself, the docks, and the screens that are not there.
+            reach = dock.heard("MAYS")[0].decode().splitlines()
+            print("    " + "\n    ".join(reach), flush=True)
+            card = vm.run("basename $(ls -d /sys/devices/platform/evdi*/drm/card*)")
+            plain = {"/dev/null", "/dev/zero", "/dev/full", "/dev/random", "/dev/urandom", "/dev/tty", "/dev/ptmx", "/dev/pts/ptmx"}
+            opened = {line.split(" ")[1] for line in reach if line.startswith("opens")} - plain
+            assert {one for one in opened if not one.startswith("/dev/bus/usb/")} == {f"/dev/dri/{card}"} and len(opened) == 2, opened
+            assert [line for line in reach if not line.startswith("opens")] == ["user 0", "powers 0"], reach
+            assert vm.run(f"awk '/^Uid/ {{ print $2 }}' /proc/{runs()}/status") == vm.run("id -u displaylink")
+
+            # The plug is moved: its screen goes at once and is back at once, with the same program. Before that nothing happens for
+            # longer than the program is kept without a dock.
+            time.sleep(11)
+            before = runs()
+            dock.unplug()
+            until(lambda: not (screen() or {}).get("active"), "no screen", 5)
+            began, dock = time.time(), Dock(folder / "cable0")
+            dock.waits(lambda dock: dock.heard("PICT"))
+            note("docks, plugged in again to a picture", time.time() - began)
+            assert runs() == before and same(dock)
+
+            # The docks are told of a sleep before it begins, and show the desktop after it.
+            vm.run("os sleep 15 > /var/tmp/slept 2>&1 &")
+            slept(vm)
+            assert dock.heard("NAPS"), [kind for kind, _ in dock.messages()][-5:]
+            woken(vm, 60)
+            dock.waits(lambda dock: dock.heard("WAKE") or not dock.heard("NAPS"))
+            if vm.run("pgrep -x swaylock || true"):
+                vm.type("4711\n")
+                vm.until("! pgrep -x swaylock", 20)
+            note("docks, dots as the desktop has them after a sleep", same(dock, 30))
+
+            # It crashes, and is there again.
+            vm.run(f"kill -9 {runs()}")
+            dock.got = b""
+            dock.waits(lambda dock: dock.heard("PICT"))
+            assert same(dock)
+
+            # Nothing of it runs for long without a dock, and the next one needs nobody.
+            dock.unplug()
+            until(lambda: not runs(), "ended without a dock", 20)
+            assert said()["state"] == "rests" and vm.run(f"grep -c {away} /proc/mounts || true") == "0", said()
+            vm.qmp("set_link", name="net0", up=False)
+            began, dock = time.time(), Dock(folder / "cable0")
+            dock.waits(lambda dock: dock.heard("PICT"))
+            note("docks, plugged in to a picture", time.time() - began)
+            vm.qmp("set_link", name="net0", up=True)
+
+            # It stays plugged in over a restart, as it does on a desk.
+            again(vm)
+            dock.got = b""
+            vm.until("test -S /run/user/1000/sway.sock", 60)
+            dock.waits(lambda dock: dock.heard("PICT"), 60)
+            note("docks, a picture on the machine's clock after a restart", int(vm.run("cut -d' ' -f1 /proc/uptime | tr -d .")) / 100)
+            assert same(dock, 60)
+
+            # The owner wants it gone.
+            vm.run(session("ic os displaylink remove") + " 2>&1")
+            until(lambda: said()["state"] == "asks" and not runs(), "gone", 10)
+            assert vm.run("ls /var/lib/os/displaylink") == "", vm.run("ls /var/lib/os/displaylink")
+            dock.unplug()
+        except Exception:
+            picture(vm, "failed")
+            print(vm.run("tail -n 40 /var/log/os/session.log; cat /run/os/displaylink/own/log/* 2> /dev/null; ls -l /dev/dri; dmesg | tail -40", check=False))
+            raise
+        off(vm)
 
 
 def test_scanners():

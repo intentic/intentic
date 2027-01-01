@@ -1,0 +1,407 @@
+/// The screens of DisplayLink's docks and adapters, which most docks with a plain USB plug have.
+///
+/// Such a dock is no graphics card. The kernel is shown a screen with nothing behind it (`evdi`), and a program of Synaptics'
+/// takes the pictures there, packs them and talks with the dock. Only Synaptics may hand that program on, so no image has it:
+/// this one knows its address and its hash (../nix/displaylink.nix). Once the owner has accepted Synaptics' agreement, the PC
+/// fetches it from there and keeps it, and it runs while such a dock is plugged in.
+///
+/// Nobody can read what the program does, and it listens to whatever is plugged in. So it gets what its work takes and nothing
+/// else: an account of its own with the files of these docks and of the screens that are not there, in rooms without a
+/// network, without the owner's files and without a power over the system. In those rooms it is called root, which it was
+/// made to be.
+///
+/// Nobody here had such a dock when this was written: it was checked with a program that does the same with a dock that is
+/// not there (../test/dock.c).
+namespace base
+
+/// The account (../image/root/etc/passwd).
+const DISPLAYLINK: u64 = 87
+/// What this system knows of the program.
+pub const DISPLAYLINK_KNOWN: str = "/usr/lib/os/displaylink.json"
+/// The package as Synaptics has it, by its hash, and beside it which of its agreements the owner accepted.
+const DISPLAYLINK_KEPT: str = "/var/lib/os/displaylink"
+/// What `ic` downloads it as.
+pub const DISPLAYLINK_FILE: str = "displaylink.deb"
+const DISPLAYLINK_AT: str = "/run/os/displaylink"
+/// What is in the package, and what the program writes while it runs. Both are in memory.
+const DISPLAYLINK_PROGRAM: str = "$DISPLAYLINK_AT/program"
+const DISPLAYLINK_OWN: str = "$DISPLAYLINK_AT/own"
+/// How it is going: `runs`, or `failed` and `unfetched` while another try is ahead.
+const DISPLAYLINK_STATE: str = "$DISPLAYLINK_AT/state"
+/// The name of a dock that waits for the owner's yes, for the desktop to ask (`ic os watch`). None waits: no file.
+const DOCK_ASKS: str = "/run/os/dock-asks"
+/// A dock leaves for a moment when somebody moves its plug, and when the machine wakes.
+const DOCK_GONE_MS: u64 = 10_000
+/// So often in a row it has to end by itself before a person is told.
+const DISPLAYLINK_CRASHES: u64 = 4
+/// How long it may take to put the docks to sleep. It is what Synaptics' own script gives it.
+const DOCKS_SLEEP_MS: u64 = 10_000
+
+/// `licence` is which agreement the package comes under, and `terms` where it can be read.
+@derive(std.Json) pub struct DisplaylinkPart { pub version: str, pub url: str, pub bytes: u64, pub sha256: str, pub licence: str, pub terms: str }
+
+/// What a person is told of the docks.
+@derive(std.Json) pub struct DisplaylinkReply {
+    /// What the dock that is plugged in calls itself, or empty. It is also empty when none is.
+    pub dock: str
+    pub plugged: bool
+    /// `asks` is for the owner's yes, `missing` is being fetched, `unfetched` could not be and is tried again, `runs` shows
+    /// pictures, `failed` does not get that far, `starts` is about to, and `rests` is here and waits for a dock.
+    pub state: str
+    pub version: str
+    pub bytes: u64
+    pub licence: str
+    pub terms: str
+}
+
+pub fn displaylink_part() -> Option<DisplaylinkPart> needs { Kernel } {
+    let text = read_text(DISPLAYLINK_KNOWN)?
+    let part = (try std.json.decode<DisplaylinkPart>(text)).ok()?
+    // It becomes a part of a path.
+    if part.sha256.len() != 64 || unhex(part.sha256) is .None { return .None }
+    .Some(part)
+}
+
+priv fn displaylink_package(part: DisplaylinkPart) -> str { "$DISPLAYLINK_KEPT/${part.sha256}.deb" }
+
+// ---- the docks
+
+/// One that is plugged in: its name, and its file.
+struct Dock { name: str, file: str }
+
+/// Whether a device is one the program is for: its maker's, with something on it that no driver of the kernel's takes. The first
+/// of their adapters, for USB 2, have one (`udl`). Most docks have a network and sound as well, and those have theirs too.
+pub fn is_displaylink(vendor: str, parts: Vec<(str, str)>) -> bool {
+    if vendor != "17e9" { return false }
+    // `usbfs` is the program itself.
+    for (class, driver) in parts { if class == "ff" && (driver == "" || driver == "usbfs") { return true } }
+    false
+}
+
+priv fn displaylink_docks() -> Vec<Dock> needs { Kernel } {
+    let all: Vec<Dock> = []
+    let names = list_dir("/sys/bus/usb/devices")
+    for name in names {
+        let at = "/sys/bus/usb/devices/$name"
+        // Most machines have none, and each of this is a file to read.
+        if name.contains(":") || read_text("$at/idVendor") != .Some("17e9") { continue }
+        let parts: Vec<(str, str)> = []
+        for part in names {
+            if !part.starts_with("$name:") { continue }
+            parts.push((read_text("/sys/bus/usb/devices/$part/bInterfaceClass") ?? "", last_name(read_link("/sys/bus/usb/devices/$part/driver") ?? "")))
+        }
+        if !is_displaylink("17e9", parts) { continue }
+        all.push(Dock { name: usb_name(of_device(at, "manufacturer"), of_device(at, "product")), file: "/dev/bus/usb/${three(of_device(at, "busnum"))}/${three(of_device(at, "devnum"))}" })
+    }
+    all
+}
+
+/// Whether a graphics card is one of `evdi`'s, which the program opens beside the compositor (udev.blood). `at` is its place in
+/// /sys.
+pub fn is_a_docks_card(at: str) -> bool needs { Kernel } { last_name(read_link("$at/device") ?? "").starts_with("evdi") }
+
+// ---- what the owner is told, and says
+
+pub fn displaylink_reply() -> Option<DisplaylinkReply> needs { Kernel } {
+    let part = displaylink_part()?
+    let docks = displaylink_docks()
+    let accepted = displaylink_accepted(part)
+    if docks.len() == 0 && !accepted { return .None }
+    .Some(DisplaylinkReply {
+        dock: if docks.len() > 0 { docks[0].name.clone() } else { "" }, plugged: docks.len() > 0
+        state: displaylink_state(accepted, exists(displaylink_package(part)), docks.len() > 0, read_text(DISPLAYLINK_STATE) ?? "")
+        version: part.version, bytes: part.bytes, licence: part.licence, terms: part.terms
+    })
+}
+
+/// `says` is how the service is getting on ([[DISPLAYLINK_STATE]]).
+pub fn displaylink_state(accepted: bool, here: bool, plugged: bool, says: str) -> str {
+    if !accepted { return "asks" }
+    if !here { return if says == "unfetched" { "unfetched" } else { "missing" } }
+    if !plugged { return "rests" }
+    match says { "runs" => "runs", "failed" => "failed", _ => "starts" }
+}
+
+priv fn displaylink_accepted(part: DisplaylinkPart) -> bool needs { Kernel } { read_text("$DISPLAYLINK_KEPT/accepted") == .Some(part.licence.clone()) }
+
+/// The owner accepts the agreement of that name, or with no name wants the program gone. The service hears of either.
+pub fn choose_displaylink(licence: str) -> Option<str> needs { Kernel } {
+    let .Some(part) = displaylink_part() else { return .Some("this system has nothing for DisplayLink's docks") }
+    if licence == "" {
+        let _ = try unlink("$DISPLAYLINK_KEPT/accepted")
+        let _ = try unlink(displaylink_package(part))
+        return .None
+    }
+    if licence != part.licence { return .Some("the agreement this system's version comes under is another one") }
+    let kept: Result<(), std.os.Errno> = try { mkdir(DISPLAYLINK_KEPT, 0o755)?; save_file("$DISPLAYLINK_KEPT/accepted", licence, 0o644)? }
+    match kept { .Ok(_) => .None, .Err(e) => .Some("could not keep it: ${errno_text(e.code)}") }
+}
+
+/// Takes the package out of a folder it was downloaded to.
+pub fn take_displaylink(folder: str) -> Option<str> needs { Kernel } {
+    let .Some(part) = displaylink_part() else { return .Some("this system has nothing for DisplayLink's docks") }
+    if !displaylink_accepted(part) { return .Some("Synaptics' agreement was not accepted") }
+    let .Some(bytes) = right_package("$folder/$DISPLAYLINK_FILE", part) else { return .Some("what was downloaded is not Synaptics' program") }
+    save_file(displaylink_package(part), bytes.view_of(), 0o600) catch { std.os.Errno { code } => return .Some("could not keep it: ${errno_text(code)}") }
+    say("displaylink", "Synaptics' program ${part.version} is here")
+    .None
+}
+
+/// A file's bytes, where they are those of the package.
+priv fn right_package(file: str, part: DisplaylinkPart) -> Option<std.bytes.Bytes> needs { Kernel } {
+    let fd = open(file, O_RDONLY, 0) catch { std.os.Errno { .. } => return .None }
+    defer close(fd)
+    let all = std.bytes.Bytes.new()
+    let chunk = zeros(1 << 20)
+    while all.len() <= part.bytes {
+        let n = read(fd, mut chunk) catch { std.os.Errno { .. } => return .None }
+        if n == 0 { break }
+        all.push_bytes(chunk[0..n])
+    }
+    if all.len() != part.bytes || hex(std.crypto.sha256(all.view_of())) != part.sha256 { return .None }
+    .Some(all)
+}
+
+// ---- running it
+
+pub fn displaylink_service() needs { Kernel } {
+    let .Some(part) = displaylink_part() else { return () }
+    let set_up: Result<(i32, i32, i32, i32), std.os.Errno> = try {
+        for d in [DISPLAYLINK_KEPT, DISPLAYLINK_AT] { mkdir(d, 0o755)? }
+        let events = uevent_socket()?
+        let choice = folder_watch()?
+        // A file was moved there or taken away: the owner chose, or the package came.
+        let _ = Kernel.w2p3(254, choice.to_u64(), z(DISPLAYLINK_KEPT), 0x80 | 0x200)?
+        let signals = signal_fd([SIGTERM])?
+        let ep = epoll()?
+        epoll_add(ep, events, TAG_EVENT)?
+        epoll_add(ep, choice, TAG_SWITCH)?
+        epoll_add(ep, signals, TAG_SIGNAL)?
+        (ep, events, choice, signals)
+    }
+    let (ep, events, choice) = match set_up { .Ok((a, b, c, _)) => (a, b, c), .Err(e) => { warn("displaylink", errno_text(e.code)); return () } }
+    // Another system's.
+    for name in move list_dir(DISPLAYLINK_KEPT) { if name != "accepted" && name != "${part.sha256}.deb" { let _ = try unlink("$DISPLAYLINK_KEPT/$name") } }
+    let program = Kept {}
+    let fetching = Kept {}
+    let docks: Vec<Dock> = []
+    let seen: u64 = 0
+    let look = true
+    let buf = zeros(16384)
+    while true {
+        if look {
+            // One that was here until now left now, however long nobody looked.
+            if docks.len() > 0 { seen = now_ms() }
+            docks = give_docks()
+            look = false
+        }
+        let now = now_ms()
+        if docks.len() > 0 { seen = now }
+        let accepted = displaylink_accepted(part)
+        let here = exists(displaylink_package(part))
+        note_asking(if docks.len() > 0 && !accepted { .Some(docks[0].name.clone()) } else { .None })
+        let wanted = accepted && here && (docks.len() > 0 || (program.pid != 0 && now - seen < DOCK_GONE_MS))
+        let wait: i64 = if wanted && docks.len() == 0 { DOCK_GONE_MS.to_i64() } else { -1 }
+        if !wanted && program.pid != 0 { stop_kept(mut program, 2000); put_displaylink_away(); say("displaylink", "stopped") }
+        if wanted && program.pid == 0 {
+            if program.not_before <= now { start_displaylink(ep, mut program, part) }
+            if program.pid == 0 { wait = (program.not_before.saturating_sub(now) + 1).to_i64() }
+        }
+        if accepted && !here && fetching.pid == 0 {
+            if fetching.not_before <= now { fetch_displaylink(ep, mut fetching) } else { wait = (fetching.not_before - now).to_i64() }
+        }
+        note_displaylink(if program.pid != 0 && program.crashes < DISPLAYLINK_CRASHES { "runs" } else {
+            if wanted && program.crashes >= DISPLAYLINK_CRASHES { "failed" } else { if accepted && !here && fetching.crashes > 0 { "unfetched" } else { "" } }
+        })
+        for tag in epoll_wait(ep, wait) {
+            if tag == TAG_EVENT {
+                let n = read(events, mut buf) catch { std.os.Errno { .. } => 0 }
+                // None: more came at once than the kernel keeps.
+                if n == 0 || uevent(buf[0..n]).subsystem == "usb" { look = true }
+            }
+            if tag == TAG_SWITCH {
+                let _ = read(choice, mut buf) catch { std.os.Errno { .. } => 0 }
+                // Somebody is there, and asks.
+                fetching.not_before = 0
+                program.not_before = 0
+            }
+            if tag == TAG_SIGNAL { stop_kept(mut fetching, 200); stop_kept(mut program, 900); put_displaylink_away(); exit(0) }
+        }
+        while reap() is .Some((pid, status)) {
+            if pid == program.pid {
+                let lived = now_ms() - program.started
+                gone(mut program)
+                program.crashes = if lived > 60_000 { 1 } else { program.crashes + 1 }
+                program.not_before = now_ms() + 250 + backoff_ms(program.crashes)
+                warn("displaylink", "Synaptics' program ended with ${exit_code(status)}")
+                look = true
+            }
+            if pid == fetching.pid {
+                gone(mut fetching)
+                // Without a network it is asked for again, less and less often.
+                fetching.crashes = if exit_code(status) == 0 { 0 } else { fetching.crashes + 1 }
+                let pause: u64 = 15_000
+                for _ in 1..fetching.crashes { pause = std.num.min(pause * 2, 3_600_000) }
+                fetching.not_before = now_ms() + pause
+            }
+        }
+    }
+}
+
+priv fn note_displaylink(state: str) needs { Kernel } {
+    if (read_text(DISPLAYLINK_STATE) ?? "") != state { let _ = try save_file(DISPLAYLINK_STATE, state, 0o644) }
+}
+
+priv fn note_asking(dock: Option<str>) needs { Kernel } {
+    let .Some(name) = dock else { let _ = try unlink(DOCK_ASKS); return () }
+    let said = if name == "" { "DisplayLink" } else { name.clone() }
+    if read_text(DOCK_ASKS) != .Some(said.clone()) { let _ = try save_file(DOCK_ASKS, said, 0o644) }
+}
+
+/// Gives the program's account the docks that are plugged in, and answers which those are.
+priv fn give_docks() -> Vec<Dock> needs { Kernel } {
+    let docks = displaylink_docks()
+    for d in docks { chown(d.file, DISPLAYLINK, 0) catch { std.os.Errno { code } => warn("displaylink", "${d.file}: ${errno_text(code)}") } }
+    docks
+}
+
+/// As for an older card's driver, the network is `ic`'s.
+priv fn fetch_displaylink(ep: i32, mut k: Kept) needs { Kernel } {
+    k.started = now_ms()
+    let f = fork_into(-1, 0) catch { std.os.Errno { .. } => { k.not_before = now_ms() + 15_000; return () } }
+    if f.pid == 0 {
+        unblock_signals()
+        as_owner() catch { std.os.Errno { .. } => exit(1) }
+        let _ = try exec("/usr/bin/ic", ["ic", "os", "displaylink", "fetch"], owner_environment())
+        exit(127)
+    }
+    hold_on_to(ep, mut k, f)
+}
+
+priv fn start_displaylink(ep: i32, mut k: Kept, part: DisplaylinkPart) needs { Kernel } {
+    k.started = now_ms()
+    let started: Result<Forked, std.os.Errno> = try {
+        if !exists("/sys/devices/evdi") { load_by_name("evdi") }
+        // It asks there for a screen for each dock.
+        chown("/sys/devices/evdi/add", DISPLAYLINK, DISPLAYLINK)?
+        put_displaylink_out(part)?
+        let (.Some(program), .Some(firmware)) = (file_below(DISPLAYLINK_PROGRAM, "/DisplayLinkManager", 6), file_below(DISPLAYLINK_PROGRAM, ".spkg", 6)) else { fail std.os.Errno { code: ENOEXEC } }
+        let walls = displaylink_walls(program, folder_with(firmware))
+        // What a kernel says of the devices reaches these rooms all the same: they belong to the real root.
+        let f = fork_into(-1, CLONE_NEWNET)?
+        if f.pid == 0 {
+            unblock_signals()
+            step_down(DISPLAYLINK, 0) catch { std.os.Errno { code } => { warn("displaylink", errno_text(code)); exit(1) } }
+            let _ = try exec("$PROGRAMS/bin/bwrap", walls, foreign_environment())
+            exit(127)
+        }
+        f
+    }
+    match started {
+        .Ok(f) => { hold_on_to(ep, mut k, f); say("displaylink", "Synaptics' program ${part.version} started") }
+        .Err(e) => {
+            k.crashes += 1
+            k.not_before = now_ms() + 1000 + backoff_ms(k.crashes)
+            warn("displaylink", "Synaptics' program cannot be started: ${errno_text(e.code)}")
+        }
+    }
+}
+
+/// Unpacks the package where there is none yet. It is looked at each time: this disk may have changed since.
+priv fn put_displaylink_out(part: DisplaylinkPart) needs { Kernel } fails { std.os.Errno } {
+    if exists("$DISPLAYLINK_PROGRAM/tree") { return () }
+    put_displaylink_away()
+    let .Some(bytes) = right_package(displaylink_package(part), part) else {
+        // The next one is fetched.
+        let _ = try unlink(displaylink_package(part))
+        fail std.os.Errno { code: EIO }
+    }
+    for d in [DISPLAYLINK_PROGRAM, DISPLAYLINK_OWN] { mkdir(d, 0o755)? }
+    mount("tmpfs", DISPLAYLINK_PROGRAM, "tmpfs", MS_NOSUID | MS_NODEV, "mode=755,size=128m")?
+    // It writes down what it does, and nobody cleans up after it.
+    mount("tmpfs", DISPLAYLINK_OWN, "tmpfs", MS_NOSUID | MS_NODEV | MS_NOEXEC, "mode=755,size=24m")?
+    for d in ["tmp", "log"] { mkdir("$DISPLAYLINK_OWN/$d", 0o700)?; chown("$DISPLAYLINK_OWN/$d", DISPLAYLINK, DISPLAYLINK)? }
+    save_file("$DISPLAYLINK_PROGRAM/package", bytes.view_of(), 0o600)?
+    mkdir("$DISPLAYLINK_PROGRAM/tree.new", 0o755)?
+    small_tool(["dpkg-deb", "-x", "package", "tree.new"])?
+    unlink("$DISPLAYLINK_PROGRAM/package")?
+    rename("$DISPLAYLINK_PROGRAM/tree.new", "$DISPLAYLINK_PROGRAM/tree")?
+}
+
+priv fn put_displaylink_away() needs { Kernel } { for at in [DISPLAYLINK_PROGRAM, DISPLAYLINK_OWN] { let _ = try unmount(at) } }
+
+/// Runs one of busybox' tools where the package is unpacked.
+priv fn small_tool(words: Vec<str>) needs { Kernel } fails { std.os.Errno } {
+    let f = fork_into(-1, 0)?
+    if f.pid == 0 {
+        unblock_signals()
+        let _ = try { chdir(DISPLAYLINK_PROGRAM)?; exec("/usr/bin/busybox", words, ["PATH=/usr/bin"])? }
+        exit(127)
+    }
+    let code = exit_code(wait_for(f.pid))
+    close(f.pidfd)
+    if code != 0 { fail std.os.Errno { code: EIO } }
+}
+
+/// The first file below a folder whose path ends like that.
+priv fn file_below(folder: str, ending: str, deep: u64) -> Option<str> needs { Kernel } {
+    let names = list_dir(folder)
+    for n in names { if "$folder/$n".ends_with(ending) { return .Some("$folder/$n") } }
+    if deep == 0 { return .None }
+    for n in names { if file_below("$folder/$n", ending, deep - 1) is .Some(found) { return .Some(found) } }
+    .None
+}
+
+fn folder_with(path: str) -> str { let name = last_name(path); path[0..path.len() - name.len() - 1].clone() }
+
+/// What bubblewrap is told. The program finds its firmware in the folder it is started in, and everything else by name. In here
+/// the package's folders are where it would be unpacked to on Ubuntu as well.
+fn displaylink_walls(program: str, firmware: str) -> Vec<str> {
+    let (run, from) = (program.replace("$DISPLAYLINK_PROGRAM/tree", "/package"), firmware.replace("$DISPLAYLINK_PROGRAM/tree", "/package"))
+    let a: Vec<str> = ["bwrap"]
+    for alone in ["user", "pid", "ipc", "uts", "cgroup-try"] { a.push("--unshare-$alone") }
+    put_words(mut a, "--uid 0 --gid 0 --new-session --die-with-parent --cap-drop ALL")
+    put_words(mut a, "--ro-bind /usr /usr --ro-bind /nix /nix --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib /lib64")
+    put_words(mut a, "--ro-bind $DISPLAYLINK_PROGRAM/tree /package --symlink package/opt /opt")
+    // Which devices there are, and where it asks for a screen. All of /sys, because libusb takes no other folder of that name
+    // for it, without what is not about devices.
+    put_words(mut a, "--ro-bind /sys /sys --tmpfs /sys/fs --tmpfs /sys/kernel --tmpfs /sys/firmware --bind /sys/devices/evdi /sys/devices/evdi")
+    // Whole, for what comes later. Of the files in them only its own are open to it.
+    put_words(mut a, "--proc /proc --dev /dev --dev-bind /dev/bus/usb /dev/bus/usb --dev-bind /dev/dri /dev/dri")
+    put_words(mut a, "--bind $DISPLAYLINK_OWN/tmp /tmp --bind $DISPLAYLINK_OWN/log /var/log/displaylink")
+    put_words(mut a, "--setenv LD_LIBRARY_PATH $PROGRAMS/displaylink/lib --setenv HOME /tmp --chdir $from -- $run")
+    a
+}
+
+// ---- sleep
+
+/// What it is told of a sleep by, and answers by, as in Synaptics' own script for systemd.
+const DOCKS_HEAR: str = "$DISPLAYLINK_OWN/tmp/PmMessagesPort_in"
+const DOCKS_SAY: str = "$DISPLAYLINK_OWN/tmp/PmMessagesPort_out"
+
+/// Before the machine sleeps: the docks are to put their screens to sleep, and the program says when they have. Answers
+/// whether it was told, for [[displaylink_wakes]].
+pub fn displaylink_sleeps() -> bool needs { Kernel } {
+    // These files are the program's: no link of its is followed, and none of them is waited for.
+    let says = open(DOCKS_SAY, O_RDONLY | O_NONBLOCK | O_NOFOLLOW, 0) catch { std.os.Errno { .. } => return false }
+    defer close(says)
+    let buf = zeros(64)
+    // What is left from before.
+    while (read(says, mut buf) catch { std.os.Errno { .. } => 0 }) > 0 {}
+    if !tell_docks("S\n") { return false }
+    let until = now_ms() + DOCKS_SLEEP_MS
+    while now_ms() < until {
+        if (read(says, mut buf) catch { std.os.Errno { .. } => 0 }) > 0 { return true }
+        sleep_ms(5)
+    }
+    warn("power", "Synaptics' program did not say that the docks are asleep")
+    true
+}
+
+pub fn displaylink_wakes(told: bool) needs { Kernel } { if told { let _ = tell_docks("R\n") } }
+
+priv fn tell_docks(what: str) -> bool needs { Kernel } {
+    let fd = open(DOCKS_HEAR, O_WRONLY | O_NONBLOCK | O_NOFOLLOW, 0) catch { std.os.Errno { .. } => return false }
+    defer close(fd)
+    (try write_all(fd, what)).is_ok()
+}

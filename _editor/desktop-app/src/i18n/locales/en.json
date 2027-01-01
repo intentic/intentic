@@ -638,6 +638,21 @@
             "nvidia": "Use NVIDIA's driver",
             "nouveau": "Use the free driver"
         },
+        "docks": "DisplayLink docks",
+        "dock": {
+            "asks": "Screens need software from Synaptics",
+            "missing": "Synaptics' software ({size} MB) is downloading.",
+            "unfetched": "Synaptics' software couldn't be downloaded. It is tried again by itself.",
+            "starts": "Its screens turn on in a moment.",
+            "runs": "Screens on it work, with software from Synaptics.",
+            "failed": "Synaptics' software stops each time it starts, so screens on it stay off.",
+            "rests": "Screens on them work, with software from Synaptics."
+        },
+        "dockUse": {
+            "terms": "Read the agreement",
+            "accept": "Accept and download",
+            "remove": "Remove"
+        },
         "isolationTitle": "Sandbox isolation",
         "isolation": {
             "auto": "MicroVMs for sandboxes that can use Docker, containers for the rest.",
@@ -665,6 +680,7 @@
             "channel": "Switching channel",
             "channelTo": "Switching to {channel}",
             "graphics": "Changing the graphics driver",
+            "displaylink": "Changing the software for docks",
             "reboot": "Restarting this computer",
             "recovery": "Restarting into the recovery menu",
             "shutdown": "Shutting down this computer"
@@ -678,6 +694,7 @@
             "rollback": "Going back didn't finish",
             "channel": "The switch didn't finish",
             "graphics": "The graphics driver wasn't changed",
+            "displaylink": "The software for docks wasn't changed",
             "reboot": "The restart didn't happen",
             "recovery": "The restart didn't happen",
             "shutdown": "This computer didn't shut down"

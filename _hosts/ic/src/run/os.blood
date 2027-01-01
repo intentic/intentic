@@ -54,6 +54,12 @@ fn os(verb: ic.commands.Os) needs { ic.Device } fails { ic.Fail } {
             .End { id, json } => ic.os.ssh.end(id, json)?,
             .Log => ic.os.ssh.log()?,
         },
+        .Displaylink(docks) => match docks {
+            .Status { json } => ic.os.displaylink.status(json)?,
+            .Get { accepts } => ic.os.displaylink.get(accepts)?,
+            .Fetch => ic.os.displaylink.fetch()?,
+            .Remove => ic.os.displaylink.remove()?,
+        },
         .Graphics(graphics) => match graphics {
             .Status { json } => ic.os.graphics.status(json)?,
             .Fetch => ic.os.graphics.fetch()?,

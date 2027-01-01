@@ -39,6 +39,7 @@ pub enum Os {
     Recovery(OsRecovery),
     Ssh(OsSsh),
     Graphics(OsGraphics),
+    Displaylink(OsDisplaylink),
 }
 
 pub fn Os.read(m: ic.cli.Matches, at: u64) -> Os fails { Unread } {
@@ -89,6 +90,7 @@ pub fn Os.read(m: ic.cli.Matches, at: u64) -> Os fails { Unread } {
         "recovery" => .Recovery(OsRecovery.read(m, at + 1)?),
         "ssh" => .Ssh(OsSsh.read(m, at + 1)?),
         "graphics" => .Graphics(OsGraphics.read(m, at + 1)?),
+        "displaylink" => .Displaylink(OsDisplaylink.read(m, at + 1)?),
         word => fail Unread { word: word.clone() }
     }
 }
@@ -123,6 +125,24 @@ pub fn OsGraphics.read(m: ic.cli.Matches, at: u64) -> OsGraphics fails { Unread 
         "fetch" => .Fetch,
         "nvidia" => .Nvidia,
         "nouveau" => .Nouveau,
+        word => fail Unread { word: word.clone() }
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub enum OsDisplaylink {
+    Status { json: bool },
+    Get { accepts: bool },
+    Fetch,
+    Remove,
+}
+
+pub fn OsDisplaylink.read(m: ic.cli.Matches, at: u64) -> OsDisplaylink fails { Unread } {
+    match m.word(at) {
+        "status" => .Status { json: m.on("json") },
+        "get" => .Get { accepts: m.on("accept_licence") },
+        "fetch" => .Fetch,
+        "remove" => .Remove,
         word => fail Unread { word: word.clone() }
     }
 }

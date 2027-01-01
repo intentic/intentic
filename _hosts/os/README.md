@@ -202,6 +202,17 @@ A dark or locked screen stops nothing. Asleep, the hardware stops, and every san
 - NVIDIA's driver leaves open whether a TV may cut the edges off, and many then do. [Our patch](kernel/nvidia/02-cut-nothing-off-on-a-tv.patch) says no, as Linux says for every other card.
 - NVIDIA's I²C adapters answer single-byte reads only. A write and a read in one transfer give the same wrong byte each time.
 
+## Screens on DisplayLink docks
+
+Most docks with a plain USB plug are no graphics card: the computer packs every picture and sends it over USB, in a way only Synaptics knows. Nobody here has had one. The whole way was walked with a dock made of USB messages and a stand-in for Synaptics' program ([test/dock.c](test/dock.c), `test/system.py work images docks`), never with the real program.
+
+- Three parts: `evdi`, an open driver that shows the kernel a screen with nothing behind it ([kernel/build-evdi.sh](kernel/build-evdi.sh)), the libraries to it ([nix/displaylink.nix](nix/displaylink.nix)), and Synaptics' program, which takes the pictures there.
+- **Only Synaptics may hand the program on**, and only to owners of such a dock. So no image has it. The owner accepts the agreement once, the PC fetches the package from Synaptics, and the base takes it only with the hash the image knows. Do not download it to look at without a dock: that is agreeing too.
+- Nobody can read what it does, and it listens to whatever is plugged in. So it runs while such a dock is there and in rooms of its own: an account with the files of these docks and screens and no others, no network, no power over the system ([base/displaylink.blood](base/displaylink.blood)).
+- The screen has no graphics card of its own, which wlroots took for one that cannot be used. [nix/wlroots-only-shows.patch](nix/wlroots-only-shows.patch) has the PC's card draw and copies the picture over. The copy waits for the card, on a screen that gets its pictures over USB anyway.
+- An open driver that talks to the docks itself was [withdrawn over Synaptics' patents](https://www.phoronix.com/news/Experimental-Vino-DRM-Driver). Look again before putting more work into this.
+- **Updating:** version, address, size and hash are in `nix/displaylink.nix`, from the package source Synaptics has for Ubuntu. Read its agreement first. If the text changed, change `licence`, and everybody is asked again. `evdi` comes with nixpkgs, and that source also says from which version on the program takes it.
+
 ## The pointer
 
 - A picture drawn late in a refresh has a newer pointer in it, but one that is late misses the refresh. [nix/sway-pace.patch](nix/sway-pace.patch) adds `max_render_time auto`, which takes the latest start that the screen's own pictures are quick enough for: 8, 12, 16 or 24 ms before the refresh. `swaymsg -t get_outputs` shows which holds right now, 0 for none. Above 111 Hz it is always off.
@@ -287,6 +298,7 @@ The `controllers` VM test uses a virtual gamepad. No physical controller has bee
 - [base/bluetooth.blood](base/bluetooth.blood) and [base/backlight.blood](base/backlight.blood): Bluetooth and brightness.
 - [base/ssh/settings.blood](base/ssh/settings.blood) and [base/ssh/listen.blood](base/ssh/listen.blood): who may sign in, and what becomes of whoever comes.
 - [base/printing.blood](base/printing.blood) and [ic's printers](../ic/src/os/printers.blood): what starts printing, and what finds printers and prints. [ic's scanners](../ic/src/os/scanners.blood) scan.
+- [base/displaylink.blood](base/displaylink.blood) and [ic's docks](../ic/src/os/displaylink.blood): screens on DisplayLink docks.
 - [base/control/wire.blood](base/control/wire.blood): every request a machine accepts.
 - [base/engine/asks.blood](base/engine/asks.blood): what a program may ask of Docker.
 - [capture/capture.c](capture/capture.c): what a sandbox hears and sees of the PC.

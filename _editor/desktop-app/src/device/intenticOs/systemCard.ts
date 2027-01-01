@@ -203,6 +203,40 @@ export const graphicsOf = ({ graphics }: IntenticOsStatus): GraphicsRow | undefi
     return { card: graphics.card, standing, megabytes: Math.round(graphics.bytes / 1_000_000), step: GRAPHICS_STEPS[standing] };
 };
 
+/** How a DisplayLink dock stands with the program its screens take (_hosts/os/base/displaylink.blood). */
+export type DockStanding = `asks` | `missing` | `unfetched` | `starts` | `runs` | `failed` | `rests`;
+
+export interface DockRow {
+    /** What the dock calls itself; empty when it says nothing, or none is plugged in. */
+    readonly dock: string;
+    readonly standing: DockStanding;
+    readonly megabytes: number;
+    /** Where Synaptics' agreement is read. */
+    readonly terms: string;
+    /** The one step: accept the agreement, or take the program away again. */
+    readonly step: `accept` | `remove`;
+    /** It changes by itself in the next seconds. */
+    readonly onItsWay: boolean;
+}
+
+const DOCK_STANDINGS: readonly DockStanding[] = [`asks`, `missing`, `unfetched`, `starts`, `runs`, `failed`, `rests`];
+
+/** The dock that is plugged in, or the program there is for one; nothing on a computer that never had any. */
+export const dockOf = ({ displaylink }: IntenticOsStatus): DockRow | undefined => {
+    const standing = DOCK_STANDINGS.find((one) => one === displaylink?.state);
+    if (displaylink === undefined || standing === undefined) {
+        return undefined;
+    }
+    return {
+        dock: displaylink.dock,
+        standing,
+        megabytes: Math.round(displaylink.bytes / 1_000_000),
+        terms: displaylink.terms,
+        step: standing === `asks` ? `accept` : `remove`,
+        onItsWay: standing === `missing` || standing === `starts`,
+    };
+};
+
 /** What a check for updates found, as the card says it. `waiting`: the version it found is the one staged already.
  * `failed`: the newest version is one that failed its checks on this computer, which ic never installs again. */
 export type CheckSaid =

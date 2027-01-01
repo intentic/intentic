@@ -10,6 +10,7 @@ import { track } from "../../analytics";
 import { revealLog } from "../../desktop";
 import {
     osChannel,
+    osDisplaylink,
     osGraphics,
     osReboot,
     osRebootToRecovery,
@@ -256,6 +257,10 @@ export const switchOsChannel = (channel: IntenticOsChannel): Promise<void> =>
 /** Use this driver for the older NVIDIA card from the next restart on. Its row says so at once and one press takes it back, so
  *  nothing is asked. */
 export const useGraphicsDriver = (driver: IntenticOsGraphicsDriver): Promise<void> => change(`graphics`, false, () => osGraphics(driver));
+
+/** Accept Synaptics' agreement and have its program for docks fetched, or take it away again. Nothing else is asked: the press
+ *  stands beside the agreement, and another one undoes it. */
+export const useDockScreens = (accept: boolean): Promise<void> => change(`displaylink`, false, () => osDisplaylink(accept));
 
 /** Ask the image's registry whether a newer version is out on this channel. Downloads nothing. */
 export const checkOsUpdate = async (): Promise<void> => {

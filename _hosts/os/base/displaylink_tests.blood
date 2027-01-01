@@ -1,0 +1,38 @@
+namespace base
+
+test "a dock is one of its maker's with something on it that no driver takes" {
+    // A dock with a network and sound, which have theirs: before the program, and while it runs.
+    assert is_displaylink("17e9", [("ff", ""), ("ff", ""), ("01", "snd-usb-audio"), ("02", "cdc_ncm")])
+    assert is_displaylink("17e9", [("ff", "usbfs"), ("02", "cdc_ncm")])
+    // An adapter for USB 2 is the kernel's.
+    assert !is_displaylink("17e9", [("ff", "udl")])
+    assert !is_displaylink("0bda", [("ff", "")])
+    let none: Vec<(str, str)> = []
+    assert !is_displaylink("17e9", none)
+}
+
+test "the owner is told how far the docks' program is" {
+    assert displaylink_state(false, false, true, "") == "asks"
+    // The package may still be there from a system before this one, and the agreement be another.
+    assert displaylink_state(false, true, true, "runs") == "asks"
+    assert displaylink_state(true, false, true, "") == "missing"
+    assert displaylink_state(true, false, false, "unfetched") == "unfetched"
+    assert displaylink_state(true, true, false, "") == "rests"
+    assert displaylink_state(true, true, true, "") == "starts"
+    assert displaylink_state(true, true, true, "runs") == "runs"
+    assert displaylink_state(true, true, true, "failed") == "failed"
+}
+
+test "the program is started where its firmware is, and sees neither the network nor the owner's files" {
+    let a = displaylink_walls("$DISPLAYLINK_PROGRAM/tree/opt/displaylink/DisplayLinkManager", "$DISPLAYLINK_PROGRAM/tree/opt/displaylink")
+    assert a[a.len() - 1] == "/package/opt/displaylink/DisplayLinkManager"
+    let all = ""
+    for x in a { all = "$all $x" }
+    assert all.contains(" --chdir /package/opt/displaylink ")
+    assert all.contains(" --cap-drop ALL ") && all.contains(" --unshare-user ")
+    // Of the disk only what the system itself is made of, and nothing to write to but its own.
+    for word in ["/var/home", "/var/lib", "/run/user", "/run/os/owner.sock"] { assert !all.contains(word) }
+    for i in 0..a.len() { if a[i] == "--bind" { assert a[i + 1].starts_with(DISPLAYLINK_OWN) || a[i + 1] == "/sys/devices/evdi" } }
+}
+
+test "a path's folder is what is before its name" { assert folder_with("/a/b/c.spkg") == "/a/b" }

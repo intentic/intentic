@@ -18,6 +18,8 @@ struct Read {
     lacking: Option<Vec<base.Lacking>> = .None
     /// Its NVIDIA card, where the driver is not simply a part of the system.
     graphics: Option<base.GraphicsReply> = .None
+    /// The DisplayLink dock that is plugged in, or its program when there was one.
+    displaylink: Option<base.DisplaylinkReply> = .None
 }
 
 /// `ic os status [--json]`.
@@ -49,6 +51,7 @@ pub fn run(json: bool) needs { ic.Device } fails { ic.Fail } {
         trials,
         lacking: if hardware is .Some(h) { .Some(h.lacking.clone()) } else { .None },
         graphics: if hardware is .Some(h) { h.graphics.clone() } else { .None },
+        displaylink: if hardware is .Some(h) { h.displaylink.clone() } else { .None },
     })
     if json { return ic.os.emit_json(status) }
     ic.ui.Screen.report("Intentic OS ${word(status, "/edition")}", .Some(word(status, "/image")))
@@ -91,6 +94,7 @@ fn status_value(read: Read) -> std.json.Value {
     ]
     if read.lacking is .Some(all) { fields.push(("withoutDriver", ic.json.items([lacking_value(one) for one in all]))) }
     if read.graphics is .Some(card) { fields.push(("graphics", ic.os.graphics.value(card))) }
+    if read.displaylink is .Some(docks) { fields.push(("displaylink", ic.os.displaylink.value(docks))) }
     ic.json.object(fields)
 }
 
@@ -150,6 +154,7 @@ fn facts(status: std.json.Value) -> Vec<(str, str)> {
         fields.push(("Recovery key", if kept { "kept" } else { "not kept yet: `ic os recovery show`" }))
     }
     if ic.json.has(status, "/graphics/next") { fields.push(("Graphics card", ic.os.graphics.told(ic.json.find(status, "/graphics") ?? .Null))) }
+    if ic.json.has(status, "/displaylink/state") { fields.push(("USB dock", ic.os.displaylink.told(ic.json.find(status, "/displaylink") ?? .Null))) }
     for one in ic.json.list(status, "/withoutDriver") {
         let what = ic.util.trimmed("${word(one, "/name")} (${word(one, "/id")})")
         fields.push((if ic.json.flag(one, "/failed") == .Some(true) { "Did not start" } else { "No driver" }, "${word(one, "/kind")}: $what"))

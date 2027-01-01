@@ -638,6 +638,21 @@
             "nvidia": "Utiliser celui de NVIDIA",
             "nouveau": "Utiliser le pilote libre"
         },
+        "docks": "Stations DisplayLink",
+        "dock": {
+            "asks": "Écrans : logiciel de Synaptics requis",
+            "missing": "Le logiciel de Synaptics ({size} Mo) se télécharge.",
+            "unfetched": "Le logiciel de Synaptics n’a pas pu être téléchargé. Un nouvel essai suit tout seul.",
+            "starts": "Ses écrans s’allument dans un instant.",
+            "runs": "Les écrans branchés dessus fonctionnent avec un logiciel de Synaptics.",
+            "failed": "Le logiciel de Synaptics s’arrête à chaque démarrage. Ses écrans restent éteints.",
+            "rests": "Les écrans branchés dessus fonctionnent avec un logiciel de Synaptics."
+        },
+        "dockUse": {
+            "terms": "Lire l’accord",
+            "accept": "Accepter et télécharger",
+            "remove": "Supprimer"
+        },
         "isolationTitle": "Isolation des sandboxes",
         "isolation": {
             "auto": "MicroVM pour les sandboxes qui peuvent utiliser Docker, conteneur pour les autres.",
@@ -665,6 +680,7 @@
             "channel": "Changement de canal",
             "channelTo": "Passage à {channel}",
             "graphics": "Changement du pilote graphique",
+            "displaylink": "Changement du logiciel des stations",
             "reboot": "Redémarrage de cet ordinateur",
             "recovery": "Redémarrage dans le menu de récupération",
             "shutdown": "Extinction de cet ordinateur"
@@ -678,6 +694,7 @@
             "rollback": "Le retour en arrière ne s'est pas terminé",
             "channel": "Le changement de canal ne s'est pas terminé",
             "graphics": "Le pilote graphique n’a pas été changé",
+            "displaylink": "Le logiciel des stations n’a pas été changé",
             "reboot": "Le redémarrage n'a pas eu lieu",
             "recovery": "Le redémarrage n'a pas eu lieu",
             "shutdown": "Cet ordinateur ne s’est pas éteint"

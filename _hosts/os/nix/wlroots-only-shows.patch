@@ -1,0 +1,345 @@
+A SCREEN ON A CARD THAT CANNOT DRAW. What hangs on a USB dock or adapter (DisplayLink's by evdi, and udl, gud), or on a server
+board's chip, is on a card with memory and nothing that fills it. The first card draws for it, and here its picture is copied
+over by the first card's own driver. The reasons are at copy_picture() in drm.c. What such a screen is like with a dock is in
+../README.md. Goes on top of wlroots-second-card.patch.
+
+diff --git a/backend/drm/backend.c b/backend/drm/backend.c
+--- a/backend/drm/backend.c
++++ b/backend/drm/backend.c
+@@ -180,7 +180,23 @@ static void sanitize_mgpu_modifiers(struct wlr_drm_format_set *set) {
+ 	}
+ }
+ 
++// INTENTIC OS: whether the card has a file to draw by. One without has a screen and nothing else: a USB adapter or dock (evdi,
++// udl, gud), or the chip of a server's board.
++static bool can_draw(struct wlr_drm_backend *drm) {
++	char *node = drmGetRenderDeviceNameFromFd(drm->fd);
++	free(node);
++	return node != NULL;
++}
++
+ static bool init_mgpu_renderer(struct wlr_drm_backend *drm) {
++	if (!can_draw(drm)) {
++		wlr_log(WLR_INFO, "%s only shows, so its pictures are copied for it", drm->name);
++		drm->only_shows = true;
++		// A copy is made once the picture is drawn, so there is nothing left to wait for.
++		drm->backend.features.timeline = false;
++		return true;
++	}
++
+ 	if (!init_drm_renderer(drm, &drm->mgpu_renderer)) {
+ 		wlr_log(WLR_INFO, "Failed to initialize mgpu blit renderer"
+ 			", falling back to scanning out from primary GPU");
+diff --git a/backend/drm/drm.c b/backend/drm/drm.c
+--- a/backend/drm/drm.c
++++ b/backend/drm/drm.c
+@@ -384,6 +384,11 @@ static void drm_plane_finish_surface(struct wlr_drm_plane *plane) {
+ 	finish_drm_surface(&plane->mgpu_surf);
+ 	wlr_swapchain_destroy(plane->cursor_swapchain);
+ 	plane->cursor_swapchain = NULL;
++	if (plane->copies != NULL) {
++		wlr_swapchain_destroy(plane->copies);
++		plane->copies = NULL;
++		wlr_damage_ring_finish(&plane->copies_lack);
++	}
+ }
+ 
+ void finish_drm_resources(struct wlr_drm_backend *drm) {
+@@ -735,6 +740,124 @@ static void drm_connector_state_finish(struct wlr_drm_connector_state *state) {
+ 	wlr_drm_syncobj_timeline_unref(state->wait_timeline);
+ }
+ 
++// INTENTIC OS: whether this is a second card, whose pictures are drawn by the first and brought over.
++static bool is_second(const struct wlr_drm_backend *drm) {
++	return drm->mgpu_renderer.wlr_rend != NULL || drm->only_shows;
++}
++
++// INTENTIC OS: what a picture for a second card may be made of.
++static const struct wlr_drm_format_set *second_formats(struct wlr_drm_connector *conn) {
++	struct wlr_drm_backend *drm = conn->backend;
++	if (!drm->only_shows) {
++		return &drm->mgpu_formats;
++	}
++	// The first card draws it and reads it back itself, so whatever it can read.
++	struct wlr_renderer *renderer = conn->output.renderer;
++	return renderer != NULL ? wlr_renderer_get_texture_formats(renderer, WLR_BUFFER_CAP_DMABUF) : NULL;
++}
++
++// INTENTIC OS: plain memory of this card's, in which each pixel is four bytes and the lines follow each other.
++static struct wlr_swapchain *plain_swapchain(struct wlr_drm_backend *drm, int width, int height, uint32_t fourcc) {
++	if (drm->dumb == NULL && (drm->dumb = allocator_create_dumb(drm->fd)) == NULL) {
++		return NULL;
++	}
++	uint64_t linear = DRM_FORMAT_MOD_LINEAR;
++	const struct wlr_drm_format format = {
++		.format = fourcc,
++		.len = 1,
++		.capacity = 1,
++		.modifiers = &linear,
++	};
++	return wlr_swapchain_create(drm->dumb, width, height, &format);
++}
++
++// INTENTIC OS: A PICTURE FOR A CARD THAT ONLY SHOWS. The screens of a USB dock hang on a driver that has memory and no graphics
++// chip (evdi, for DisplayLink). wlroots has Mesa draw there by the processor, which reads the picture out of the first card's
++// memory: that memory is not made to be read by a processor, which is slow on Intel and AMD, and NVIDIA's OpenGL does not draw
++// into the plain kind it takes. So the first card reads its own picture back, which its driver is made for, straight into what
++// this card shows. Only the lines that changed: a line is the least that OpenGL reads in one go, and each go waits for the card.
++static struct wlr_buffer *copy_picture(struct wlr_drm_connector *conn, struct wlr_drm_plane *plane,
++		struct wlr_buffer *source, const pixman_region32_t *damage) {
++	struct wlr_renderer *renderer = conn->output.renderer;
++	if (renderer == NULL) {
++		return NULL;
++	}
++
++	if (plane->copies == NULL || plane->copies->width != source->width || plane->copies->height != source->height) {
++		if (plane->copies != NULL) {
++			wlr_swapchain_destroy(plane->copies);
++			wlr_damage_ring_finish(&plane->copies_lack);
++		}
++		plane->copies = plain_swapchain(conn->backend, source->width, source->height, DRM_FORMAT_XRGB8888);
++		if (plane->copies == NULL) {
++			return NULL;
++		}
++		wlr_damage_ring_init(&plane->copies_lack);
++	}
++
++	if (damage != NULL) {
++		wlr_damage_ring_add(&plane->copies_lack, damage);
++	} else {
++		wlr_damage_ring_add_whole(&plane->copies_lack);
++	}
++
++	struct wlr_buffer *copy = wlr_swapchain_acquire(plane->copies);
++	if (copy == NULL) {
++		return NULL;
++	}
++	pixman_region32_t lacks;
++	pixman_region32_init(&lacks);
++	wlr_damage_ring_rotate_buffer(&plane->copies_lack, copy, &lacks);
++
++	bool ok = false;
++	void *data;
++	uint32_t format;
++	size_t stride;
++	struct wlr_texture *texture = wlr_texture_from_buffer(renderer, source);
++	if (texture != NULL && wlr_buffer_begin_data_ptr_access(copy, WLR_BUFFER_DATA_PTR_ACCESS_WRITE, &data, &format, &stride)) {
++		ok = true;
++		// Lines that are longer here than the picture is wide would be read one by one.
++		size_t wide = 4 * (size_t)source->width;
++		uint8_t *tight = stride != wide ? malloc(wide * source->height) : NULL;
++		int rects_len = 0;
++		const pixman_box32_t *rects = pixman_region32_rectangles(&lacks, &rects_len);
++		int read = 0;
++		for (int i = 0; i < rects_len && ok; i++) {
++			// They come from the top down, those beside each other one after the other.
++			int top = rects[i].y1 > read ? rects[i].y1 : read, bottom = rects[i].y2;
++			while (i + 1 < rects_len && rects[i + 1].y1 <= bottom) {
++				i++;
++				bottom = rects[i].y2 > bottom ? rects[i].y2 : bottom;
++			}
++			if (bottom <= top) {
++				continue;
++			}
++			ok = wlr_texture_read_pixels(texture, &(struct wlr_texture_read_pixels_options){
++				.data = tight != NULL ? tight : data,
++				.format = format,
++				.stride = tight != NULL ? wide : stride,
++				.dst_y = top,
++				.src_box = { .x = 0, .y = top, .width = source->width, .height = bottom - top },
++			});
++			for (int y = top; y < bottom && ok && tight != NULL; y++) {
++				memcpy((uint8_t *)data + y * stride, tight + y * wide, wide);
++			}
++			read = bottom;
++		}
++		free(tight);
++		wlr_buffer_end_data_ptr_access(copy);
++	}
++	wlr_texture_destroy(texture);
++	pixman_region32_fini(&lacks);
++	if (!ok) {
++		wlr_drm_conn_log(conn, WLR_ERROR, "Failed to copy a picture for a card that only shows");
++		wlr_damage_ring_add_whole(&plane->copies_lack);
++		wlr_buffer_unlock(copy);
++		return NULL;
++	}
++	return copy;
++}
++
+ static bool drm_connector_state_update_primary_fb(struct wlr_drm_connector *conn,
+ 		struct wlr_drm_connector_state *state) {
+ 	struct wlr_drm_backend *drm = conn->backend;
+@@ -759,7 +882,7 @@ static bool drm_connector_state_update_primary_fb(struct wlr_drm_connector *conn
+ 		state->base->committed & WLR_OUTPUT_STATE_DAMAGE ? &state->base->damage : NULL;
+ 
+ 	struct wlr_buffer *local_buf;
+-	if (drm->mgpu_renderer.wlr_rend) {
++	if (is_second(drm)) {
+ 		// INTENTIC OS: THE POINTER MOVED AND NOTHING ELSE. What this card has of the picture is right still.
+ 		if (damage != NULL && !pixman_region32_not_empty(damage) && state->primary_fb != NULL &&
+ 				!state->base->allow_reconfiguration &&
+@@ -767,7 +890,13 @@ static bool drm_connector_state_update_primary_fb(struct wlr_drm_connector *conn
+ 				state->primary_fb->wlr_buf->height == source_buf->height) {
+ 			return true;
+ 		}
+-
++	}
++	if (drm->only_shows) {
++		local_buf = copy_picture(conn, plane, source_buf, damage);
++		if (local_buf == NULL) {
++			return false;
++		}
++	} else if (drm->mgpu_renderer.wlr_rend) {
+ 		struct wlr_drm_format format = {0};
+ 		if (!drm_plane_pick_render_format(plane, &format, &drm->mgpu_renderer)) {
+ 			wlr_log(WLR_ERROR, "Failed to pick primary plane format");
+@@ -821,7 +950,7 @@ static bool drm_connector_set_pending_layer_fbs(struct wlr_drm_connector *conn,
+ 	struct wlr_drm_backend *drm = conn->backend;
+ 
+ 	struct wlr_drm_crtc *crtc = conn->crtc;
+-	if (!crtc || drm->mgpu_renderer.wlr_rend) {
++	if (!crtc || is_second(drm)) {
+ 		return false;
+ 	}
+ 
+@@ -879,14 +1008,16 @@ static bool drm_connector_prepare(struct wlr_drm_connector_state *conn_state, bo
+ 		return false;
+ 	}
+ 
+-	if ((state->committed & WLR_OUTPUT_STATE_BUFFER) && conn->backend->mgpu_renderer.wlr_rend) {
++	// What a renderer without DMA-BUFs draws into is plain memory, which can always be read.
++	const struct wlr_drm_format_set *formats = is_second(conn->backend) ? second_formats(conn) : NULL;
++	if ((state->committed & WLR_OUTPUT_STATE_BUFFER) && formats != NULL) {
+ 		struct wlr_dmabuf_attributes dmabuf;
+ 		if (!wlr_buffer_get_dmabuf(state->buffer, &dmabuf)) {
+ 			wlr_drm_conn_log(conn, WLR_DEBUG, "Buffer is not a DMA-BUF");
+ 			return false;
+ 		}
+ 
+-		if (!wlr_drm_format_set_has(&conn->backend->mgpu_formats, dmabuf.format, dmabuf.modifier)) {
++		if (!wlr_drm_format_set_has(formats, dmabuf.format, dmabuf.modifier)) {
+ 			wlr_drm_conn_log(conn, WLR_DEBUG,
+ 				"Buffer format 0x%"PRIX32" with modifier 0x%"PRIX64" cannot be "
+ 				"imported into multi-GPU renderer",
+@@ -908,7 +1039,7 @@ static bool drm_connector_prepare(struct wlr_drm_connector_state *conn_state, bo
+ 		return false;
+ 	}
+ 
+-	if (test_only && conn->backend->mgpu_renderer.wlr_rend) {
++	if (test_only && is_second(conn->backend)) {
+ 		// If we're running as a secondary GPU, we can't perform an atomic
+ 		// commit without blitting a buffer.
+ 		return true;
+@@ -978,7 +1109,7 @@ static bool drm_connector_commit_state(struct wlr_drm_connector *conn,
+ 		goto out;
+ 	}
+ 
+-	if (test_only && conn->backend->mgpu_renderer.wlr_rend) {
++	if (test_only && is_second(conn->backend)) {
+ 		// If we're running as a secondary GPU, we can't perform an atomic
+ 		// commit without blitting a buffer.
+ 		ok = true;
+@@ -1147,20 +1278,10 @@ static struct wlr_buffer *copy_cursor(struct wlr_drm_connector *conn,
+ 		return NULL;
+ 	}
+ 
+-	if (drm->dumb == NULL && (drm->dumb = allocator_create_dumb(drm->fd)) == NULL) {
+-		return NULL;
+-	}
+ 	if (plane->cursor_swapchain == NULL || plane->cursor_swapchain->width != source->width ||
+ 			plane->cursor_swapchain->height != source->height) {
+-		uint64_t linear = DRM_FORMAT_MOD_LINEAR;
+-		const struct wlr_drm_format format = {
+-			.format = DRM_FORMAT_ARGB8888,
+-			.len = 1,
+-			.capacity = 1,
+-			.modifiers = &linear,
+-		};
+ 		wlr_swapchain_destroy(plane->cursor_swapchain);
+-		plane->cursor_swapchain = wlr_swapchain_create(drm->dumb, source->width, source->height, &format);
++		plane->cursor_swapchain = plain_swapchain(drm, source->width, source->height, DRM_FORMAT_ARGB8888);
+ 		if (plane->cursor_swapchain == NULL) {
+ 			return NULL;
+ 		}
+@@ -1233,8 +1354,8 @@ static bool drm_connector_set_cursor(struct wlr_output *output,
+ 
+ 		struct wlr_buffer *local_buf;
+ 		struct wlr_drm_format format = {0};
+-		if (drm->mgpu_renderer.wlr_rend &&
+-				!drm_plane_pick_render_format(plane, &format, &drm->mgpu_renderer)) {
++		if (drm->only_shows || (drm->mgpu_renderer.wlr_rend &&
++				!drm_plane_pick_render_format(plane, &format, &drm->mgpu_renderer))) {
+ 			local_buf = copy_cursor(conn, plane, buffer);
+ 			if (local_buf == NULL) {
+ 				wlr_log(WLR_ERROR, "Failed to pick cursor plane format");
+@@ -1348,8 +1469,8 @@ static const struct wlr_drm_format_set *drm_connector_get_cursor_formats(
+ 	if (!plane) {
+ 		return NULL;
+ 	}
+-	if (conn->backend->mgpu_renderer.wlr_rend) {
+-		return &conn->backend->mgpu_formats;
++	if (is_second(conn->backend)) {
++		return second_formats(conn);
+ 	}
+ 	return &plane->formats;
+ }
+@@ -1377,8 +1498,8 @@ static const struct wlr_drm_format_set *drm_connector_get_primary_formats(
+ 	if (!drm_connector_alloc_crtc(conn)) {
+ 		return NULL;
+ 	}
+-	if (conn->backend->mgpu_renderer.wlr_rend) {
+-		return &conn->backend->mgpu_formats;
++	if (is_second(conn->backend)) {
++		return second_formats(conn);
+ 	}
+ 	return &conn->crtc->primary->formats;
+ }
+@@ -2052,7 +2173,7 @@ bool commit_drm_device(struct wlr_drm_backend *drm,
+ 		modeset |= output_state->base.allow_reconfiguration;
+ 	}
+ 
+-	if (test_only && drm->mgpu_renderer.wlr_rend) {
++	if (test_only && is_second(drm)) {
+ 		// If we're running as a secondary GPU, we can't perform an atomic
+ 		// commit without blitting a buffer.
+ 		ok = true;
+@@ -2138,7 +2259,7 @@ static void handle_page_flip(int fd, unsigned seq,
+ 	 * data between the GPUs, even if we were using the direct scanout
+ 	 * interface.
+ 	 */
+-	if (!drm->mgpu_renderer.wlr_rend) {
++	if (!is_second(drm)) {
+ 		present_flags |= WLR_OUTPUT_PRESENT_ZERO_COPY;
+ 	}
+ 
+diff --git a/include/backend/drm/drm.h b/include/backend/drm/drm.h
+--- a/include/backend/drm/drm.h
++++ b/include/backend/drm/drm.h
+@@ -9,6 +9,7 @@
+ #include <wlr/backend/drm.h>
+ #include <wlr/backend/session.h>
+ #include <wlr/render/drm_format_set.h>
++#include <wlr/types/wlr_damage_ring.h>
+ #include <wlr/types/wlr_output_layer.h>
+ #include <xf86drmMode.h>
+ #include "backend/drm/iface.h"
+@@ -44,6 +45,9 @@ struct wlr_drm_plane {
+ 
+ 	/* INTENTIC OS: where the pointer's picture goes when the card cannot draw it (drm.c, copy_cursor()) */
+ 	struct wlr_swapchain *cursor_swapchain;
++	/* INTENTIC OS: the pictures of a card that cannot draw, and what each of them lacks (drm.c, copy_picture()) */
++	struct wlr_swapchain *copies;
++	struct wlr_damage_ring copies_lack;
+ 
+ 	struct wlr_output_cursor_size *cursor_sizes;
+ 	size_t cursor_sizes_len;
+@@ -128,6 +132,8 @@ struct wlr_drm_backend {
+ 	struct wlr_drm_renderer mgpu_renderer;
+ 	/* INTENTIC OS: plain memory of this card, made when it is first needed */
+ 	struct wlr_allocator *dumb;
++	/* INTENTIC OS: this second card only shows, and what it shows is copied into its memory (drm.c, copy_picture()) */
++	bool only_shows;
+ 
+ 	struct wlr_session *session;
+ 

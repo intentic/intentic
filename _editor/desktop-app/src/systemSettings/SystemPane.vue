@@ -2,11 +2,13 @@
 import type { IntenticOsChannel } from "@intentic/sandbox-contract/schemas/intentic-os";
 import { Button, DeviceRunLog, Notice, Row, RowGroup, RowNote, SegmentedControl, StatusBadge, ToggleSwitch, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { openUrl } from "../desktop";
 import {
     checkOsUpdate,
     dismissOsRun,
     downloadOsUpdate,
+    loadOs,
     osCheck,
     osCheckError,
     osChecking,
@@ -21,6 +23,7 @@ import {
     showOsLog,
     showRecoveryKey,
     switchOsChannel,
+    useDockScreens,
     useGraphicsDriver,
 } from "../device/intenticOs/system";
 import {
@@ -29,6 +32,7 @@ import {
     channelOf,
     CHANNELS,
     checkSaidOf,
+    dockOf,
     endSaidOf,
     failedUpdateOf,
     graphicsOf,
@@ -46,7 +50,8 @@ import SshAccess from "./SshAccess.vue";
 
 // THE SYSTEM: the version this computer runs, its boot's health, and one step with it (look for an update, download the
 // one found, restart into the one that waits), whichever comes next. While a change runs, its lines; after, how it ended.
-// Under it an older NVIDIA card with the driver it has, and what is in the computer and has no driver that works, then the quieter choices: which versions this computer
+// Under it an older NVIDIA card with the driver it has, a DisplayLink dock with the program its screens take, and what is in
+// the computer and has no driver that works, then the quieter choices: which versions this computer
 // gets, the one before, how sandboxes are kept apart, and a terminal on the computer itself, off until the owner turns it
 // on, as is signing in from another computer; then the hardware check and the browser's backup. Last, what helps on the day it will not start: the disk's recovery key, and the menu that
 // repairs it.
@@ -136,6 +141,22 @@ const stepGraphics = (): void => {
         void (step === `restart` ? restartOs() : useGraphicsDriver(step));
     }
 };
+
+/* A DISPLAYLINK DOCK: its screens take a program of Synaptics', which comes once its agreement was accepted here. */
+const dock = computed(() => (status.value === undefined ? undefined : dockOf(status.value)));
+// allow(product-polling): from the press to the picture it is a few seconds and nobody says when it is there; read only while the row says that it is on its way
+let looking: ReturnType<typeof setTimeout> | undefined;
+watch(
+    () => (dock.value?.onItsWay === true ? status.value : undefined),
+    (now) => {
+        clearTimeout(looking);
+        if (now !== undefined) {
+            looking = setTimeout(() => void loadOs(), 2000);
+        }
+    },
+    { immediate: true },
+);
+onUnmounted(() => clearTimeout(looking));
 const isolation = computed(() => (status.value === undefined ? undefined : isolationOf(status.value)));
 
 /* THE TERMINAL ON THIS COMPUTER, outside every sandbox: none until the app has said whether it is on. */
@@ -246,6 +267,27 @@ onMounted(() => void readTerminal());
                         :disabled="running"
                         :label="graphics.step === `restart` ? t(`desktop.os.confirm.restart`) : t(`desktop.os.graphicsUse.${graphics.step}`)"
                         @click="stepGraphics"
+                    />
+                </template>
+            </Row>
+        </RowGroup>
+
+        <RowGroup v-if="dock">
+            <Row
+                icon="desktop"
+                :title="dock.dock || t(`desktop.os.docks`)"
+                :description="t(`desktop.os.dock.${dock.standing}`, { size: dock.megabytes })"
+            >
+                <template #control>
+                    <button v-if="dock.step === `accept`" type="button" :class="ui.textButton({ tone: `quiet` })" @click="openUrl(dock.terms)">
+                        {{ t(`desktop.os.dockUse.terms`) }}
+                    </button>
+                    <Button
+                        size="small"
+                        :tier="dock.step === `accept` ? `accent` : `boring`"
+                        :disabled="running"
+                        :label="t(`desktop.os.dockUse.${dock.step}`)"
+                        @click="() => void useDockScreens(dock?.step === `accept`)"
                     />
                 </template>
             </Row>

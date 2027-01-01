@@ -152,6 +152,7 @@ priv fn os_spec() -> ic.cli.Spec {
         os_recovery_spec(),
         os_ssh_spec(),
         os_graphics_spec(),
+        os_displaylink_spec(),
         os_own_sandbox_spec(),
     ])
 }
@@ -252,6 +253,26 @@ priv fn os_graphics_spec() -> ic.cli.Spec {
         ic.cli.command("fetch", "Download NVIDIA's driver for it now, which the system otherwise does by itself", []),
         ic.cli.command("nvidia", "Use NVIDIA's driver from the next start on, also after it did not work", []),
         ic.cli.command("nouveau", "Use the free driver from the next start on, which is slow", []),
+    ])
+}
+
+/// `ic os displaylink`: its commands and arguments, and what the help says of them.
+priv fn os_displaylink_spec() -> ic.cli.Spec {
+    ic.cli.family("displaylink", """
+        The screens of DisplayLink docks and adapters, which take a program of Synaptics' that is fetched from there once
+        its agreement was accepted
+        """, [
+        ic.cli.command("status", """
+            The dock and how far its program is: {"displaylink":{"dock","plugged","state","version","bytes","licence",
+            "terms"}}, or null without one
+            """, [
+            ic.cli.flag("json", "One line of JSON; every human line goes to stderr"),
+        ]),
+        ic.cli.command("get", "Have the system fetch the program and run it whenever such a dock is plugged in", [
+            ic.cli.flag("accept_licence", "You have read Synaptics' agreement and accept it"),
+        ]),
+        ic.cli.command("fetch", "Download the program now, which the system otherwise does by itself", []),
+        ic.cli.command("remove", "Take the program away again", []),
     ])
 }
 

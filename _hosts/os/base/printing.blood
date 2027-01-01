@@ -142,7 +142,7 @@ priv fn start_cable(ep: i32, mut k: Kept) needs { Kernel } {
     hold_on_to(ep, mut k, f)
 }
 
-priv fn hold_on_to(ep: i32, mut k: Kept, f: Forked) needs { Kernel } {
+fn hold_on_to(ep: i32, mut k: Kept, f: Forked) needs { Kernel } {
     k.pid = f.pid
     k.pidfd = f.pidfd
     let _ = try epoll_add(ep, f.pidfd, TAG_CHILD)
@@ -180,7 +180,7 @@ priv fn give_out(known: str) -> Vec<UsbPrinter> needs { Kernel } {
 /// Whether the list has a line for it, as the kernel writes the numbers.
 fn has_driver(known: str, vendor: str, product: str) -> bool { vendor.len() == 4 && product.len() == 4 && "\n$known".contains("\n$vendor:$product\n") }
 
-priv fn of_device(at: str, what: str) -> str needs { Kernel } { read_text("$at/$what") ?? "" }
+fn of_device(at: str, what: str) -> str needs { Kernel } { read_text("$at/$what") ?? "" }
 
 fn three(number: str) -> str { if number.len() >= 3 { number.clone() } else { three("0$number") } }
 

@@ -206,6 +206,8 @@ pub const THIS_DEVICE: &str = "intentic-app:device";
 /// Where a press on the notification for a drive just plugged in goes, on Intentic OS (os_settings.rs): Drives in the system
 /// settings. The app's own, as [`THIS_DEVICE`] is.
 pub const DRIVES: &str = "intentic-app:drives";
+/// The system's own section of the settings.
+pub const SYSTEM: &str = "intentic-app:system";
 
 /// Where a press on a notification about a folder's own sandbox goes (folder_setup.rs): the folder's window, opened or
 /// brought back, with the folder's path after the prefix. The app's own, as [`THIS_DEVICE`] is: never a page's.
@@ -242,6 +244,9 @@ pub fn open(app: &AppHandle, token: &str) {
         Some(path) if path == THIS_DEVICE => crate::windows::show_device(app, press),
         Some(path) if path == DRIVES => {
             crate::seams::screen().settings(app, SettingsSection::Drives)
+        }
+        Some(path) if path == SYSTEM => {
+            crate::seams::screen().settings(app, SettingsSection::System)
         }
         Some(path) if path == BROWSER => crate::seams::browser().asks(app),
         Some(path) if path.starts_with(FOLDER) => {

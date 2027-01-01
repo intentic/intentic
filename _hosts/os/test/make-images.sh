@@ -35,6 +35,11 @@ cp -f "$TEST_CARD" "$out/tools/card"
 cp -f "$TEST_CALL" "$out/tools/call"
 # The address a virtual machine reaches system.py's server by.
 export OS_REPOSITORY=http://10.0.2.2:18780
+# What these images know as Synaptics' program for USB docks is a stand-in of the tests' (dock.c), and is fetched from there too.
+cp -f "$TEST_DOCK" "$out/tools/displaylink.deb"
+printf '{"version":"1.0.0","url":"%s","bytes":%s,"sha256":"%s","licence":"test","terms":"%s"}' "$OS_REPOSITORY/tools/displaylink.deb" \
+  "$(stat -c %s "$TEST_DOCK")" "$(sha256sum "$TEST_DOCK" | cut -d' ' -f1)" "$OS_REPOSITORY/terms" > "$out/tools/displaylink.json"
+export DISPLAYLINK_PART=$out/tools/displaylink.json
 # The one channel laid out there, whichever a release is being made for (.github/workflows/os-release.yml sets OS_CHANNEL).
 export OS_CHANNEL=stable
 make() { # name version parts

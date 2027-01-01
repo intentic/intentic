@@ -119,9 +119,10 @@ let
 
   # An agent works in windows of this screen whether or not anybody looks at it: locked and dark, they go on. And the pointer
   # follows the hand more closely where the graphics chip is quick enough (`max_render_time auto`), and moves as smoothly on
-  # a screen of the second graphics card. A picture of a window has nothing around that window.
+  # a screen of the second graphics card. A picture of a window has nothing around that window. What has screens and cannot
+  # draw, as a USB dock does, gets its pictures from the card that can.
   sway = (pkgs.sway-unwrapped.override {
-    wlroots_0_20 = pkgs.wlroots_0_20.overrideAttrs (was: { patches = (was.patches or [ ]) ++ [ ./wlroots-clock.patch ./wlroots-busy.patch ./wlroots-picture.patch ./wlroots-second-card.patch ./wlroots-leave.patch ]; });
+    wlroots_0_20 = pkgs.wlroots_0_20.overrideAttrs (was: { patches = (was.patches or [ ]) ++ [ ./wlroots-clock.patch ./wlroots-busy.patch ./wlroots-picture.patch ./wlroots-second-card.patch ./wlroots-leave.patch ./wlroots-only-shows.patch ]; });
   }).overrideAttrs (was: { patches = was.patches ++ [ ./sway-unseen.patch ./sway-pace.patch ./sway-again.patch ./sway-picture.patch ./sway-dark.patch ]; });
 
   # The Print Screen key's clipboard and recorder (the app's shell/capture.rs), without what only their packages bring: a
@@ -150,6 +151,9 @@ let
       ];
     });
   };
+
+  # What Synaptics' program for DisplayLink's docks needs, once a PC has it.
+  displaylink = import ./displaylink.nix { inherit pkgs; };
 
   # What a sandbox hears and sees of the PC's microphone and camera.
   capture = import ./capture.nix { inherit pkgs pipewire; };
@@ -182,6 +186,7 @@ pkgs.runCommand "intentic-os-desktop" { passthru = { inherit app engine h264Hash
   # What puts paper out (../base/printing.blood), and what reads it for ic.
   ln -s ${printing} $out/printing
   ln -s ${scanning} $out/scanning
+  ln -s ${displaylink.libraries} $out/displaylink
   # NVIDIA's power service is the image's own file as NVIDIA made it (./nvidia.nix), and opens the bus's library by name. So
   # it runs with the C library that one is for.
   printf '#!/bin/sh\nexec %s --library-path %s /usr/lib/nvidia/bin/nvidia-powerd "$@"\n' \
