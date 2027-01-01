@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { IntenticOsBarStatus } from "@intentic/sandbox-contract/schemas/intentic-os";
-import { Button, Notice, Row } from "@intentic/ui";
+import { Button, Notice, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, nextTick, onBeforeUnmount, useTemplateRef, watch } from "vue";
 import { askToSleep, loadPower, power, restError, restScreen } from "../device/intenticOs/power";
@@ -10,9 +10,9 @@ import PanelHead from "./PanelHead.vue";
 import { POWER_ICONS, type PowerStanding, type PowerWay, powerStandingOf, powerWaysOf, restartIntoOf } from "./powerWays";
 import { restarting } from "./restart";
 
-// THE WAYS THIS COMPUTER STOPS, under the power's sign at the end of the bar's, on every machine (2026-12-30, the owner at a
-// PC: "I don't know how to restart it except power button"; until then they were only at the foot of System settings): the
-// screen off, asleep, restarted, off, lightest first. All but the screen off ask first, and the panel is then that question,
+// THE WAYS THIS COMPUTER STOPS, behind Power at the foot of the system's panel, on every machine (2026-12-30, the owner at a
+// PC: "I don't know how to restart it except power button"; until then they were only at the foot of System settings, and then
+// for a day a sign of their own on the bar): the screen off, asleep, restarted, off, lightest first. All but the screen off ask first, and the panel is then that question,
 // so its yes is the press that does it. While this computer goes down it says so, and if it did not, why.
 
 const t = useT();
@@ -127,20 +127,19 @@ onBeforeUnmount(() => osQuestion.value?.answer(false));
                 :title="restError?.of === `sleep` ? t(`desktop.os.power.didntSleep`) : t(`desktop.os.power.didntRest`)"
                 @update:model-value="restError = undefined"
             />
-            <div class="-mx-1 flex flex-col">
-                <Row
-                    v-for="(way, index) in ways"
-                    :key="way"
-                    as="button"
-                    density="dense"
-                    class="rounded-md"
-                    :icon="POWER_ICONS[way]"
-                    :title="nameOf(way)"
-                    :data-way="way"
-                    :data-panel-focus="index === 0 ? `` : undefined"
-                    @click="() => void press(way)"
-                />
-            </div>
+            <PanelHead back class="pb-1" :title="t(`desktop.os.panel.power`)" />
+            <button
+                v-for="(way, index) in ways"
+                :key="way"
+                type="button"
+                :class="ui.menuRow({ size: `md` }, `-mx-2 w-auto`)"
+                :data-way="way"
+                :data-panel-focus="index === 0 ? `` : undefined"
+                @click="press(way)"
+            >
+                <span class="flex w-4 shrink-0 justify-center text-sm text-muted"><Icon :name="POWER_ICONS[way]" aria-hidden="true" /></span>
+                <span class="min-w-0 flex-1 truncate">{{ nameOf(way) }}</span>
+            </button>
         </template>
     </div>
 </template>

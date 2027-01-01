@@ -20,7 +20,8 @@ const turned = (percent: number, deltaY: number): void => {
 
 <template>
     <div v-if="typeof brightness?.percent === `number`" class="flex items-center gap-3">
-        <Icon name="sun" class="shrink-0 text-muted" aria-hidden="true" />
+        <!-- In the room the sound's press has, so the two slide in one column where one is over the other. -->
+        <span class="-ms-1.5 flex w-7 shrink-0 justify-center text-muted"><Icon name="sun" aria-hidden="true" /></span>
         <input
             type="range"
             min="1"

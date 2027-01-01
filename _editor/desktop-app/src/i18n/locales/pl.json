@@ -673,8 +673,6 @@
         },
         "network": {
             "title": "Sieć",
-            "wifiTo": "Połączono z {name}",
-            "wifi": "Połączono przez Wi-Fi",
             "wired": "Połączono kablem",
             "offline": "Brak połączenia z internetem",
             "strength": {
@@ -838,14 +836,6 @@
             }
         },
         "power": {
-            "title": "Bateria",
-            "percent": "{percent}%",
-            "level": "Poziom baterii",
-            "charging": "Ładowanie",
-            "full": "Naładowana",
-            "onBattery": "Na baterii",
-            "low": "Bateria się kończy. Podłącz wkrótce ładowarkę.",
-            "unread": "Ten komputer nie podał, jak bardzo naładowana jest bateria.",
             "screenOff": "Wyłącz ekran po",
             "minutes": "{count} minucie | {count} minutach | {count} minutach",
             "never": "Nigdy",
@@ -861,7 +851,8 @@
         },
         "panel": {
             "updateTitle": "Aktualizacja gotowa",
-            "later": "Później"
+            "later": "Później",
+            "power": "Zasilanie"
         },
         "display": {
             "builtIn": "Wbudowany ekran",

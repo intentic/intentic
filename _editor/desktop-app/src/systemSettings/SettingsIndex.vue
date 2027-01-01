@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { type IconName, type NavGroup, NavRail, Row, type RowTone, ui } from "@intentic/ui";
+import { type NavGroup, NavRail, Row, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, onMounted, useTemplateRef, watch } from "vue";
 import { bluetooth } from "../device/intenticOs/bluetooth";
@@ -7,7 +7,6 @@ import { cityOf, clock } from "../device/intenticOs/clock";
 import { copying, drives } from "../device/intenticOs/drives/drives";
 import { games } from "../device/intenticOs/games";
 import { keyboardNameOf } from "../device/intenticOs/keyboardCard";
-import { onlineOf } from "../device/intenticOs/networkCard";
 import { power } from "../device/intenticOs/power";
 import { nowOf } from "../device/intenticOs/printers/printerCard";
 import { printers } from "../device/intenticOs/printers/printers";
@@ -15,6 +14,7 @@ import { screenStatus } from "../device/intenticOs/screen/sandboxWindows";
 import { lock } from "../device/intenticOs/screen/security";
 import { displays, keyboard, network, sound } from "../device/intenticOs/settings";
 import { volumeIconOf } from "../device/intenticOs/soundCard";
+import { bluetoothStandingOf, networkStandingOf, type Standing } from "../device/intenticOs/standing";
 import { osState } from "../device/intenticOs/system";
 import { healthOf, waitingOf } from "../device/intenticOs/systemCard";
 import { lastHour } from "../device/intenticOs/usage/usage";
@@ -35,47 +35,18 @@ const emit = defineEmits<{ pick: [section: SettingsSection] }>();
 
 const groups = computed<NavGroup<SettingsSection>[]>(() => sectionsHere().map((items) => ({ key: items.join(`,`), items })));
 
-interface Standing {
-    readonly icon: IconName;
-    /** How it stands now, once ic has said. */
-    readonly now?: string | undefined;
-    readonly tone?: RowTone;
-}
-
-const networkNow = computed<Standing>(() => {
-    if (network.value === undefined) {
-        return { icon: `wifi` };
-    }
-    const online = onlineOf(network.value);
-    switch (online.kind) {
-        case `wired`:
-            return { icon: `plug`, now: t(`desktop.os.settings.now.cable`) };
-        case `offline`:
-            return { icon: `wifi`, now: t(`desktop.os.settings.now.offline`), tone: `warning` };
-        default:
-            return { icon: `wifi`, now: online.name };
-    }
-});
+const networkNow = computed<Standing>(() => networkStandingOf(network.value));
 const bluetoothNow = computed<Standing>(() => {
     const read = bluetooth.value;
     if (read === undefined) {
         return { icon: `bluetooth` };
     }
-    if (!read.adapter) {
-        return { icon: `bluetooth`, now: t(`desktop.os.settings.now.noBluetooth`) };
-    }
-    const connected = read.devices.filter((device) => device.connected);
-    if (connected.length > 0) {
-        const [only] = connected;
-        return {
-            icon: `bluetooth`,
-            now:
-                connected.length === 1 && only !== undefined
-                    ? only.name
-                    : t(`desktop.os.settings.now.connected`, { count: connected.length }, connected.length),
-        };
-    }
-    return { icon: `bluetooth`, now: read.enabled ? t(`desktop.os.settings.now.bluetoothOn`) : t(`desktop.os.settings.now.bluetoothOff`) };
+    return read.adapter
+        ? bluetoothStandingOf(
+              read.enabled,
+              read.devices.filter((device) => device.connected),
+          )
+        : { icon: `bluetooth`, now: t(`desktop.os.settings.now.noBluetooth`) };
 });
 const soundNow = computed<Standing>(() =>
     sound.value === undefined

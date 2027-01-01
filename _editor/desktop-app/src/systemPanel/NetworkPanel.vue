@@ -1,28 +1,26 @@
 <script setup lang="ts">
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
-import { onlineSentenceOf } from "../device/intenticOs/networkCard";
+import { onlineOf } from "../device/intenticOs/networkCard";
 import { network, wifi } from "../device/intenticOs/settings";
 import WifiNetworks from "../device/intenticOs/WifiNetworks.vue";
 import PanelHead from "./PanelHead.vue";
 
-// THE NETWORK, under its sign: how this computer is online, over the Wi-Fi System settings draws too (WifiNetworks.vue), which
-// a computer without any is not told about here.
+// THE NETWORK, behind the system's panel: the Wi-Fi System settings draws too (WifiNetworks.vue), its switch beside the name,
+// and over the list how this computer is online where the list does not say it: by a cable, or not at all. A computer without
+// Wi-Fi is told only that.
 
 const t = useT();
 
-const sentence = computed(() => onlineSentenceOf(network.value));
-const summary = computed(() => {
-    const said = sentence.value;
-    const strength = said.strength === undefined ? undefined : t(`desktop.os.network.strength.${said.strength}`);
-    const head = said.name === undefined ? t(`desktop.os.network.${said.kind}`) : t(`desktop.os.network.wifiTo`, { name: said.name });
-    return strength === undefined ? head : `${head} · ${strength}`;
+const elsewise = computed(() => {
+    const kind = network.value === undefined ? `offline` : onlineOf(network.value).kind;
+    return kind === `wifi` ? undefined : t(`desktop.os.network.${kind}`);
 });
 </script>
 
 <template>
-    <div class="flex flex-col gap-2">
-        <PanelHead :title="t(`desktop.os.network.title`)" :note="summary" />
-        <WifiNetworks v-if="wifi?.adapter !== false" />
-    </div>
+    <WifiNetworks v-if="wifi?.adapter !== false">
+        <template #title><PanelHead back class="min-w-0 flex-1" :title="t(`desktop.os.network.wifiLabel`)" :note="elsewise" /></template>
+    </WifiNetworks>
+    <PanelHead v-else back :title="t(`desktop.os.network.title`)" :note="elsewise" />
 </template>

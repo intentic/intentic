@@ -95,7 +95,9 @@ const labelOf = (each: IntenticOsWifiNetwork): string =>
     <div class="flex flex-col gap-1.5" :aria-busy="busy || wifiScanning">
         <!-- WI-FI ON OR OFF, and a new look: the switch only on a computer that has Wi-Fi. -->
         <div class="flex min-h-7 items-center gap-1.5">
-            <span class="min-w-0 flex-1 text-xs font-medium text-content">{{ t(`desktop.os.network.wifiLabel`) }}</span>
+            <slot name="title">
+                <span class="min-w-0 flex-1 text-xs font-medium text-content">{{ t(`desktop.os.network.wifiLabel`) }}</span>
+            </slot>
             <button
                 v-if="listing"
                 type="button"

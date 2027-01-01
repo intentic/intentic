@@ -11,6 +11,7 @@ import {
     formatElapsed,
     formatList,
     formatMoney,
+    formatWeekdayMonthDay,
     formatZoneOffset,
     initialsOf,
     setFormatLocale,
@@ -148,6 +149,11 @@ describe(`dates and clocks: the machine's own zone, also after it changes`, () =
         expect([formatZoneOffset(`Asia/Kolkata`, winter), formatZoneOffset(`UTC`, winter)]).toEqual([`GMT+5:30`, `GMT`]);
         expect(formatZoneOffset(`Mars/Olympus`, winter)).toBeUndefined();
     });
+});
+
+it(`says a day by its weekday and number, in that order in every language`, () => {
+    const at = new Date(2026, 11, 31, 20, 2).getTime();
+    expect([`en`, `de`, `pl`].map((tag) => inLocale(tag, () => formatWeekdayMonthDay(at)))).toEqual([`Thu 31`, `Do 31`, `czw. 31`]);
 });
 
 it(`makes a monogram of letters and numbers alone, whatever else a name is dressed with`, () => {

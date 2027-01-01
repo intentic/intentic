@@ -34,11 +34,14 @@ afterEach(() => {
 // What the app hosts under a sign (browserHost.ts `systemPanel`), stood in for.
 const systemPanel = defineComponent({
     props: [`panel`, `status`],
-    emits: [`close`],
+    emits: [`close`, `show`],
     setup:
         (props, { emit }) =>
-        () =>
+        () => [
             h(`button`, { class: `held`, onClick: () => emit(`close`) }, props[`panel`] as string),
+            h(`button`, { class: `to-sound`, onClick: () => emit(`show`, `sound`) }),
+            h(`button`, { class: `to-system`, onClick: () => emit(`show`, `system`) }),
+        ],
 });
 
 const mount = async (now: LocalBrowserState = state, whose = roster) => {
@@ -138,9 +141,9 @@ it(`has the private tabs a press away while there are any, and the way back in t
 describe(`the machine's end of the bar`, () => {
     const wifi = { connected: true, kind: `wifi`, name: `Harbor`, signal: 80 };
     const bare = { network: wifi, bluetooth: null, sound: null, brightness: null, power: null, updateStaged: false };
-    const running = async () => {
+    const running = async (more: object = {}) => {
         const { place } = await mount();
-        const status = { ...bare, sound: { volume: 40, muted: false, output: null } };
+        const status = { ...bare, sound: { volume: 40, muted: false, output: null }, ...more };
         window.dispatchEvent(new CustomEvent(`intentic-os-status`, { detail: status }));
         await nextTick();
         const sign = (id: string) => place.querySelector<HTMLElement>(`[data-os-sign="${id}"]`);
@@ -148,13 +151,16 @@ describe(`the machine's end of the bar`, () => {
         for (const mark of place.querySelectorAll<HTMLElement>(`[data-os-sign]`)) {
             mark.getBoundingClientRect = () => new DOMRect(600, 0, 28, 28);
         }
-        return { place, sign, panel: () => document.querySelector<HTMLElement>(`[data-os-panel]`) };
+        const panel = () => document.querySelector<HTMLElement>(`[data-os-panel]`);
+        const holds = (id: string) => waitFor(() => expect(panel()?.querySelector(`.held`)?.textContent).toBe(id));
+        return { place, sign, panel, holds };
     };
 
     it(`stands after every tab, and in no other window of the browser's there`, async () => {
         const { place } = await running();
         const marks = [...place.querySelectorAll<HTMLElement>(`[role="tab"], [data-os-sign]`)];
-        expect(marks.map((mark) => mark.dataset[`osSign`] ?? `tab`)).toEqual([`tab`, `network`, `sound`, `power`]);
+        expect(marks.map((mark) => mark.dataset[`osSign`] ?? `tab`)).toEqual([`tab`, `system`]);
+        expect([...place.querySelectorAll<HTMLElement>(`[data-os-mark]`)].map((mark) => mark.dataset[`osMark`])).toEqual([`network`, `sound`]);
         app?.unmount();
         const other = await mount({ ...state, screen: false });
         window.dispatchEvent(new CustomEvent(`intentic-os-status`, { detail: bare }));
@@ -167,7 +173,7 @@ describe(`the machine's end of the bar`, () => {
         const drawn = async (percent: number, charging: boolean | null) => {
             window.dispatchEvent(new CustomEvent(`intentic-os-status`, { detail: { ...bare, power: { battery: true, percent, charging } } }));
             await nextTick();
-            const mark = sign(`battery`);
+            const mark = sign(`system`);
             return {
                 fill: Number(mark?.querySelector(`[data-battery-fill]`)?.getAttribute(`width`)),
                 bolt: mark?.querySelector(`[data-battery-bolt]`) !== null,
@@ -175,10 +181,10 @@ describe(`the machine's end of the bar`, () => {
             };
         };
         const full = await drawn(100, false);
-        expect(full).toMatchObject({ bolt: false, said: [``, `Battery 100%`] });
+        expect(full).toMatchObject({ bolt: false, said: [``, `Wi-Fi: Harbor, Battery 100%`] });
         expect((await drawn(50, false)).fill).toBe(full.fill / 2);
         // The charger changes nothing of how full it looks.
-        expect(await drawn(50, true)).toEqual({ fill: full.fill / 2, bolt: true, said: [``, `Charging, 50%`] });
+        expect(await drawn(50, true)).toEqual({ fill: full.fill / 2, bolt: true, said: [``, `Wi-Fi: Harbor, Charging, 50%`] });
         expect((await drawn(1, false)).fill).toBeGreaterThan(1);
         expect((await drawn(0, false)).fill).toBe(0);
         // One that does not say whether it charges.
@@ -186,50 +192,72 @@ describe(`the machine's end of the bar`, () => {
     });
 
     it(`opens a sign's panel over the page, one at a time, and puts it away at the same sign or its own word`, async () => {
-        const { sign, panel } = await running();
+        const { sign, panel, holds } = await running({ updateStaged: true });
         expect(panel()).toBeNull();
-        sign(`sound`)?.click();
-        await waitFor(() => expect(panel()?.querySelector(`.held`)?.textContent).toBe(`sound`));
-        expect(sign(`sound`)?.getAttribute(`aria-expanded`)).toBe(`true`);
-        sign(`network`)?.click();
-        await waitFor(() => expect(panel()?.querySelector(`.held`)?.textContent).toBe(`network`));
-        expect(document.querySelectorAll(`[data-os-panel]`)).toHaveLength(1);
-        sign(`network`)?.click();
-        await waitFor(() => expect(sign(`network`)?.getAttribute(`aria-expanded`)).toBe(`false`));
-        sign(`sound`)?.click();
-        await waitFor(() => expect(panel()?.querySelector(`.held`)?.textContent).toBe(`sound`));
+        sign(`system`)?.click();
+        await holds(`system`);
+        expect(sign(`system`)?.getAttribute(`aria-expanded`)).toBe(`true`);
+        sign(`update`)?.click();
+        await holds(`update`);
+        expect([document.querySelectorAll(`[data-os-panel]`).length, sign(`system`)?.getAttribute(`aria-expanded`)]).toEqual([1, `false`]);
+        sign(`update`)?.click();
+        await waitFor(() => expect(sign(`update`)?.getAttribute(`aria-expanded`)).toBe(`false`));
+        sign(`system`)?.click();
+        await holds(`system`);
         panel()?.querySelector<HTMLElement>(`.held`)?.click();
-        await waitFor(() => expect(sign(`sound`)?.getAttribute(`aria-expanded`)).toBe(`false`));
+        await waitFor(() => expect(panel()).toBeNull());
     });
 
-    it(`has the power's panel one press away on a machine with no battery, its settings' way at its foot`, async () => {
-        const { sign, panel } = await running();
-        expect(sign(`power`)?.getAttribute(`aria-label`)).toBe(`Power`);
-        sign(`power`)?.click();
-        await waitFor(() => expect(panel()?.querySelector(`.held`)?.textContent).toBe(`power`));
-        expect(panel()?.textContent).toContain(`System settings`);
+    it(`goes from the system's panel to one behind it and back, under the one sign, which puts either away`, async () => {
+        const { sign, panel, holds } = await running();
+        sign(`system`)?.click();
+        await holds(`system`);
+        expect(panel()?.querySelector(`[data-os-power]`)).not.toBeNull();
+        panel()?.querySelector<HTMLElement>(`.to-sound`)?.click();
+        await holds(`sound`);
+        expect(sign(`system`)?.getAttribute(`aria-expanded`)).toBe(`true`);
+        // Its foot is the way to the same thing's settings.
+        expect([panel()?.querySelector(`[data-os-power]`), panel()?.textContent?.includes(`System settings`)]).toEqual([null, true]);
+        panel()?.querySelector<HTMLElement>(`.to-system`)?.click();
+        await holds(`system`);
+        panel()?.querySelector<HTMLElement>(`.to-sound`)?.click();
+        await holds(`sound`);
+        sign(`system`)?.click();
+        await waitFor(() => expect(panel()).toBeNull());
     });
 
-    it(`keeps the brightness's panel up as its slider reaches the end, and lets its sign go with the panel`, async () => {
-        const { place, sign, panel } = await running();
-        const say = async (brightness: number): Promise<void> => {
-            window.dispatchEvent(new CustomEvent(`intentic-os-status`, { detail: { ...bare, brightness } }));
-            await nextTick();
-        };
-        await say(100);
-        expect(sign(`brightness`)).toBeNull();
-        await say(60);
-        const mark = sign(`brightness`);
-        if (mark === null) {
-            throw new Error(`no brightness sign at 60%`);
-        }
-        mark.getBoundingClientRect = () => new DOMRect(600, 0, 28, 28);
-        mark.click();
-        await waitFor(() => expect(panel()?.querySelector(`.held`)?.textContent).toBe(`brightness`));
-        await say(100);
-        expect([place.contains(mark), panel()?.querySelector(`.held`)?.textContent]).toEqual([true, `brightness`]);
+    it(`has the ways it stops two presses away on a machine with no battery, and gives the keys back to the word on the way back`, async () => {
+        const { sign, panel, holds } = await running();
+        sign(`system`)?.click();
+        await holds(`system`);
+        const power = (): HTMLElement | null | undefined => panel()?.querySelector<HTMLElement>(`[data-os-power]`);
+        expect([power()?.textContent?.trim(), panel()?.querySelector(`[data-os-battery]`)]).toEqual([`Power`, null]);
+        power()?.click();
+        await holds(`power`);
+        panel()?.querySelector<HTMLElement>(`.to-system`)?.click();
+        await holds(`system`);
+        await waitFor(() => expect(document.activeElement).toBe(power() ?? null));
+    });
+
+    it(`hands the keys back to the sign as its panel is put away, and goes with a sign that went`, async () => {
+        const { sign, panel, holds } = await running({ updateStaged: true });
+        sign(`system`)?.click();
+        await holds(`system`);
+        panel()?.querySelector<HTMLElement>(`.held`)?.focus();
         panel()?.querySelector<HTMLElement>(`.held`)?.click();
-        await waitFor(() => expect(sign(`brightness`)).toBeNull());
+        await waitFor(() => expect(document.activeElement).toBe(sign(`system`)));
+        sign(`update`)?.click();
+        await holds(`update`);
+        window.dispatchEvent(new CustomEvent(`intentic-os-status`, { detail: bare }));
+        await waitFor(() => expect([panel(), sign(`update`)]).toEqual([null, null]));
+    });
+
+    it(`says how full the battery is in the system's panel, in words to who hears it`, async () => {
+        const { sign, panel, holds } = await running({ power: { battery: true, percent: 82, charging: true } });
+        sign(`system`)?.click();
+        await holds(`system`);
+        const said = panel()?.querySelector(`[data-os-battery]`);
+        expect([said?.textContent?.trim(), said?.getAttribute(`aria-label`)]).toEqual([`82%`, `Charging, 82%`]);
     });
 });
 

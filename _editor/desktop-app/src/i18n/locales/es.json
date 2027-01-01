@@ -673,8 +673,6 @@
         },
         "network": {
             "title": "Red",
-            "wifiTo": "Conectado a {name}",
-            "wifi": "Conectado por Wi-Fi",
             "wired": "Conectado por cable",
             "offline": "Sin conexión a internet",
             "strength": {
@@ -838,14 +836,6 @@
             }
         },
         "power": {
-            "title": "Batería",
-            "percent": "{percent} %",
-            "level": "Nivel de batería",
-            "charging": "Cargando",
-            "full": "Carga completa",
-            "onBattery": "Con batería",
-            "low": "Queda poca batería. Conecta el cargador pronto.",
-            "unread": "Este equipo no ha dicho cuánta batería le queda.",
             "screenOff": "Apagar la pantalla tras",
             "minutes": "{count} minuto | {count} minutos",
             "never": "Nunca",
@@ -861,7 +851,8 @@
         },
         "panel": {
             "updateTitle": "Actualización lista",
-            "later": "Más tarde"
+            "later": "Más tarde",
+            "power": "Inicio/apagado"
         },
         "display": {
             "builtIn": "Pantalla integrada",

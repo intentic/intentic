@@ -1,8 +1,8 @@
 /* SYSTEM SETTINGS (2026-12-22): Intentic OS's own settings, in a window of the app's over whatever is on the screen. In
  * it is what still needs an answer with every sandbox stopped: the network, the sound, the screens, the keyboard and
  * pointer, the time zone, the screen lock, the sandboxes on this PC and which of them may open windows here, the drives, what
- * uses this computer, and the system itself (its version and its updates). Restarting and shutting down are under the power's
- * sign at the end of the bar (src/systemPanel/PowerPanel.vue), above this card. Everything else is a sandbox's, or the
+ * uses this computer, and the system itself (its version and its updates). Restarting and shutting down are behind the
+ * system's sign on the bar (src/systemPanel/PowerPanel.vue), above this card. Everything else is a sandbox's, or the
  * account's Settings.
  *
  * The page is the app's own bundle (index.html), which draws `src/systemSettings/SystemSettings.vue` when it is handed

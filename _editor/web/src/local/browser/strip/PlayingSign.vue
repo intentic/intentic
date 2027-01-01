@@ -1,10 +1,11 @@
 <!-- WHAT PLAYS, whichever tab it is in: first of the signs at the strip's right end on Intentic OS's screen, and there only
      while there is something to go on with. Two presses side by side, because the two things wanted of it are not alike:
-     quiet, at once and without looking, and everything else, in the panel its name opens. That has the track's picture and
-     name, which lead to its tab, how far it is, and the way to the next. What plays in other tabs too stands under it.
+     quiet, at once and without looking, and everything else, in the panel its picture opens. That has the track's picture and
+     name, which lead to its tab, how far it is, and the way to the next. On the bar it is the picture alone, its name in the
+     hint (2026-12-31, the owner picking how to clear the bar): the name took more of it than all the signs did. What plays in other tabs too stands under it.
      What broke off by itself is said here as well, in place of all that: its page may be under another window as it says so.
      Nothing here knows a service by name: a site says what it plays by the web's own standard (its browser/playing.rs). How
-     loud it is belongs to the sound's sign, two marks on. One of the bar's panels (barPanels.ts). -->
+     loud it is belongs to the system's sign beside it. One of the bar's panels (barPanels.ts). -->
 <script setup lang="ts">
 import { AnchoredOverlay, Icon, Notice, ToggleSwitch, ui } from "@intentic/ui";
 import { formatDuration } from "@intentic/ui/format";
@@ -119,6 +120,7 @@ const canSkip = computed(() => first.value?.can.some((hand) => hand !== `seek`) 
             :aria-label="label"
             aria-haspopup="dialog"
             :aria-expanded="open"
+            v-tooltip.bottom="label"
             data-playing-name
             @pointerenter="arrive"
             @click="open = !open"
@@ -126,9 +128,7 @@ const canSkip = computed(() => first.value?.can.some((hand) => hand !== `seek`) 
             <Icon v-if="isBroken" name="exclamation-circle" class="shrink-0 text-xs text-danger" aria-hidden="true" />
             <img v-else-if="first.art" :src="first.art" alt="" class="size-4 shrink-0 rounded-sm object-cover" />
             <Icon v-else name="music" class="shrink-0 text-xs" aria-hidden="true" />
-            <!-- allow(tailwind): the bar's chrome does not grow with the text size, so its folds are pixels, not rems. -->
-            <span class="max-w-40 truncate @max-[1100px]:hidden" :class="(isGoing || isBroken) && `text-content`" aria-hidden="true">{{ nameOf(first) }}</span>
-            <span v-if="isBroken" class="shrink-0 text-danger" aria-hidden="true">{{ t(`local.browser.playing.stopped`) }}</span>
+            <span v-if="isBroken" class="shrink-0 text-danger first-letter:uppercase" aria-hidden="true">{{ t(`local.browser.playing.stopped`) }}</span>
         </button>
     </div>
     <AnchoredOverlay v-if="first" v-model="open" :anchor="trigger ?? undefined" side="bottom" cross="center" restore-focus>

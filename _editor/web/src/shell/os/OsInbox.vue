@@ -7,7 +7,7 @@
      sight once the tile went into the bar's overflow. One of the bar's panels (local/browser/strip/barPanels.ts). -->
 <script setup lang="ts">
 import { AnchoredOverlay, SandboxLogo, ui } from "@intentic/ui";
-import { formatClock, formatDayLong, formatWeekdayDayMonth } from "@intentic/ui/format";
+import { formatClock, formatDayLong, formatWeekdayMonthDay } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import { joinBar } from "../../local/browser/strip/barPanels";
@@ -29,7 +29,8 @@ const { places, now } = defineProps<{
 const emit = defineEmits<{ press: [id: string] }>();
 
 const t = useT();
-const day = computed(() => formatWeekdayDayMonth(now));
+// Without its month, which the press says with the day whole (2026-12-31, the owner: "very long date").
+const day = computed(() => formatWeekdayMonthDay(now));
 const time = computed(() => formatClock(now));
 const dayLong = computed(() => formatDayLong(now));
 const dateTime = computed(() => new Date(now).toISOString());

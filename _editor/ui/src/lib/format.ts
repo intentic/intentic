@@ -68,13 +68,15 @@ const DATE_STYLES = {
     monthShort: { month: `short` },
     // A weekday's short name, over a calendar's column: "Tue".
     weekday: { weekday: `short` },
+    // The day of the month alone: "14".
+    monthDay: { day: `numeric` },
     // A weekday's full name, over the rows one day holds: "Tuesday".
     weekdayLong: { weekday: `long` },
     // A day said whole, for a calendar day's accessible name: "Tuesday, October 14".
     dayLong: { weekday: `long`, month: `long`, day: `numeric` },
     // A day with everything said, under a clock: "Tuesday, October 14, 2026".
     dayFull: { weekday: `long`, year: `numeric`, month: `long`, day: `numeric` },
-    // Today on a screen's clock, beside the time: "Tue, Oct 14".
+    // A day in short, where its month matters: "Tue, Oct 14".
     weekdayDayMonth: { weekday: `short`, month: `short`, day: `numeric` },
     dateTime: { year: `numeric`, month: `short`, day: `numeric`, hour: `2-digit`, minute: `2-digit`, hour12: false },
     timestamp: { year: `numeric`, month: `short`, day: `numeric`, hour: `2-digit`, minute: `2-digit`, second: `2-digit`, hour12: false },
@@ -238,8 +240,12 @@ export const formatDayLong = (at: number): string => dateFormat(`dayLong`).forma
 /** A day with everything said: "Tuesday, October 14, 2026", in `timeZone` where one is named. The date under a clock. */
 export const formatDayFull = (at: number, timeZone?: string): string => dateFormat(`dayFull`, timeZone).format(at);
 
-/** A day in short, the year left to context: "Tue, Oct 14". The date beside a screen's clock. */
+/** A day in short, the year left to context: "Tue, Oct 14". */
 export const formatWeekdayDayMonth = (at: number): string => dateFormat(`weekdayDayMonth`).format(at);
+
+/** Today in as little as says it: "Tue 14". The date on a screen's bar, whose month is a press away. Joined here, the weekday
+ *  first: asked for the two at once, English writes "14 Tue". */
+export const formatWeekdayMonthDay = (at: number): string => `${formatWeekday(at)} ${dateFormat(`monthDay`).format(at)}`;
 
 // Monday, the ISO week's, for a browser that cannot say: Firefox has no `getWeekInfo` yet.
 const ISO_FIRST_WEEKDAY = 1;

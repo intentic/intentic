@@ -673,8 +673,6 @@
         },
         "network": {
             "title": "Netzwerk",
-            "wifiTo": "Verbunden mit {name}",
-            "wifi": "Mit WLAN verbunden",
             "wired": "Über ein Kabel verbunden",
             "offline": "Nicht mit dem Internet verbunden",
             "strength": {
@@ -838,14 +836,6 @@
             }
         },
         "power": {
-            "title": "Akku",
-            "percent": "{percent} %",
-            "level": "Akkustand",
-            "charging": "Wird geladen",
-            "full": "Vollständig geladen",
-            "onBattery": "Akkubetrieb",
-            "low": "Akku fast leer. Schließe bald das Ladegerät an.",
-            "unread": "Dieser Computer hat nicht gesagt, wie voll sein Akku ist.",
             "screenOff": "Bildschirm ausschalten nach",
             "minutes": "{count} Minute | {count} Minuten",
             "never": "Nie",
@@ -861,7 +851,8 @@
         },
         "panel": {
             "updateTitle": "Update bereit",
-            "later": "Später"
+            "later": "Später",
+            "power": "Ein/Aus"
         },
         "display": {
             "builtIn": "Eingebauter Bildschirm",

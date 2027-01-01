@@ -36,32 +36,9 @@ export const onlineOf = (status: IntenticOsNetworkStatus): Online => {
     return { kind: `wifi`, name: status.name ?? undefined, strength: status.signal === null ? undefined : strengthOf(status.signal) };
 };
 
-/** The words for how this computer is online, as the network panel's head says it: what it
- *  is (each kind its own message), the Wi-Fi network's name, and its strength as a word. Unread is offline. Pure. */
-export interface OnlineSentence {
-    kind: Online[`kind`];
-    name?: string;
-    strength?: StrengthWord;
-}
-
-export type StrengthWord = `weak` | `fair` | `good` | `strong`;
+type StrengthWord = `weak` | `fair` | `good` | `strong`;
 
 export const STRENGTH_WORDS = { 1: `weak`, 2: `fair`, 3: `good`, 4: `strong` } as const satisfies Record<Strength, StrengthWord>;
-
-export const onlineSentenceOf = (status: IntenticOsNetworkStatus | undefined): OnlineSentence => {
-    const online = status === undefined ? ({ kind: `offline` } as const) : onlineOf(status);
-    if (online.kind !== `wifi`) {
-        return { kind: online.kind };
-    }
-    const sentence: OnlineSentence = { kind: `wifi` };
-    if (online.name !== undefined) {
-        sentence.name = online.name;
-    }
-    if (online.strength !== undefined) {
-        sentence.strength = STRENGTH_WORDS[online.strength];
-    }
-    return sentence;
-};
 
 // The one in use, then those this computer has joined before, then the rest.
 const rankOf = (network: IntenticOsWifiNetwork): number => {

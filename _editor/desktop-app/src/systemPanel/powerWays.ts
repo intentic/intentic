@@ -4,7 +4,7 @@ import type { IconName } from "@intentic/ui";
 import type { OsRunEnd, OsVerb } from "../desktopOs";
 import { endSaidOf, type OsRunProgress, type OsWaiting, waitingOf } from "../device/intenticOs/systemCard";
 
-// THE WAYS THIS COMPUTER STOPS, under the power's sign (PowerPanel.vue): lightest first, as every desktop's power menu has
+// THE WAYS THIS COMPUTER STOPS, behind Power on the system's panel (PowerPanel.vue): lightest first, as every desktop's power menu has
 // them. Pure, so each machine is tested by value (powerWays.test.ts).
 
 export type PowerWay = `rest` | `sleep` | `restart` | `shutdown`;

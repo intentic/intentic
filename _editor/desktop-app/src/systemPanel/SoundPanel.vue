@@ -8,7 +8,7 @@ import { pickSoundOutput, setMuted, setVolume, sound, soundError, soundOutputs }
 import { volumeIconOf } from "../device/intenticOs/soundCard";
 import PanelHead from "./PanelHead.vue";
 
-// THE SOUND, under its sign: which speaker it plays on, over the controls System settings draws too (LevelControls.vue).
+// THE SOUND, behind the system's panel: which speaker it plays on, and the controls System settings draws too (LevelControls.vue).
 
 const t = useT();
 // Where it plays, unless the list below says it, the one in use checked.
@@ -17,7 +17,7 @@ const place = computed(() => ((soundOutputs.value?.outputs.length ?? 0) > 1 ? un
 
 <template>
     <div v-if="sound" class="flex flex-col gap-2">
-        <PanelHead :title="t(`desktop.os.sound.title`)" :note="place" />
+        <PanelHead back :title="t(`desktop.os.sound.title`)" :note="place" />
         <LevelControls
             :level="sound"
             :icon="volumeIconOf(sound)"

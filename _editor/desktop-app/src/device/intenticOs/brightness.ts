@@ -4,7 +4,7 @@ import { osBrightnessSet, osBrightnessStatus } from "../../osSettings";
 import { readInto } from "./reading";
 
 // HOW BRIGHT A LAPTOP'S OWN SCREEN IS (src-tauri/src/os_settings/brightness.rs runs `ic os display brightness`), under the
-// bar's sign (../../systemPanel/BrightnessPanel.vue) and among the screens in System settings. The screen follows the slider
+// bar's sign (../../systemPanel/SystemHome.vue) and among the screens in System settings. The screen follows the slider
 // while it moves: one change at a time, then the last one wanted.
 
 export const brightness = ref<IntenticOsBrightness | undefined>(undefined);

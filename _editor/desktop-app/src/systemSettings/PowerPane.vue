@@ -6,8 +6,8 @@ import { NEVER, power, powerChanging, powerError, restError, setDarkAfter, setLi
 import SettingFailure from "./SettingFailure.vue";
 
 // WHEN THIS COMPUTER RESTS: how long the screen waits with nobody at it, and what closing the lid does. Sleeping now, like
-// restarting and shutting down, is under the power's sign at the end of the bar (systemPanel/PowerPanel.vue), which is above
-// this window too: settings hold what stays, not what is done once.
+// restarting and shutting down, is behind the system's sign on the bar (systemPanel/PowerPanel.vue), which is above this
+// window too: settings hold what stays, not what is done once.
 
 const t = useT();
 

@@ -673,8 +673,6 @@
         },
         "network": {
             "title": "Réseau",
-            "wifiTo": "Connecté à {name}",
-            "wifi": "Connecté au Wi-Fi",
             "wired": "Connecté par câble",
             "offline": "Pas connecté à Internet",
             "strength": {
@@ -838,14 +836,6 @@
             }
         },
         "power": {
-            "title": "Batterie",
-            "percent": "{percent} %",
-            "level": "Niveau de batterie",
-            "charging": "En charge",
-            "full": "Chargée",
-            "onBattery": "Sur batterie",
-            "low": "Batterie faible. Branchez bientôt le chargeur.",
-            "unread": "Cet ordinateur n'a pas indiqué le niveau de sa batterie.",
             "screenOff": "Éteindre l’écran après",
             "minutes": "{count} minute | {count} minutes",
             "never": "Jamais",
@@ -861,7 +851,8 @@
         },
         "panel": {
             "updateTitle": "Mise à jour prête",
-            "later": "Plus tard"
+            "later": "Plus tard",
+            "power": "Marche/Arrêt"
         },
         "display": {
             "builtIn": "Écran intégré",

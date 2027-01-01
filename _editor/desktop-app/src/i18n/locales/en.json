@@ -673,8 +673,6 @@
         },
         "network": {
             "title": "Network",
-            "wifiTo": "Connected to {name}",
-            "wifi": "Connected to Wi-Fi",
             "wired": "Connected with a cable",
             "offline": "Not connected to the internet",
             "strength": {
@@ -838,14 +836,6 @@
             }
         },
         "power": {
-            "title": "Battery",
-            "percent": "{percent}%",
-            "level": "Battery level",
-            "charging": "Charging",
-            "full": "Fully charged",
-            "onBattery": "On battery",
-            "low": "Running low. Plug in the charger soon.",
-            "unread": "This computer didn't say how full its battery is.",
             "screenOff": "Turn the screen off after",
             "minutes": "{count} minute | {count} minutes",
             "never": "Never",
@@ -861,7 +851,8 @@
         },
         "panel": {
             "updateTitle": "Update ready",
-            "later": "Later"
+            "later": "Later",
+            "power": "Power"
         },
         "display": {
             "builtIn": "Built-in screen",
