@@ -2,7 +2,8 @@ import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import { parseJsonOr } from "@intentic/base/json";
-import { cliProxyIdOf } from "@intentic/sandbox-contract/models/provider-specs";
+import { providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
+import { cliProxyIdOf, providerSpec } from "@intentic/sandbox-contract/models/provider-specs";
 import { type KeyedProvider, KeyedProviderSchema } from "@intentic/sandbox-contract/schemas/providers/provider-subscriptions";
 import type { TranslatorAccount } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { modelCooldowns, type TranslatorAuthFile } from "../../usage/translator-usage.js";
@@ -92,18 +93,57 @@ export const providerFiles = (files: readonly TranslatorAuthFile[], provider: Ke
 export const enabledNames = (files: readonly TranslatorAuthFile[], provider: KeyedProvider): string[] =>
     providerFiles(files, provider).flatMap((file) => (file.disabled === true ? [] : [file.name]));
 
-/** One credential as the account list shows it: its name on file, with whatever is known of it beside the file. */
-export const accountRow = (
-    file: TranslatorAuthFile & { readonly name: string },
-    known: Pick<TranslatorAccount, "usage" | "cooling"> & { readonly models: readonly string[] | undefined },
-): TranslatorAccount => {
-    const cooldowns = modelCooldowns(file);
-    return {
-        name: file.name,
-        label: file.email ?? file.label ?? file.name,
-        ...opt("usage", known.usage),
-        ...opt("cooling", known.cooling),
-        ...opt("cooldowns", cooldowns.length > 0 ? cooldowns : undefined),
-        ...opt("models", known.models === undefined ? undefined : [...known.models]),
-    };
+const nonEmpty = (value: string | undefined): string | undefined => {
+    const trimmed = value?.trim();
+    return trimmed === undefined || trimmed === "" ? undefined : trimmed;
+};
+
+// A credential's own name where it carries one; some logins (Kimi) carry no email, and the proxy leaves `label` empty
+// or echoes its auth filename, which names nothing to a person.
+const statedLabel = (file: TranslatorAuthFile & { readonly name: string }): string | undefined => {
+    const email = nonEmpty(file.email);
+    if (email !== undefined) {
+        return email;
+    }
+    const label = nonEmpty(file.label);
+    return label === undefined || label === file.name ? undefined : label;
+};
+
+const fallbackLabel = (provider: KeyedProvider): string => providerSpec(provider)?.accountLabel ?? providerLabel(provider);
+
+// When several credentials of a provider lack an identity, number them in filename order (timestamps for Kimi) so
+// their rows stay distinct without exposing `.json` filenames.
+const namelessLabels = (provider: KeyedProvider, names: readonly string[]): ReadonlyMap<string, string> => {
+    const base = fallbackLabel(provider);
+    if (names.length === 1 && names[0] !== undefined) {
+        return new Map([[names[0], base]]);
+    }
+    return new Map(names.toSorted().map((name, index) => [name, `${base} ${String(index + 1)}`]));
+};
+
+/** One provider's credentials as the account list shows them, preserving file order and naming nameless rows for the provider. */
+export const providerAccountRows = (
+    provider: KeyedProvider,
+    files: readonly (TranslatorAuthFile & { readonly name: string })[],
+    knownOf: (
+        file: TranslatorAuthFile & { readonly name: string },
+    ) => Pick<TranslatorAccount, "usage" | "cooling"> & { readonly models: readonly string[] | undefined },
+): TranslatorAccount[] => {
+    const stated = files.map((file) => ({ file, label: statedLabel(file) }));
+    const fallbacks = namelessLabels(
+        provider,
+        stated.flatMap((entry) => (entry.label === undefined ? [entry.file.name] : [])),
+    );
+    return stated.map(({ file, label }) => {
+        const known = knownOf(file);
+        const cooldowns = modelCooldowns(file);
+        return {
+            name: file.name,
+            label: label ?? fallbacks.get(file.name) ?? fallbackLabel(provider),
+            ...opt("usage", known.usage),
+            ...opt("cooling", known.cooling),
+            ...opt("cooldowns", cooldowns.length > 0 ? cooldowns : undefined),
+            ...opt("models", known.models === undefined ? undefined : [...known.models]),
+        };
+    });
 };

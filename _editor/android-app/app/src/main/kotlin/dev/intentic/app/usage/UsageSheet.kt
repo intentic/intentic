@@ -72,7 +72,7 @@ class UsageSheet(private val activity: Activity, private val ui: Ui) {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         }
         val heading = ui.row(mark, name).apply { setPadding(ui.dp(20), ui.dp(if (first) 8 else 24), ui.dp(20), ui.dp(4)) }
-        if (alone != null) heading.addView(aside(alone.label.orEmpty()))
+        alone?.label?.takeIf { it.isNotBlank() && it != provider.label }?.let { heading.addView(aside(it)) }
         sheet.custom(heading)
         sections[provider.id] = heading
         provider.accounts.forEach { account ->

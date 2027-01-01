@@ -284,6 +284,44 @@ describe("the account rows and their quota", () => {
 
         await expect(client.benchUnusable()).rejects.toThrow("The translator refused to bench no-project.json (404).");
     });
+
+    // Kimi's OAuth device login writes no email and names the file `kimi-<timestamp>.json`; showing that filename in
+    // pickers and account cards leaks the proxy's storage key instead of naming the subscription.
+    test("names credentials without an identity after the provider instead of their auth filename", async () => {
+        const { client } = clientOver({
+            files: [
+                { name: "kimi-1785500613247.json", provider: "kimi" },
+                { name: "codex-blank.json", provider: "codex", email: "  ", label: "codex-blank.json" },
+                { name: "grok-named.json", provider: "xai", email: "", label: "Work SuperGrok" },
+                { name: "antigravity-ada.json", provider: "antigravity", email: "ada@example.com", label: "ignored-label" },
+            ],
+        });
+
+        const accounts = await client.accounts();
+
+        expect(accounts.kimi.map(({ name, label }) => ({ name, label }))).toEqual([{ name: "kimi-1785500613247.json", label: "Kimi Code" }]);
+        expect(accounts.codex.map(({ name, label }) => ({ name, label }))).toEqual([{ name: "codex-blank.json", label: "ChatGPT" }]);
+        expect(accounts.grok.map(({ name, label }) => ({ name, label }))).toEqual([{ name: "grok-named.json", label: "Work SuperGrok" }]);
+        expect(accounts.gemini.map(({ name, label }) => ({ name, label }))).toEqual([{ name: "antigravity-ada.json", label: "ada@example.com" }]);
+    });
+
+    test("numbers multiple nameless credentials in filename order while keeping the listing order", async () => {
+        const { client } = clientOver({
+            files: [
+                { name: "kimi-1785500999999.json", provider: "kimi" },
+                { name: "kimi-named.json", provider: "kimi", email: "ada@example.com" },
+                { name: "kimi-1785500613247.json", provider: "kimi", label: "kimi-1785500613247.json" },
+            ],
+        });
+
+        const rows = (await client.accounts()).kimi.map(({ name, label }) => ({ name, label }));
+
+        expect(rows).toEqual([
+            { name: "kimi-1785500999999.json", label: "Kimi Code 2" },
+            { name: "kimi-named.json", label: "ada@example.com" },
+            { name: "kimi-1785500613247.json", label: "Kimi Code 1" },
+        ]);
+    });
 });
 
 // The proxy benches a spent credential until the reset the provider quoted and never asks upstream before then, so a

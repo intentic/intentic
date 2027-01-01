@@ -30,7 +30,7 @@ import type { HeadroomSource } from "../../usage/headroom.js";
 import { authFileCooling, fetchTranslatorUsage, type TranslatorAuthFile } from "../../usage/translator-usage.js";
 import type { AnswerWatch } from "../../usage/drift/answer-vocabulary.js";
 import { superviseTranslator, swapOnEngineMoves } from "./translator-supervisor.js";
-import { accountRow, authFilesOnDisk, cliProxyAuthDir, connectedTranslatorProviders, enabledNames, providerFiles } from "./translator-auth-files.js";
+import { authFilesOnDisk, cliProxyAuthDir, connectedTranslatorProviders, enabledNames, providerAccountRows, providerFiles } from "./translator-auth-files.js";
 import { createAccountPinning, logPins, type PinReport } from "./translator-prefixes.js";
 import { createCredentialModels, knownListsFile, meteredModels, refusedModelsFile, retiredIn } from "./translator-models.js";
 import { translatorWindows } from "./routes/translator-windows.js";
@@ -693,13 +693,11 @@ export const createCliProxyClient = (params: {
             const routedNames = KeyedProviderSchema.options.flatMap((provider) => providerFiles(files, provider).map((file) => file.name));
             const lists = await credentialLists.of(routedNames);
             const of = (provider: KeyedProvider) =>
-                providerFiles(files, provider).map((file) =>
-                    accountRow(file, {
-                        usage: stored[usageKey(provider, file.name)],
-                        cooling: benched(provider, file, awaiting[file.name]),
-                        models: lists.get(file.name),
-                    }),
-                );
+                providerAccountRows(provider, providerFiles(files, provider), (file) => ({
+                    usage: stored[usageKey(provider, file.name)],
+                    cooling: benched(provider, file, awaiting[file.name]),
+                    models: lists.get(file.name),
+                }));
             return Object.fromEntries(KeyedProviderSchema.options.map((provider) => [provider, of(provider)])) as TranslatorAccounts;
         },
         headroom,

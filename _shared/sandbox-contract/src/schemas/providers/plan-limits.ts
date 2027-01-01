@@ -108,7 +108,7 @@ export const LimitResetClaimSchema = z.object({
 export type LimitResetClaim = z.infer<typeof LimitResetClaimSchema>;
 export { type ModelCooldown, ModelCooldownSchema, type ProviderRefusal, ProviderRefusalSchema, type ProviderRefusals, ProviderRefusalsSchema } from "./refusals.js";
 // `name` is CLIProxyAPI's auth-file name, the stable key a disconnect addresses; `label` is the reported sign-in
-// identity (email, else the file name).
+// identity (email, else label, else the provider's account name).
 export const TranslatorAccountSchema = z.object({
     name: z.string(),
     label: z.string(),
