@@ -73,6 +73,8 @@ describe("CastdProcess", () => {
     });
 
     test("one that answers and dies at once, over and over, is started less and less often", async () => {
+        // The middle of each wait's range: left to chance, a run of short waits starts it a dozen times.
+        const random = jest.spyOn(Math, "random").mockReturnValue(0.5);
         const fake = fakeCastd();
         answering(fake);
         const castd = serving(fake);
@@ -83,6 +85,7 @@ describe("CastdProcess", () => {
         // At the first step every time it would be sixty or more.
         expect(fake.children.length).toBeLessThan(12);
         castd.stop();
+        random.mockRestore();
     });
 
     test("one whose display is gone is left down", async () => {

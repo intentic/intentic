@@ -31,17 +31,35 @@ export const checksumOf = (list, file) => {
 };
 
 const BLENDER = "https://download.blender.org/release";
-const blender = async () => {
-    for (const folder of blenderFolders(await read(`${BLENDER}/`)).slice(0, 3)) {
-        const [version] = blenderBuilds(await read(`${BLENDER}/Blender${folder}/`));
+// Mirrors of it, each run by somebody else.
+const MIRRORS = ["https://ftp.nluug.nl/pub/graphics/blender/release", "https://mirror.clarkson.edu/blender/release"];
+
+const blenderAt = async (root) => {
+    for (const folder of blenderFolders(await read(`${root}/`)).slice(0, 3)) {
+        const [version] = blenderBuilds(await read(`${root}/Blender${folder}/`));
         // A folder can open for a beta, weeks before the release it is for.
         if (version !== undefined) {
             const file = `blender-${version}-linux-x64.tar.xz`;
-            const sha256 = checksumOf(await read(`${BLENDER}/Blender${folder}/blender-${version}.sha256`), file);
-            return { version, url: `${BLENDER}/Blender${folder}/${file}`, sha256 };
+            const sha256 = checksumOf(await read(`${root}/Blender${folder}/blender-${version}.sha256`), file);
+            return { version, url: `${root}/Blender${folder}/${file}`, sha256 };
         }
     }
-    throw new Error("blender.org lists no finished build for Linux");
+    throw new Error(`${root} lists no finished build for Linux`);
+};
+
+/** Blender's newest release. Its makers' site turns some of GitHub's runners away (403); then every mirror has to name the same file. */
+export const blender = async (makers = BLENDER, mirrors = MIRRORS) => {
+    try {
+        return await blenderAt(makers);
+    } catch (error) {
+        // Not on stdout, which is the list of what is due.
+        console.error(`${error instanceof Error ? error.message : error}; asking its mirrors`);
+    }
+    const [first, ...others] = await Promise.all(mirrors.map(blenderAt));
+    if (others.some(({ version, sha256 }) => version !== first.version || sha256 !== first.sha256)) {
+        throw new Error("Blender's mirrors do not name the same file");
+    }
+    return first;
 };
 
 const github = (repository, asset) => async () => {
@@ -57,7 +75,7 @@ const github = (repository, asset) => async () => {
 };
 
 export const newest = {
-    blender,
+    blender: () => blender(),
     "notepad++": github("notepad-plus-plus/notepad-plus-plus", /^npp\..*\.portable\.x64\.zip$/u),
     supertuxkart: github("supertuxkart/stk-code", /^SuperTuxKart-.*-linux-x86_64\.tar\.gz$/u),
 };
