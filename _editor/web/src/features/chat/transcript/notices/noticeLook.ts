@@ -1,5 +1,6 @@
 import { TURN_CHECKS_SOURCE } from "@intentic/sandbox-contract/events/agent-ui";
 import type { IconName, Tone } from "@intentic/ui";
+import { isArrival, isNews, type NoticeTier } from "../../../../models/conversations/transcript/noticeLayout";
 import type { ChatMessage } from "../../../../models/conversations/transcript/transcript";
 
 /* HOW A NOTICE ROW LOOKS: its glyph, and the colour a runtime's own notice is drawn in (ChatMessageView's meta row). */
@@ -15,6 +16,18 @@ export const AGENT_NOTICE_LOOK = {
 /** A home conversation going on in a fresh session (sandbox-notice.ts `freshStart`): drawn across the column as a
  *  divider (NoticeFreshStart), not as one more line down its edge, since the model's memory starts over there. */
 export const isFreshStart = (message: ChatMessage): boolean => message.role === `notice` && message.noticeCode?.code === `freshStart`;
+
+/** What a notice is drawn as where the column laid it out, and by what it is where no column did: one line of the meta lane
+ *  (`line`), an arrival's card, news on the owner's edge, or a turn's failure strip. */
+export const noticeShape = (message: ChatMessage, tier: NoticeTier | undefined): "line" | "arrival" | "news" | "strip" => {
+    if (tier === `strip` || tier === `arrival` || tier === `news`) {
+        return tier;
+    }
+    if (tier !== undefined) {
+        return `line`;
+    }
+    return isNews(message) ? `news` : isArrival(message) ? `arrival` : `line`;
+};
 
 /** The repositories' end-of-turn checks said back to the agent: their own glyph, a line that names itself, and the
  *  findings the agent was told one press away. */

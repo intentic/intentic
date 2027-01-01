@@ -2,15 +2,13 @@
 import { Button, ui } from "@intentic/ui";
 import { formatClock } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
-import { isHomeConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
 import { computed, ref, useId } from "vue";
 import { useAudience } from "../../../../app/useAudience";
-import { usePaneView } from "../../../../models/conversations/panel/useChat-view";
+import { useChatSurface } from "../../../../models/conversations/tools/chatToolSurface";
 import type { ChatIncident } from "../../../../models/conversations/transcript/chatIncidents";
 import { noticeFailure } from "../../../../models/conversations/transcript/sandboxNotice";
 import type { ChatMessage } from "../../../../models/conversations/transcript/transcript";
 import NoticeDetails from "./NoticeDetails.vue";
-import { noticeActionOf } from "./noticeActions";
 import NoticeMark from "./NoticeMark.vue";
 import { noticePartsOf } from "./noticeParts";
 
@@ -25,10 +23,10 @@ const props = defineProps<{
 }>();
 
 const t = useT();
-const { conversation } = usePaneView();
+const surface = useChatSurface();
 const { audience } = useAudience();
-const parts = computed(() => noticePartsOf(props.message, audience.value, { home: isHomeConversationId(conversation.value.conversationId) }));
-const action = computed(() => noticeActionOf(props.message));
+const parts = computed(() => noticePartsOf(props.message, audience.value, { home: surface.home?.() === true }));
+const actions = computed(() => surface.noticeActions?.(props.message) ?? []);
 const said = computed(() => noticeFailure(props.message)?.said);
 const behind = computed(() => said.value !== undefined || props.incident !== undefined);
 const time = computed(() => (props.message.openedAt === undefined ? undefined : formatClock(props.message.openedAt)));
@@ -49,12 +47,12 @@ const detailsId = useId();
             </div>
             <!-- A small button stands taller than a line of words: its margins give back the difference, so it centres on
                  the first line instead of pushing the strip taller. -->
-            <div v-if="behind || action" class="-my-1 ml-auto flex shrink-0 items-center gap-1">
+            <div v-if="behind || actions.length > 0" class="-my-1 ml-auto flex shrink-0 items-center gap-1">
                 <Button v-if="behind" size="small" tier="quiet" :aria-expanded="open" :aria-controls="detailsId" @click="open = !open">
                     {{ t(`chat.noticeStrip.details`) }}
                     <Icon name="chevron-down" class="text-2xs transition" :class="open && `rotate-180`" aria-hidden="true" />
                 </Button>
-                <component :is="action" v-if="action" :message="message" tier="accent" />
+                <component :is="action" v-for="(action, index) in actions" :key="index" :message="message" tier="accent" />
             </div>
         </div>
         <div v-if="open" :id="detailsId" class="pb-1 pl-[var(--chat-hang,1.375rem)]">

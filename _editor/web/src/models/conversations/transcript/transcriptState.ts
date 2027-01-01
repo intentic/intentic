@@ -1,7 +1,5 @@
 import type { AttachFrame } from "@intentic/sandbox-contract/events/agent-events";
-import { asChildNews } from "@intentic/sandbox-contract/events/child-news";
-import { asJobNews } from "@intentic/sandbox-contract/events/arrivals/job-news";
-import { asSandboxWords } from "@intentic/sandbox-contract/events/arrivals/sandbox-words";
+import { readRow } from "@intentic/sandbox-contract/events/arrivals/read-row";
 import { REQUEST_FIELDS, type TranscriptPatch, type TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
 import { patchedRow } from "@intentic/sandbox-contract/transcript-fold";
 import { type ChatMessage, saysAnything } from "./transcript";
@@ -108,11 +106,7 @@ const sentPrompt = (message: ChatMessage): string | undefined =>
 const promptIds = (rows: readonly Omit<ChatMessage, "id">[]): Set<string> =>
     new Set(rows.flatMap((row) => (row.role === `user` && row.messageId !== undefined ? [row.messageId] : [])));
 
-// A row as the sandbox sent it, read as what it is where the record holds it as the owner's words: another sandbox's
-// message (sandbox-words.ts asSandboxWords), how a background job is going (job-news.ts asJobNews), or news about a
-// subagent in an older record (child-news.ts asChildNews).
-// Every way rows come in goes through here, so each draws it the same. Any other row comes back as the same object.
-export const readRow = (row: TranscriptRow): TranscriptRow => asSandboxWords(asJobNews(asChildNews(row)));
+// Rows as the sandbox sent them, each read as what it is (read-row.ts): every way rows come in goes through that one.
 export const readRows = (rows: readonly TranscriptRow[]): TranscriptRow[] => rows.map(readRow);
 
 // The rows of a page of the daemon's record, each knowing where it sits there, counting from the page's own `from`.

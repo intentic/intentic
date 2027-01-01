@@ -1,4 +1,4 @@
-import type { Ref } from "vue";
+import { hasInjectionContext, inject, type InjectionKey, type Ref } from "vue";
 import { definePreference } from "@intentic/ui/preference";
 
 const STORAGE_KEY = `ui-chat-show-tool-calls`;
@@ -14,6 +14,12 @@ const showToolCalls: Ref<boolean> = definePreference<boolean>({
     write: (value) => (value ? `on` : `off`),
 });
 
+// A page whose reader has no account to keep the choice for (a published conversation) holds it itself, for the visit:
+// every run under it follows that one, and nothing is stored.
+export const TOOL_CALLS_SHOWN: InjectionKey<Ref<boolean>> = Symbol.for(`intentic.tool-calls-shown`);
+
 export function useToolCalls() {
-    return { showToolCalls };
+    const held = hasInjectionContext() ? inject(TOOL_CALLS_SHOWN, undefined) : undefined;
+    // `everywhere`: a switch here changes how every chat reads, rather than the one on screen.
+    return { showToolCalls: held ?? showToolCalls, everywhere: held === undefined };
 }

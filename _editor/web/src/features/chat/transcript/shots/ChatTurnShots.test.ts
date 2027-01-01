@@ -37,6 +37,7 @@ const comeNear = async (): Promise<void> => {
 };
 
 const { default: ChatTurnShots } = await import("./ChatTurnShots.vue");
+const { checkoutPictures } = await import("./checkoutPictures");
 
 const shotsOf = (...names: string[]): ChatShot[] =>
     names.map((name, index) => {
@@ -48,7 +49,7 @@ const mount = mounting();
 const view = jest.fn<(shot: ChatShot) => void>();
 const reveal = jest.fn<(shown: boolean) => void>();
 const strip = (shots: readonly ChatShot[], revealed = false): HTMLElement =>
-    mount(ChatTurnShots, { shots, agent: undefined, revealed, onView: view, onReveal: reveal });
+    mount(ChatTurnShots, { shots, pictures: checkoutPictures(() => undefined), revealed, onView: view, onReveal: reveal });
 const tilesOf = (element: HTMLElement): HTMLButtonElement[] => [...element.querySelectorAll<HTMLButtonElement>(`.grid button`)];
 const namesOf = (element: HTMLElement): (string | null)[] => tilesOf(element).map((tile) => tile.getAttribute(`aria-label`));
 

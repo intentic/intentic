@@ -19,7 +19,7 @@ import type { Conversation } from "../../../../models/conversations/session/conv
 import type { ChatSurface } from "../../../../models/conversations/tools/chatToolSurface";
 import { agentToolChildren } from "../../../../models/conversations/transcript/agentTranscript";
 import type { useShotViewer } from "../../transcript/shots/useShotViewer";
-import { openLinkedSubagent } from "../../../../models/fleet/linkedSubagent";
+import { linkedConversationHref, openLinkedSubagent } from "../../../../models/fleet/linkedSubagent";
 import { draftInOrigin } from "../../../../models/fleet/freshSession";
 import { agentDisplayTitle } from "../../../../models/agent-status/agentStatus-meta";
 import { agentScope } from "../../../../app/workspaceScope";
@@ -68,10 +68,15 @@ export const paneSurface = (conversation: () => Conversation, router: Router, su
         },
         conversationRoute: (id) => here(page.agent(id)),
         subagent: (id) => subagents().find((session) => session.id === id),
+        linkedRoute: (id) => {
+            const session = subagents().find((candidate) => candidate.id === id);
+            const href = session === undefined ? undefined : linkedConversationHref(session);
+            return href === undefined ? undefined : { href, sandbox: session?.linked?.sandbox ?? `` };
+        },
         navigate,
         // A spawned child opens as a look, as its row in the tray does; an in-process one steps this chat's column into it.
         openSubagent: ({ id, kind }) => {
-            // A task handed to a linked sandbox has no transcript here: it opens where it runs.
+            // A task handed to a linked sandbox has no transcript here: it opens where it runs, in a window of its own.
             if (kind === `linked`) {
                 const session = subagents().find((candidate) => candidate.id === id);
                 if (session !== undefined) {

@@ -26,9 +26,11 @@
     },
     "conversation": {
         "agentsWork": "z pracą agenta",
+        "foldSteps": "Zwiń kroki",
         "messagesOnly": "tylko wiadomości",
-        "subtitle": "{count} wiadomość · udostępniono {date} | {count} wiadomości · udostępniono {date} | {count} wiadomości · udostępniono {date}",
-        "thinking": "Myśli"
+        "openPicture": "Otwórz {name}",
+        "showSteps": "Pokaż kroki",
+        "subtitle": "{count} wiadomość · udostępniono {date} | {count} wiadomości · udostępniono {date} | {count} wiadomości · udostępniono {date}"
     },
     "file": {
         "couldNotOpen": "Nie udało się otworzyć tego pliku",

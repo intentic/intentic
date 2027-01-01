@@ -2,6 +2,7 @@
 import { Button, EmptyState, Icon, ui, vSkeletonSource } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, defineAsyncComponent, inject, provide, ref, watch } from "vue";
+import { useRouter } from "vue-router";
 import { loadChunk } from "@intentic/ui/chunk";
 import { awaitingUser, turnInFlight } from "../../../../models/agent-status/agentStatus-standing";
 import { useAgents } from "../../../../models/fleet/useAgents";
@@ -22,8 +23,6 @@ import ChatTurnStatus from "../../transcript/ChatTurnStatus.vue";
 import LiveStepPeek from "../../transcript/liveStep/LiveStepPeek.vue";
 import { provideLiveStepPeek } from "../../transcript/liveStep/useLiveStepPeek";
 import NoticeReceipt from "../../transcript/notices/NoticeReceipt.vue";
-import { useNoticeWait } from "../../transcript/notices/noticeWait";
-import { isHomeConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
 import { useAudience } from "../../../../app/useAudience";
 import { useTier } from "../../../../client/sandbox/useTier";
 import ChatSystemPrompt from "../../transcript/prompt/ChatSystemPrompt.vue";
@@ -33,6 +32,7 @@ import ChatTurnDeliverables from "../../transcript/deliverables/ChatTurnDelivera
 import ChatTurnNotes from "../../transcript/deliverables/ChatTurnNotes.vue";
 import ChatFoot from "../../transcript/held/ChatFoot.vue";
 import { isQueuedHold } from "../../transcript/held/heldQueue";
+import { checkoutPictures } from "../../transcript/shots/checkoutPictures";
 import { useShotViewer } from "../../transcript/shots/useShotViewer";
 import {
     type ChatMessage,
@@ -48,6 +48,7 @@ import { tellTimes } from "../../transcript/tellTimes";
 import { usePaneTranscript } from "./paneTranscript";
 import { TRANSCRIPT_PARKED, useRowBudget, windowTurns } from "./paneWindow";
 import { viewingIn } from "./paneSurface";
+import { rowSurface } from "./rowSurface";
 import { usePaneView } from "../../../../models/conversations/panel/useChat-view";
 import FileRefPeek from "../../../../parts/workspace/FileRefPeek.vue";
 import { retryHydrate } from "../../../../models/conversations/run/useChat-sessions";
@@ -78,8 +79,9 @@ provide(
 );
 const { showToolCalls } = useToolCalls();
 const { isGuest } = useTier();
-// Whether a notice's wait still runs: it stays in the column while it does, and moves to its turn's receipt after.
-const waitOf = useNoticeWait();
+// What the rows ask of this conversation as it stands now. Whether a notice's wait still runs is one: it stays in the column
+// while it does, and moves to its turn's receipt after.
+const rows = rowSurface(() => conversation.value, useRouter());
 const { agentById } = useAgents();
 // How the last read of this chat went, when it has not answered yet (TranscriptView.refresh).
 const refresh = computed(() => conversation.value.transcript.refresh.value);
@@ -124,7 +126,7 @@ const {
     }),
     refresh,
     fileDrafts: computed(() => conversation.value.turn.fileDrafts.value),
-    pending: (row) => waitOf(row) !== undefined,
+    pending: (row) => rows.noticeWait(row) !== undefined,
 });
 // How long the reconnect has been going, beside the line that says so once it outlasts a blip (useElapsedWords).
 const reconnectingFor = useElapsedWords(useBusySince(() => staleness.value?.kind === `reconnecting`));
@@ -149,8 +151,6 @@ const drawnRows = (turn: ChatTurn): readonly ChatMessage[] => {
         ? turn.messages
         : turn.messages.filter((message) => (!folded.has(message.id) && !held.has(message.id)) || cutsAbove.value.get(message.id) !== undefined);
 };
-// A home's lands are committed too, which its receipt says.
-const home = computed(() => isHomeConversationId(conversation.value.conversationId));
 // Every row is drawn: only then is the column's top the conversation's (the paging press, the fork line, the prompt).
 const whole = computed(() => budget.value >= messages.value.length);
 // The top of the conversation is on screen, so the figure that says what it was told before its first word is drawn.
@@ -176,7 +176,7 @@ const dayOf = (turn: ChatTurn): string | undefined =>
 const promptOnDay = (index: number): boolean =>
     index === 0 && showsPrompt.value && !(opening.value !== undefined && opening.value.role === `user` && errandOf(opening.value) === undefined);
 const doomed = computed(() => conversation.value.transcript.doomed.value);
-const backgroundJobs = computed(() => agentById(conversation.value.conversationId)?.jobs);
+const backgroundJobs = computed(rows.jobs);
 // The rows that mark a new topic, each drawn as a line over the turn it opens (ChatTopicLine).
 const topicMarks = computed(() => new Set([...topics.value.marks.values()].map((mark) => mark.id)));
 // A row not drawn where it stands: folded into the incident drawn after it, onto its turn's receipt or a fleet's card, a
@@ -208,12 +208,9 @@ const error = computed(() => {
     const said = conversation.value.error.value;
     return said === null || said.trim() === `` ? undefined : said;
 });
-const viewer = useShotViewer(
-    turns,
-    turnShots,
-    computed(() => conversation.value.scope.value),
-);
-provide(CHAT_SURFACE, viewingIn(useChatSurface(), viewer));
+const pictures = checkoutPictures(() => conversation.value.scope.value);
+const viewer = useShotViewer(turns, turnShots, pictures);
+provide(CHAT_SURFACE, { ...viewingIn(useChatSurface(), viewer), ...rows });
 // Pages the live turn is still writing (turnFacts' page_draft), loaded the first time a turn writes one.
 const ChatPageDrafts = defineAsyncComponent(() => loadChunk(() => import(`../../transcript/pages/ChatPageDrafts.vue`)));
 const drafting = computed(() => streaming.value && conversation.value.turn.pageDrafts.value.size > 0);
@@ -387,8 +384,9 @@ const imprint = computed(() => (quiet ? undefined : `chat.transcript:${conversat
                         :live="runsNow(turn)"
                         :working="statusOn(turn)"
                         :incidents="incidents.drawn"
-                        :home="home"
-                    />
+                    >
+                        <template #status><ChatTurnStatus /></template>
+                    </NoticeReceipt>
                     <!-- The documents the turn made or changed, for a person to open (ChatTurnDeliverables). -->
                     <ChatTurnDeliverables
                         v-if="deliverablesOf(turn)"
@@ -402,7 +400,7 @@ const imprint = computed(() => (quiet ? undefined : `chat.transcript:${conversat
                     <ChatTurnShots
                         v-if="stripOf(turn)"
                         :shots="stripOf(turn)!"
-                        :agent="conversation.scope.value"
+                        :pictures="pictures"
                         :revealed="viewer.revealed.value.has(turn.id)"
                         @view="viewer.view"
                         @reveal="viewer.reveal(turn.id, $event)"
@@ -453,7 +451,7 @@ const imprint = computed(() => (quiet ? undefined : `chat.transcript:${conversat
             v-model:open="viewer.open.value"
             :shots="viewer.shots.value"
             :start="viewer.start.value"
-            :agent="conversation.scope.value"
+            :source="pictures"
             :prompts="viewer.prompts.value"
         />
     </div>

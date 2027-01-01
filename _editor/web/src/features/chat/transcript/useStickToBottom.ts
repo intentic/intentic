@@ -56,12 +56,12 @@ const watchFinger = (element: HTMLElement, signal: AbortSignal, leave: () => voi
 // scroller once the change is drawn. Shutting a fold at the bottom shrinks the content under the reader and the
 // browser's clamp is all that moves; a reader left at the bottom then is parked again, since no scroll event could
 // re-park them there.
-const keepInPlace = (
+export const keepInPlace = (
     element: HTMLElement | null,
     target: EventTarget | null | undefined,
     change: () => void,
-    leave: () => void,
-    settled: (element: HTMLElement) => void,
+    leave: () => void = () => {},
+    settled: (element: HTMLElement) => void = () => {},
 ): void => {
     if (element === null || !(target instanceof Element)) {
         change();

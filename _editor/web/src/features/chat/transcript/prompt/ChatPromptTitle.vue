@@ -2,12 +2,8 @@
 import { useT } from "@intentic/ui/i18n";
 import { canAnimate, FOLD_EASE, FOLD_MS, lessMotion } from "@intentic/ui/motion";
 import { computed, nextTick, ref, useTemplateRef, watch, watchEffect } from "vue";
-import type { ChatMessage } from "../../../../models/conversations/transcript/transcript";
-import ChatPinnedAttachments from "../attachments/ChatPinnedAttachments.vue";
-import ChatPromptAuthor from "../ChatPromptAuthor.vue";
 import { watchClamp } from "../clampWatch";
 import { useBarLine } from "../../panel/line/barLine";
-import ChatPromptEdit from "./ChatPromptEdit.vue";
 import { readSeat, type Seat, watchSeat } from "./titleSeat";
 
 /* A prompt as the title of its turn: one line at the transcript's top edge from when its bubble has rolled up there until its
@@ -15,11 +11,9 @@ import { readSeat, type Seat, watchSeat } from "./titleSeat";
    and opening move nothing in the transcript. It is drawn clear before it is needed: the bubble takes this very place and
    shape as it is scrolled up, and the title is lit on top of it on the way (chat.css `--chat-roll`). */
 
-const { message, text, attachments, trailer, held, dock, frame } = defineProps<{
-    message: ChatMessage;
-    // The prompt as the reader sees it (ChatMessageView `promptText`).
+const { text, trailer, held, dock, frame } = defineProps<{
+    // The prompt as the reader sees it (promptWords.ts).
     text: string;
-    attachments: readonly { readonly name: string; readonly path: string; readonly previewUrl?: string }[];
     // What else keeps this turn going, as under the prompt itself.
     trailer?: string | undefined;
     // It stands at the edge, for its bubble; until then it takes no press.
@@ -28,6 +22,8 @@ const { message, text, attachments, trailer, held, dock, frame } = defineProps<{
     dock: HTMLElement | null;
     frame: HTMLElement | null;
 }>();
+// What stands on the bubble stands on its title too (ChatPrompt.vue, which says what each is).
+defineSlots<{ tiles?: () => unknown; author?: () => unknown; edit?: () => unknown }>();
 const t = useT();
 
 // More than one line holds in the widest pane; a pasted log is not laid out whole for the start of it.
@@ -155,7 +151,7 @@ const toggle = (): void => {
     <div ref="track" class="chat-title-track" :class="{ 'chat-title-held': held }" :inert="!held">
         <div ref="title" class="chat-title flex flex-col items-end" :class="{ 'chat-prompt-open': whole }">
             <div class="chat-title-line group relative flex items-center gap-1">
-                <ChatPinnedAttachments v-if="attachments.length > 0" :attachments="attachments" class="mr-1 self-start" />
+                <slot name="tiles" />
                 <!-- One nowrap line's min-content is the whole prompt; `min-w-0` lets the bubble shrink to the line's own width. -->
                 <div v-if="text" ref="surface" class="chat-surface relative min-w-0" :class="{ 'chat-prompt-clamped': cut && !whole }">
                     <!-- The prompt itself, a scroll above, is what a screen reader reads. -->
@@ -179,8 +175,8 @@ const toggle = (): void => {
                         <Icon :name="open ? 'chevron-up' : 'chevron-down'" class="text-2xs" />
                     </button>
                 </div>
-                <ChatPromptAuthor :message="message" />
-                <ChatPromptEdit :message="message" />
+                <slot name="author" />
+                <slot name="edit" />
             </div>
             <!-- As far under the title as under the bubble, whose own it is drawn over on the way. -->
             <span v-if="trailer" class="mt-(--chat-gap) text-2xs text-subtle">{{ trailer }}</span>

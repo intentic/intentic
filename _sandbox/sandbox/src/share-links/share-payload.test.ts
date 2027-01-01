@@ -1,3 +1,5 @@
+import { agentWordsBody } from "@intentic/sandbox-contract/events/agent-words";
+import { sandboxTaskPrompt } from "@intentic/sandbox-contract/events/arrivals/sandbox-words";
 import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
 import { holdsCredentialToken } from "@intentic/sandbox-contract/policy/credential-material";
 import { shareTranscript } from "./share-payload.js";
@@ -93,6 +95,54 @@ test("pictures are named by their place alone, and no page goes, while names may
     expect(JSON.stringify(messages)).not.toMatch(/screenshot|after/u);
 });
 
+// The dialog promises "your prompts and the agent's written answers". The page used to get every notice besides, a
+// background job's command line and the account a turn moved to among them.
+test("messages only keeps what was asked and answered, and none of the machinery's account of itself", () => {
+    const rows: TranscriptRow[] = [
+        { role: "user", text: "ship it", sentAt: 1 },
+        { role: "notice", text: "Switched to ada@acme.dev.", openedAt: 2, noticeCode: { code: "landed" } },
+        { role: "notice", text: "Background job started: deploy --token-file ~/.t", backgroundJob: { id: "j1", label: "deploy", command: "deploy --token-file ~/.t", startedAt: 3 } },
+        { role: "assistant", text: "", openedAt: 4, thinking: "first the tests", tools: [{ id: "t", name: "Bash", category: "execute", status: "completed" }] },
+        { role: "assistant", text: "Shipped.", openedAt: 5, saidAt: 6, usage: { durationMs: 9000, costUsd: 1.2 } },
+    ];
+    expect(shareTranscript(rows, "messages").messages).toEqual([
+        { role: "user", text: "ship it", sentAt: 1 },
+        { role: "assistant", text: "Shipped.", openedAt: 5, saidAt: 6 },
+    ]);
+    const { messages } = shareTranscript(rows, "everything");
+    expect(messages).toHaveLength(5);
+    expect(messages[1]).toMatchObject({ noticeCode: { code: "landed" } });
+    expect(messages[2]).toMatchObject({ backgroundJob: { label: "deploy" } });
+    // How long it took is the turn's; what it cost is the account's.
+    expect(messages[4]?.usage).toEqual({ durationMs: 9000 });
+});
+
+test("a prompt says who composed it where that was the sandbox, and never who signed in to type one", () => {
+    const rows: TranscriptRow[] = [
+        { role: "user", text: "ship it", speaker: { kind: "person", email: "ada@acme.dev", name: "Ada" } },
+        { role: "user", text: "The build failed.", speaker: { kind: "sandbox", source: "ci" }, errand: "ci-fix" },
+        { role: "user", text: "go on", speaker: { kind: "program", token: "ada's script" } },
+    ];
+    for (const detail of ["messages", "everything"] as const) {
+        expect(shareTranscript(rows, detail).messages).toEqual([
+            { role: "user", text: "ship it" },
+            { role: "user", text: "The build failed.", speaker: { kind: "sandbox" }, errand: "ci-fix" },
+            { role: "user", text: "go on" },
+        ]);
+    }
+});
+
+// The record holds it as the prompt it was, address, person and how to answer it included.
+test("another sandbox's words are its own, by the name it goes by and nothing else of it", () => {
+    const task = { task: "Cut the film.\n\nThen send it.", hops: 0, replyTo: "studio" };
+    for (const origin of [{ label: "studio", address: "studio.example.com" }, { label: "studio", address: "studio.example.com", person: "ada@acme.dev" }]) {
+        const { messages } = shareTranscript([{ role: "user", text: sandboxTaskPrompt({ ...task, ...origin }), sentAt: 7 }], "messages");
+        expect(messages).toMatchObject([{ role: "notice", openedAt: 7, agentWords: { from: "studio", title: "studio", sandbox: { sent: "task" } } }]);
+        expect(agentWordsBody(messages[0]?.agentWords?.sent ?? "")?.said).toBe("Cut the film.\n\nThen send it.");
+        expect(JSON.stringify(messages)).not.toMatch(/studio\.example|acme\.dev|contacts send/u);
+    }
+});
+
 // An image entry only ever copies an actual image, and a silently wrong picture is worse than a missing one.
 test("nothing but an image is published as one, and two pictures of one name stay apart", () => {
     const { messages, pictures } = shareTranscript(showing(read(".env"), read("a/shot.png"), read("b/shot.png"), read("a/shot.png")), "everything");
@@ -112,6 +162,6 @@ test("a page the agent showed goes under a name of its own, without its source, 
         ],
         "messages",
     );
-    expect(messages.map((message) => message.page)).toEqual([undefined, { id: "a1b2c3d4e5", title: "Revenue", path: "files/page-1.html", measured: 300 }]);
+    expect(messages.map((message) => message.page)).toEqual([{ id: "a1b2c3d4e5", title: "Revenue", path: "files/page-1.html", measured: 300 }]);
     expect(pages).toEqual([{ source: stored, published: "files/page-1.html" }]);
 });

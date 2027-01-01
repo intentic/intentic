@@ -5,7 +5,7 @@ import { formatClock, formatDateTime } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, useId } from "vue";
 import { useAudience } from "../../../../app/useAudience";
-import { useAgents } from "../../../../models/fleet/useAgents";
+import { useChatSurface } from "../../../../models/conversations/tools/chatToolSurface";
 import type { ChatMessage } from "../../../../models/conversations/transcript/transcript";
 import { leadName, sharedLead, wakeEntries } from "./noticeCard";
 import NoticeMark from "./NoticeMark.vue";
@@ -38,7 +38,7 @@ const props = defineProps<{
 
 const t = useT();
 const { audience, maker } = useAudience();
-const { agentById, show: openAgent } = useAgents();
+const surface = useChatSurface();
 
 // SAFETY of `[0]!`: a group or an arrival is never empty (noticeLayout.ts draws a group at its first row).
 const head = computed(() => props.rows[0]!);
@@ -113,11 +113,12 @@ const gistOf = (row: ChatMessage): string => {
 };
 
 // The sender's chat, where it is still on the board; another sandbox's is not here.
-const senderOf = (row: ChatMessage) => (row.agentWords === undefined || row.agentWords.sandbox !== undefined ? undefined : agentById(row.agentWords.from));
+const senderOf = ({ agentWords }: ChatMessage): string | undefined =>
+    agentWords === undefined || agentWords.sandbox !== undefined || surface.conversationTitle?.(agentWords.from) === undefined ? undefined : agentWords.from;
 const openSender = (row: ChatMessage): void => {
-    const card = senderOf(row);
-    if (card !== undefined) {
-        openAgent(card, `peek`);
+    const sender = senderOf(row);
+    if (sender !== undefined) {
+        surface.peekConversation?.(sender);
     }
 };
 

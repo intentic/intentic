@@ -4,8 +4,7 @@ import { computed, ref, watch } from "vue";
 import { useT } from "@intentic/ui/i18n";
 import { useChatSurface } from "../../../../models/conversations/tools/chatToolSurface";
 import { type ChatShot, shotName } from "./shots";
-import { downloadOriginal, picture } from "../../../../models/workspace/home/thumbnails";
-import { agentScope } from "../../../../app/workspaceScope";
+import type { ShotPictures } from "./shotPictures";
 import PictureViewer, { type ViewerPicture } from "../attachments/PictureViewer.vue";
 
 // The conversation's pictures one at a time and large, opened from a strip's tile or a tool card's picture; the arrows
@@ -19,8 +18,8 @@ const props = defineProps<{
     shots: readonly ChatShot[];
     // The shot it opens at, by key; a key the list no longer holds opens at the first.
     start: string | undefined;
-    // Whose checkout the pictures are read in (thumbnails.ts), undefined for the shared tree.
-    agent: string | undefined;
+    // Where the pictures are read.
+    source: ShotPictures;
     // What each turn was asked, by turn id, for the caption.
     prompts: ReadonlyMap<number, string>;
 }>();
@@ -49,15 +48,15 @@ const index = computed(() =>
     ),
 );
 const shot = computed<ChatShot | undefined>(() => props.shots[index.value]);
-const view = computed(() => (shot.value === undefined ? undefined : picture(agentScope(props.agent), shot.value.path, `view`)));
+const view = computed(() => (shot.value === undefined ? undefined : props.source.picture(shot.value.path, `view`)));
 // Asked for the picture on screen only; the neighbours fetched ahead are views, so walking past costs no originals.
-const original = computed(() => (shot.value === undefined ? undefined : picture(agentScope(props.agent), shot.value.path, `original`)));
+const original = computed(() => (shot.value === undefined ? undefined : props.source.picture(shot.value.path, `original`)));
 // The view is the picture at its own size, so it stands in for the original, at fit and at actual size, until the file arrives.
 const drawn = computed(() => (original.value?.url === undefined ? view.value : original.value));
 const prompt = computed(() => (shot.value === undefined ? undefined : props.prompts.get(shot.value.turnId)));
 
 const pictures = computed<readonly ViewerPicture[]>(() =>
-    props.shots.map((each) => ({ key: each.key, name: shotName(each.path), tile: picture(agentScope(props.agent), each.path, `strip`)?.url, group: each.turnId })),
+    props.shots.map((each) => ({ key: each.key, name: props.source.called?.(each.path) ?? shotName(each.path), tile: props.source.picture(each.path, `strip`)?.url, group: each.turnId })),
 );
 
 // The pictures either side of this one start coming now, so the arrows land on pictures already here.
@@ -66,7 +65,7 @@ watch(
     (position) => {
         for (const neighbour of [props.shots[position - 1], props.shots[position + 1]]) {
             if (neighbour !== undefined) {
-                picture(agentScope(props.agent), neighbour.path, `view`);
+                props.source.picture(neighbour.path, `view`);
             }
         }
     },
@@ -75,7 +74,7 @@ watch(
 
 const download = (): void => {
     if (shot.value !== undefined) {
-        void downloadOriginal(agentScope(props.agent), shot.value.path);
+        props.source.download(shot.value.path);
     }
 };
 

@@ -1,16 +1,19 @@
 <script setup lang="ts">
+import { installUi } from "@intentic/ui";
 import { formatBytes } from "@intentic/ui/format";
 import { registerCatalog, useT } from "@intentic/ui/i18n";
 import { type SharePayload, SharePayloadSchema } from "@intentic/sandbox-contract/events/transcript";
 import { SHARE_CONVERSATION_ENTRY, type ShareManifest } from "@intentic/sandbox-contract/schemas/share-link";
 import { appCatalog } from "@intentic/web/app/i18n";
-import { computed, onMounted, ref, shallowRef } from "vue";
+import { computed, getCurrentInstance, onMounted, ref, shallowRef } from "vue";
 import { useBlobUrls } from "../blobUrl";
+import type { ConversationHost } from "../conversation/host";
+import { sharedPictures, type SharedPicture } from "../conversation/pictures";
+import SharedConversation from "../conversation/SharedConversation.vue";
 import { isHtmlPath, targetOf } from "../frame/rewrite";
 import { useOpening } from "../opening";
 import type { ShareSession } from "../session";
 import PrimaryButton from "./PrimaryButton.vue";
-import SharedConversation from "./SharedConversation.vue";
 import StatusScreen from "./StatusScreen.vue";
 
 // A shared conversation: its payload (conversation.json) and its pictures and pages (files/...) are decrypted here, then
@@ -20,11 +23,18 @@ import StatusScreen from "./StatusScreen.vue";
 const { session, manifest } = defineProps<{ session: ShareSession; manifest: ShareManifest }>();
 const t = useT();
 
+// The chat's components expect the whole kit installed, as the app has it: its dialog (the picture viewer) reads PrimeVue's
+// settings off the app. Only a conversation pays for it, so it is installed here and not at the page's boot.
+const app = getCurrentInstance()?.appContext.app;
+if (app !== undefined) {
+    installUi(app);
+}
+
 const broken = ref(false);
 const { state, open } = useOpening(session);
 const blobUrl = useBlobUrls();
 const payload = shallowRef<SharePayload>();
-const pictures = new Map<string, string>();
+const pictures = new Map<string, SharedPicture>();
 let files: ReadonlyMap<string, Uint8Array> = new Map();
 
 const FRAME_SRC = `/frame.html`;
@@ -52,7 +62,8 @@ const show = async (): Promise<void> => {
     const types = new Map(manifest.files.map((file) => [file.path, file.type]));
     for (const [path, bytes] of files) {
         if (path !== SHARE_CONVERSATION_ENTRY && !isHtmlPath(path, types.get(path))) {
-            pictures.set(path, blobUrl(bytes, types.get(path) ?? ``));
+            const type = types.get(path) ?? ``;
+            pictures.set(path, { url: blobUrl(bytes, type), type, bytes });
         }
     }
     // The chat's components it draws with translate their own labels.
@@ -60,11 +71,11 @@ const show = async (): Promise<void> => {
     payload.value = parsed.data;
 };
 
-const host = {
-    picture: (path: string) => pictures.get(path),
+const host: ConversationHost = {
+    pictures: sharedPictures(pictures),
     page: {
-        src: (path: string) => (files.has(path) ? FRAME_SRC : undefined),
-        loaded: (frame: HTMLIFrameElement, path: string) => {
+        src: (path) => (files.has(path) ? FRAME_SRC : undefined),
+        loaded: (frame, path) => {
             const bytes = files.get(path);
             if (bytes !== undefined) {
                 // `*`: the frame's origin is opaque; it takes only its parent's first message.
@@ -83,11 +94,11 @@ const progressLine = computed(() =>
 </script>
 
 <template>
-    <div class="absolute inset-0 overflow-y-auto">
+    <SharedConversation v-if="payload" :payload="payload" :host="host" />
+    <div v-else class="absolute inset-0 overflow-y-auto">
         <StatusScreen v-if="state.phase === `opening`" :title="t(`viewer.file.opening`, { name: manifest.title })" :line="progressLine" :progress="progress" />
         <StatusScreen v-else-if="state.phase === `failed` || broken" :title="t(`viewer.file.couldNotOpen`)" :line="t(`viewer.file.couldNotOpenLine`)" muted>
             <PrimaryButton @click="show">{{ t(`viewer.closed.retry`) }}</PrimaryButton>
         </StatusScreen>
-        <SharedConversation v-else-if="payload" :payload="payload" :host="host" />
     </div>
 </template>

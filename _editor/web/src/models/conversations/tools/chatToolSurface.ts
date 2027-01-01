@@ -1,11 +1,27 @@
+import type { AgentJob } from "@intentic/sandbox-contract/schemas/agents";
 import type { SubagentSession } from "@intentic/sandbox-contract/schemas/terminal";
-import type { TranscriptTool } from "@intentic/sandbox-contract/events/transcript";
+import type { TranscriptAgentWords, TranscriptTool } from "@intentic/sandbox-contract/events/transcript";
 import type { MarkdownDecorator } from "@intentic/ui/markdown";
-import { inject, type InjectionKey } from "vue";
+import { type Component, inject, type InjectionKey } from "vue";
 import type { ViewScope } from "../../../app/workspaceScope";
+import type { ChatMessage } from "../transcript/transcript";
 
-// What a card can reach beyond itself, injected rather than imported, so a published conversation renders the
-// same card with nothing to click instead of a second copy. Absent capabilities offer nothing; they never throw.
+// The wait a notice names, while it runs.
+export interface PendingWait {
+    readonly at: number;
+    // Up from when it began, or down to its deadline (a watch: the next moment this conversation definitely moves).
+    readonly counts: `up` | `down`;
+}
+
+// Another sandbox whose words a row holds, as a contact of this one: what its face is drawn from, and its page.
+export interface WordsSender {
+    readonly fingerprint: string;
+    readonly route: string;
+}
+
+// What a card or a row of the transcript can reach beyond itself, injected rather than imported, so a published
+// conversation renders the same ones with nothing to click instead of a second copy. Absent capabilities offer nothing;
+// they never throw.
 export interface ChatSurface {
     // The conversation whose recorded documents a document chip downloads and prints, through the daemon's route
     // that serves only those (GET /agents/{id}/documents/raw), and the sandbox it lives on. Absent where the card cannot
@@ -49,11 +65,34 @@ export interface ChatSurface {
     // Route to a spawned subagent's own conversation, by its id, which is the conversation's; a string, not RouterLink,
     // since the card may render with no router. An in-process one has no place of its own: its work is its card's.
     readonly conversationRoute?: (id: string) => string;
+    // Where a subagent handed to another sandbox runs, by the same id: an address over there, and that sandbox's name.
+    readonly linkedRoute?: (id: string) => { readonly href: string; readonly sandbox: string } | undefined;
     // How a route is entered without a page load; present wherever `conversationRoute` is.
     readonly navigate?: (route: string) => void;
     // Shows the subagent a card started in the chat, whichever kind: a spawned one's own conversation, an in-process
     // one's transcript in the column of the conversation whose turn ran it. Absent where there is no chat to show it in.
     readonly openSubagent?: (subagent: { readonly id: string; readonly kind: SubagentSession["kind"] }) => void;
+
+    // WHAT THE ROWS ASK OF THE CONVERSATION AS IT STANDS NOW (features/chat/panel/pane/rowSurface.ts), which the record of it
+    // cannot say. Absent where only the record is (a published page): a background job then reads as started and claims
+    // nothing about how it went, no wait ticks, and a notice offers no follow-up.
+
+    // It is a home, whose lands are commits.
+    readonly home?: () => boolean;
+    // The background jobs it has started, as they are doing.
+    readonly jobs?: () => readonly AgentJob[] | undefined;
+    // The wait a row names, while it runs.
+    readonly noticeWait?: (row: ChatMessage) => PendingWait | undefined;
+    // What a row's notice offers to do about it, each taking the `message` and the `tier` its place draws it in.
+    readonly noticeActions?: (row: ChatMessage) => readonly Component[];
+    // Another conversation a row names, by its id: its title while the board carries it, and the way to open it beside this
+    // one, which is offered only for one that has a title.
+    readonly conversationTitle?: (id: string) => string | undefined;
+    readonly peekConversation?: (id: string) => void;
+    // The devices page, on a runner's own where one is named: where the fix for some news is pressed.
+    readonly openDevices?: (runner?: string) => void;
+    // Who another sandbox's words came from, among this one's contacts. A composable: called in a card's setup.
+    readonly useWordsSender?: () => (words: TranscriptAgentWords) => WordsSender | undefined;
 }
 
 // Nothing to follow: no pictures, nothing clickable. Used by published pages and cards mounted outside the chat.

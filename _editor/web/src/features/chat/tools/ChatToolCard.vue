@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { linkedConversationHref, openLinkedSubagent } from "../../../models/fleet/linkedSubagent";
 import { type IconName, formatElapsed, StatusBadge } from "@intentic/ui";
-import { computed, inject, ref, watch } from "vue";
+import { loadChunk } from "@intentic/ui/chunk";
+import { computed, defineAsyncComponent, inject, ref, watch } from "vue";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import type { TranscriptTool } from "@intentic/sandbox-contract/events/transcript";
 import { useChatSurface } from "../../../models/conversations/tools/chatToolSurface";
@@ -14,7 +14,6 @@ import ChatCommandBody from "./shell/ChatCommandBody.vue";
 import ShellTokens from "./shell/ShellTokens.vue";
 import { present, readableToolName } from "./toolPresentation";
 import { subagentView } from "./subagentCard";
-import ChildWait from "../../../parts/fleet/ChildWait.vue";
 import { useT } from "@intentic/ui/i18n";
 import { useAudience } from "../../../app/useAudience";
 import { plainToolWords } from "../../../lib/toolWords/toolWords";
@@ -32,6 +31,9 @@ const props = defineProps<{
     // Whether the turn this card belongs to is still streaming: the only state in which the card may animate.
     live: boolean;
 }>();
+
+// What a subagent waits on before it starts, which reads the whole fleet: loaded by the first card that has one.
+const ChildWait = defineAsyncComponent(() => loadChunk(() => import(`../../../parts/fleet/ChildWait.vue`)));
 
 const view = computed(() => present(props.tool));
 const running = computed(() => props.tool.status === `pending` || props.tool.status === `in_progress`);
@@ -228,9 +230,8 @@ const subagentDoor = computed<{ readonly href: string | undefined; readonly labe
     // A task handed to a linked sandbox: its conversation is over there, at an address of that sandbox's, which the roster's
     // row names.
     if (seen.subagent.kind === `linked`) {
-        const session = surface.subagent?.(seen.id);
-        const far = session === undefined ? undefined : linkedConversationHref(session);
-        return far === undefined ? undefined : { href: far, label: t(`chat.chatToolCard.openItThere`, { sandbox: session?.linked?.sandbox ?? `` }) };
+        const far = surface.linkedRoute?.(seen.id);
+        return far === undefined ? undefined : { href: far.href, label: t(`chat.chatToolCard.openItThere`, { sandbox: far.sandbox }) };
     }
     const spawned = seen.subagent.kind === `spawned`;
     const href = spawned ? surface.conversationRoute?.(seen.id) : undefined;
@@ -250,15 +251,6 @@ const openSubagent = (event: MouseEvent): void => {
         return;
     }
     if (route !== undefined && (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) {
-        return;
-    }
-    // Opened where it runs, in a window of its own: this chat stays on this sandbox.
-    if (seen.subagent.kind === `linked`) {
-        event.preventDefault();
-        const session = surface.subagent?.(seen.id);
-        if (session !== undefined) {
-            openLinkedSubagent(session);
-        }
         return;
     }
     if (surface.openSubagent !== undefined) {

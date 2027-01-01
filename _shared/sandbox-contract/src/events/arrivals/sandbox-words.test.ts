@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { packageRoot } from "@intentic/constants/node";
 import { agentWordsBody, unspokenPromptRow } from "../agent-words.js";
 import type { TranscriptSandboxSender } from "../transcript.js";
-import { asSandboxWords, sandboxFollowUpPrompt, sandboxNotePrompt, sandboxTaskPrompt, sandboxWordsOf } from "./sandbox-words.js";
+import { asSandboxWords, sandboxFollowUpPrompt, sandboxNotePrompt, sandboxTaskPrompt, sandboxWordsOf, withoutOrigin } from "./sandbox-words.js";
 
 const contact = { label: "intentic", address: "sandbox-1.example.com" };
 const route = { ...contact, person: "ada@acme.dev" };
@@ -40,6 +40,23 @@ describe("another sandbox's words", () => {
     // A retry finds its first delivery, and a handoff to another provider reads the task, by the stored `user` row.
     it("stays the prompt it was in the daemon's record", () => {
         expect(unspokenPromptRow(sandboxTaskPrompt({ ...contact, task: "Cut the film.", hops: 0 }))).toBeUndefined();
+    });
+
+    // A published conversation is read by strangers to both sandboxes.
+    it("keeps who said them and what was said, and nothing of where they live or who they act for", () => {
+        const task = { task: "Cut the film.\n\nThen send it.", hops: 0, replyTo: "intentic" };
+        for (const [origin, named] of [
+            [contact, contact.address],
+            [route, route.person],
+        ] as const) {
+            const words = sandboxWordsOf(sandboxTaskPrompt({ ...origin, ...task }))!;
+            expect(JSON.stringify(words)).toContain(named);
+            const published = withoutOrigin(words);
+            expect(published).toMatchObject({ title: "intentic", from: "intentic", sandbox: { sent: "task" } });
+            expect(agentWordsBody(published.sent)).toEqual({ said: task.task });
+            expect(JSON.stringify(published)).not.toContain(named);
+            expect(published.sent).not.toContain("contacts send");
+        }
     });
 
     it("reads a recorded prompt as a notice, keeping its place, moment, id and rewind point", () => {

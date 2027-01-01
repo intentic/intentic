@@ -26,9 +26,11 @@
     },
     "conversation": {
         "agentsWork": "mit der Arbeit des Agenten",
+        "foldSteps": "Schritte einklappen",
         "messagesOnly": "nur Nachrichten",
-        "subtitle": "{count} Nachricht · geteilt {date} | {count} Nachrichten · geteilt {date}",
-        "thinking": "Denkt nach"
+        "openPicture": "{name} öffnen",
+        "showSteps": "Schritte zeigen",
+        "subtitle": "{count} Nachricht · geteilt {date} | {count} Nachrichten · geteilt {date}"
     },
     "file": {
         "couldNotOpen": "Diese Datei konnte nicht geöffnet werden",

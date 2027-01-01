@@ -3,10 +3,8 @@ import type { TranscriptChildNews } from "@intentic/sandbox-contract/events/tran
 import { Button, ui } from "@intentic/ui";
 import { formatClock } from "@intentic/ui/format";
 import { computed, ref } from "vue";
-import { useRouter } from "vue-router";
+import { useChatSurface } from "../../../../models/conversations/tools/chatToolSurface";
 import type { ChatMessage } from "../../../../models/conversations/transcript/transcript";
-import { useAgents } from "../../../../models/fleet/useAgents";
-import { boardRoute, deviceRoute } from "../../../../models/sandbox/devices/deviceLinks";
 import NoticeMark from "./NoticeMark.vue";
 import NoticeNewsTold from "./NoticeNewsTold.vue";
 import { newsBlock, newsLabel, newsTone } from "./newsLines";
@@ -21,8 +19,7 @@ const props = defineProps<{
     rows: readonly ChatMessage[];
 }>();
 
-const router = useRouter();
-const { agentById } = useAgents();
+const surface = useChatSurface();
 
 interface Line {
     readonly row: ChatMessage;
@@ -31,12 +28,12 @@ interface Line {
 
 const lines = computed((): Line[] => props.rows.flatMap((row) => (row.childNews === undefined ? [] : [{ row, news: row.childNews }])));
 // A sibling a waiting subagent names is said by its card's title too.
-const block = computed(() => newsBlock(lines.value.map((line) => line.news), (id) => agentById(id)?.title ?? id));
+const block = computed(() => newsBlock(lines.value.map((line) => line.news), (id) => surface.conversationTitle?.(id) ?? id));
 // One piece of news is headed by its subagent's own name; more, by how many, their names listed under.
 const lone = computed(() => (lines.value.length === 1 ? lines.value[0] : undefined));
 
 // A subagent by its title: the news's own where the sentence named one, else its card's, else its id.
-const nameOf = (news: TranscriptChildNews): string => news.title ?? agentById(news.from)?.title ?? news.from;
+const nameOf = (news: TranscriptChildNews): string => news.title ?? surface.conversationTitle?.(news.from) ?? news.from;
 const clockOf = (row: ChatMessage): string | undefined => (row.openedAt === undefined ? undefined : formatClock(row.openedAt));
 const span = computed(() => {
     const first = lines.value[0];
@@ -51,10 +48,9 @@ const toggle = (line: Line): void => {
     open.value = open.value === line.row.id ? undefined : line.row.id;
 };
 // The runner's own page in Devices, where its Update button is; a name Devices does not hold falls back to the board there.
-const openFix = (): void => {
-    const runner = block.value.fix?.runner;
-    void router.push(runner === undefined ? boardRoute() : deviceRoute(runner));
-};
+const openFix = (): void => surface.openDevices?.(block.value.fix?.runner);
+// No fix is offered where there is no Devices to press it in (a published page).
+const fix = computed(() => (surface.openDevices === undefined ? undefined : block.value.fix));
 </script>
 
 <template>
@@ -86,10 +82,10 @@ const openFix = (): void => {
 
         <!-- WHAT BECAME OF IT AND WHY, on the name's edge, and the press that fixes it on the clock's. Where the two do not
              fit one line (a phone), the press drops under the sentence rather than squeezing it into a column. -->
-        <div v-if="block.sentence || block.fix" class="flex min-w-0 flex-wrap items-center justify-end gap-x-3 pl-6.5">
+        <div v-if="block.sentence || fix" class="flex min-w-0 flex-wrap items-center justify-end gap-x-3 pl-6.5">
             <span v-if="block.sentence" class="min-w-0 grow basis-48 text-2xs leading-relaxed text-muted">{{ block.sentence }}</span>
             <!-- `:label`, never words in the default slot beside `#icon` (NoticeArrival.vue says why). -->
-            <Button v-if="block.fix" size="small" tier="quiet" class="-my-1 -mr-2 shrink-0" :label="block.fix.label" @click="openFix">
+            <Button v-if="fix" size="small" tier="quiet" class="-my-1 -mr-2 shrink-0" :label="fix.label" @click="openFix">
                 <template #icon><Icon name="arrow-up-right" /></template>
             </Button>
         </div>

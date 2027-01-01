@@ -23,6 +23,8 @@ import {
 import type { ChatMessage } from "../../../../models/conversations/transcript/transcript";
 import { useOperation } from "../../../../workbench/operations/operations";
 
+// Drawn among a notice's follow-ups, whose `tier` says nothing to it: it is words, and a press inside them.
+defineOptions({ inheritAttrs: false });
 const { message } = defineProps<{ message: ChatMessage }>();
 
 const t = useT();

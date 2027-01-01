@@ -1,8 +1,7 @@
 import { computed, type Ref, ref, watch } from "vue";
 import { askedWords, type ChatTurn } from "../../../../models/conversations/transcript/transcript";
 import { type ChatShot, shotKey, sortShots, type SortedShots } from "./shots";
-import { forgetShot, shotLook } from "./shotLooks";
-import { nameShownPictures } from "../../../../lib/markdown/namedPictures";
+import type { ShotPictures } from "./shotPictures";
 
 // The conversation's one picture viewer as a pane holds it: whether it is open, where it opened, and what it walks,
 // which is exactly the turns' strips in order, so stepping through it never lands on a picture no strip shows. Also
@@ -11,15 +10,15 @@ import { nameShownPictures } from "../../../../lib/markdown/namedPictures";
 export const useShotViewer = (
     turns: Ref<readonly ChatTurn[]>,
     turnShots: Ref<ReadonlyMap<number, readonly ChatShot[]>>,
-    // Whose checkout the pictures are read in (thumbnails.ts), undefined for the shared tree.
-    agent: Ref<string | undefined>,
+    // Where the pictures are read.
+    pictures: ShotPictures,
 ) => {
     const open = ref(false);
     const start = ref<string>();
     // Turns whose set-aside pictures the reader asked to see; replaced, not mutated, so a strip reading it redraws.
     const revealed = ref<ReadonlySet<number>>(new Set());
 
-    const sorted = (shots: readonly ChatShot[]): SortedShots => sortShots(shots, (shot) => shotLook(agent.value, shot.path));
+    const sorted = (shots: readonly ChatShot[]): SortedShots => sortShots(shots, (shot) => pictures.look(shot.path));
 
     // A turn's pictures as its strip draws them. Reading it asks for the looks of every one, so only a strip near the
     // viewport or the open viewer reads it.
@@ -42,12 +41,12 @@ export const useShotViewer = (
             for (const [path, key] of now) {
                 const before = lastShown?.get(path);
                 if (before !== undefined && before !== key) {
-                    forgetShot(agent.value, path);
+                    pictures.forget?.(path);
                 }
             }
             lastShown = now;
             // The prose can then name each one bare (`shot-apply.png`) and still link to it (namedPictures.ts).
-            nameShownPictures(agent.value, now.keys());
+            pictures.name?.(now.keys());
         },
         { immediate: true },
     );
@@ -83,7 +82,7 @@ export const useShotViewer = (
     const viewCall = (toolId: string, path: string): boolean => {
         const key = shotKey(toolId, path);
         const shot = [...turnShots.value.values()].flat().find((each) => each.key === key);
-        if (shot === undefined || shotLook(agent.value, path)?.gone === true) {
+        if (shot === undefined || pictures.look(path)?.gone === true) {
             return false;
         }
         if (!displayed(shot.turnId, turnShots.value.get(shot.turnId) ?? []).some((each) => each.key === key)) {

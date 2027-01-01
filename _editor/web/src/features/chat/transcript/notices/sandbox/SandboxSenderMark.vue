@@ -4,13 +4,12 @@ import type { TranscriptAgentWords } from "@intentic/sandbox-contract/events/tra
 import { Avatar } from "@intentic/ui";
 import { computed } from "vue";
 import { sandboxAvatar } from "../../../../../models/contacts/sandboxFace";
-import { senderContact } from "../../../../../models/contacts/senderContact";
-import { useContacts } from "../../../../../models/contacts/useMessages";
+import { useChatSurface } from "../../../../../models/conversations/tools/chatToolSurface";
 
 const { words } = defineProps<{ words: TranscriptAgentWords }>();
 
-const { contacts } = useContacts();
-const face = computed(() => sandboxAvatar(senderContact(contacts.value, words)?.fingerprint, words.from));
+const senderOf = useChatSurface().useWordsSender?.();
+const face = computed(() => sandboxAvatar(senderOf?.(words)?.fingerprint, words.from));
 </script>
 
 <template>

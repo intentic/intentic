@@ -2,7 +2,7 @@
 import { CopyButton, SectionHeader } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
-import { useAgents } from "../../../../models/fleet/useAgents";
+import { useChatSurface } from "../../../../models/conversations/tools/chatToolSurface";
 import type { ChatIncident } from "../../../../models/conversations/transcript/chatIncidents";
 import { attemptTimes, cardCopy, leadName, otherWords, sharedLead, type WakeEntry, type WakeState, wakeEntries } from "./noticeCard";
 import NoticeFailureDetails from "./NoticeFailureDetails.vue";
@@ -62,12 +62,11 @@ const SENT_HEADINGS = {
 const copied = computed(() => cardCopy({ line: props.line ?? ``, said: quoted.value, incident: props.incident, sent: props.sent }));
 
 // Another agent's entry opens its chat beside this one.
-const { agentById, show: openAgent } = useAgents();
-const openable = (entry: WakeEntry): boolean => entry.agentId !== undefined && agentById(entry.agentId) !== undefined;
+const surface = useChatSurface();
+const openable = (entry: WakeEntry): boolean => entry.agentId !== undefined && surface.conversationTitle?.(entry.agentId) !== undefined;
 const openEntry = (entry: WakeEntry): void => {
-    const card = entry.agentId === undefined ? undefined : agentById(entry.agentId);
-    if (card !== undefined) {
-        openAgent(card, `peek`);
+    if (entry.agentId !== undefined) {
+        surface.peekConversation?.(entry.agentId);
     }
 };
 </script>

@@ -10,15 +10,14 @@ import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { useAudience } from "../../../../app/useAudience";
 import { noticeLine } from "../../../../models/conversations/transcript/sandboxNotice";
-import { usePaneView } from "../../../../models/conversations/panel/useChat-view";
 import type { ChatMessage } from "../../../../models/conversations/transcript/transcript";
-import ChatSystemPrompt from "../prompt/ChatSystemPrompt.vue";
 
 const { message } = defineProps<{ message: ChatMessage }>();
+// What the fresh session was given, read out beside the label (ChatSystemPrompt).
+defineSlots<{ default?: () => unknown }>();
 
 const t = useT();
-const { audience, maker } = useAudience();
-const { conversation } = usePaneView();
+const { audience } = useAudience();
 const line = computed(() => noticeLine(message, audience.value) ?? message.text);
 // Messages deleted by hand are the one fresh start that left nothing above it.
 const cleared = computed(() => {
@@ -34,8 +33,7 @@ const cleared = computed(() => {
                 <span class="inline-flex items-center gap-1 font-medium text-muted">
                     <Icon :name="cleared ? `eraser` : `refresh`" class="text-2xs" />{{ t(`chat.noticeFreshStart.label`) }}
                 </span>
-                <!-- A plain-words reader gets the paperclip above instead, as on a chat's first message (ChatMessageView). -->
-                <ChatSystemPrompt v-if="message.notes?.length && !maker" :conversation-id="conversation.conversationId" :notes="message.notes" fresh />
+                <slot />
             </div>
         </Divider>
         <p class="max-w-prose px-3 text-center text-balance">{{ line }}</p>

@@ -223,6 +223,7 @@ const conversationSnapshot = async (
         title: await redact(redactSecrets(title)),
         sharedAt: now,
         detail: source.detail,
+        read: true,
         // SAFETY: redactStrings returns the same shape it was given, only its strings changed.
         messages: (await redactStrings(messages, redact)) as typeof messages,
     };

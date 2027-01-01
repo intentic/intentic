@@ -14,6 +14,7 @@ jest.doMock("./shotLooks", () => ({
 }));
 
 const { useShotViewer } = await import("./useShotViewer");
+const { checkoutPictures } = await import("./checkoutPictures");
 const { namedPicture } = await import("../../../../lib/markdown/namedPictures");
 
 const SHOTS = `${STATE_DIR}/records/artifacts/browser`;
@@ -32,7 +33,7 @@ const viewerOf = () =>
                 [2, [later]],
             ]),
         ),
-        ref(undefined),
+        checkoutPictures(() => undefined),
     );
 
 beforeEach(() => {
@@ -75,7 +76,7 @@ describe(`useShotViewer`, () => {
 
     it(`forgets what it drew of a path a later call shows again, and nothing on first read`, async () => {
         const turnShots = ref<ReadonlyMap<number, readonly ChatShot[]>>(new Map([[1, [blank, page]]]));
-        useShotViewer(ref<ChatTurn[]>([]), turnShots, ref(undefined));
+        useShotViewer(ref<ChatTurn[]>([]), turnShots, checkoutPictures(() => undefined));
         expect(forgotten).toEqual([]);
 
         // The same file taken again later in the turn: a new call, the same path.

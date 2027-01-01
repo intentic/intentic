@@ -41,6 +41,7 @@ jest.doMock("../../../../models/workspace/home/thumbnails", () => ({
 }));
 
 const { default: ChatShotViewer } = await import("./ChatShotViewer.vue");
+const { checkoutPictures } = await import("./checkoutPictures");
 
 const shotAt = (turnId: number, name: string): ChatShot => ({ key: shotKey(name, `${name}.png`), path: `${name}.png`, toolId: name, turnId });
 // Two turns: two pictures from the first prompt, one from the second.
@@ -62,7 +63,7 @@ const viewer = (start: string): HTMLElement => {
                 "onUpdate:open": (value: boolean) => (open.value = value),
                 shots: SHOTS,
                 start,
-                agent: undefined,
+                source: checkoutPictures(() => undefined),
                 prompts: PROMPTS,
             }),
         {},

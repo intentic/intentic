@@ -4,9 +4,7 @@ import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef } from "vue";
 import { useT } from "@intentic/ui/i18n";
 import { stopWaiting, whenNear } from "../../../../models/workspace/home/nearViewport";
 import { type AsideReason, type ChatShot, shotName, sortShots } from "./shots";
-import { shotLook } from "./shotLooks";
-import { picture } from "../../../../models/workspace/home/thumbnails";
-import { agentScope } from "../../../../app/workspaceScope";
+import type { ShotPictures } from "./shotPictures";
 import PictureQuickLook from "../attachments/PictureQuickLook.vue";
 import { type QuickLookBox, aspectOf, quickLookBox } from "../attachments/pictureQuickLook";
 
@@ -24,13 +22,15 @@ const t = useT();
 
 const props = defineProps<{
     shots: readonly ChatShot[];
-    // Whose checkout the pictures are read in (thumbnails.ts), undefined for the shared tree.
-    agent: string | undefined;
+    // Where the pictures are read.
+    pictures: ShotPictures;
     // Whether the reader asked to see the pictures set aside.
     revealed: boolean;
 }>();
 
 const emit = defineEmits<{ view: [shot: ChatShot]; reveal: [shown: boolean] }>();
+
+const called = (path: string): string => props.pictures.called?.(path) ?? shotName(path);
 
 // One row at the reading width; the count on the first tile stands for everything before it.
 const SHOWN = 4;
@@ -54,7 +54,7 @@ onBeforeUnmount(() => {
 
 // Judged only once near, since judging reads each picture's tile; until then nothing is set aside, and nothing drawn.
 const sorted = computed(() =>
-    near.value ? sortShots(props.shots, (shot) => shotLook(props.agent, shot.path)) : { there: props.shots, shown: props.shots, aside: new Map<string, AsideReason>() },
+    near.value ? sortShots(props.shots, (shot) => props.pictures.look(shot.path)) : { there: props.shots, shown: props.shots, aside: new Map<string, AsideReason>() },
 );
 const drawn = computed(() => (props.revealed ? sorted.value.there : sorted.value.shown));
 
@@ -74,7 +74,7 @@ const asideTip = (reason: AsideReason | undefined): string | undefined =>
 
 // A pointer resting on a tile is about to open it: its view starts coming now, not on the press.
 const prefetch = (shot: ChatShot): void => {
-    picture(agentScope(props.agent), shot.path, `view`);
+    props.pictures.picture(shot.path, `view`);
 };
 
 // The tile being looked at and where its look is drawn. The look shows the tile's own shot (not the one a counted tile
@@ -92,15 +92,15 @@ const hideLook = (): void => {
 onBeforeUnmount(hideLook);
 const quickLookSrc = computed(() => {
     const shot = shown.value?.shot;
-    return shot === undefined ? undefined : (picture(agentScope(props.agent), shot.path, `view`)?.url ?? picture(agentScope(props.agent), shot.path, `strip`)?.url);
+    return shot === undefined ? undefined : (props.pictures.picture(shot.path, `view`)?.url ?? props.pictures.picture(shot.path, `strip`)?.url);
 });
 
 const tiles = computed(() =>
     drawn.value.slice(-SHOWN).map((shot, index) => ({
         shot,
-        name: shotName(shot.path),
+        name: called(shot.path),
         // Held until the picture is judged too, so a blank one never flashes into the strip before it is set aside.
-        picture: near.value && shotLook(props.agent, shot.path) !== undefined ? picture(agentScope(props.agent), shot.path, `strip`) : undefined,
+        picture: near.value && props.pictures.look(shot.path) !== undefined ? props.pictures.picture(shot.path, `strip`) : undefined,
         // The counted tile opens the turn's first shot, so the viewer walks forward through everything it stands for.
         opens: index === 0 && earlier.value > 0 ? drawn.value[0]! : shot,
         counted: index === 0 && earlier.value > 0,
@@ -162,6 +162,6 @@ const tiles = computed(() =>
                 {{ revealed ? t(`chat.chatTurnShots.hide`) : t(`chat.chatTurnShots.show`) }}
             </button>
         </p>
-        <PictureQuickLook :src="quickLookSrc" :alt="shown ? shotName(shown.shot.path) : ``" :box="shown?.box" />
+        <PictureQuickLook :src="quickLookSrc" :alt="shown ? called(shown.shot.path) : ``" :box="shown?.box" />
     </section>
 </template>

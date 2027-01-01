@@ -5,8 +5,6 @@ import { formatClock, formatDateTime } from "@intentic/ui/format";
 import type { TranscriptBackgroundJob, TranscriptJobNews } from "@intentic/sandbox-contract/events/transcript";
 import { computed, inject, ref, useTemplateRef } from "vue";
 import type { BandTime } from "../../../models/conversations/transcript/rowTimes";
-import { useAgents } from "../../../models/fleet/useAgents";
-import { usePaneView } from "../../../models/conversations/panel/useChat-view";
 import { useChatSurface } from "../../../models/conversations/tools/chatToolSurface";
 import { jobPhase, portsLine } from "./jobPhase";
 import { useT } from "@intentic/ui/i18n";
@@ -39,11 +37,9 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ inspect: [] }>();
 
-const { conversation } = usePaneView();
-const { agentById } = useAgents();
 const surface = useChatSurface();
 
-const live = computed(() => agentById(conversation.value.conversationId)?.jobs?.find((entry) => entry.id === props.job.id));
+const live = computed(() => surface.jobs?.()?.find((entry) => entry.id === props.job.id));
 const phase = computed(() => jobPhase(live.value));
 
 const now = useNow(() => phase.value.kind === `running`);

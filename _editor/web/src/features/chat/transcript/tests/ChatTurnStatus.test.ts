@@ -3,7 +3,7 @@ import { resetSandboxScope } from "@intentic/extension-api";
 import type { AgentActivity } from "@intentic/sandbox-contract/schemas/agents";
 import { unstubbed } from "@intentic/testing";
 import { VueQueryPlugin } from "@tanstack/vue-query";
-import { computed, nextTick, reactive, ref } from "vue";
+import { computed, h, nextTick, reactive, ref } from "vue";
 import { clockOffset, resetSandboxClock } from "../../../../models/agent-status/sandboxClock";
 import { queryClient } from "../../../../lib/queryPersistence";
 import { conversationView, PANE_VIEW } from "../../../../models/conversations/panel/useChat-view";
@@ -26,6 +26,10 @@ const roster = ref<Roster>({});
 jest.doMock("../../../../models/fleet/useAgents", () => ({ useAgents: () => ({ agentById: () => roster.value, fleet: computed(() => []) }) }));
 
 const { default: NoticeReceipt } = await import("../notices/NoticeReceipt.vue");
+const { default: ChatTurnStatus } = await import("../ChatTurnStatus.vue");
+// The pane hands its receipt the status line to stand there (ChatPaneTurns).
+const Foot = (props: Record<string, unknown>) => h(NoticeReceipt as never, props, { status: () => h(ChatTurnStatus) });
+Foot.inheritAttrs = false;
 
 const NOW = 1_800_000_000_000;
 const mount = mounting();
@@ -34,8 +38,8 @@ type Running = Extract<RunPhase, { kind: `running` }>;
 const live = (over: Partial<Running> = {}, { peek, receipt = NO_EVENTS }: { peek?: LiveStepPeek; receipt?: TurnReceipt } = {}) => {
     const chat = new Conversation(`agent-1`);
     chat.turn.phase.value = { kind: `running`, run: `r1`, controller: new AbortController(), startedAt: NOW - 35_000, ...over };
-    const props = reactive({ receipt, live: true, working: true, incidents: new Map(), home: false });
-    const element = mount(NoticeReceipt, props, {
+    const props = reactive({ receipt, live: true, working: true, incidents: new Map() });
+    const element = mount(Foot, props, {
         provides: [
             provided(PANE_VIEW, conversationView(computed(() => chat))),
             ...(peek === undefined ? [] : [provided(Symbol.for(`intentic.live-step-peek`) as never, peek)]),

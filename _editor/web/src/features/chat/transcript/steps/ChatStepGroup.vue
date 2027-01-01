@@ -33,7 +33,7 @@ const emit = defineEmits<{ "update:open": [open: boolean] }>();
 
 const t = useT();
 const { maker } = useAudience();
-const { showToolCalls } = useToolCalls();
+const { showToolCalls, everywhere } = useToolCalls();
 
 const jobs = computed(() => props.group.members.flatMap((member) => jobOfRow(member) ?? []));
 // Every row whose run the band stands for, the tail's included.
@@ -121,7 +121,7 @@ const tip = computed((): TooltipValue => {
                 <!-- Where the reader just asked to see the run: the one press that keeps every run open, in every chat. A
                      tail's own opened run carries it instead, being the last of what the band stood for. -->
                 <button
-                    v-if="folds && open && !jobsOnly && group.tail === undefined"
+                    v-if="everywhere && folds && open && !jobsOnly && group.tail === undefined"
                     type="button"
                     :class="ui.textButton({ tone: `subtle`, size: `xs`, flush: true }, `self-start`)"
                     @click="setShowToolCalls"

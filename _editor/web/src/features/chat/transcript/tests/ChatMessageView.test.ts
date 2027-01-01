@@ -19,6 +19,7 @@ import { adoptSandboxMode } from "../../../../app/useAudience";
 import { S2S_CONTACTS } from "../../../../lib/queryKeys";
 import { queryClient } from "../../../../lib/queryPersistence";
 import { conversationView, PANE_VIEW } from "../../../../models/conversations/panel/useChat-view";
+import { CHAT_SURFACE } from "../../../../models/conversations/tools/chatToolSurface";
 import { errands } from "../../../../models/conversations/run/errands";
 import { Conversation } from "../../../../models/conversations/session/conversation";
 import type { RunPhase } from "../../../../models/conversations/session/runPhase";
@@ -85,6 +86,7 @@ globalThis.IntersectionObserver ??= class {
 const watching = (target: Element) => resizers.filter((resizer) => resizer.targets.has(target));
 
 const { default: ChatMessageView } = await import("../ChatMessageView.vue");
+const { rowSurface } = await import("../../panel/pane/rowSurface");
 
 const NOW = 1_800_000_000_000;
 const mount = mounting();
@@ -108,15 +110,16 @@ const draw = (message: ChatMessage, { rows = [message], phase, view = {}, provid
     const resendKept = jest.spyOn(chat.turn, `resendKept`).mockResolvedValue(undefined);
     const scheduleContinue = jest.spyOn(chat.turn, `scheduleContinue`).mockResolvedValue(true);
     const beginEdit = jest.spyOn(chat.transcript, `beginEdit`).mockReturnValue(true);
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: `/:rest(.*)*`, component: { render: () => null } }] });
     const element = mount(
         ChatMessageView,
         { message, streaming: phase !== undefined, ...props },
         {
-            provides: [provided(PANE_VIEW, { ...conversationView(computed(() => chat)), ...view })],
-            plugins: [
-                (app) => app.use(VueQueryPlugin, { queryClient }),
-                (app) => app.use(createRouter({ history: createMemoryHistory(), routes: [{ path: `/:rest(.*)*`, component: { render: () => null } }] })),
+            provides: [
+                provided(PANE_VIEW, { ...conversationView(computed(() => chat)), ...view }),
+                provided(CHAT_SURFACE, { imageUrl: () => undefined, ...rowSurface(() => chat, router) }),
             ],
+            plugins: [(app) => app.use(VueQueryPlugin, { queryClient }), (app) => app.use(router)],
         },
     );
     const labels = (): string[] => [...element.querySelectorAll(`button, a[href]`)].map((button) => button.textContent?.trim() ?? ``).filter((label) => label !== ``);

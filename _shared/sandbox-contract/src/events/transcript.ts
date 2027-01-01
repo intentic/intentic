@@ -607,6 +607,10 @@ export const SharePayloadSchema = z.object({
     // When the snapshot was taken, not when the conversation happened.
     sharedAt: z.number(),
     detail: ShareDetailSchema,
+    // Its rows already say what each of them is, as readRow would (arrivals/read-row.ts): a prompt another
+    // sandbox or this one's own machinery wrote is not one a person typed. Absent on a copy taken before they did, whose
+    // rows the page reads itself; links stay open for months.
+    read: z.literal(true).optional(),
     messages: z.array(TranscriptRowSchema),
 });
 export type SharePayload = z.infer<typeof SharePayloadSchema>;

@@ -35,7 +35,7 @@ const props = defineProps<{
     span?: TimeSpan | undefined;
 }>();
 
-const { showToolCalls } = useToolCalls();
+const { showToolCalls, everywhere } = useToolCalls();
 const { maker } = useAudience();
 
 const thought = computed(() => (props.thinking === undefined || props.thinking === `` ? undefined : props.thinking));
@@ -67,7 +67,7 @@ const setShowToolCalls = (value: boolean): void => {
         shown.value = false;
     });
 };
-const foldTip = computed((): TooltipValue => ({ title: t(`chat.chatTurnAsides.foldSteps`), note: t(`chat.chatTurnAsides.inEveryChat`) }));
+const foldTip = computed((): TooltipValue => ({ title: t(`chat.chatTurnAsides.foldSteps`), note: everywhere ? t(`chat.chatTurnAsides.inEveryChat`) : undefined }));
 const onFound = (): void => {
     found.value = true;
     shown.value = true;
@@ -165,6 +165,7 @@ const tip = computed((): TooltipValue => {
                 <ChatToolRows :tools="tools ?? []" :live="live" />
                 <!-- Where the reader just asked to see a run: the one press that keeps every run open, in every chat. -->
                 <button
+                    v-if="everywhere"
                     type="button"
                     :class="ui.textButton({ tone: `subtle`, size: `xs`, flush: true }, `self-start`)"
                     @click="setShowToolCalls(true)"
@@ -181,7 +182,7 @@ const tip = computed((): TooltipValue => {
         </div>
         <ChatToolRows v-if="tools?.length" :tools="tools" :live="live" />
         <button
-            v-if="merged === `open-last`"
+            v-if="everywhere && merged === `open-last`"
             type="button"
             :class="ui.textButton({ tone: `subtle`, size: `xs`, flush: true }, `self-start`)"
             @click="setShowToolCalls(true)"

@@ -4,6 +4,7 @@ import { formatElapsed, toneInk, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, useId } from "vue";
 import { useAudience } from "../../../../app/useAudience";
+import { useChatSurface } from "../../../../models/conversations/tools/chatToolSurface";
 import type { ChatIncident } from "../../../../models/conversations/transcript/chatIncidents";
 import type { TurnReceipt } from "../../../../models/conversations/transcript/noticeLayout";
 import type { ChatMessage } from "../../../../models/conversations/transcript/transcript";
@@ -12,7 +13,6 @@ import { timeSlicesOf } from "../../../../models/conversations/transcript/turnTi
 import { choiceName } from "../../../../models/harness/harnessProfile";
 import { noticePartsOf } from "./noticeParts";
 import ChatClock from "../asides/ChatClock.vue";
-import ChatTurnStatus from "../ChatTurnStatus.vue";
 import NoticeRow from "./NoticeRow.vue";
 import { sliceFill } from "./noticeTimeLook";
 import NoticeTimeSplit from "./NoticeTimeSplit.vue";
@@ -35,10 +35,10 @@ const props = defineProps<{
     working: boolean;
     // The refusal incident each drawn row stands for (chatIncidents.ts).
     incidents: ReadonlyMap<number, ChatIncident>;
-    home: boolean;
 }>();
 
 const t = useT();
+const surface = useChatSurface();
 const { audience } = useAudience();
 
 const ending = computed(() => {
@@ -89,7 +89,8 @@ const landWords = (row: ChatMessage): string | undefined => {
     const words = LAND_WORDS[audience.value];
     switch (notice?.code) {
         case `landed`:
-            return props.home || notice.params?.land !== undefined ? words.homeLanded() : words.landed();
+            // A home's lands are committed too.
+            return surface.home?.() === true || notice.params?.land !== undefined ? words.homeLanded() : words.landed();
         case `landHeld`:
         case `intoParent`:
             return words[notice.code]();
@@ -125,7 +126,8 @@ const listId = useId();
     <!-- A turn still running whose only row so far says where an earlier run's time went has nothing to say yet. -->
     <div v-if="working || ending || count > 0" class="chat-meta flex w-full min-w-0 flex-col" data-notice-receipt>
         <div class="chat-clock-host flex min-h-7 min-w-0 items-center gap-x-2 text-2xs text-subtle">
-            <ChatTurnStatus v-if="working" />
+            <!-- What a turn at work is doing (ChatTurnStatus), from whoever draws a running one. -->
+            <slot v-if="working" name="status" />
             <template v-else-if="ending">
                 <span class="chat-mark"><Icon :name="ending.icon" class="text-xs" :class="ending.icon === `stop` ? `text-subtle` : toneInk(`success`)" /></span>
                 <!-- Where its time went: how long it ran, underlined by its split, a part per colour, which opens the split.
@@ -152,9 +154,10 @@ const listId = useId();
                 <span class="min-w-0 truncate font-medium" :class="toneInk(land.tone)" data-notice-receipt-land>{{ land.words }}</span>
             </template>
             <template v-if="ranAs && !working">
-                <span v-if="ending || land" aria-hidden="true">·</span>
-                <!-- Two short words in every language: kept whole, so a narrow chat cuts the land's line before it. -->
-                <span class="shrink-0" data-notice-receipt-profile>{{ ranAs }}</span>
+                <!-- Two short words in every language, kept whole. A phone has no room for them beside where the work went, which is
+                     what a reader looks for: there they are in the list alone. -->
+                <span v-if="ending || land" class="@max-[25rem]:hidden" aria-hidden="true">·</span>
+                <span class="shrink-0 @max-[25rem]:hidden" data-notice-receipt-profile>{{ ranAs }}</span>
             </template>
             <!-- When it ended, to a pointer on the line. Only the room left over is its: where there is not enough it wraps out of
                  sight, rather than cutting the words beside it short for a time nobody has asked for. -->

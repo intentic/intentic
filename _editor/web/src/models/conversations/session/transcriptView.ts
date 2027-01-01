@@ -1,3 +1,4 @@
+import { readRow } from "@intentic/sandbox-contract/events/arrivals/read-row";
 import type { EditorContext } from "@intentic/sandbox-contract/schemas/agent";
 import { isAwaitingDecision, type TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
 import { useDevice } from "@intentic/ui";
@@ -12,7 +13,7 @@ import { sandboxRpc } from "../../../client/sandbox/sandboxRpc";
 import type { AttachEntry, TurnContext } from "../../../client/sandbox/streams/turnStream";
 import { invalidateAgentTranscript, olderTranscriptPage, PHONE_TURNS, type TranscriptPagePrompt } from "../transcript/agentTranscript";
 import { type ChatAttachment, type ChatMessage, lastTurns, recordedRows, withCancelledCards } from "../transcript/transcript";
-import { type RecordCursor, readRow, recordCursor } from "../transcript/transcriptState";
+import { type RecordCursor, recordCursor } from "../transcript/transcriptState";
 import { dropTranscript, mirrorKeyOf, readTranscript, saveTranscript } from "../transcript/transcriptCache";
 import { type NoticeStanding, TranscriptClock } from "../transcript/transcriptClock";
 import { everyOf, firstWhere, runningTotal } from "../transcript/transcriptScan";

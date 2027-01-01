@@ -26,9 +26,11 @@
     },
     "conversation": {
         "agentsWork": "con el trabajo del agente",
+        "foldSteps": "Plegar los pasos",
         "messagesOnly": "solo mensajes",
-        "subtitle": "{count} mensaje · compartido {date} | {count} mensajes · compartido {date}",
-        "thinking": "Pensando"
+        "openPicture": "Abrir {name}",
+        "showSteps": "Mostrar los pasos",
+        "subtitle": "{count} mensaje · compartido {date} | {count} mensajes · compartido {date}"
     },
     "file": {
         "couldNotOpen": "No se pudo abrir este archivo",

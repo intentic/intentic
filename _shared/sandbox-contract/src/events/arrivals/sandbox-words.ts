@@ -206,3 +206,25 @@ export const asSandboxWords = (row: TranscriptRow): TranscriptRow => {
     const what = agentWords.sandbox?.sent === "task" ? "Task" : "Message";
     return readAsNotice(row, { role: "notice", text: `${what} from the sandbox "${agentWords.title ?? agentWords.from}".`, agentWords });
 };
+
+// What stands for an address or a person in the opening line of words published past both sandboxes.
+const WITHHELD = "withheld";
+
+/** Another sandbox's words for a stranger to both (a published conversation): who said them by name, and what was said,
+ *  without its address, the person it acts for, or the lines that tell the agent here how to answer. */
+export const withoutOrigin = (words: TranscriptAgentWords): TranscriptAgentWords => {
+    const { sandbox } = words;
+    if (sandbox === undefined) {
+        return words;
+    }
+    const lines = words.sent.split("\n");
+    const [opened, closed] = [lines.indexOf(""), lines.lastIndexOf("")];
+    const named = [sandbox.address, sandbox.person].filter((name) => name !== undefined);
+    const opening = named.reduce((line, name) => line.replaceAll(name, WITHHELD), lines[0] ?? "");
+    const said = closed > opened && opened !== -1 ? lines.slice(opened + 1, closed).join("\n") : "";
+    const sender: TranscriptSandboxSender = { sent: sandbox.sent };
+    if (sandbox.files !== undefined) {
+        sender.files = sandbox.files;
+    }
+    return { ...words, from: words.title ?? WITHHELD, sandbox: sender, sent: composed(opening, said, ["Those are words from another sandbox."]) };
+};

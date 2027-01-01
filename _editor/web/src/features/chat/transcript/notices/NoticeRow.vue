@@ -4,22 +4,17 @@ import { useNow } from "@intentic/ui/async";
 import { formatClock } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { sandboxNoticeOf } from "@intentic/sandbox-contract/events/sandbox-notice";
-import { isHomeConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
 import { computed, ref, useId, useTemplateRef } from "vue";
 import { useAudience } from "../../../../app/useAudience";
-import { landOfRow } from "../../../../models/home/homeCommits";
-import { usePaneView } from "../../../../models/conversations/panel/useChat-view";
+import { useChatSurface } from "../../../../models/conversations/tools/chatToolSurface";
 import type { ChatIncident } from "../../../../models/conversations/transcript/chatIncidents";
 import { noticeFailure, noticeLine } from "../../../../models/conversations/transcript/sandboxNotice";
 import type { ChatMessage } from "../../../../models/conversations/transcript/transcript";
 import { wakeEntries, wakesIcon } from "./noticeCard";
 import NoticeDetails from "./NoticeDetails.vue";
-import NoticeHomeCommit from "./NoticeHomeCommit.vue";
-import { noticeActionOf } from "./noticeActions";
 import { isTurnChecks } from "./noticeLook";
 import NoticeMark from "./NoticeMark.vue";
 import { noticePartsOf } from "./noticeParts";
-import { useNoticeWait } from "./noticeWait";
 
 /* A NOTICE AS AN EVENT (chat.css `.chat-meta`): one line in one grammar, its mark on the column's edge, then who or what
    it is about, how it ended in its own colour, where or after how long, and when, at the line's end. Whatever else it
@@ -37,21 +32,19 @@ const props = defineProps<{
 }>();
 
 const t = useT();
-const { conversation } = usePaneView();
+const surface = useChatSurface();
 const { audience } = useAudience();
 
-const home = computed(() => isHomeConversationId(conversation.value.conversationId));
-const homeLand = computed(() => home.value && landOfRow(props.message) !== undefined);
+const home = computed(() => surface.home?.() === true);
 const parts = computed(() => noticePartsOf(props.message, audience.value, { home: home.value }));
 // The whole sentence, which the details repeat where the row cut it.
 const line = computed(() => noticeLine(props.message, audience.value, { home: home.value }) ?? props.message.text);
 
-// The one follow-up this notice offers, by its action's name; each decides for itself whether it still stands.
-const action = computed(() => noticeActionOf(props.message));
+// What this notice offers to do about it, by its action's name; each decides for itself whether it still stands.
+const actions = computed(() => surface.noticeActions?.(props.message) ?? []);
 
 // The wait this row names, while it runs: a spinner for its mark and its clock for its time.
-const waitOf = useNoticeWait();
-const pending = computed(() => waitOf(props.message));
+const pending = computed(() => surface.noticeWait?.(props.message));
 const now = useNow(() => pending.value !== undefined);
 const waitClock = computed(() => {
     const wait = pending.value;
@@ -141,9 +134,8 @@ const detailsId = useId();
                 </span>
                 <span v-if="opens" class="sr-only">{{ open ? t(`chat.noticeParts.hideDetails`) : t(`chat.noticeParts.showDetails`) }}</span>
             </component>
-            <!-- The one follow-up this notice offers, by its action's name (noticeActions.ts), on the same line. -->
-            <component :is="action" v-if="action" :message="message" tier="quiet" />
-            <NoticeHomeCommit v-if="homeLand" :message="message" />
+            <!-- What this notice offers to do about it (noticeActions.ts), on the same line. -->
+            <component :is="action" v-for="(action, index) in actions" :key="index" :message="message" tier="quiet" />
         </div>
         <div v-if="open" :id="detailsId" class="pt-1 pb-2 pl-[var(--chat-hang,1.375rem)]">
             <NoticeDetails
