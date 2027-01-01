@@ -1,5 +1,4 @@
 import {
-    type CiFixParam,
     type CiFixResponse,
     type CiForgetParam,
     type CiRunParam,
@@ -13,7 +12,7 @@ import type { AgentRunBooking, AgentRunChoice } from "@intentic/extension-ui";
 import { useMutation, useQueryClient } from "@tanstack/vue-query";
 import { computed } from "vue";
 import { backendCall, posting } from "./backendCall";
-import { FIX_ROUTE, FORGET_ROUTE, LEGACY } from "./backendRoutes";
+import { FIX_ROUTE, type FixParam, FORGET_ROUTE, LEGACY } from "./backendRoutes";
 import { ciRunsQuery } from "./ciRunsQuery";
 import { host } from "./host";
 
@@ -45,16 +44,10 @@ export const fixParams = ({
     standing,
     booking,
     force,
-}: {
-    readonly run: PipelineRun;
-    readonly pick?: AgentRunChoice | undefined;
-    readonly mode?: FixResume | undefined;
-    readonly standing: AgentRunChoice;
-    readonly booking?: AgentRunBooking | undefined;
-    readonly force?: boolean | undefined;
-}): CiFixParam => {
+    step,
+}: FixPress & { readonly standing: AgentRunChoice }): FixParam => {
     const named = pick ?? (booking !== undefined && standing.model !== `` ? standing : undefined);
-    const params: CiFixParam = {
+    const params: FixParam = {
         repo: run.repo,
         runId: run.runId,
         // No fallback while the chat default names no model yet (a provider whose catalog has not loaded): sent empty, the
@@ -66,6 +59,9 @@ export const fixParams = ({
     if (force === true) {
         params.force = true;
     }
+    if (step !== undefined) {
+        params.step = step;
+    }
     if (booking !== undefined) {
         params.sendAt = booking.sendAt;
         params.sendAtReopen = booking.sendAtReopen;
@@ -74,18 +70,24 @@ export const fixParams = ({
 };
 
 /** One press of a Fix button: the run, the caret's pick, the verb its panel ended with, and the booking it showed. */
-interface FixPress {
+export interface FixPress {
     readonly run: PipelineRun;
     readonly pick?: AgentRunChoice | undefined;
     readonly mode?: FixResume | undefined;
     readonly booking?: AgentRunBooking | undefined;
     // Pressed as Fix anyway, over a verdict that the code is not what failed.
     readonly force?: boolean | undefined;
+    // Pressed as Have agent do it: the step outside the repository the run's fix agent left, which this one takes.
+    readonly step?: string | undefined;
 }
 
+/** Whether the reader may say yes to a step an agent left outside the repository, which the backend takes from a maintainer
+ *  alone: it can change what runs in production. */
+export const maintainer = (): boolean => [`owner`, `maintainer`].includes(host().sandbox.tier());
+
 /** Puts a fix agent on a failed run, as the board's Fix and the Inbox's press both do: resolves to its conversation. */
-export const startCiFix = (api: IntenticApi, { run, pick, mode, booking, force }: FixPress): Promise<CiFixResponse> => {
-    const init = posting(fixParams({ run, pick, mode, booking, force, standing: api.models.agentRun(`pipeline-fix`) }));
+export const startCiFix = (api: IntenticApi, press: FixPress): Promise<CiFixResponse> => {
+    const init = posting(fixParams({ ...press, standing: api.models.agentRun(`pipeline-fix`) }));
     return backendCall<CiFixResponse>(api, FIX_ROUTE, () => api.sandbox.json(LEGACY.fix, init), init);
 };
 

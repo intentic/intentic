@@ -17,7 +17,7 @@ const step = computed(() => finding.value.outcome?.step);
 
 const INKS = { danger: `text-danger`, warning: `text-warning`, info: `text-subtle` } as const;
 
-const { picker, pressing, failure, fixable, fix, done, finish } = useFindingPresses(() => row);
+const { picker, pressing, finishing, failure, fixable, fix, done, finish } = useFindingPresses(() => row);
 </script>
 
 <template>
@@ -37,9 +37,9 @@ const { picker, pressing, failure, fixable, fix, done, finish } = useFindingPres
             </div>
             <!-- A thumb's press is taller than its words: under the row's line it takes that height out of the line's own. -->
             <div v-if="done || fixable" class="ml-auto flex shrink-0 items-center gap-1 pointer-coarse:-mt-3">
-                <Button v-if="done" :label="done.label" tier="quiet" size="small" thumb :loading="pressing" @click="finish" />
-                <AgentRunButton v-if="fixable && fixable.role !== undefined" :label="fixable.label" :picker="picker" tier="quiet" size="small" compact thumb :loading="pressing" @run="fix" />
-                <Button v-else-if="fixable" :label="fixable.label" tier="quiet" size="small" thumb :loading="pressing" @click="fix" />
+                <Button v-if="done" :label="done.label" tier="quiet" size="small" thumb :loading="finishing" :disabled="pressing" @click="finish" />
+                <AgentRunButton v-if="fixable && fixable.role !== undefined" :label="fixable.label" :picker="picker" tier="quiet" size="small" compact thumb :loading="pressing && !finishing" :disabled="pressing" @run="fix" />
+                <Button v-else-if="fixable" :label="fixable.label" tier="quiet" size="small" thumb :loading="pressing && !finishing" :disabled="pressing" @click="fix" />
             </div>
         </div>
         <Notice v-if="failure" :of="failure" size="sm" />

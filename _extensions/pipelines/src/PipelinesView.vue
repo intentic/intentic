@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { errorMessage } from "@intentic/base/errors";
 import type { CiForgetParam, CiMainFailure, CiRepo, CiRunParam, PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
-import type { FixResume } from "@intentic/sandbox-contract/state/fix-attempt-plan";
 import { ciFixTitle } from "@intentic/sandbox-contract/ids/conversation-ids";
 import type { CiFix } from "./fixes/ciFixes";
 import {
@@ -20,8 +19,6 @@ import {
     toneFill,
     useDevice,
     useNarrow,
-    type AgentRunBooking,
-    type AgentRunChoice,
     type TallyItem,
     ProjectChip,
 } from "@intentic/extension-ui";
@@ -40,7 +37,7 @@ import PipelinesTally from "./PipelinesTally.vue";
 import RunnersSection from "./runners/RunnersSection.vue";
 import { type RepoStanding, repoStandings, standingNote } from "./repoStandings";
 import { host } from "./host";
-import { usePipelines } from "./usePipelines";
+import { type FixPress, usePipelines } from "./usePipelines";
 import { t } from "./i18n.js";
 
 // A DevOps-grade CI dashboard: a picker in the title row's corner scopes the board to one repository or all of them,
@@ -246,25 +243,15 @@ const forgetWorkflow = (failure: Pick<CiMainFailure, "repo" | "branch">, workflo
     return pressed(forgetKey(failure, workflow), () => forget.mutateAsync(param));
 };
 
-// `pick` is set only via the caret beside the row's button; the ordinary path opens on the sandbox's agent-run list.
-// `resume` is the verb that caret's panel was ended with over an attempt that already exists (Continue / Start over).
-// `booking` is the button's: its model's allowance is spent, so the agent opens now with its task booked for the reopen.
 // The press opens the agents board at once (`chat.launchAgent`), not once the sandbox answers: it reads the failed jobs'
 // logs before any agent exists, seconds the board used to sit through looking as if the press had not taken. A card
 // there stands in for the agent with the title it will wear, says what it waits on, and says a refusal.
-const fixRun = async (
-    run: PipelineRun,
-    pick: AgentRunChoice | undefined,
-    resume: FixResume | undefined,
-    booking: AgentRunBooking | undefined,
-    force?: boolean,
-): Promise<void> => {
+const fixRun = async (press: FixPress): Promise<void> => {
+    const { run } = press;
     busy.value = actionKey(run);
     actionError.value = undefined;
     try {
-        await api.chat.launchAgent({ title: ciFixTitle(run), note: t(`pipelinesView.readingLogs`) }, () =>
-            fix.mutateAsync({ run, pick, mode: resume, booking, force }),
-        );
+        await api.chat.launchAgent({ title: ciFixTitle(run), note: t(`pipelinesView.readingLogs`) }, () => fix.mutateAsync(press));
         // Not awaited: the row reads 'Agent working' on the reader's way back without waiting for the next poll.
         void refreshFixes();
     } catch (failure) {

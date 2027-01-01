@@ -9,7 +9,10 @@ import { INBOX_FIXES, type InboxRow } from "./inboxSources";
 
 export interface FindingPresses {
     readonly picker: AgentRunPicker;
+    /** Either press is on its way, which holds both. */
     readonly pressing: ComputedRef<boolean>;
+    /** It is the one that takes the finding away. */
+    readonly finishing: ComputedRef<boolean>;
     /** Why the last press on this finding did not go through. */
     readonly failure: ComputedRef<Operation["failure"]>;
     /** The press that puts an agent on it, where its source takes one. */
@@ -64,5 +67,6 @@ export const useFindingPresses = (row: () => InboxRow): FindingPresses => {
     };
     const done = computed(() => (row().source.done === undefined ? undefined : finding.value.done));
     const finish = (): void => finishFinding(fixes, row());
-    return { picker, pressing, failure: computed(() => run.value?.failure), fixable, fix, done, finish };
+    const finishing = computed(() => pressing.value && run.value?.what === done.value?.label);
+    return { picker, pressing, finishing, failure: computed(() => run.value?.failure), fixable, fix, done, finish };
 };

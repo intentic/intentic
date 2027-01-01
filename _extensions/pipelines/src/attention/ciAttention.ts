@@ -49,6 +49,13 @@ export { refreshCiAttention, startCiAttention };
 // from, since both are asked synchronously, on a render and on a click.
 export const ciRunsNow = (): CiRunsResponse => feed.value.ci;
 
+/** A failed run sent again from the Inbox: going, until the next read says how it went. That read may not be asked for at once,
+ *  since the runs are kept for some seconds (ciRunsQuery) and would come back as they were before the press. */
+export const sentAgain = ({ repo, runId }: Pick<PipelineRun, "repo" | "runId">): void => {
+    const { ci, agents } = feed.value;
+    feed.value = { ci: { ...ci, runs: ci.runs.map((run) => (run.repo === repo && run.runId === runId ? { ...run, status: `running` as const } : run)) }, agents };
+};
+
 // What CI is doing right now, in the board's own words and split the board's own way: `queued` is never folded into
 // `running`, or the rail would claim a runner had picked up work nobody has started. Undefined when nothing is moving,
 // which is most of the day.

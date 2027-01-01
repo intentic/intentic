@@ -23,6 +23,7 @@ it.each<[string, Omit<Parameters<typeof fixParams>[0], "run">, object]>([
         { pick: { agent: `zai`, model: `glm-4.6` }, ...booking },
     ],
     [`force only when pressed over the verdict`, { standing: { ...standing, model: `` }, force: true }, { force: true }],
+    [`the step an agent is to take, in the words the reader said yes to`, { standing: { ...standing, model: `` }, step: `Renew the key.` }, { step: `Renew the key.` }],
 ])(`a press sends %s`, (_, press, sent) => {
     expect(fixParams({ run, ...press })).toEqual({ repo: `web`, runId: 41, ...sent } as ReturnType<typeof fixParams>);
 });

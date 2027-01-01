@@ -1,7 +1,10 @@
+import type { IntenticApi } from "@intentic/extension-api";
 import { extensionIdOf } from "@intentic/extension-manifest";
 import { registerExtensionMessages } from "@intentic/extension-ui/i18n";
 import { ciFixConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
+import { unstubbed } from "@intentic/testing";
+import { bindHost } from "../host";
 import { messages } from "../i18n";
 import { manifest } from "../manifest";
 import { agentCard, pipelineRun } from "../testing";
@@ -17,6 +20,8 @@ const HOUR = 60 * 60_000;
 const findings = (board: Parameters<typeof ciAttention>[0], agents: AgentSummary[] = [], now = 2_000) =>
     ciAttention(board, agents, now).map(findingOf);
 const failed = pipelineRun({ runId: 1 });
+const bindTier = (tier: ReturnType<IntenticApi["sandbox"]["tier"]>) =>
+    bindHost(unstubbed<IntenticApi>(`host`, { sandbox: unstubbed<IntenticApi["sandbox"]>(`sandbox`, { tier: () => tier }) }));
 const fixer = (status: AgentSummary["status"]) => agentCard(ciFixConversationId(failed.repo, failed.runId), { status });
 
 it(`offers Fix on a failure nobody is on, as the job the press runs as`, () => {
@@ -51,11 +56,36 @@ it(`offers no second press where an agent works, or its fix has landed`, () => {
     expect(findings({ runs: [failed] }, [fixer(`landed`)])).toMatchObject([{ move: `you`, severity: `info`, fix: undefined }]);
 });
 
-it(`says a step outside the repository whole under the row`, () => {
-    const stopped = fixer(`idle`);
-    expect(findings({ runs: [failed], ownerSteps: [{ conversationId: stopped.id, step: "Rotate `DEPLOY_KEY`.", at: 1 }] }, [stopped])).toMatchObject([
-        { move: `you`, outcome: { step: `Rotate DEPLOY_KEY.` }, agent: { stance: `needs-you`, label: `Your step` } },
+// 2027-01-01: a release's publish waited on a field in a store's dashboard, and its row had the step to read and no press.
+it(`says a step outside the repository whole under the row, with an agent to take it and Re-run for a reader who did`, () => {
+    const stepped = (agent: AgentSummary, run = failed) =>
+        findings({ runs: [run], ownerSteps: [{ conversationId: agent.id, step: "Rotate `DEPLOY_KEY`.", at: 1 }] }, [agent]);
+    bindTier(`maintainer`);
+    expect(stepped(fixer(`idle`))).toMatchObject([
+        {
+            move: `you`,
+            outcome: { step: `Rotate DEPLOY_KEY.` },
+            agent: { stance: `needs-you`, label: `Your step` },
+            fix: { label: `Have agent do it`, role: `pipeline-fix` },
+            done: { label: `Re-run` },
+        },
     ]);
+    // A release says it the same way.
+    const release = pipelineRun({ runId: 1, branch: `v1.504.0`, workflow: `webstore publish` });
+    expect(stepped(fixer(`idle`), release)).toMatchObject([{ title: `Release v1.504.0 failed`, fix: { label: `Have agent do it` }, done: { label: `Re-run` } }]);
+    // Its agent holds a fix to review beside the step: that comes first.
+    expect(stepped(fixer(`ready`))).toMatchObject([{ agent: { label: `Your step` }, fix: undefined, done: { label: `Re-run` } }]);
+    // The yes to a step that may be in production is a maintainer's.
+    bindTier(`collaborator`);
+    expect(stepped(fixer(`idle`))).toMatchObject([{ outcome: { step: `Rotate DEPLOY_KEY.` }, fix: undefined, done: { label: `Re-run` } }]);
+});
+
+it(`has main's one fix agent take the step it left, as its own job`, () => {
+    bindTier(`owner`);
+    const agent = fixer(`idle`);
+    const failures = [{ repo: failed.repo, branch: failed.branch, since: 1, runId: 1, jobs: [`unit`], fixer: agent.id }];
+    const ownerSteps = [{ conversationId: agent.id, step: `Renew the key.`, at: 1 }];
+    expect(findings({ runs: [failed], failures, ownerSteps }, [agent])).toMatchObject([{ fix: { label: `Have agent do it`, role: `pipeline-repair` }, done: { label: `Re-run` } }]);
 });
 
 // 2026-12-22: main's Mobile run found no macOS runner twice, and the row offered an agent the press would have refused.
@@ -63,7 +93,7 @@ it(`leaves a run the CI runners failed to its next re-run, and to the reader wit
     const failedByRunners = (retryAt?: number) =>
         findings({ runs: [failed], runnerFailures: [{ repo: `web`, runId: 1, says: `no runner took it`, retryAt }] });
     expect(failedByRunners(5_000)).toMatchObject([{ move: `others`, severity: `warning`, fix: undefined }]);
-    expect(failedByRunners()).toMatchObject([{ move: `you`, owes: `the CI runners failed it, not the code`, severity: `warning`, fix: undefined }]);
+    expect(failedByRunners()).toMatchObject([{ move: `you`, owes: `the CI runners failed it, not the code`, severity: `warning`, fix: undefined, done: { label: `Re-run` } }]);
     // The code failed beside it: that run is the one to fix.
     const beside = ciAttention(
         { runs: [failed, pipelineRun({ runId: 2, workflow: `Mobile` })], runnerFailures: [{ repo: `web`, runId: 2, says: `no runner took it` }] },

@@ -1,8 +1,6 @@
 import { errorMessage } from "@intentic/base/errors";
 import type { ExtensionCaller } from "@intentic/extension-api";
 import {
-    type CiFixParam,
-    CiFixParamSchema,
     type CiFixResponse,
     CiForgetParamSchema,
     type CiJobsResponse,
@@ -11,13 +9,13 @@ import {
     type PipelineRun,
 } from "@intentic/sandbox-contract/schemas/ci";
 import { z } from "zod";
-import { type BoardRuns, type CiVerdictResponse, FIX_ROUTE, FORGET_ROUTE, JOBS_ROUTE, RUN_ROUTE, RUNS_ROUTE, VERDICT_ROUTE } from "../backendRoutes.js";
+import { type BoardRuns, type CiVerdictResponse, FIX_ROUTE, type FixParam, FixParamSchema, FORGET_ROUTE, JOBS_ROUTE, RUN_ROUTE, RUNS_ROUTE, VERDICT_ROUTE } from "../backendRoutes.js";
 import { workflowOf } from "../ciStreaks.js";
 import { branchPushOf } from "./branch-fixer/branch-push.js";
-import { ciFailureEvidence, type FixJob, jointEvidence, PIPELINE_REPAIR, runOf, startCiFix, type WorkflowEvidence } from "./ci-fix.js";
+import { ciFailureEvidence, fixBaseOf, type FixJob, jointEvidence, PIPELINE_REPAIR, runOf, startCiFix, type WorkflowEvidence } from "./ci-fix.js";
 import { fixPressed, forgetFailure, mainFailures, streakFixerFor, streakRunsBeside } from "./main-fixer.js";
 import { opt } from "./opt.js";
-import { fixPushes, ownerSteps } from "./owner-steps/owner-steps.js";
+import { fixPushes, ownerSteps, stepStanding } from "./owner-steps/owner-steps.js";
 import { projectOf, type Repair } from "./repair.js";
 import { runnerFailures } from "./runner-waits.js";
 import { resolveRun, type RunJob } from "./workflow-graph.js";
@@ -81,16 +79,31 @@ const pressEvidence = async (repair: Repair, project: Parameters<typeof ciFailur
     };
 };
 
-/** A press of Fix on a failed run, as whoever pressed. */
-const fix = async (repair: Repair, input: CiFixParam, caller: ExtensionCaller): Promise<Response> => {
+// Who may say yes to a step outside the repository, in production too: a person at the maintainer floor or above, or nobody
+// at all on a sandbox that runs without sign-in. A Fix itself is held to the daemon's own floor.
+const maintains = (caller: ExtensionCaller): boolean =>
+    caller.kind === "local" || (caller.kind === "person" && (caller.tier === "maintainer" || caller.tier === "owner"));
+
+/** A press of Fix on a failed run, as whoever pressed; with `step`, their yes to the step its fix agent left them. */
+const fix = async (repair: Repair, input: FixParam, caller: ExtensionCaller): Promise<Response> => {
+    const { step } = input;
+    if (step !== undefined && !maintains(caller)) {
+        return json(403, { error: "having an agent take the owner's step is for a maintainer of this sandbox" });
+    }
     const project = await projectOf(repair, input.repo);
     if (project === undefined) {
         return json(404, { error: `no CI project mapped for repo "${input.repo}"` });
     }
     const { run, evidence, handed } = await pressEvidence(repair, project, input.runId);
+    const streak = run === undefined ? undefined : await streakFixerFor(repair, run);
+    // The yes is to the words that were read, and to no others.
+    if (step !== undefined && (await stepStanding(repair, await fixBaseOf(repair, { project, runId: input.runId, ...opt("base", streak) }))) !== step) {
+        return json(409, { error: "that step has changed since you read it" });
+    }
     // A run that died in its runner's own setup, or whose log names the fleet, never ran a line of this repository: an
-    // agent opened on it would fix code that is fine, so it is refused with the reason unless forced.
-    if (evidence.infra && input.force !== true) {
+    // agent opened on it would fix code that is fine, so it is refused with the reason unless forced. One sent to take a step
+    // was never sent after the code.
+    if (evidence.infra && input.force !== true && step === undefined) {
         return json(412, {
             error: `Not a code failure: ${evidence.infraReasons.join("; ")}. Re-run it once the runner is back, or press Fix anyway on its row to put an agent on it.`,
         });
@@ -99,14 +112,13 @@ const fix = async (repair: Repair, input: CiFixParam, caller: ExtensionCaller): 
     // fix to the branch itself while `pushFixes` is on. That agent's turns are the repair job's, a pressed one too; a
     // press on any other run opens that run's own attempt, a fix, which goes to the branch that failed while
     // `pushBranchFixes` is on (branch-push.ts).
-    const streak = run === undefined ? undefined : await streakFixerFor(repair, run);
     const pushTo = run !== undefined && streak !== undefined && (await repair.pushFixes()) ? run.branch : undefined;
     const pushBranch = streak === undefined ? await branchPushOf(repair, project, run) : undefined;
     const job: FixJob | undefined = streak === undefined ? undefined : PIPELINE_REPAIR;
     const start = () =>
         startCiFix(
             repair,
-            { project, runId: input.runId, run, ...opt("base", streak), ...opt("pushTo", pushTo), ...opt("pushBranch", pushBranch), ...opt("job", job), evidence },
+            { project, runId: input.runId, run, ...opt("base", streak), ...opt("pushTo", pushTo), ...opt("pushBranch", pushBranch), ...opt("job", job), ...opt("step", step), evidence },
             // A model with no allowance left was chosen for later, booked as a composer's send is.
             { as: caller, mode: input.mode, pick: input.pick, sendAt: input.sendAt, sendAtReopen: input.sendAtReopen },
         );
@@ -175,7 +187,7 @@ export const boardRoute = async (repair: Repair, request: Request, caller: Exten
             return json(200, { ok: true });
         }
         if (route === FIX_ROUTE) {
-            const input = await bodyOf(request, CiFixParamSchema);
+            const input = await bodyOf(request, FixParamSchema);
             if (input instanceof Response) {
                 return input;
             }

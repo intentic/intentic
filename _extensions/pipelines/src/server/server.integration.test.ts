@@ -1,6 +1,7 @@
 import type { ProblemAttempt } from "@intentic/extension-api";
 import { type FakeExtension, fakeExtensionApi, type FakeExtensionOptions, type FakeManifest, projectedOutsideSubset } from "@intentic/extension-api/testing";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
+import { ciFixConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
 import type { CiFailedStep, CiFailure, CiRepairHandOver, PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
 import { SETTLES, waitFor } from "@intentic/testing/bun";
 import manifestFile from "../../intentic-extension.json";
@@ -457,6 +458,42 @@ test("Fix on the board asks for an agent as whoever pressed, with what they pick
     expect([busy.status, await busy.json()]).toEqual([409, { error: "An agent is already working on this failure." }]);
     const refused = await pressFix(fake, 51);
     expect([refused.status, await refused.json()]).toEqual([409, { error: "The earlier attempt could not be set aside: it is still stopping" }]);
+});
+
+// 2027-01-01: a step outside the repository ("fill the privacy field in the store's dashboard") was the owner's alone, though
+// the sandbox has a browser and accounts of its own. A maintainer's yes, to the words they read, sends its agent to take it.
+test("a maintainer has an agent take the step one left, in the words they read, and nobody below may", async () => {
+    const state = fresh();
+    state.runs = [failedOnBranch(51)];
+    // Its failure reads as the fleet's, which no Fix is started on; an agent sent to take a step is not sent after the code.
+    state.failedSteps = [{ job: "publish", id: 511, step: "Set up job", steps: [] }];
+    const fake = await started(state, { carried: true });
+    const fixer = ciFixConversationId("web", 51);
+    state.agents.set(fixer, summary(fixer, "idle"));
+    const step = "In the store's dashboard, fill in `privacy`, then Re-run.";
+    fake.emit({ kind: "run", conversationId: fixer, run: "r1", outcome: "done", closing: `Owner step: ${step}` });
+    await waitFor(async () => expect((await repairStore(fake.api).ownerSteps())[fixer]?.step).toBe(step), SETTLES);
+
+    const press = (body: object, tier: "collaborator" | "maintainer"): Promise<Response> =>
+        fake.route(
+            FIX_ROUTE,
+            { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ repo: "web", runId: 51, ...body }) },
+            { caller: { ...DEV, tier } },
+        );
+    expect((await press({ step }, "collaborator")).status).toBe(403);
+    const moved = await press({ step: "Delete the listing." }, "maintainer");
+    expect([moved.status, await moved.json()]).toEqual([409, { error: "that step has changed since you read it" }]);
+    expect((await press({}, "maintainer")).status).toBe(412);
+    expect(fake.attempts).toEqual([]);
+
+    expect((await press({ step }, "maintainer")).status).toBe(200);
+    expect(fake.attempts).toMatchObject([{ job: FIX, problem: { id: fixer } }]);
+    for (const words of [fake.attempts[0]?.problem.brief, fake.attempts[0]?.problem.nudge]) {
+        expect(words).toContain(step);
+        expect(words).toContain("That is their yes to this step");
+        // Not beside the words that call a store's dashboard the owner's alone.
+        expect(words).not.toContain("IF THE CAUSE IS OUTSIDE THIS REPOSITORY");
+    }
 });
 
 // The board asks before it offers Fix: a run cancelled under its jobs, no step of its own failing, is no code failure and

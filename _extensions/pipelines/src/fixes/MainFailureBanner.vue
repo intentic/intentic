@@ -1,11 +1,8 @@
 <script setup lang="ts">
-import type { FixResume } from "@intentic/sandbox-contract/state/fix-attempt-plan";
 import type { CiRepo, CiRunParam, MainFailureHandBack, PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
 import {
     type AgentRunAttempt,
-    type AgentRunBooking,
     AgentRunButton,
-    type AgentRunChoice,
     appLink,
     Button,
     ConfirmDialog,
@@ -25,6 +22,8 @@ import {
 } from "@intentic/extension-ui";
 import { computed, onBeforeUnmount, onMounted, onUpdated, ref, watch } from "vue";
 import { host } from "../host";
+import { type FixPress, maintainer } from "../usePipelines";
+import { stepToTake } from "./ciFixes";
 import { fixerPillOf } from "./fixerPill";
 import { when } from "./when";
 import {
@@ -62,13 +61,12 @@ const props = defineProps<{
     // The action the view has in flight, by run key; the press here shares the run rows' lock.
     busy: string | undefined;
 }>();
-// The run row's own event, so the view handles both the same way: the caret's model pick, and the verb its panel ended
-// with over the agent's attempt (Continue / Start over).
+// The run row's own event, so the view handles both the same way.
 // `dispatch` starts a workflow afresh on the branch, `forget` takes one workflow (or, with none, the whole failure) off
 // it: the view runs each and keys `busy` the way this block reads it (mainFailures.ts). A cancelled run's Re-run is its
 // own row's, drawn inside this block (coveredRuns), so the line only points at it rather than offering a second.
 const emit = defineEmits<{
-    fix: [run: PipelineRun, pick: AgentRunChoice | undefined, resume: FixResume | undefined, booking: AgentRunBooking | undefined];
+    fix: [press: FixPress];
     dispatch: [run: CiRunParam];
     forget: [workflow: string | undefined];
 }>();
@@ -164,7 +162,13 @@ const pill = computed(() => fixerPillOf(props.view, storyKind.value, fixerLink.v
 // The one press the block offers (offersFix), on the newest failed run it names. Nothing to press while the agent
 // owns the failure, or when the board no longer lists that run. Continue when there is an agent to set going again.
 const continues = computed(() => props.view.state === `waits` && fixerId.value !== undefined);
+// The step its agent left, while the reader can have that agent take it (2027-01-01): the way forward from a failure no commit
+// fixes, whoever owns it.
+const stepOffered = computed(() => (outside.value && props.view.run !== undefined && maintainer() ? stepToTake(props.view.fixer, props.view.ownerStep) : undefined));
 const press = computed<{ label: string; primary: boolean } | undefined>(() => {
+    if (stepOffered.value !== undefined) {
+        return { label: t(`attention.doStep`), primary: true };
+    }
     if (!offersFix(props.view)) {
         return undefined;
     }
@@ -210,7 +214,13 @@ const runKey = computed(() =>
 );
 const pressFix = (): void => {
     if (props.view.run !== undefined) {
-        emit(`fix`, props.view.run, picker.overridden.value ? picker.model.value : undefined, picker.resume.value, picker.booking.value);
+        emit(`fix`, {
+            run: props.view.run,
+            pick: picker.overridden.value ? picker.model.value : undefined,
+            mode: picker.resume.value,
+            booking: picker.booking.value,
+            step: stepOffered.value,
+        });
         picker.clear();
     }
 };

@@ -1,6 +1,6 @@
 import { escapeRegExp } from "@intentic/base/escape";
 import type { RunSettled } from "@intentic/extension-api";
-import { isCiFixConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
+import { isCiFixConversationId, latestFixAttempt } from "@intentic/sandbox-contract/ids/conversation-ids";
 import { CI_OWNER_STEP_MARK, CI_PUSHED_MARK, type CiFixPush, type CiOwnerStep } from "@intentic/sandbox-contract/schemas/ci";
 import type { TranscriptRow } from "../daemon.js";
 import { orElse, type Repair } from "../repair.js";
@@ -15,8 +15,8 @@ import type { OwnerStepKept } from "../repair-store.js";
    final message with `Owner step: …` instead; this extension keeps that line per agent, heard as each of its fix agents'
    runs ends (`api.events.onRunSettled`), and the board shows it on the run. */
 
-// Long enough for "where, what to paste, then re-run"; a paragraph past it is the transcript's.
-const STEP_MAX = 600;
+// Long enough for "where, what to paste, then re-run"; a paragraph past it is the transcript's. The fix prompt says it.
+export const STEP_MAX = 600;
 
 // Leading markdown an agent wraps a line in: emphasis, a list bullet, a quote.
 const DECORATION = /^[\s>*_#-]*/;
@@ -107,6 +107,12 @@ export const ownerStepSettled = async (
 /** Every step kept, as the board's runs read serves it. */
 export const ownerSteps = async (repair: Pick<Repair, "store">): Promise<CiOwnerStep[]> =>
     Object.entries(await repair.store.ownerSteps()).map(([conversationId, { step, at }]) => ({ conversationId, step, at }));
+
+/** The step standing on a failure, whose attempts share `base`: what its latest one's last turn ended on. */
+export const stepStanding = async (repair: Pick<Repair, "store" | "daemon">, base: string): Promise<string | undefined> => {
+    const latest = latestFixAttempt(base, await repair.daemon.roster());
+    return latest === undefined ? undefined : (await repair.store.ownerSteps())[latest.agent.id]?.step;
+};
 
 /* A FIX ITS AGENT PUSHED ITSELF: main's (2026-12-04, the `pushFixes` setting), and any other branch's (2026-12-22, the
    `pushBranchFixes` setting). Its branch then holds nothing to land, so its card alone cannot tell a pushed fix from a

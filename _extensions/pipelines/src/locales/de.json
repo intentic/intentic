@@ -20,6 +20,7 @@
         "push": "Fix gelandet: committen und pushen",
         "releaseAgain": "Fix gelandet: neu releasen, um ihn zu prüfen",
         "outside": "braucht einen Schritt außerhalb des Repositorys",
+        "doStep": "Agent machen lassen",
         "stalled": "Fix gepusht, nichts prüft ihn",
         "clearsWorkflow": "verschwindet, sobald {workflow} wieder besteht",
         "clearsBranch": "verschwindet, sobald {branch} wieder besteht",

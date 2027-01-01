@@ -1,4 +1,5 @@
-import type { CiRunsResponse } from "@intentic/sandbox-contract/schemas/ci";
+import { CiFixParamSchema, type CiRunsResponse } from "@intentic/sandbox-contract/schemas/ci";
+import { z } from "zod";
 
 // The routes this extension's backend answers (src/server/board.ts), named once for both halves. Each answer is a shape of
 // the wire contract's `schemas/ci`, which only grows, so a newer browser half reads an older backend's answer and the
@@ -12,8 +13,12 @@ export const RUNS_ROUTE = `runs`;
 export const JOBS_ROUTE = `jobs`;
 // POST forget { repo, branch, workflow? }: a workflow, or the whole failure, taken off a failing main line (`{ ok }`).
 export const FORGET_ROUTE = `forget`;
-// POST fix (`CiFixParam`): an agent put on a failed run, as whoever pressed (`CiFixResponse`).
+// POST fix (`FixParam`): an agent put on a failed run, as whoever pressed (`CiFixResponse`).
 export const FIX_ROUTE = `fix`;
+// (2027-01-01) Beside the contract's own fields, `step`: a maintainer's yes to the step outside the repository that the run's
+// fix agent left them, in the words they read. The agent the press starts takes it.
+export const FixParamSchema = CiFixParamSchema.extend({ step: z.string().optional() });
+export type FixParam = z.infer<typeof FixParamSchema>;
 // POST verdict { repo, runId }: whether a failed run is the code's to fix, read as a Fix press would read it, before anyone
 // presses (`CiVerdictResponse`). No daemon from before the backend answers it, and none is needed: unanswered, the row
 // offers Fix as it always did and the press says the refusal itself.

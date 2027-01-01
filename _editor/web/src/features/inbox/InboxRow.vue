@@ -31,7 +31,7 @@ const chip = computed(() => {
     return agent === undefined ? undefined : { ...fixStanceLook(agent.stance), to: here(page.agent(agent.conversationId)), label: agent.label, hint: agent.hint };
 });
 
-const { picker, pressing, fixable, fix, done, finish } = useFindingPresses(() => row);
+const { picker, pressing, finishing, fixable, fix, done, finish } = useFindingPresses(() => row);
 
 const open = (): void => row.source.open(finding.value.id);
 </script>
@@ -51,28 +51,32 @@ const open = (): void => row.source.open(finding.value.id);
         @click="open"
     >
         <template v-if="chip || done || fixable" #control>
-            <RouterLink
-                v-if="chip"
-                v-tooltip.bottom="chip.hint || undefined"
-                :to="chip.to"
-                class="ui-chip shrink-0 font-medium"
-                :class="[chip.ink, chip.chip]"
-            >
-                <span class="flex items-baseline gap-1"><Icon :name="chip.icon" :spin="chip.spin" class="text-2xs" />{{ chip.label }}</span>
-            </RouterLink>
-            <Button v-if="done" :label="done.label" tier="quiet" size="small" :loading="pressing" @click="finish" />
-            <template v-if="fixable">
-                <AgentRunButton
-                    v-if="fixable.role !== undefined"
-                    :label="fixable.label"
-                    :picker="picker"
-                    :tier="bright ? `accent` : `quiet`"
-                    size="small"
-                    :loading="pressing"
-                    @run="fix"
-                />
-                <Button v-else :label="fixable.label" :tier="bright ? `accent` : `quiet`" size="small" :loading="pressing" @click="fix" />
-            </template>
+            <!-- More presses than the row has room for break among themselves: the row's chevron was left alone on a line of its own. -->
+            <div class="flex min-w-0 flex-1 flex-wrap items-center gap-2 md:justify-end">
+                <RouterLink
+                    v-if="chip"
+                    v-tooltip.bottom="chip.hint || undefined"
+                    :to="chip.to"
+                    class="ui-chip shrink-0 font-medium"
+                    :class="[chip.ink, chip.chip]"
+                >
+                    <span class="flex items-baseline gap-1"><Icon :name="chip.icon" :spin="chip.spin" class="text-2xs" />{{ chip.label }}</span>
+                </RouterLink>
+                <Button v-if="done" :label="done.label" tier="quiet" size="small" :loading="finishing" :disabled="pressing" @click="finish" />
+                <template v-if="fixable">
+                    <AgentRunButton
+                        v-if="fixable.role !== undefined"
+                        :label="fixable.label"
+                        :picker="picker"
+                        :tier="bright ? `accent` : `quiet`"
+                        size="small"
+                        :loading="pressing && !finishing"
+                        :disabled="pressing"
+                        @run="fix"
+                    />
+                    <Button v-else :label="fixable.label" :tier="bright ? `accent` : `quiet`" size="small" :loading="pressing && !finishing" :disabled="pressing" @click="fix" />
+                </template>
+            </div>
         </template>
         <!-- Text, never markup: an agent wrote it after reading what others did. -->
         <template v-if="finding.outcome" #below>

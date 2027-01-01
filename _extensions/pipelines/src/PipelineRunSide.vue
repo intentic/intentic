@@ -4,6 +4,8 @@ import { Icon, Section, SideBarTools, toneTint, ui, useNarrow } from "@intentic/
 import { computed, ref } from "vue";
 import GraphTools from "./graph/GraphTools.vue";
 import PipelineDagGraph from "./graph/PipelineDagGraph.vue";
+import RunMove from "./RunMove.vue";
+import { owedOn } from "./attention/inboxSource";
 import { pipelineStages } from "./graph/pipelineDag";
 import { forgeRunUrl, runRefOf } from "./runSide";
 import { useFailureHistory } from "./useFailureHistory";
@@ -12,9 +14,11 @@ import { useRunJobs } from "./useRunJobs";
 import { t } from "./i18n.js";
 
 // One CI run beside whatever the reader is doing (a chat about the failure, the fix agent's own conversation): its job
-// graph, or what failed, and nothing over it. Its tab is its heading (runSide.ts, describeRun): how it went, what it is
-// called, and on hover its branch, commit and times; its tools ride the panel's bar beside that tab. A look, not the board:
-// re-running, cancelling and fixing stay on Pipelines, which the side panel's "Open in Pipelines" moves to.
+// graph, or what failed. Its tab is its heading (runSide.ts, describeRun): how it went, what it is called, and on hover its
+// branch, commit and times; its tools ride the panel's bar beside that tab. Over the graph stands only what the run owes the
+// reader, with the presses for it (RunMove.vue, 2027-01-01): it opens in the Inbox's place from a row there, and was a dead
+// end that named a failed job and offered nothing. The rest, every run and cancelling one, stays on Pipelines, which the
+// side panel's "Open in Pipelines" moves to.
 
 const { input } = defineProps<{ input: SideViewInput }>();
 
@@ -22,6 +26,8 @@ const runRef = computed(() => runRefOf(input));
 const { run, runs, repos, reading } = useRun(runRef);
 const repo = computed(() => repos.value.find((entry) => entry.repo === runRef.value?.repo));
 const page = computed(() => (runRef.value === undefined ? undefined : forgeRunUrl(runRef.value.runId, run.value, repo.value)));
+
+const owed = computed(() => (runRef.value === undefined ? undefined : owedOn(runRef.value)));
 
 // The same job list and read the board's row makes, so the two never disagree and share one cache entry.
 const { jobs, isLoading: jobsLoading } = useRunJobs(run);
@@ -60,6 +66,8 @@ const forgeName = computed(() => (forge.value === `gitlab` ? `GitLab` : `GitHub`
             </a>
         </SideBarTools>
 
+        <RunMove v-if="owed !== undefined" :key="`${owed.main}:${owed.repo}:${owed.branch}`" :breakage="owed" />
+
         <div ref="graphBox" class="relative flex min-h-0 flex-1 flex-col">
             <div v-if="runRef === undefined" class="flex flex-1 items-center justify-center px-6 text-center text-xs text-muted">
                 {{ t(`runSide.unreadable`) }}
@@ -85,7 +93,7 @@ const forgeName = computed(() => (forge.value === `gitlab` ? `GitLab` : `GitHub`
                 bare
                 :direction="narrow ? `TB` : undefined"
             />
-            <Section v-else-if="run.failedJobs?.length" class="p-3" :label="t(`pipelineRunRow.failedJobs`)">
+            <Section v-else-if="run.failedJobs?.length" class="px-5 py-4" :label="t(`pipelineRunRow.failedJobs`)">
                 <div class="flex flex-wrap gap-1.5">
                     <span
                         v-for="job in run.failedJobs"
@@ -99,7 +107,7 @@ const forgeName = computed(() => (forge.value === `gitlab` ? `GitLab` : `GitHub`
                     </span>
                 </div>
             </Section>
-            <p v-else class="p-3 text-xs text-muted">{{ t(`pipelineRunRow.noJobDetailsAvailable`) }}</p>
+            <p v-else class="px-5 py-4 text-xs text-muted">{{ t(`pipelineRunRow.noJobDetailsAvailable`) }}</p>
         </div>
     </div>
 </template>

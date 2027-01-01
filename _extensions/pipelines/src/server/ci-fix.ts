@@ -2,11 +2,13 @@ import { errorMessage } from "@intentic/base/errors";
 import type { Problem, ProblemAttempt, ProblemPress } from "@intentic/extension-api";
 import { ciFixBase, ciFixTitle } from "@intentic/sandbox-contract/ids/conversation-ids";
 import { CI_OWNER_STEP_MARK, CI_PUSHED_MARK, type CiFailedStep, isCiInfraStep, type PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
+import { fixStepGrant } from "@intentic/sandbox-contract/state/fix-closing";
 import { type BranchPush, branchPushNote } from "./branch-fixer/branch-push.js";
 import { digestOf, excerptOf } from "./failure-digest.js";
 import { jobVerdict } from "./fleet-verdict.js";
 import { jobLogPath, keepJobLog, keptJobLog } from "./job-logs.js";
 import { opt } from "./opt.js";
+import { STEP_MAX } from "./owner-steps/owner-steps.js";
 import type { CiProject, Repair } from "./repair.js";
 
 // One way to put an agent on a failed run, whoever asks: the Pipelines board's Fix press, main's one fix agent with the
@@ -154,6 +156,8 @@ export interface CiFixRequest {
     readonly pushBranch?: BranchPush | undefined;
     // The job the turn runs as: main's fix agent's turns are the repair job's, whoever started them. Absent: a fix.
     readonly job?: FixJob | undefined;
+    // The step outside the repository an earlier turn left the owner, who read it and wants this agent to take it.
+    readonly step?: string | undefined;
 }
 
 // How the forge's API is reached from here. The token variable holds a placeholder that only the credential gateway
@@ -163,11 +167,25 @@ const GATEWAY_VARIABLES = { github: "GITHUB_API_URL", gitlab: "GITLAB_URL" } as 
 const gatewayNote = (provider: keyof typeof GATEWAY_VARIABLES): string =>
     `Send every API request to the credential gateway's address in \`$${GATEWAY_VARIABLES[provider]}_<CONNECTION>\` (\`env | grep ^${GATEWAY_VARIABLES[provider]}_\` lists them; for a connection named github: \`curl -s -H "Authorization: Bearer $GITHUB_TOKEN_GITHUB" "$GITHUB_API_URL_GITHUB/repos/<owner>/<repo>/actions/runs/<id>/jobs"\`), never to the forge's own host: the token variable holds a placeholder the gateway swaps for the real token, and sent anywhere else it answers 401 Bad credentials.`;
 
+// How a step is handed to the owner. The Inbox and the board show that line and nothing of the message around it: "paste the
+// justification below" reached the owner with no justification under it (v1.504.0's store publish, 2027-01-01).
+const OWNER_STEP_LINE = `begin your final message with one line \`${CI_OWNER_STEP_MARK} <exactly what the owner has to do, and where>\`. That line is shown to them alone, without the rest of your message: write out in it everything the step needs, a text to paste included, in at most ${STEP_MAX} characters, and never point to something "below"`;
+
 // What no commit fixes (owner-steps.ts): a refusal that names a dashboard, a secret or an account. Said to every attempt,
 // fresh or continued, since a "fix it and commit" ask is what made three agents land a docs line as a store's fix. A step
 // on one of the owner's own computers is the agent's to take where its tools reach it: a fix agent once handed the owner
 // "on omen, run windows-runner-prune.ps1 -Install" and main sat failing for twelve hours on it (2026-12-04).
-const OUTSIDE_THE_REPO = `IF THE CAUSE IS OUTSIDE THIS REPOSITORY, no commit fixes it, so make none for its sake: a change landed as "the fix" tells the Pipelines board the failure is handled when it is not. Confirm the cause from the logs or the API. What your tools reach is yours to do, not the owner's: a CI runner, a scheduled task or Docker on one of the owner's connected computers (the devices tools: run the command there yourself), a job to re-run once the cause is gone (the API). Only what nothing here reaches (a field in a store's or vendor's dashboard, a secret's value, an account or billing setting, a service that is down) is the owner's: change the repository only where that genuinely helps too, then begin your final message with one line \`${CI_OWNER_STEP_MARK} <exactly what the owner has to do, and where>\`, and say how to re-run the failed run afterwards. The board shows that line on the failed run and offers Re-run.`;
+const OUTSIDE_THE_REPO = `IF THE CAUSE IS OUTSIDE THIS REPOSITORY, no commit fixes it, so make none for its sake: a change landed as "the fix" tells the Pipelines board the failure is handled when it is not. Confirm the cause from the logs or the API. What your tools reach is yours to do, not the owner's: a CI runner, a scheduled task or Docker on one of the owner's connected computers (the devices tools: run the command there yourself), a job to re-run once the cause is gone (the API). Only what nothing here reaches (a field in a store's or vendor's dashboard, a secret's value, an account or billing setting, a service that is down) is the owner's: change the repository only where that genuinely helps too, then ${OWNER_STEP_LINE}. After it, say how to re-run the failed run. The board shows that line on the failed run and offers Re-run.`;
+
+// The owner's yes to such a step ("Have agent do it", 2027-01-01), in place of the words above: those call a store's
+// dashboard the owner's, and this agent was just asked to go there. What it may reach is named, since the turn that left the
+// step had often tried one way in (the owner's own browser, which a store's dashboard shuts extensions out of) and stopped.
+const takeStep = (step: string): string =>
+    [
+        fixStepGrant(step),
+        `HOW TO TAKE IT. Try every way in this sandbox has before you hand it back: its own browser as one of its signed-in accounts (a store's or vendor's dashboard), the owner's connected computers (the devices tools), an API through a connected token. Where only a sign-in or a connection is missing, ask for that one (the accounts tools, \`capabilities request\`) instead of ending your turn. Change the repository only where the step itself needs it. Once it is taken, re-run the failed run through the API: that is part of the step, and what shows it worked. If nothing reaches it after all, ${OWNER_STEP_LINE}. After it, say which ways in you tried and what each was missing.`,
+    ].join("\n\n");
+const outsideNote = ({ step }: Pick<CiFixRequest, "step">): string => (step === undefined ? OUTSIDE_THE_REPO : takeStep(step));
 
 // The main line's next run is the fix's proof. Told to verify by "dispatching the workflow on your own branch", fix agents
 // pushed agent/fix-* and dispatched the whole push pipeline there: a branch dispatch has no base, so every package ran,
@@ -211,7 +229,7 @@ const promptOf = (request: CiFixRequest, where: string): string =>
         `REPRODUCE LOCALLY ONLY IF THIS SANDBOX CAN, AND ONLY WHAT FAILED. Re-run the failing job's own step for the package it names (that package's tests or typecheck, the failing test files alone), never the whole repository's suite: this sandbox is shared with other conversations, and a repository-wide run takes the memory they need. Jobs that need Docker, a fresh CI image, a desktop runner, a GPU, Windows or Xcode DO NOT: this sandbox has none of them, and an hour spent standing one up is an hour that ends in a guess anyway.`,
         ownPush(request)?.note ?? BRANCH_RUNS,
         `NO \`gh\` OR \`glab\` IS INSTALLED IN THIS SANDBOX — the ${request.project.host} REST API is how you reach a run, and the \`${request.project.host}\` skill carries the connected token and the curl form for it. ${gatewayNote(request.project.host)}`,
-        OUTSIDE_THE_REPO,
+        outsideNote(request),
         ...(ownPush(request) === undefined ? [`You are in an isolated worktree: commit your fix and it goes through review.`] : []),
         ...(request.evidence.logs !== "" ? [`--- what failed ---\n${request.evidence.logs}`] : []),
     ].join("\n\n");
@@ -246,6 +264,15 @@ export const knownConversationIds = async (repair: Pick<Repair, "daemon">): Prom
     ...(await repair.daemon.archivedIds()),
 ];
 
+const carryOn = (push: ReturnType<typeof ownPush>): string =>
+    push === undefined
+        ? `Carry on from where you left off, using the current failed job evidence below alongside the earlier conversation. Fix every cause it reports. You are in an isolated worktree: commit your fix and it goes through review.`
+        : `Carry on from where you left off, using the current failed job evidence below alongside the earlier conversation. Fix every cause it reports, and push your fix to ${push.to} as below.`;
+
+/** The id the attempts at a failed run share: the streak's the run is part of, else the run's own. */
+export const fixBaseOf = async (repair: Pick<Repair, "daemon">, { base, project, runId }: Pick<CiFixRequest, "base" | "project" | "runId">): Promise<string> =>
+    base ?? ciFixBase(project.repo, runId, await knownConversationIds(repair));
+
 // A failed run as its agent is handed it. Attempts share an id derived from the run (or the streak it is part of), so the
 // board groups them. The model is the request's job's (the Jobs page's setup for it, this extension's declared suggestion
 // where the owner placed none), unless a person's pick names one.
@@ -256,17 +283,15 @@ export const ciProblem = async (repair: Repair, request: CiFixRequest): Promise<
     const push = ownPush(request);
     // A continued attempt also receives this press's evidence: newer failures may never have reached its earlier turn.
     const nudge = [
-        `The CI failure on "${project.repo}" ${where} is still open, and this conversation is the attempt at it. Your earlier turn ended without landing a fix.`,
-        push === undefined
-            ? `Carry on from where you left off, using the current failed job evidence below alongside the earlier conversation. Fix every cause it reports. You are in an isolated worktree: commit your fix and it goes through review.`
-            : `Carry on from where you left off, using the current failed job evidence below alongside the earlier conversation. Fix every cause it reports, and push your fix to ${push.to} as below.`,
+        `The CI failure on "${project.repo}" ${where} is still open, and this conversation is the attempt at it.${request.step === undefined ? " Your earlier turn ended without landing a fix." : ""}`,
+        ...(request.step === undefined ? [carryOn(push)] : []),
         ...(push === undefined ? [] : [push.note]),
-        OUTSIDE_THE_REPO,
+        outsideNote(request),
         ...(request.evidence.failedJobs.length > 0 ? [`Failed jobs: ${request.evidence.failedJobs.join(", ")}.`] : []),
         ...(request.evidence.logs !== "" ? [`--- what failed ---\n${request.evidence.logs}`] : []),
     ].join("\n\n");
     return {
-        id: request.base ?? ciFixBase(project.repo, runId, await knownConversationIds(repair)),
+        id: await fixBaseOf(repair, request),
         title: ciFixTitle({ title: run?.title, repo: project.repo }),
         brief: promptOf(request, where),
         nudge,

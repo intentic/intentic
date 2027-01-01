@@ -20,6 +20,7 @@
         "push": "fix applied: commit and push it",
         "releaseAgain": "fix applied: release again to check it",
         "outside": "needs a step outside the repository",
+        "doStep": "Have agent do it",
         "stalled": "fix pushed, nothing is checking it",
         "clearsWorkflow": "clears when {workflow} passes again",
         "clearsBranch": "clears when {branch} passes again",

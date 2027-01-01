@@ -1,6 +1,7 @@
 import type { IntenticApi } from "@intentic/extension-api";
-import type { CiFixParam, CiForgetParam, CiRunParam } from "@intentic/sandbox-contract/schemas/ci";
+import type { CiForgetParam, CiRunParam } from "@intentic/sandbox-contract/schemas/ci";
 import { z } from "zod";
+import type { FixParam } from "./backendRoutes";
 
 // Use the daemon's installed manifest to pick the route. A host that predates the availability hint can still
 // discover an absent backend from its 404 or 503 and fall back to the route its daemon's manifest grants.
@@ -13,7 +14,7 @@ const AnsweredSchema = z.object({ status: z.number() });
 export type BackendCaller = Pick<IntenticApi, `backend` | `sandbox`>;
 
 // A JSON body for a POST to either door.
-export const posting = (body: CiRunParam | CiForgetParam | CiFixParam): RequestInit => ({ method: `POST`, headers: { "content-type": `application/json` }, body: JSON.stringify(body) });
+export const posting = (body: CiRunParam | CiForgetParam | FixParam): RequestInit => ({ method: `POST`, headers: { "content-type": `application/json` }, body: JSON.stringify(body) });
 
 // The way back (`legacy`): a route the daemon's contract still carries, through its typed client; or one it took off, by
 // its path through `api.sandbox.json`.

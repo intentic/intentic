@@ -6,7 +6,7 @@ import {
     CiForgetParamSchema,
     CiRunParamSchema,
 } from "@intentic/sandbox-contract/schemas/ci";
-import { ciFixTitle } from "@intentic/sandbox-contract/ids/conversation-ids";
+import { ciFixBase, ciFixTitle } from "@intentic/sandbox-contract/ids/conversation-ids";
 import { cancelCi, ciJobs, ciRun, ciRunsResponse, dispatchCi, forgetCi, rerunCi } from "../../fixture/ci";
 import { demoMode, demoQuiet } from "../../mode";
 import { pushRuntime } from "../runtimePush";
@@ -60,7 +60,7 @@ const forget = (target: CiForgetParam) => {
 const fix = async ({ repo, runId, mode }: CiFixParam) => {
     await new Promise((resolve) => setTimeout(resolve, FIX_READS_LOGS_MS));
     const run = ciRunsResponse(Date.now(), options()).runs.find((candidate) => candidate.repo === repo && candidate.runId === runId) ?? refuse(`No run ${runId} on ${repo}.`, 404);
-    const conversationId = `ci-fix-${repo}-${runId}`;
+    const conversationId = ciFixBase(repo, runId, roster.agents.map(({ id }) => id));
     const now = Date.now();
     if (roster.agents.some((agent) => agent.id === conversationId) && mode !== `start-over`) {
         patchAgent(conversationId, { status: `running`, updatedAt: now });

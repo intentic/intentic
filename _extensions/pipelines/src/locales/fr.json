@@ -20,6 +20,7 @@
         "push": "correctif intégré : faites commit et push",
         "releaseAgain": "correctif intégré : publiez une nouvelle version pour le vérifier",
         "outside": "demande une étape hors du dépôt",
+        "doStep": "Confier à un agent",
         "stalled": "correctif poussé, rien ne le vérifie",
         "clearsWorkflow": "disparaît quand {workflow} réussit à nouveau",
         "clearsBranch": "disparaît quand {branch} réussit à nouveau",

@@ -1,15 +1,12 @@
 <script setup lang="ts">
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import { ciFixBase, fixAttemptOf } from "@intentic/sandbox-contract/ids/conversation-ids";
-import type { FixResume } from "@intentic/sandbox-contract/state/fix-attempt-plan";
 import { isPipelineInFlight, type PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
 import { isTagRef } from "./ciStreaks";
 import {
     AgentRunButton,
     type AgentRunAttempt,
-    type AgentRunBooking,
     Await,
-    type AgentRunChoice,
     appLink,
     Avatar,
     Button,
@@ -28,7 +25,7 @@ import {
     useRemembered,
 } from "@intentic/extension-ui";
 import { type ComponentPublicInstance, computed, ref } from "vue";
-import type { CiFix } from "./fixes/ciFixes";
+import { type CiFix, stepToTake } from "./fixes/ciFixes";
 import { compactAge, notCodeTipOf, stanceNoteOf, stanceOf, stanceSaid, stanceTone, type Tip } from "./fixes/fixChip";
 import { useRunVerdict } from "./fixes/useRunVerdict";
 import NotCodeNote from "./fixes/NotCodeNote.vue";
@@ -39,6 +36,7 @@ import PipelineJobs from "./graph/PipelineJobs.vue";
 import { pipelineStages } from "./graph/pipelineDag";
 import { runDuration, STATUS_TONE, triggerLabel } from "./statusVisual";
 import { useRunJobs } from "./useRunJobs";
+import { type FixPress, maintainer } from "./usePipelines";
 import { t } from "./i18n.js";
 
 // One pipeline run row: fetches its own jobs on mount so the stage circles are readable without a click, and expands
@@ -66,8 +64,8 @@ const props = defineProps<{
     // A failing-main banner above speaks for this row's branch (mainFailures.ts, leadsRows): the fix is the banner's, so
     // this row offers none of its own and shows only the run, Re-run and Cancel. One fix control per breakage.
     ledByBanner?: boolean;
-    // The step outside the repository this row's agent ended on (ciFixes.ts, ownerStepOf): no commit fixes the failure,
-    // so the row says the step and hands its weight to Re-run, which measures it once the step is taken.
+    // The step outside the repository this row's agent ended on (ciFixes.ts, ownerStepOf): no commit fixes the failure, so
+    // the row says the step, offers to have an agent take it, and keeps Re-run for a reader who took it.
     ownerStep?: string | undefined;
     // This row's agent pushed its fix itself (ciFixes.ts, pushOf): the run that push starts measures it.
     pushed?: boolean;
@@ -75,10 +73,7 @@ const props = defineProps<{
 const emit = defineEmits<{
     rerun: [run: PipelineRun];
     cancel: [run: PipelineRun];
-    // `resume` is the verb the caret's panel was ended with over an attempt that already exists; absent is the plain press.
-    // `booking` is the button's own (useAgentRunPick): its model's allowance is spent, so the fix waits for the reopen.
-    // `force` is Fix anyway: pressed over the verdict that nothing in the code failed (useRunVerdict).
-    fix: [run: PipelineRun, pick: AgentRunChoice | undefined, resume: FixResume | undefined, booking: AgentRunBooking | undefined, force: boolean];
+    fix: [press: FixPress];
 }>();
 
 // vue-query caches per queryKey; each row owns its own entry, so remounts are free.
@@ -171,8 +166,10 @@ const branchState = computed(() => {
 });
 // The agent's word that no commit fixes this: the step is the reader's, outside the repository.
 const outside = computed(() => props.fix !== undefined && props.ownerStep !== undefined);
-// Re-run carries the row's weight only once the agent's step outside the repository is what is left: re-running this
-// same commit then measures it. A landed code fix is uncommitted in the workspace, so re-running this commit cannot
+// That step, while the reader can have an agent take it (2027-01-01): on the branch's open failure, once its agent is done.
+const stepOffered = computed(() => (props.open && props.ledByBanner !== true && maintainer() ? stepToTake(props.fix, props.ownerStep) : undefined));
+// Re-run carries the row's weight only once the agent's step outside the repository is what is left, and no agent can be
+// sent to take it: before the step, a re-run only fails again. A landed code fix is uncommitted in the workspace, so re-running this commit cannot
 // measure it; the next push does, which its chip says (2026-11-12: the row said "Re-run to prove it" over every landed
 // fix, a re-run that could only fail the same way). Never under a failing-main block, which says the move itself.
 const proven = computed(() => props.ledByBanner !== true && outside.value);
@@ -343,6 +340,9 @@ const startHint = computed((): Tip | undefined => {
 // (PipelinesView `fixRun`), so the button never has to name that wait itself.
 // Over a verdict that the code did not fail, the press overrules it, and says so.
 const fixLabel = computed(() => {
+    if (stepOffered.value !== undefined) {
+        return t(`attention.doStep`);
+    }
     if (fixState.value?.retry === true) {
         return t(`pipelineRunRow.continue`);
     }
@@ -350,11 +350,18 @@ const fixLabel = computed(() => {
 });
 // Re-run is the way forward from a failure the code did not cause, as it is once an agent's step outside the repository
 // is taken (`proven`); never under a failing-main block, which holds the branch's controls.
-const rerunLeads = computed(() => proven.value || (notCode.value !== undefined && loud.value));
+const rerunLeads = computed(() => (proven.value && stepOffered.value === undefined) || (notCode.value !== undefined && loud.value));
 const rerunTip = computed((): Tip | undefined => (proven.value ? { title: t(`pipelineRunRow.proveTheFix`), note: t(`pipelineRunRow.afterTheStep`) } : notCodeTip.value));
 
 const startFix = (): void => {
-    emit(`fix`, props.run, fixModel.overridden.value ? fixModel.model.value : undefined, fixModel.resume.value, fixModel.booking.value, notCode.value !== undefined);
+    emit(`fix`, {
+        run: props.run,
+        pick: fixModel.overridden.value ? fixModel.model.value : undefined,
+        mode: fixModel.resume.value,
+        booking: fixModel.booking.value,
+        force: notCode.value !== undefined,
+        step: stepOffered.value,
+    });
     fixModel.clear();
 };
 
@@ -548,18 +555,18 @@ const openStartOver = (): void => {
                             >
                                 <template #icon><Icon name="chevron-down" class="text-2xs" /></template>
                             </Button>
-                            <!-- Only an unassigned branch failure gets the primary action: not beside a landed fix, which the
-                                 next push measures, nor beside a step outside the repository, which no agent can take. -->
+                            <!-- Only an unassigned branch failure gets the primary action, or a step its agent left that another turn
+                                 can take: not beside a landed fix, which the next push measures. -->
                             <!-- Over a verdict that nothing in the code failed it stays, quiet, as Fix anyway: the reader may
                                  know better, and the press then forces the agent the backend would refuse. -->
                             <AgentRunButton
-                                v-else-if="run.status === `failed` && !outside && fixState?.kind !== `landed`"
+                                v-else-if="run.status === `failed` && (outside ? stepOffered !== undefined : fixState?.kind !== `landed`)"
                                 :label="fixLabel"
                                 :picker="fixModel"
                                 :tier="loud && !notCode ? `accent` : `quiet`"
                                 :loading="busy === actionKey"
                                 :disabled="busy !== undefined"
-                                :hint="notCodeTip ?? startHint"
+                                :hint="outside ? undefined : (notCodeTip ?? startHint)"
                                 @run="startFix"
                             />
                         </template>

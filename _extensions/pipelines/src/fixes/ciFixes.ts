@@ -56,6 +56,11 @@ export const ownerStepOf = (agent: AgentSummary | undefined, steps: readonly CiO
     return kind === `working` || kind === `waiting` ? undefined : steps?.find((step) => step.conversationId === agent.id)?.step;
 };
 
+// That step while an agent can be sent to take it: its fix agent is done, with nothing held for review and nothing asked.
+// Whether the reader may say yes to it is usePipelines.ts's `maintainer`.
+export const stepToTake = (agent: AgentSummary | undefined, step: string | undefined): string | undefined =>
+    agent === undefined || fixStance(agent).ongoing ? undefined : step;
+
 // The commit a fix agent's latest turn pushed itself (the backend's owner-steps.ts), while that turn is its last word and
 // its branch holds nothing newer: its card then reads "Nothing changed" over a fix that is out.
 export const pushOf = (agent: AgentSummary | undefined, pushes: readonly CiFixPush[] | undefined): CiFixPush | undefined =>
