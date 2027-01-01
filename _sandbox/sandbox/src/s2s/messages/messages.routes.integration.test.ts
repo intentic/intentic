@@ -31,13 +31,13 @@ const json = async (response: Response | Promise<Response>) => {
 };
 
 // The receiving sandbox: Ada is a collaborator who runs agents, and its editor is hers.
-const receiving = () => {
+const receiving = (tier: "collaborator" | "maintainer" = "collaborator") => {
     const historyRoot = mkdtempSync(join(tmpdir(), "receiver-history-"));
     const svc: Services = services({
         config: { ...testConfig, historyRoot },
-        auth: { authorize: async () => proven(ADA, "collaborator") },
+        auth: { authorize: async () => proven(ADA, tier) },
         members: memoryMembersStore([
-            { email: ADA, tier: "collaborator" },
+            { email: ADA, tier },
         ]),
         ownerEmail: async () => "owner@acme.test",
         turnCheckpoints: { record: async () => {}, of: async () => undefined, all: async () => new Map(), truncate: async () => {} },
@@ -175,9 +175,17 @@ test("a message is shown to its thread's person and never to a shell that names 
     expect(openS2sDb(receiver.historyRoot).db.prepare("SELECT count(*) AS n FROM file").get()?.["n"]).toBe(0);
 });
 
-test("a contact's words land in a chat as they do from another chat: into its running turn, or opening one when it is idle", async () => {
-    const receiver = receiving();
+// A receiver with a chat of Ada's whose first turn has run. She has Full access: a turn for anyone below it runs in an
+// isolated environment, which there is none of here, and the words it refuses hold the chat's queue.
+const withChat = async () => {
+    const receiver = receiving("maintainer");
     await runAgentTurn(clientFor(receiver.app), { prompt: "plan the release", conversationId: "ada-talk", isolated: true });
+    expect(receiver.services.agents.entry("ada-talk")?.ending).not.toMatchObject({ kind: "failed" });
+    return receiver;
+};
+
+test("a contact's words land in a chat as they do from another chat: into its running turn, or opening one when it is idle", async () => {
+    const receiver = await withChat();
     const doors = chatDoorsOf(() => receiver.services);
     const contact = unstubbed<ContactRow>("contact", { id: "c1", name: "ops", address: "sandbox-2.example.com", scope: { kind: "sandbox" } });
     expect(doors.standing("ada-talk")).toBe("open");
@@ -191,8 +199,7 @@ test("a contact's words land in a chat as they do from another chat: into its ru
 });
 
 test("a contact starts at most twenty turns an hour here, and what comes after waits in its thread", async () => {
-    const receiver = receiving();
-    await runAgentTurn(clientFor(receiver.app), { prompt: "plan the release", conversationId: "ada-talk", isolated: true });
+    const receiver = await withChat();
     const opened: string[] = [];
     const turns: Services["turns"] = {
         ...receiver.services.turns,
