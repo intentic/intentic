@@ -1008,6 +1008,7 @@
                 "intentic-os-printers",
                 "intentic-os-nvidia",
                 "intentic-os-scanners",
+                "intentic-os-ssh",
                 "intentic-os-recovery",
                 "screenshots"
             ],

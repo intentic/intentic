@@ -1,6 +1,6 @@
 # Put Intentic OS on a PC
 
-Turn a spare 64-bit Intel or AMD PC with UEFI into a host for your sandboxes. [Its parts](intentic-os-parts.md).
+Turn a spare 64-bit Intel or AMD PC with UEFI into a host for sandboxes. [Its parts](intentic-os-parts.md).
 
 ## Install it
 
@@ -12,7 +12,7 @@ Turn a spare 64-bit Intel or AMD PC with UEFI into a host for your sandboxes. [I
 4. **Pick a language and disk**, and type `ERASE`.
 5. **Keep the recovery key**, take the stick out and sign in.
 
-A [key file](../../_hosts/os/README.md#a-stick-that-says-where-the-pc-belongs) on the stick connects several PCs.
+A [key file](../../_hosts/os/README.md#a-stick-that-says-where-the-pc-belongs) connects several PCs or turns on [SSH](intentic-os-ssh.md).
 
 ## With Secure Boot on
 

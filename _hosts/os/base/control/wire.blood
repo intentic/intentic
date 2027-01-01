@@ -79,6 +79,13 @@ pub const STATUS_SOCKET: str = "/run/os/status.sock"
     /// plugged in, so only the owner's side gets it.
     Check
     CheckButton
+    /// Who may sign in over SSH, and who did (ssh/settings.blood). The owner's side alone gets any of it, and changes are
+    /// taken from nobody but `ic` at the PC itself.
+    Ssh
+    SetSsh(SshChange)
+    /// Signs somebody out, or `all`.
+    EndSsh { id: str }
+    SshLog
 }
 
 @derive(std.Json) pub enum Reply {
@@ -105,6 +112,8 @@ pub const STATUS_SOCKET: str = "/run/os/status.sock"
     Brightness(BrightnessReply)
     Telemetry(TelemetryReply)
     Captured { text: str }
+    Ssh(SshReply)
+    SshLog { text: str }
     Check(CheckReply)
     Button { pressed: bool }
 }
@@ -125,6 +134,8 @@ pub fn reply_text(r: Reply) -> str {
         .Drives(d) => "{\"Drives\":${std.json.encode(d)}}"
         .Brightness(b) => "{\"Brightness\":${std.json.encode(b)}}"
         .Telemetry(t) => "{\"Telemetry\":${std.json.encode(t)}}"
+        .Ssh(s) => "{\"Ssh\":${std.json.encode(s)}}"
+        .SshLog { text } => "{\"SshLog\":{\"text\":${std.json.encode(text)}}}"
         .Check(c) => "{\"Check\":${std.json.encode(c)}}"
     }
 }

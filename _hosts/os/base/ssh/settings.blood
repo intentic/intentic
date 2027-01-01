@@ -1,0 +1,320 @@
+/// SSH, for a PC that is used from elsewhere: who may sign in, and from where.
+///
+/// It is off until its owner says otherwise at the PC, and nothing of it runs while it is off: PID 1 starts the listener
+/// (listen.blood) on what this file wrote, and on nothing else. The word of an owner's program is not enough, because an agent is
+/// one too. So a request counts only from `ic` in the session, where nothing an agent starts is by itself (init/parts.blood), and
+/// whatever lets somebody in who was kept out before is asked about on a screen of the system's own
+/// (control/serve.blood), which no program can read or type into. The one other way is the install stick (stick.blood), and the
+/// server edition, which has no session, knows only that.
+///
+/// The keys are in here alone. What lies in the owner's home, `~/.ssh` included, lets nobody in: an agent can write there.
+///
+/// The PC's own key and the choices are with the data: an update and a way back keep them, and an install makes new ones.
+namespace base
+
+const SSH_HOME: str = "/var/lib/os/ssh"
+const SSH_FILE: str = "$SSH_HOME/settings"
+const SSH_RUN: str = "/run/os/ssh"
+/// Where OpenSSH finds the PC's own key.
+const SSH_HOST: str = "$SSH_RUN/host"
+/// The choices that the listener goes by right now, word for word. Not there while it does not listen.
+pub const SSH_READY: str = "$SSH_RUN/ready"
+pub const SSH_SESSIONS: str = "$SSH_RUN/sessions"
+pub const SSH_GROUP: str = "/sys/fs/cgroup/os/ssh"
+/// Where the listener is, apart from those who signed in: the firewall lets only what listens in there be reached.
+pub const SSH_DOOR: str = "door"
+/// The account of what reads the network before anybody signed in (../image/root/etc/passwd).
+const SSH_USER: u64 = 86
+const SSH_MOST_KEYS: u64 = 16
+/// How long somebody has to answer on the system's own screen.
+const SSH_ANSWERS_WITHIN_MS: u64 = 60_000
+
+/// A public key as it is kept: its kind and its numbers, and what its owner calls it.
+@derive(std.Json, std.Eq) pub struct SshKept { pub key: str, pub name: str = "" }
+@derive(std.Json, std.Eq) pub struct SshSettings {
+    pub on: bool = false
+    /// Only from the network the PC is on.
+    pub home: bool = true
+    pub keys: Vec<SshKept> = []
+}
+
+@derive(std.Json, std.Eq) pub struct SshKey { pub fingerprint: str, pub name: str }
+@derive(std.Json, std.Eq) pub struct SshSession { pub id: str, pub address: str, pub fingerprint: str, pub name: str, pub since: u64 }
+@derive(std.Json) pub struct SshReply {
+    pub on: bool
+    /// Whether it can be signed in to now. It may be on and not yet, or not because something failed.
+    pub listening: bool
+    pub home: bool
+    /// Of the PC's own key. Empty until SSH was on once.
+    pub fingerprint: str
+    pub keys: Vec<SshKey>
+    pub addresses: Vec<str>
+    pub sessions: Vec<SshSession>
+    /// Why nothing was changed, in a word ([[SshChange]]): `elsewhere`, `unanswered`, `key`, `private`, `many`, `none`, `busy`,
+    /// `screen` or `failed`. Empty when it was done.
+    pub refused: str = ""
+}
+
+/// What is to be different from now on. What is left out stays.
+@derive(std.Json) pub struct SshChange {
+    pub on: Option<bool> = .None
+    pub home: Option<bool> = .None
+    /// Public keys as a file has them, one each.
+    pub add: Vec<str> = []
+    /// The fingerprints of those that go.
+    pub remove: Vec<str> = []
+}
+
+// ---- keys
+
+/// Kinds of keys that OpenSSH takes. The last two are kept in a security key, which has to be touched.
+const SSH_KINDS: str = " ssh-ed25519 ssh-rsa ecdsa-sha2-nistp256 ecdsa-sha2-nistp384 ecdsa-sha2-nistp521 sk-ssh-ed25519@openssh.com sk-ecdsa-sha2-nistp256@openssh.com "
+
+/// One key, and nothing that a line for OpenSSH could hold besides: no option before it, no second line, no certificate. Its
+/// name is the comment, in letters that any screen can show.
+pub fn ssh_public(text: str) -> Option<SshKept> {
+    let line = text.trim()
+    if line.len() > 8192 || line.contains("\n") || line.contains("\r") || line.contains("\0") { return .None }
+    let parts = words(line)
+    if parts.len() < 2 || !SSH_KINDS.contains(" ${parts[0]} ") { return .None }
+    let b = unb64(parts[1])
+    // What is in there says its kind as well, and there is one way to write it.
+    if b64(b) != parts[1] || ssh_field(b, 0) != .Some(copied(parts[0])) { return .None }
+    // An RSA key's length is that of its last number. OpenSSH is told to take none below 2048 bits (sshd_config).
+    if parts[0] == "ssh-rsa" {
+        let at = 4 + parts[0].len()
+        let .Some(e) = ssh_field(b, at) else { return .None }
+        let .Some(n) = ssh_field(b, at + 4 + e.len()) else { return .None }
+        if n.len() < 256 { return .None }
+    }
+    let name = ""
+    for p in parts[2..parts.len()] { name = if name == "" { p.clone() } else { "$name $p" } }
+    .Some(SshKept { key: "${parts[0]} ${parts[1]}", name: ssh_name(name) })
+}
+
+/// A piece of a key: how long it is, and then it.
+priv fn ssh_field(b: [u8], at: u64) -> Option<Vec<u8>> {
+    if at + 4 > b.len { return .None }
+    let size = be32(b, at).to_u64()
+    if size > b.len - at - 4 { return .None }
+    .Some(copied(b[at + 4..at + 4 + size]))
+}
+
+/// What a key is called, without what would move a cursor or pass for something else.
+priv fn ssh_name(text: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        let fits = c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '@' || c == '.' || c == '-' || c == '_' || c == ' ' || c == ':' || c == '/'
+        if fits && out.len() < 40 { out.push_byte(c) }
+    }
+    (out.to_str() ?? "").trim()
+}
+
+/// A key's fingerprint, as `ssh-keygen -l` has it.
+pub fn ssh_fingerprint(key: str) -> str {
+    let parts = words(key)
+    if parts.len() < 2 { return "" }
+    "SHA256:${b64(std.crypto.sha256(unb64(parts[1]))).replace("=", "")}"
+}
+
+// ---- choices
+
+pub fn ssh_settings() -> SshSettings needs { Kernel } {
+    std.json.decode<SshSettings>(read_text(SSH_FILE) ?? "") catch { std.json.Bad { .. } => SshSettings {} }
+}
+
+pub fn ssh_enabled() -> bool needs { Kernel } { ssh_settings().on }
+
+/// The choices after a change, or in a word why there is none.
+pub fn ssh_changed(now: SshSettings, by: SshChange) -> SshSettings fails { No } {
+    let keys: Vec<SshKept> = []
+    for k in now.keys { if !by.remove.contains(ssh_fingerprint(k.key)) { keys.push(k.clone()) } }
+    for line in by.add {
+        if line.contains("PRIVATE KEY") { fail No { why: "private" } }
+        let .Some(k) = ssh_public(line) else { fail No { why: "key" } }
+        if !keys.any({ have => have.key == k.key }) { keys.push(k) }
+    }
+    if keys.len() > SSH_MOST_KEYS { fail No { why: "many" } }
+    let on = by.on ?? now.on
+    if keys.len() == 0 {
+        if by.on == .Some(true) { fail No { why: "none" } }
+        on = false
+    }
+    // Off, it forgets that it answered everywhere: that is said anew each time.
+    SshSettings { on, home: !on || (by.home ?? now.home), keys }
+}
+
+/// Whether somebody may come in who could not before. A key that is put there while it is off is one of those: it would go in
+/// unseen among the others when SSH is turned on.
+pub fn ssh_opens(before: SshSettings, after: SshSettings) -> bool {
+    for k in after.keys { if !before.keys.any({ have => have.key == k.key }) { return true } }
+    after.on && (!before.on || before.home && !after.home)
+}
+
+// ---- who changes them
+
+/// Only `ic` on this screen: an agent's program is counted in another group and cannot leave it, and so is whoever signed in
+/// over SSH. Only the kernel's word is taken for who it is.
+priv fn ssh_from_here(c: i32) -> bool needs { Kernel } {
+    let who = caller(c)
+    if who.pidfd < 0 { return false }
+    defer close(who.pidfd)
+    if who.uid != OWNER || !who.cgroup.starts_with("0::/os/session/") { return false }
+    let same = is_running(peer(c).0, "/usr/bin/ic")
+    // Its number was its own for as long as that was looked at.
+    same && !ready_within(who.pidfd, 0)
+}
+
+/// Asks at the PC itself whether these may come in from now on. Every key is there, those from before as well. The keys of
+/// this word are in one place on every keyboard that a bare terminal takes for an American one.
+priv fn ssh_agreed(s: SshSettings) -> str needs { Kernel } {
+    let w = phrases()
+    let text = paragraph(w.text(if s.home { "console.ssh.home" } else { "console.ssh.anywhere" }))
+    for k in s.keys { text.push("    ${ssh_fingerprint(k.key)}  ${k.name}\n") }
+    if !s.on { text = "$text\n${paragraph(w.text("console.ssh.stillOff"))}" }
+    let .Some(a) = step_aside("$text\n${wrapped(w.filled("console.ssh.confirm", [("word", "SSH")]), "  ", "  ")} ") else { return "screen" }
+    let typed = if ready_within(a.tty, SSH_ANSWERS_WITHIN_MS) { typed_line(a.tty) ?? "" } else { "" }
+    step_back(a)
+    if typed.ascii_upper_str() == "SSH" { "" } else { "unanswered" }
+}
+
+pub fn set_ssh(c: i32, by: SshChange) -> Reply needs { Kernel } {
+    if !ssh_from_here(c) { return ssh_state("elsewhere") }
+    if (read_text(DATA_KNOWN) ?? "") != "yes" { return ssh_state("failed") }
+    let lock = open_lock("ssh", false) catch { std.os.Errno { .. } => return ssh_state("busy") }
+    defer close(lock)
+    let before = ssh_settings()
+    let after = ssh_changed(before.clone(), by) catch { No { why } => return ssh_state(why) }
+    if after == before { return ssh_state("") }
+    ssh_make_host() catch { std.os.Errno { code } => { warn("ssh", "no key for this PC: ${errno_text(code)}"); return ssh_state("failed") } }
+    for k in after.keys { if !before.keys.contains(k) && !ssh_reads(k.key) { return ssh_state("key") } }
+    if ssh_opens(before, after) { let why = ssh_agreed(after); if why != "" { return ssh_state(why) } }
+    ssh_keep(after) catch { std.os.Errno { code } => { warn("ssh", errno_text(code)); return ssh_state("failed") } }
+    let until = now_ms() + 5000
+    while (read_text(SSH_READY) ?? "") != (if after.on { std.json.encode(after) } else { "" }) && now_ms() < until { sleep_ms(10) }
+    ssh_state("")
+}
+
+/// Ends what somebody does here over SSH, and everything they started. `all` ends everybody's.
+pub fn end_ssh(c: i32, id: str) -> Reply needs { Kernel } {
+    if !ssh_from_here(c) { return ssh_state("elsewhere") }
+    let until = now_ms() + 2000
+    // Only what is on the list becomes a path.
+    for s in ssh_sessions() { if s.id == id || id == "all" { let _ = try_put("$SSH_GROUP/s${s.id}/cgroup.kill", "1") } }
+    while ssh_sessions().any({ s => s.id == id || id == "all" }) && now_ms() < until { sleep_ms(10) }
+    ssh_state("")
+}
+
+pub fn ssh_state(refused: str) -> Reply needs { Kernel } {
+    let s = ssh_settings()
+    let addresses: Vec<str> = []
+    for link in ssh_links() { if link.up && link.address != "" { addresses.push(link.address.split("/")[0].clone()) } }
+    .Ssh(SshReply {
+        on: s.on, listening: s.on && (read_text(SSH_READY) ?? "") == std.json.encode(s), home: s.home
+        fingerprint: ssh_fingerprint(read_text("$SSH_HOME/host.pub") ?? "")
+        keys: [SshKey { fingerprint: ssh_fingerprint(k.key), name: k.name.clone() } for k in s.keys]
+        addresses, sessions: ssh_sessions(), refused: refused.clone()
+    })
+}
+
+/// The last of what the listener and OpenSSH wrote down: who signed in, and who was refused.
+pub fn ssh_lines() -> Reply needs { Kernel } {
+    let lines: Vec<str> = []
+    for file in ["${log_path("ssh")}.1", log_path("ssh")] { for line in (read_text(file) ?? "").lines() { lines.push(line.clone()) } }
+    let last: Vec<str> = []
+    for i in 0..lines.len() { if i + 200 >= lines.len() { last.push(lines[i].clone()) } }
+    Reply.SshLog { text: std.text.join(last, "\n") }
+}
+
+/// The key on the install stick. Only an install looks there: not a start, a repair or an update. Whoever made the stick could put
+/// anything on this PC, so nobody is asked; a key has to be whole, since an account's keys may be others by then.
+pub fn ssh_from_stick(line: str) needs { Kernel } {
+    let now = ssh_changed(SshSettings {}, SshChange { on: .Some(true), add: [line.clone()] }) catch { No { .. } => { warn("install", "the stick's sshKey is not a public key"); return () } }
+    if !ssh_reads(now.keys[0].key) { warn("install", "the stick's sshKey is not a public key"); return () }
+    let done: Result<(), std.os.Errno> = try { ssh_make_host()?; ssh_keep(now)? }
+    if done is .Err(e) { warn("install", "SSH stays off: ${errno_text(e.code)}") } else { say("install", "SSH is on, as the stick says") }
+}
+
+// ---- what these are made of
+
+priv fn ssh_keep(s: SshSettings) needs { Kernel } fails { std.os.Errno } {
+    save_file(SSH_FILE, std.json.encode(s), 0o600)?
+    sync_names_in(SSH_HOME)?
+    // Whoever is signed in is out at once, whatever the listener does. On, it reads this by itself.
+    if !s.on { let _ = try_put("$SSH_GROUP/cgroup.kill", "1") }
+    kill(1, SIGHUP)
+}
+
+/// The PC's own key, made once, when SSH is turned on for the first time. The folder is there whole or not at all.
+priv fn ssh_make_host() needs { Kernel } fails { std.os.Errno } {
+    if is_there(SSH_HOME)? { return () }
+    let next = "$SSH_HOME.new"
+    mkdir(next, 0o700)?
+    for file in ["host", "host.pub"] { let _ = try unlink("$next/$file") }
+    if ssh_keygen(["-q", "-t", "ed25519", "-C", "", "-N", "", "-f", "$next/host"], 0)? != 0 { fail std.os.Errno { code: EIO } }
+    sync_disk_of(next)?
+    rename_to_new(next, SSH_HOME)?
+    sync_names_in("/var/lib/os")?
+}
+
+/// Whether OpenSSH itself can read this key. It finds that out as nobody in particular.
+priv fn ssh_reads(key: str) -> bool needs { Kernel } {
+    let code: Result<u64, std.os.Errno> = try {
+        mkdir(SSH_RUN, 0o755)?
+        save_file("$SSH_RUN/asked", "$key\n", 0o644)?
+        ssh_keygen(["-l", "-f", "$SSH_RUN/asked"], SSH_USER)?
+    }
+    let _ = try unlink("$SSH_RUN/asked")
+    code == .Ok(0)
+}
+
+priv fn ssh_keygen(with: Vec<str>, user: u64) -> u64 needs { Kernel } fails { std.os.Errno } {
+    let f = fork_into(-1, 0)?
+    if f.pid == 0 {
+        try {
+            let null = open("/dev/null", O_RDWR, 0)?
+            for fd in 0..3 { dup_to(null, fd.to_i32())? }
+            close_from(3)
+            if user != 0 { step_down(user, 0)? }
+            let args: Vec<str> = ["ssh-keygen"]
+            for a in with { args.push(a.clone()) }
+            exec("/usr/bin/ssh-keygen", args, ["PATH=/usr/bin"])?
+        } catch { std.os.Errno { .. } => () }
+        exit(127)
+    }
+    defer close(f.pidfd)
+    exit_code(wait_for(f.pid))
+}
+
+pub fn ssh_sessions() -> Vec<SshSession> needs { Kernel } {
+    std.json.decode<Vec<SshSession>>(read_text(SSH_SESSIONS) ?? "") catch { std.json.Bad { .. } => [] }
+}
+
+pub fn ssh_links() -> Vec<Link> needs { Kernel } {
+    let n = std.json.decode<NetworkReply>(read_text("/run/os/network.json") ?? "") catch { std.json.Bad { .. } => return [] }
+    n.links
+}
+
+/// Opens the firewall for the listener and for nothing else, or shuts it again. Programs of the owner's may listen on any port,
+/// and a container on the PC's own network may too, so the port alone would let those be reached: the group is the base's own.
+pub fn ssh_port() -> bool needs { Kernel } {
+    let s = ssh_settings()
+    let rules = "flush chain inet os ssh\n"
+    if s.on && exists("$SSH_GROUP/$SSH_DOOR") {
+        let from = if s.home { "ip saddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } " } else { "" }
+        rules.push("add rule inet os ssh iifname != \"docker0\" iifname != \"br-*\" meta nfproto ipv4 ${from}tcp dport 22 socket cgroupv2 level 3 \"os/ssh/$SSH_DOOR\" accept\n")
+    }
+    let code: Result<u64, std.os.Errno> = try {
+        mkdir(SSH_RUN, 0o755)?
+        save_file("$SSH_RUN/rules", rules, 0o600)?
+        let f = fork_into(-1, 0)?
+        if f.pid == 0 {
+            let _ = try exec("/usr/bin/nft", ["nft", "-f", "$SSH_RUN/rules"], ["PATH=/usr/bin"])
+            exit(127)
+        }
+        defer close(f.pidfd)
+        exit_code(wait_for(f.pid))
+    }
+    code == .Ok(0)
+}

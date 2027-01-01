@@ -88,7 +88,7 @@ pub fn tell(request: base.Request, limit: std.time.Duration) needs { System, std
 }
 
 /// What an answer called `name` holds.
-priv fn held<T: std.Json>(answer: std.json.Value, name: str) -> T fails { ic.Fail } {
+fn held<T: std.Json>(answer: std.json.Value, name: str) -> T fails { ic.Fail } {
     let .Some(inside) = ic.json.find(answer, "/$name") else {
         fail ic.Fail { said: "the system answered something else than $name" }
     }

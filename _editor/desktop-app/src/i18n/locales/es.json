@@ -428,6 +428,39 @@
         }
     },
     "os": {
+        "ssh": {
+            "title": "SSH",
+            "row": "Entrar desde otro ordenador",
+            "off": "Apagado",
+            "on": "Encendido",
+            "notYet": "Encendido, pero aún no responde",
+            "signedIn": "{count} con sesión abierta",
+            "answer": "Responde en la pantalla propia de este PC",
+            "setUp": "Configurar",
+            "end": "Cerrar sesión",
+            "address": "Entrar con",
+            "from": "Entrar desde",
+            "home": "Esta red",
+            "anywhere": "Cualquier red",
+            "fingerprint": "Huella de este PC",
+            "key": "Clave",
+            "add": "Añadir clave",
+            "whose": "Nombre de GitHub o clave pública",
+            "find": "Buscar claves",
+            "allow": "Permitir",
+            "refused": {
+                "elsewhere": "Solo alguien que esté ante este PC puede cambiarlo.",
+                "unanswered": "Nadie aceptó en la pantalla propia de este PC. No se cambió nada.",
+                "screen": "La pantalla propia de este PC no pudo preguntar. No se cambió nada.",
+                "key": "Esa no es una clave pública SSH que sirva aquí.",
+                "private": "Esa es una clave privada y debe quedarse donde está. Pega la del archivo que termina en .pub.",
+                "many": "Como máximo pueden entrar 16 claves.",
+                "none": "Añade primero una clave.",
+                "busy": "Otro cambio sigue esperando respuesta.",
+                "failed": "No ha funcionado. No se cambió nada.",
+                "account": "No hay claves SSH con ese nombre en GitHub."
+            }
+        },
         "pc": {
             "title": "Prueba de hardware",
             "local": "Todo se queda en este PC salvo que compartas el informe.",

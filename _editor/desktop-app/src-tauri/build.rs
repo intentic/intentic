@@ -284,6 +284,7 @@ const COMMANDS: &[&str] = &[
     // Intentic OS: this computer's network, Bluetooth, printers, scanners, sound, screens, keyboard, pointer, power, time zone, usage and drives (os_settings.rs).
     "os_pc_check",
     "os_pc_share",
+    "os_ssh",
     "os_network_status",
     "os_wifi_list",
     "os_wifi_connect",

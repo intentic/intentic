@@ -193,6 +193,8 @@ rec {
     install -D -m 644 ${shim}/copyright $out/usr/share/licenses/shim/copyright
     # What scripts of the machine's agent, and of anybody working here, take for granted.
     cp ${static.curlMinimal}/bin/curl ${static.bash}/bin/bash ${static.openssh}/bin/{ssh,ssh-keygen,ssh-keyscan} $out/usr/bin/
+    # The listener is the base's. OpenSSH separates authentication, the monitor and the owner's session.
+    cp ${static.openssh}/bin/sshd ${static.openssh}/libexec/{sshd-session,sshd-auth} $out/usr/lib/os/
     install -D -m 755 ${buildx} $out/usr/lib/docker/cli-plugins/docker-buildx
     install -D -m 755 ${compose} $out/usr/lib/docker/cli-plugins/docker-compose
     ${pkgs.llvmPackages_22.llvm}/bin/llvm-strip -o $out/usr/lib/os/microvm-runtime ${kata}/containerd-shim-kata-v2

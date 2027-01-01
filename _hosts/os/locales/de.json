@@ -186,6 +186,12 @@
             "wrong": "Dieser Schlüssel öffnet sie nicht.",
             "notWhole": "Das ist kein vollständiger Wiederherstellungsschlüssel."
         },
+        "ssh": {
+            "home": "Mit diesen Schlüsseln kann sich, wer einen davon hat, aus dem eigenen Netz dieses PCs per SSH anmelden und hier Programme in deinem Namen starten:",
+            "anywhere": "Mit diesen Schlüsseln kann sich, wer einen davon hat, von überall, wo dieser PC erreichbar ist, per SSH anmelden und hier Programme in deinem Namen starten:",
+            "stillOff": "SSH bleibt aus, bis es eingeschaltet wird.",
+            "confirm": "Wenn du das nicht gerade selbst wolltest, drücke nur Enter. Um es zu erlauben, gib {word} ein und drücke Enter:"
+        },
         "passwords": {
             "type": "Gib deine Passphrase für Passwörter oder den Wiederherstellungsschlüssel dieses PCs ein und drücke Enter. Beim Tippen erscheint nichts. Nur Enter bricht ab.",
             "wrong": "Das war nicht richtig."

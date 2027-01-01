@@ -31,7 +31,7 @@ An update goes into the spare of two slots and starts once. It becomes permanent
 - Names in `base/` are global: two functions with the same name in different files do not compile.
 - It is proven on one real PC, the [ASUS ROG G731GV](test/measured.md), including its security chip, both graphics chips and Secure Boot. Since the public beta `os-2026.12.31.1319`, we do not know which other PCs have it. There is one form of every key, file and message, and none is kept for an older version.
 - Losing a release key ends updates: machines take new keys only from a release signed with the old ones ([Releases](#releases)).
-- No SSH server.
+- SSH is off, and nothing of it runs, until the owner turns it on at the PC ([SSH](#ssh)).
 - A stick's root has another partition id than the same root on a disk, and a kernel of its own that looks for it ([image/assemble.sh](image/assemble.sh)). With one id for both, a stick with the version a PC has would start the PC's copy.
 - Bluetooth is proven with emulated devices ([test/bluetooth.py](test/bluetooth.py)), not with real ones. The base runs BlueZ and a message bus of its own only while the machine has an adapter and Bluetooth is on.
 - Printing is proven with CUPS' own emulated printer and an old laser made of its USB messages ([test/printers.py](test/printers.py)), and each driver family by what it sends for a known model, not by paper. CUPS and `ipp-usb` are in an account of their own and run only while there is something to print ([base/printing.blood](base/printing.blood)). [nix/printing.nix](nix/printing.nix) mends CUPS' raster functions: without that some drivers send a page without a dot. After an update of CUPS or a driver, print on one of each family again.
@@ -135,7 +135,7 @@ A key file beside `EFI` on the install stick connects the PC by itself after eve
 | An organisation's page, **Intentic OS install sticks** | `intentic-organisation.json` | runs a sandbox of its own in that organisation |
 | By hand, for choices without a key | `intentic-install.json` | does what the choices say |
 
-Any of them may hold `"wifi": {"ssid", "password"}`, `"unattended": true`, `"ownSandbox": false`, `"screenLock": false` for a screen that asks nobody for a PIN, `"language": "pl"`, which the installer then does not ask for, and `"telemetry": "send"` or `"off"` (below).
+Any of them may hold `"wifi": {"ssid", "password"}`, `"unattended": true`, `"ownSandbox": false`, `"screenLock": false` for a screen that asks nobody for a PIN, `"language": "pl"`, which the installer then does not ask for, `"sshKey": "ssh-ed25519 ..."` for a PC that is [signed in to](#ssh) from elsewhere, and `"telemetry": "send"` or `"off"` (below).
 
 - `image/stick.sh <stick or disk.img> <file>...` puts them there. Windows does not show that partition.
 - A PC is known by its serial numbers and network chips (`os computer`), so installing it again gives it the same card or sandbox.
@@ -144,6 +144,18 @@ Any of them may hold `"wifi": {"ssid", "password"}`, `"unattended": true`, `"own
 - Whoever holds the stick can read its key and Wi-Fi password. Revoke the key when a stick is lost.
 
 [base/stick.blood](base/stick.blood) reads the files and [enroll](image/root/usr/lib/os/enroll) does what they say. `metal.py enroll <file>` keeps a sandbox's file for a test PC.
+
+## SSH
+
+For a PC that is used from elsewhere: [the guide](../../docs/guide/intentic-os-ssh.md). [base/ssh](base/ssh) takes the connections and has OpenSSH serve each. OpenSSH rather than dropbear: it costs the image 8 MB and not one, but what reads the network before a sign-in is a process of its own there, without rights and in an empty folder.
+
+- **An agent is a program of the owner's**, so no file of the owner's and no word of `ic` lets anybody in. What does is asked on the system's own screen, which no program reads or types into, or stands on the install stick.
+- The keys are in `/var/lib/os/ssh`. `~/.ssh/authorized_keys` counts for nothing.
+- Whoever signs in is the owner, without new rights, and finds `/var/lib/os` empty. Nothing is forwarded.
+- Each connection is a group of processes that ends as a whole.
+- The firewall lets through what the base itself listens with, not a port: a container on the PC's network could take the port.
+- The server edition has no session to turn it on in. It knows only the stick's key.
+- The tests `ssh`, `ssh_screen` and `ssh_stick` try all of it.
 
 ## The PC's own sandbox
 
@@ -254,6 +266,7 @@ The `controllers` VM test uses a virtual gamepad. No physical controller has bee
 - [base/install.blood](base/install.blood) and [base/repair.blood](base/repair.blood): installing, and putting the system back.
 - [base/recovery.blood](base/recovery.blood) and [base/verdict.blood](base/verdict.blood): the recovery menu, and when a start counts as good.
 - [base/bluetooth.blood](base/bluetooth.blood) and [base/backlight.blood](base/backlight.blood): Bluetooth and brightness.
+- [base/ssh/settings.blood](base/ssh/settings.blood) and [base/ssh/listen.blood](base/ssh/listen.blood): who may sign in, and what becomes of whoever comes.
 - [base/printing.blood](base/printing.blood) and [ic's printers](../ic/src/os/printers.blood): what starts printing, and what finds printers and prints. [ic's scanners](../ic/src/os/scanners.blood) scan.
 - [base/control/wire.blood](base/control/wire.blood): every request a machine accepts.
 - [base/engine/asks.blood](base/engine/asks.blood): what a program may ask of Docker.

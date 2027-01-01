@@ -58,6 +58,8 @@ priv fn load_firewall() needs { Kernel } {
     let code = exit_code(wait_for(f.pid))
     close(f.pidfd)
     if code != 0 { warn("network", "the firewall was not loaded (nft ended with $code)") }
+    // What the listener had opened went with the old one, where this service was started again.
+    if exists(SSH_READY) { let _ = ssh_port() }
 }
 
 /// Brings the list in step with the kernel's: turns new devices on, starts asking on one that got its

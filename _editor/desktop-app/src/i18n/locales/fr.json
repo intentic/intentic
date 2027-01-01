@@ -428,6 +428,39 @@
         }
     },
     "os": {
+        "ssh": {
+            "title": "SSH",
+            "row": "Se connecter depuis un autre ordinateur",
+            "off": "Désactivé",
+            "on": "Activé",
+            "notYet": "Activé, mais ne répond pas encore",
+            "signedIn": "{count} en session",
+            "answer": "Répondez sur l’écran propre à ce PC",
+            "setUp": "Configurer",
+            "end": "Déconnecter",
+            "address": "Se connecter avec",
+            "from": "Se connecter depuis",
+            "home": "Ce réseau",
+            "anywhere": "N’importe où",
+            "fingerprint": "Empreinte de ce PC",
+            "key": "Clé",
+            "add": "Ajouter une clé",
+            "whose": "Nom GitHub ou clé publique",
+            "find": "Chercher les clés",
+            "allow": "Autoriser",
+            "refused": {
+                "elsewhere": "Seule une personne devant ce PC peut changer cela.",
+                "unanswered": "Personne n’a accepté sur l’écran propre à ce PC. Rien n’a changé.",
+                "screen": "L’écran propre à ce PC n’a pas pu poser la question. Rien n’a changé.",
+                "key": "Ce n’est pas une clé publique SSH utilisable ici.",
+                "private": "C’est une clé privée, qui reste où elle est. Collez celle du fichier qui se termine par .pub.",
+                "many": "16 clés au plus peuvent se connecter.",
+                "none": "Ajoutez d’abord une clé.",
+                "busy": "Un autre changement attend encore une réponse.",
+                "failed": "Cela n’a pas fonctionné. Rien n’a changé.",
+                "account": "Aucune clé SSH sous ce nom sur GitHub."
+            }
+        },
         "pc": {
             "title": "Vérification du matériel",
             "local": "Tout reste sur ce PC sauf si vous partagez un rapport.",

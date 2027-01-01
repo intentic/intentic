@@ -91,6 +91,7 @@ priv fn start_what_can(mut me: Init) needs { Kernel, std.sys.Env } {
     let now = now_ms()
     for i in 0..me.running.len() {
         if me.running[i].state != .Waiting || me.running[i].not_before_ms > now { continue }
+        if me.running[i].service.name == "ssh" && !(me.data && ssh_enabled()) { continue }
         if may_start(me.running[i].service, me.data, me.is_guarded) { start(mut me.running[i], me.room) }
     }
 }
@@ -167,6 +168,12 @@ priv fn ended(mut me: Init, pid: i32, status: u32) needs { Kernel } {
         // Whatever it left behind goes with it, so the next start begins clean. Docker's containers are
         // not among them: they live under /work.
         let _ = try_put("/sys/fs/cgroup/os/$name/cgroup.kill", "1")
+        if name == "ssh" {
+            let _ = try unlink(SSH_READY)
+            let _ = try unlink(SSH_SESSIONS)
+            // It was turned off.
+            if !ssh_enabled() { me.running[i].state = .Waiting; me.running[i].not_before_ms = 0; me.running[i].crashes = 0; let _ = ssh_port(); return () }
+        }
         if me.running[i].service.once && code == 0 {
             me.running[i].state = .Done
             return ()
@@ -246,7 +253,7 @@ pub fn is_fresh_record(text: str, now_wall_ms: u64) -> bool {
 /// (BlueZ up to 900 ms, nvidia-powerd up to 1400 ms) with container shutdown instead of adding to it.
 pub fn early_stop_service(name: str) -> bool {
     match name {
-        "bluetooth" | "boost" | "updates" | "rest" | "input" | "buttons" | "printing" | "programs" => true
+        "bluetooth" | "boost" | "updates" | "rest" | "input" | "buttons" | "printing" | "programs" | "ssh" => true
         _ => false
     }
 }

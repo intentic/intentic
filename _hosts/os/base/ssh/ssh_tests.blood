@@ -1,0 +1,89 @@
+namespace base
+
+const KEY_OF_TEST: str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJaJDE46NiJxAloRpuR84GrYB5sh3WJOmx21CxAliNB9"
+const ITS_FINGERPRINT: str = "SHA256:ElqJqFT0/G3BmjFduQsaQ9JZcni71wN122FyNvBPcI4"
+const OTHER_KEY: str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f"
+
+priv fn ssh_with(on: bool, home: bool, keys: [str]) -> SshSettings { SshSettings { on, home, keys: [SshKept { key: k.clone() } for k in keys] } }
+priv fn ssh_refusal(s: SshSettings, by: SshChange) -> str { match try ssh_changed(s, by) { .Ok(_) => "", .Err(n) => n.why } }
+
+test "a key is one line without options, and its name is only letters" {
+    let .Some(k) = ssh_public("  $KEY_OF_TEST radar@laptop \u{1b}[2J work\n") else { assert false; return }
+    assert k.key == KEY_OF_TEST && ssh_fingerprint(k.key) == ITS_FINGERPRINT && k.name == "radar@laptop 2J work"
+    for bad in [
+        "", "ssh-ed25519", "command=\"x\" $KEY_OF_TEST", "$KEY_OF_TEST\n$KEY_OF_TEST", "$KEY_OF_TEST\rssh-rsa", KEY_OF_TEST.replace("ssh-ed25519", "ssh-rsa")
+        "ssh-ed25519 !!!", "ssh-ed25519 AAAA", "$KEY_OF_TEST=", "ssh-ed25519-cert-v01@openssh.com AAAA", "-----BEGIN OPENSSH PRIVATE KEY-----"
+    ] { assert ssh_public(bad) is .None }
+}
+
+test "an RSA key has 2048 bits or more" {
+    for (bytes, fits) in [(129u64, false), (257, true)] {
+        let b: Vec<u8> = []
+        for piece in [copied("ssh-rsa"), [1u8, 0, 1], [7u8 for _ in 0..bytes]] {
+            let head = zeros(4)
+            put_be32(mut head, 0, piece.len())
+            for x in head { b.push(x) }
+            for x in piece { b.push(x) }
+        }
+        assert ssh_public("ssh-rsa ${b64(b)} old").is_some() == fits
+    }
+}
+
+test "nobody comes in by what was changed while nobody looked" {
+    let off = SshSettings {}
+    let on = ssh_changed(off.clone(), SshChange { on: .Some(true), add: [KEY_OF_TEST] })?
+    assert on == ssh_with(true, true, [KEY_OF_TEST]) && ssh_opens(off, on)
+    // A key put there beforehand, an address further away, and a second key.
+    assert ssh_opens(off, ssh_with(false, true, [KEY_OF_TEST]))
+    assert ssh_opens(on, ssh_with(true, false, [KEY_OF_TEST])) && ssh_opens(on, ssh_with(true, true, [KEY_OF_TEST, OTHER_KEY]))
+    assert ssh_opens(ssh_with(false, true, [KEY_OF_TEST]), on)
+    for less in [ssh_with(true, true, []), ssh_with(false, true, [KEY_OF_TEST]), on.clone()] { assert !ssh_opens(ssh_with(true, true, [KEY_OF_TEST]), less) }
+    assert !ssh_opens(ssh_with(true, false, [KEY_OF_TEST]), on)
+}
+
+test "a change says what is wrong with it, and off forgets that it answered everywhere" {
+    let one = ssh_with(true, false, [KEY_OF_TEST])
+    assert ssh_changed(one.clone(), SshChange { on: .Some(false) })? == ssh_with(false, true, [KEY_OF_TEST])
+    assert ssh_changed(one.clone(), SshChange { remove: [ITS_FINGERPRINT] })? == ssh_with(false, true, [])
+    assert ssh_changed(one.clone(), SshChange { add: [KEY_OF_TEST] })? == one
+    assert ssh_refusal(SshSettings {}, SshChange { on: .Some(true) }) == "none"
+    assert ssh_refusal(one.clone(), SshChange { add: ["hello"] }) == "key"
+    assert ssh_refusal(one.clone(), SshChange { add: ["-----BEGIN OPENSSH PRIVATE KEY-----"] }) == "private"
+    assert ssh_refusal(SshSettings { keys: [SshKept { key: "$n" } for n in 0..16] }, SshChange { add: [KEY_OF_TEST] }) == "many"
+}
+
+test "the stick may bring a key" {
+    assert stick_file("{}").sshKey == "" && stick_file("{\"sshKey\":\"$KEY_OF_TEST me\"}").sshKey == "$KEY_OF_TEST me"
+}
+
+test "whoever only offers a key has not signed in" {
+    let keys = [SshKept { key: OTHER_KEY }, SshKept { key: KEY_OF_TEST, name: "laptop" }]
+    let line = "Accepted publickey for intentic from 10.1.1.3 port 6543 ssh2: ED25519 $ITS_FINGERPRINT"
+    assert ssh_accepted(line, "10.1.1.3", keys) == .Some(keys[1].clone())
+    for bad in [line.replace("Accepted", "Postponed"), line.replace("3 port", "4 port"), line.replace("intentic", "root"), "Accepted key ED25519 $ITS_FINGERPRINT found at /run/os/ssh/authorized:2"] { assert ssh_accepted(bad, "10.1.1.3", keys) is .None }
+}
+
+test "near is a private address on a network this PC is on" {
+    let link = Link { up: true, name: "eth0", address: "172.16.0.17/23", kind: "ethernet", gateway: "", dns: [], network: "", signal: 0 }
+    let here: [u8; 4] = [172, 16, 0, 17]
+    assert ssh_near([172, 16, 1, 6], here, [link.clone()])
+    assert !ssh_near([172, 16, 2, 7], here, [link.clone()]) && !ssh_near([172, 16, 0, 18], here, []) && !ssh_near([172, 16, 0, 18], [172, 16, 0, 23], [link.clone()])
+    assert !ssh_near([127, 0, 0, 1], [127, 0, 0, 1], [link.clone()])
+    link.up = false
+    assert !ssh_near([172, 16, 1, 6], here, [link.clone()])
+    link.up = true
+    link.address = "203.0.113.1/24"
+    assert !ssh_near([203, 0, 113, 2], [203, 0, 113, 1], [link])
+}
+
+test "an address that keeps failing is heard less and less, and then again" {
+    assert [ssh_wait_ms(n) for n in [1u64, 2, 3, 4, 5, 20]] == [0u64, 0, 5000, 10_000, 20_000, 600_000]
+    let all: Vec<SshFailed> = []
+    for (at, wait) in [(0u64, 0u64), (1, 0), (2, 5000), (6000, 10_000), (4_000_000, 0)] { assert ssh_failed(mut all, "10.0.0.2", at) == wait }
+    for n in 0..300 { let _ = ssh_failed(mut all, "10.0.1.$n", 5_000_000) }
+    assert all.len() == 256
+}
+
+test "the log has the time as everybody writes it" {
+    assert utc_text(0) == "1970-01-01T00:00:00Z" && utc_text(1_798_806_605) == "2027-01-01T12:30:05Z" && utc_text(1_709_164_799) == "2024-02-28T23:59:59Z" && utc_text(1_709_164_800) == "2024-02-29T00:00:00Z"
+}

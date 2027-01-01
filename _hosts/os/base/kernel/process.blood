@@ -308,3 +308,13 @@ pub fn caller(fd: i32) -> Caller needs { Kernel } {
 
 pub fn ioctl(fd: i32, request: u64, value: u64) -> i64 needs { Kernel } fails { std.os.Errno } { Kernel.w6(16, fd.to_u64(), request, value, 0, 0, 0)? }
 pub fn ioctl_buf(fd: i32, request: u64, mut buf: [u8]) -> i64 needs { Kernel } fails { std.os.Errno } { Kernel.m3(16, fd.to_u64(), request, mut buf, 0, 0)? }
+
+/// Peer or local IPv4 address of an accepted stream, without the port (getpeername, getsockname).
+pub fn stream_ipv4(fd: i32, remote: bool) -> Vec<u8> needs { Kernel } fails { std.os.Errno } {
+    let a: [u8; 16] = [0; 16]
+    let len: [u8; 4] = [0; 4]
+    put32(mut len, 0, 16)
+    Kernel.m2(if remote { 52 } else { 51 }, fd.to_u64(), mut a, address(len), 0, 0, 0)?
+    if le16(a, 0) != 2 || le32(len, 0) != 16 { fail std.os.Errno { code: EINVAL } }
+    copied(a[4..8])
+}

@@ -186,6 +186,12 @@
             "wrong": "Cette clé ne l’ouvre pas.",
             "notWhole": "Ce n’est pas une clé de récupération complète."
         },
+        "ssh": {
+            "home": "Avec ces clés, quiconque en a une peut se connecter à ce PC par SSH depuis son propre réseau et lancer des programmes en votre nom :",
+            "anywhere": "Avec ces clés, quiconque en a une peut se connecter à ce PC par SSH de partout où il est joignable et lancer des programmes en votre nom :",
+            "stillOff": "SSH reste désactivé jusqu’à ce qu’on l’active.",
+            "confirm": "Si vous ne venez pas de le demander, appuyez sur Entrée. Pour l’autoriser, tapez {word} puis appuyez sur Entrée :"
+        },
         "passwords": {
             "type": "Saisissez votre phrase secrète pour Mots de passe ou la clé de récupération de ce PC, puis appuyez sur Entrée. Rien ne s’affiche pendant la saisie. Entrée seule annule.",
             "wrong": "Ce n’était pas ça."

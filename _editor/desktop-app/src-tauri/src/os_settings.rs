@@ -33,6 +33,7 @@ mod looking;
 pub mod pc;
 pub mod printers;
 pub mod scanners;
+pub mod ssh;
 mod talk;
 pub mod usage;
 

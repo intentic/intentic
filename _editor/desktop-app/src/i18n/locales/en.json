@@ -428,6 +428,39 @@
         }
     },
     "os": {
+        "ssh": {
+            "title": "SSH",
+            "row": "Sign in from another computer",
+            "off": "Off",
+            "on": "On",
+            "notYet": "On, but not answering yet",
+            "signedIn": "{count} signed in",
+            "answer": "Answer on this PC's own screen",
+            "setUp": "Set up",
+            "end": "Sign out",
+            "address": "Sign in with",
+            "from": "Sign in from",
+            "home": "This network",
+            "anywhere": "Anywhere",
+            "fingerprint": "This PC's fingerprint",
+            "key": "Key",
+            "add": "Add key",
+            "whose": "GitHub name or public key",
+            "find": "Find keys",
+            "allow": "Allow",
+            "refused": {
+                "elsewhere": "Only somebody at this PC can change this.",
+                "unanswered": "Nobody said yes on this PC's own screen. Nothing was changed.",
+                "screen": "This PC's own screen could not ask. Nothing was changed.",
+                "key": "That is not a public SSH key that works here.",
+                "private": "That is a private key, which stays where it is. Paste the one from the file ending in .pub.",
+                "many": "At most 16 keys can sign in.",
+                "none": "Add a key first.",
+                "busy": "Another change is still waiting for an answer.",
+                "failed": "That did not work. Nothing was changed.",
+                "account": "No SSH keys found under that name on GitHub."
+            }
+        },
         "pc": {
             "title": "Hardware check",
             "local": "Nothing leaves this PC unless you share a report.",

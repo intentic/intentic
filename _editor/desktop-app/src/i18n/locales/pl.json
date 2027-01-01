@@ -428,6 +428,39 @@
         }
     },
     "os": {
+        "ssh": {
+            "title": "SSH",
+            "row": "Logowanie z innego komputera",
+            "off": "Wyłączone",
+            "on": "Włączone",
+            "notYet": "Włączone, ale jeszcze nie odpowiada",
+            "signedIn": "Zalogowanych: {count}",
+            "answer": "Odpowiedz na własnym ekranie tego komputera",
+            "setUp": "Skonfiguruj",
+            "end": "Wyloguj",
+            "address": "Zaloguj się przez",
+            "from": "Logowanie z",
+            "home": "Tej sieci",
+            "anywhere": "Dowolnej sieci",
+            "fingerprint": "Odcisk tego komputera",
+            "key": "Klucz",
+            "add": "Dodaj klucz",
+            "whose": "Nazwa na GitHubie albo klucz publiczny",
+            "find": "Znajdź klucze",
+            "allow": "Zezwól",
+            "refused": {
+                "elsewhere": "To może zmienić tylko ktoś przy tym komputerze.",
+                "unanswered": "Nikt nie zgodził się na własnym ekranie tego komputera. Nic nie zmieniono.",
+                "screen": "Własny ekran tego komputera nie mógł o to zapytać. Nic nie zmieniono.",
+                "key": "To nie jest publiczny klucz SSH, który tu działa.",
+                "private": "To klucz prywatny, który zostaje tam, gdzie jest. Wklej ten z pliku o końcówce .pub.",
+                "many": "Zalogować się może najwyżej 16 kluczy.",
+                "none": "Najpierw dodaj klucz.",
+                "busy": "Inna zmiana wciąż czeka na odpowiedź.",
+                "failed": "Nie udało się. Nic nie zmieniono.",
+                "account": "Pod tą nazwą nie ma na GitHubie kluczy SSH."
+            }
+        },
         "pc": {
             "title": "Test sprzętu",
             "local": "Dane zostają na komputerze, dopóki nie udostępnisz raportu.",

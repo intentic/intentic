@@ -29,6 +29,7 @@ pub fn run_task(t: Task) needs { Kernel, std.sys.Env } {
         .Door => door_service()
         .Browser => browser_service()
         .Passwords => passwords_service()
+        .Ssh => ssh_service()
         .Printing => printing_service()
     }
 }

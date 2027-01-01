@@ -314,6 +314,11 @@ export const touchesOsRecovery = (command: string): boolean => mentionsOf(comman
 const SCREEN_PIN = /(?<![\w.$-])ic(?:\.exe)?["']?\s+os\s+lock\s+(?:set-pin|off|skip|check)(?![\w-])|\/var\/lib\/intentic-os\/screen-lock(?![\w-])/gi;
 export const touchesScreenPin = (command: string): boolean => mentionsOf(command, SCREEN_PIN, inertRegions(command)).some((hit) => hit.live);
 
+// Who may sign in to Intentic OS over SSH, and who is in, is its owner's: the verbs that change it, and the folder that keeps
+// it. The system asks at its own screen whatever a program says; this is the refusal that says so before anybody is asked.
+const SSH_ACCESS = /(?<![\w.$-])ic(?:\.exe)?["']?\s+os\s+ssh\s+(?:on|off|add|remove|from|end)(?![\w-])|\/var\/lib\/os\/ssh(?![\w-])/gi;
+export const touchesSshAccess = (command: string): boolean => mentionsOf(command, SSH_ACCESS, inertRegions(command)).some((hit) => hit.live);
+
 /* TRUST ON INTENTIC OS'S SCREEN IS THE OWNER'S ALONE (2026-12-07). `ic os screen allow <slug> --trusted` lets a sandbox's
    windows act as the owner's own apps (the keyboard as they open, fullscreen, no amber frame), and the list it writes,
    /var/lib/intentic-os/screen-allowed.json, says the same to the screen service. No switch on a device's card covers

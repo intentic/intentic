@@ -112,7 +112,11 @@ priv fn serve_one(c: i32, owner: bool) needs { Kernel, std.sys.Env } {
         std.json.Bad { .. } => { send(c, Reply.Refused { why: "not a request this system knows" }); return () }
     }
     if !owner && !reply.reads() { send(c, Reply.Refused { why: "this socket only answers questions" }); return () }
-    send(c, answer(reply, peer(c).1))
+    match reply {
+        .SetSsh(by) => send(c, set_ssh(c, by))
+        .EndSsh { id } => send(c, end_ssh(c, id))
+        _ => send(c, answer(reply, peer(c).1))
+    }
 }
 
 /// Asked for by the owner's account, the key goes to the machine's own screen and not into the answer: a program that
@@ -372,6 +376,10 @@ priv fn answer(r: Request, peer: u64) -> Reply needs { Kernel, std.sys.Env } {
         .Telemetry { since, until, steps } => used_between(since, until, steps)
         .CaptureNow => { save_file(ASKED_NOW, "", 0o600) catch { std.os.Errno { code } => return Reply.Refused { why: errno_text(code) } }; Reply.Done }
         .Check => Reply.Check(check_now())
+        .Ssh => ssh_state("")
+        .SshLog => ssh_lines()
+        // Answered before, by who asks (serve_one).
+        .SetSsh(_) | .EndSsh { .. } => ssh_state("elsewhere")
         .CheckButton => check_button()
         .Capture { at } => match capture_text(at) { .Some(text) => Reply.Captured { text }, .None => Reply.Refused { why: "there is no capture of that moment" } }
     }

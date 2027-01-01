@@ -47,6 +47,13 @@ fn os(verb: ic.commands.Os) needs { ic.Device } fails { ic.Fail } {
         .Signed { note, signature } => ic.os.base.signed.run(note, signature)?,
         .Pair { port, no_lan, no_console } => ic.os.pair.run(ic.os.pair.Args { port, no_lan, no_console })?,
         .Recovery(recovery) => match recovery { .Show { json } => ic.os.recovery.show(json)? },
+        .Ssh(ssh) => match ssh {
+            .Status { json } => ic.os.ssh.status(json)?,
+            .Change { wish, json } => ic.os.ssh.change(wish, json)?,
+            .Keys { account, json } => ic.os.ssh.keys(account, json)?,
+            .End { id, json } => ic.os.ssh.end(id, json)?,
+            .Log => ic.os.ssh.log()?,
+        },
         .Graphics(graphics) => match graphics {
             .Status { json } => ic.os.graphics.status(json)?,
             .Fetch => ic.os.graphics.fetch()?,

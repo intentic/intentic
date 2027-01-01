@@ -1,0 +1,304 @@
+/// Who comes in over SSH. This takes the connections and hands each to OpenSSH's `sshd`, which is told to serve that one and end
+/// (`-i`). What the network says is read by OpenSSH alone: before anybody signed in by a process in an account of its own, in an
+/// empty folder, that the kernel lets do next to nothing, and afterwards as the owner.
+///
+/// Each connection is a group of processes. Whoever signs out, or is signed out at the PC, takes along all that was started
+/// there, in the background too. What is to go on belongs in a container.
+///
+/// One part stays root, OpenSSH's monitor, which checks the key and changes the account. It can do little else: the groups of all
+/// connections are kept from the disks, the keyboard, the cameras and the settings of the machine like every container
+/// (kernel/guard.blood), and what the system keeps to itself is not there for them (ssh_covers).
+namespace base
+
+/// What an address may have open before it signed in, and how many there may be in all.
+const SSH_WAITING: u64 = 4
+const SSH_MOST: u64 = 48
+/// How many addresses are remembered for having failed.
+const SSH_REMEMBERED: u64 = 256
+/// Where the log is put aside and begun anew.
+const SSH_LOG_BYTES: u64 = 1 << 20
+/// CHOWN, FOWNER, KILL, SETGID, SETUID and SYS_CHROOT: a terminal handed over, an account changed, and the empty folder.
+const SSH_POWERS: u64 = 1 << 0 | 1 << 3 | 1 << 5 | 1 << 6 | 1 << 7 | 1 << 18
+
+const TAG_KNOCK: u64 = 1
+const TAG_CHOICES: u64 = 2
+
+struct Visit {
+    id: str
+    from: Vec<u8>
+    to: Vec<u8>
+    pid: i32
+    pidfd: i32
+    /// What OpenSSH says of it, -1 once it said all.
+    log: i32
+    line: Vec<u8> = []
+    /// Once it is signed in.
+    session: Option<SshSession> = .None
+}
+
+/// Somebody who did not get in.
+pub struct SshFailed { from: str, times: u64, until: u64 }
+
+struct Listener { at: i32, ep: i32, watch: i32, choices: SshSettings, visits: Vec<Visit> = [], failed: Vec<SshFailed> = [] }
+
+pub fn ssh_service() needs { Kernel } {
+    ssh_listen() catch { std.os.Errno { code } => warn("ssh", errno_text(code)) }
+}
+
+priv fn ssh_listen() needs { Kernel } fails { std.os.Errno } {
+    mkdir("/var/empty", 0o755)?
+    mkdir(SSH_RUN, 0o755)?
+    // For as long as the machine runs, and before the first one comes.
+    save_file(SSH_HOST, "", 0o600)?
+    if !exists("$SSH_RUN/guarded") {
+        guard_settings(SSH_GROUP)?
+        guard_devices(SSH_GROUP)?
+        save_file("$SSH_RUN/guarded", "", 0o600)?
+    }
+    put_text("$SSH_GROUP/pids.max", "2048")?
+    put_text("$SSH_GROUP/memory.max", "2147483648")?
+    for name in list_dir(SSH_GROUP) { if name.starts_with("s") { let _ = try rmdir("$SSH_GROUP/$name") } }
+
+    let watch = folder_watch()?
+    // A file is moved into place there.
+    let _ = Kernel.w2p3(254, watch.to_u64(), z(SSH_HOME), 0x80)?
+    let at = socket(AF_INET, SOCK_STREAM | O_NONBLOCK, 0)?
+    let yes: [u8; 4] = [1, 0, 0, 0]
+    set_option(at, 1, 2, yes)?
+    bind(at, address_of("0.0.0.0", 22) ?? [])?
+    listen(at)?
+    let l = Listener { at, ep: epoll()?, watch, choices: SshSettings {} }
+    epoll_add(l.ep, at, TAG_KNOCK)?
+    epoll_add(l.ep, watch, TAG_CHOICES)?
+    ssh_choices(mut l)?
+    let buf = zeros(4096)
+    while true {
+        for tag in epoll_heard(l.ep, -1) catch { std.os.Errno { code } => { if code == EINTR { continue }; fail std.os.Errno { code } } } {
+            if tag == TAG_CHOICES { let _ = read(watch, mut buf)?; ssh_choices(mut l)?; continue }
+            if tag == TAG_KNOCK { ssh_knock(mut l); continue }
+            for i in 0..l.visits.len() {
+                let fd = tag.to_i32()
+                if l.visits[i].log == fd { ssh_hear(mut l, i); break }
+                if l.visits[i].pidfd == fd { ssh_over(mut l, i); break }
+            }
+        }
+    }
+}
+
+/// Goes by what is chosen from now on: who no longer may be here leaves.
+priv fn ssh_choices(mut l: Listener) needs { Kernel } fails { std.os.Errno } {
+    let s = ssh_settings()
+    if !s.on { exit(0) }
+    let keys: Vec<str> = []
+    // A file somebody spoiled lets nobody in.
+    for k in s.keys { if ssh_public(k.key) is .None { fail std.os.Errno { code: EINVAL } }; keys.push("${k.key}\n") }
+    // OpenSSH reads it as whoever signs in.
+    save_file("$SSH_RUN/authorized", std.text.join(keys, ""), 0o640)?
+    chown("$SSH_RUN/authorized", 0, OWNER)?
+    l.choices = s
+    for v in l.visits { if !ssh_may_stay(l.choices, v) { let _ = try_put("$SSH_GROUP/s${v.id}/cgroup.kill", "1") } }
+    if !ssh_port() { fail std.os.Errno { code: EIO } }
+    save_file(SSH_READY, std.json.encode(l.choices), 0o600)?
+}
+
+priv fn ssh_may_stay(s: SshSettings, v: Visit) -> bool needs { Kernel } {
+    if s.home && !ssh_near(v.from, v.to, ssh_links()) { return false }
+    // One that is only signing in does it again with the new list.
+    let .Some(one) = v.session else { return false }
+    s.keys.any({ k => ssh_fingerprint(k.key) == one.fingerprint })
+}
+
+/// Whether both ends are on a network that this PC is on, and one that is nobody else's in the world.
+pub fn ssh_near(from: [u8], to: [u8], links: [Link]) -> bool {
+    if from.len != 4 || to.len != 4 { return false }
+    if !(from[0] == 10 || from[0] == 172 && from[1] >= 16 && from[1] <= 31 || from[0] == 192 && from[1] == 168) { return false }
+    for link in links {
+        let parts = link.address.split("/")
+        if !link.up || parts.len() != 2 || parts[0] != ipv4_text(to) { continue }
+        let bits = std.num.parse_u64(parts[1]) catch { std.Malformed { .. } => continue, std.Overflow { .. } => continue }
+        if bits >= 1 && bits <= 32 && broadcast_of(to, bits) == broadcast_of(from, bits) { return true }
+    }
+    false
+}
+
+// ---- one that comes
+
+priv fn ssh_knock(mut l: Listener) needs { Kernel } {
+    let c = accept(l.at) catch { std.os.Errno { .. } => return () }
+    defer close(c)
+    let (.Ok(from), .Ok(to)) = (try stream_ipv4(c, true), try stream_ipv4(c, false)) else { return () }
+    let who = ipv4_text(from)
+    // Said once, when it failed.
+    for f in l.failed { if f.from == who && now_ms() < f.until { return () } }
+    if l.choices.home && !ssh_near(from, to, ssh_links()) { ssh_log("$who refused: not on this PC's network"); return () }
+    let waiting: u64 = 0
+    for v in l.visits { if v.session is .None && v.from == from { waiting += 1 } }
+    if waiting >= SSH_WAITING || l.visits.len() >= SSH_MOST { ssh_log("$who refused: too many at once"); return () }
+    ssh_serve(mut l, c, from, to) catch { std.os.Errno { code } => ssh_log("$who refused: ${errno_text(code)}") }
+}
+
+priv fn ssh_serve(mut l: Listener, c: i32, from: Vec<u8>, to: Vec<u8>) needs { Kernel } fails { std.os.Errno } {
+    let id = hex(random(6))
+    let group = "$SSH_GROUP/s$id"
+    mkdir_new(group, 0o755)?
+    errdefer { let _ = try rmdir(group) }
+    let cg = open(group, O_DIRECTORY | O_RDONLY, 0)?
+    defer close(cg)
+    let (log, tell) = pipe()?
+    defer close(tell)
+    errdefer close(log)
+    let f = fork_into(cg, CLONE_NEWNS)?
+    if f.pid == 0 {
+        try {
+            ssh_covers()?
+            unblock_signals()
+            setsid()
+            dup_to(c, 0)?
+            dup_to(c, 1)?
+            dup_to(tell, 2)?
+            close_from(3)
+            for p in 0..64 { if (SSH_POWERS >> p) & 1 == 0 { let _ = (try prctl(24, p, 0)).ok() } }
+            prctl(38, 1, 0)?
+            let path = "/usr/lib/os/sshd"
+            exec(path, [path.clone(), "-i", "-e", "-f", "/usr/lib/os/sshd_config", "-o", "SetEnv=${std.text.join(ssh_environment(), " ")}"], foreign_environment())?
+        } catch { std.os.Errno { .. } => () }
+        exit(127)
+    }
+    l.visits.push(Visit { id, from: from.clone(), to: to.clone(), pid: f.pid, pidfd: f.pidfd, log })
+    epoll_add(l.ep, log, log.to_u64())?
+    epoll_add(l.ep, f.pidfd, f.pidfd.to_u64())?
+}
+
+/// What the system keeps for itself is not there for anybody who comes in, nor for the part of OpenSSH that stays root: the
+/// recovery key, the browser's and the passwords' folders, who may sign in. Only the PC's key for SSH is, and what the owner's
+/// programs read. Nothing in there can take the cover off again. A drive that is plugged in later still shows up.
+priv fn ssh_covers() needs { Kernel } fails { std.os.Errno } {
+    mount("none", "/", "", MS_REC | MS_SLAVE, "")?
+    mount("$SSH_HOME/host", SSH_HOST, "", MS_BIND, "")?
+    // What time it is here, which every program reads.
+    let kept: Vec<(str, Vec<u8>)> = []
+    for name in ["localtime", "timezone"] { if (try read_file("/var/lib/os/$name")) is .Ok(text) { kept.push((name.clone(), copied(text))) } }
+    for at in [DATA, "/var/lib/os"] { mount("none", at, "tmpfs", MS_NOSUID | MS_NODEV, "mode=755,size=64k")? }
+    for (name, text) in kept { save_file("/var/lib/os/$name", text, 0o644)? }
+    for at in [DATA, "/var/lib/os"] { mount("none", at, "", MS_REMOUNT | MS_BIND | MS_RDONLY | MS_NOSUID | MS_NODEV, "")? }
+}
+
+/// What every program of the owner's finds, without what OpenSSH says itself.
+priv fn ssh_environment() -> Vec<str> needs { Kernel } {
+    let out: Vec<str> = []
+    for v in owner_environment() { if !" HOME USER LOGNAME SHELL TERM ".contains(" ${v.split("=")[0]} ") && !v.contains(" ") { out.push(v.clone()) } }
+    out
+}
+
+// ---- what becomes of it
+
+/// Takes up what OpenSSH says of a visit, a line at a time, and puts it in the log.
+priv fn ssh_hear(mut l: Listener, i: u64) needs { Kernel } {
+    let buf = zeros(4096)
+    let n = read(l.visits[i].log, mut buf) catch { std.os.Errno { .. } => 0 }
+    if n == 0 { epoll_drop(l.ep, l.visits[i].log); close(l.visits[i].log); l.visits[i].log = -1; return () }
+    for b in buf[0..n] {
+        if b != '\n' { if l.visits[i].line.len() < 1024 { l.visits[i].line.push(b) }; continue }
+        let line = (std.text.from_utf8_slice(l.visits[i].line) ?? "").trim()
+        l.visits[i].line = []
+        let who = ipv4_text(l.visits[i].from)
+        ssh_log("$who ${l.visits[i].id} $line")
+        if l.visits[i].session is .None && ssh_accepted(line, who, l.choices.keys) is .Some(k) {
+            let fingerprint = ssh_fingerprint(k.key)
+            ssh_log("$who ${l.visits[i].id} signed in: ${k.name} $fingerprint")
+            l.visits[i].session = .Some(SshSession { id: l.visits[i].id.clone(), address: who.clone(), fingerprint, name: k.name.clone(), since: clock_ns(0) / 1_000_000_000 })
+            ssh_forgive(mut l.failed, who)
+            ssh_tell(l)
+        }
+    }
+}
+
+/// Whose key it was, once OpenSSH says that it checked the signature. To offer a key is not to have it.
+pub fn ssh_accepted(line: str, who: str, keys: [SshKept]) -> Option<SshKept> {
+    if !line.starts_with("Accepted publickey for intentic from $who port ") { return .None }
+    for k in keys { if line.ends_with(" ${ssh_fingerprint(k.key)}") { return .Some(k.clone()) } }
+    .None
+}
+
+priv fn ssh_over(mut l: Listener, i: u64) needs { Kernel } {
+    while l.visits[i].log >= 0 && ready_within(l.visits[i].log, 0) { ssh_hear(mut l, i) }
+    let .Ok(v) = try l.visits.remove(i) else { return () }
+    epoll_drop(l.ep, v.pidfd)
+    if v.log >= 0 { epoll_drop(l.ep, v.log); close(v.log) }
+    let _ = wait_for(v.pid)
+    close(v.pidfd)
+    let group = "$SSH_GROUP/s${v.id}"
+    let _ = try_put("$group/cgroup.kill", "1")
+    let until = now_ms() + 1000
+    while (try rmdir(group)).is_err() && now_ms() < until { sleep_ms(2) }
+    let who = ipv4_text(v.from)
+    if v.session is .Some(_) { ssh_log("$who ${v.id} signed out"); ssh_tell(l); return () }
+    let wait = ssh_failed(mut l.failed, who, now_ms())
+    ssh_log(if wait == 0 { "$who ${v.id} did not sign in" } else { "$who ${v.id} did not sign in, and is not heard for ${wait / 1000} s" })
+}
+
+/// How long an address is not listened to after it failed so many times in a row: not at all at first, then 5 seconds, twice as
+/// long each time, up to 10 minutes. No key is guessed anyway. It keeps the log and the processor for others.
+pub fn ssh_wait_ms(times: u64) -> u64 {
+    if times < 3 { return 0 }
+    let wait: u64 = 5000
+    for _ in 3..times { if wait < 600_000 { wait = wait * 2 } }
+    if wait > 600_000 { 600_000 } else { wait }
+}
+
+pub fn ssh_failed(mut all: Vec<SshFailed>, who: str, now: u64) -> u64 {
+    for i in 0..all.len() {
+        if all[i].from != who { continue }
+        // An hour of quiet makes up for it.
+        all[i].times = if now > all[i].until + 3_600_000 { 1 } else { all[i].times + 1 }
+        let wait = ssh_wait_ms(all[i].times)
+        all[i].until = now + wait
+        return wait
+    }
+    // With no room left, the one goes whose wait is over first.
+    if all.len() >= SSH_REMEMBERED {
+        let first: u64 = 0
+        for i in 1..all.len() { if all[i].until < all[first].until { first = i } }
+        let _ = try all.remove(first)
+    }
+    all.push(SshFailed { from: who.clone(), times: 1, until: now })
+    0
+}
+
+priv fn ssh_forgive(mut all: Vec<SshFailed>, who: str) { for i in 0..all.len() { if all[i].from == who { let _ = try all.remove(i); return () } } }
+
+/// Writes down who is signed in, for whoever asks at the PC.
+priv fn ssh_tell(l: Listener) needs { Kernel } {
+    let all: Vec<SshSession> = []
+    for v in l.visits { if v.session is .Some(s) { all.push(s.clone()) } }
+    let _ = try save_file(SSH_SESSIONS, std.json.encode(all), 0o600)
+}
+
+/// A line in the service's log, with the time it has in Greenwich. The log is put aside once it is long: whoever keeps knocking
+/// cannot fill the disk with it.
+priv fn ssh_log(text: str) needs { Kernel } {
+    let _ = try write_all(2, "${utc_text(clock_ns(0) / 1_000_000_000)} $text\n")
+    // Where the next line goes: the end of it (lseek).
+    let size = Kernel.w6(8, 2, 0, 1, 0, 0, 0) catch { std.os.Errno { .. } => return () }
+    if size < SSH_LOG_BYTES.to_i64() { return () }
+    let path = log_path("ssh")
+    let _ = try rename(path, "$path.1")
+    let next = open(path, O_WRONLY | O_CREAT | O_APPEND, 0o640) catch { std.os.Errno { .. } => return () }
+    let _ = try dup_to(next, 2)
+    if next != 2 { close(next) }
+}
+
+/// Seconds since 1970 as `2027-01-01T12:30:05Z`.
+pub fn utc_text(seconds: u64) -> str {
+    let days = seconds / 86400 + 719_468
+    let era = days / 146_097
+    let day = days % 146_097
+    let year = (day - day / 1460 + day / 36_524 - day / 146_096) / 365
+    let of_year = day - (365 * year + year / 4 - year / 100)
+    let m = (5 * of_year + 2) / 153
+    let month = if m < 10 { m + 3 } else { m - 9 }
+    let y = era * 400 + year + (if month <= 2 { 1u64 } else { 0 })
+    let s = seconds % 86400
+    "$y-${ssh_two(month)}-${ssh_two(of_year - (153 * m + 2) / 5 + 1)}T${ssh_two(s / 3600)}:${ssh_two(s / 60 % 60)}:${ssh_two(s % 60)}Z"
+}
+priv fn ssh_two(n: u64) -> str { if n < 10 { "0$n" } else { "$n" } }

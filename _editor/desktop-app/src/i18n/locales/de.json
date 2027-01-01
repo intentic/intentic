@@ -428,6 +428,39 @@
         }
     },
     "os": {
+        "ssh": {
+            "title": "SSH",
+            "row": "Anmelden von einem anderen Computer",
+            "off": "Aus",
+            "on": "An",
+            "notYet": "An, antwortet aber noch nicht",
+            "signedIn": "{count} angemeldet",
+            "answer": "Auf dem eigenen Bildschirm dieses PCs antworten",
+            "setUp": "Einrichten",
+            "end": "Abmelden",
+            "address": "Anmelden mit",
+            "from": "Anmelden aus",
+            "home": "Diesem Netz",
+            "anywhere": "Jedem Netz",
+            "fingerprint": "Fingerabdruck dieses PCs",
+            "key": "Schlüssel",
+            "add": "Schlüssel hinzufügen",
+            "whose": "GitHub-Name oder öffentlicher Schlüssel",
+            "find": "Schlüssel suchen",
+            "allow": "Erlauben",
+            "refused": {
+                "elsewhere": "Das kann nur jemand an diesem PC ändern.",
+                "unanswered": "Auf dem eigenen Bildschirm dieses PCs hat niemand zugestimmt. Nichts wurde geändert.",
+                "screen": "Der eigene Bildschirm dieses PCs konnte nicht fragen. Nichts wurde geändert.",
+                "key": "Das ist kein öffentlicher SSH-Schlüssel, der hier funktioniert.",
+                "private": "Das ist ein privater Schlüssel, und der bleibt, wo er ist. Füge den aus der Datei mit der Endung .pub ein.",
+                "many": "Höchstens 16 Schlüssel können sich anmelden.",
+                "none": "Füge zuerst einen Schlüssel hinzu.",
+                "busy": "Eine andere Änderung wartet noch auf eine Antwort.",
+                "failed": "Das hat nicht geklappt. Nichts wurde geändert.",
+                "account": "Unter diesem Namen gibt es auf GitHub keine SSH-Schlüssel."
+            }
+        },
         "pc": {
             "title": "Hardwaretest",
             "local": "Ohne deine Freigabe bleibt alles auf diesem PC.",

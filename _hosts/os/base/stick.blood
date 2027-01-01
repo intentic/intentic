@@ -22,6 +22,8 @@ pub const OWNERS_CHOICES: str = "/var/lib/intentic-os/etc/os.json"
     pub ownSandbox: bool = true
     /// Whether whoever sits at its screen is asked for a PIN.
     pub screenLock: bool = true
+    /// A single public key, and leave to sign in on the local network. Taken only at install.
+    pub sshKey: str = ""
     /// Where what the system counts of its own use may go (telemetry/service.blood).
     pub telemetry: str = ""
 }
@@ -104,6 +106,10 @@ pub fn stick_choices(files: Vec<(str, str)>) -> Option<str> {
 /// update.
 pub fn take_up_choices(node: str) needs { Kernel } fails { std.os.Errno } {
     let files = [(f.0.clone(), f.1.to_str() ?? "") for f in stick_files(node)?]
+    for f in files {
+        let key = stick_file(f.1).sshKey
+        if key != "" { ssh_from_stick(key); break }
+    }
     if stick_choices(files) is .Some(said) {
         // Where they can be changed like any other (`ic os`).
         save_file(OWNERS_CHOICES, said, 0o644)?

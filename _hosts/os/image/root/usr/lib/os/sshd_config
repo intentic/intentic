@@ -1,0 +1,29 @@
+# The base takes each connection and starts `sshd -i` for it (base/ssh/listen.blood). Nothing in the owner's home is read.
+SshdSessionPath /usr/lib/os/sshd-session
+SshdAuthPath /usr/lib/os/sshd-auth
+# The key of this PC, in /var/lib/os/ssh, which is covered for whoever comes in.
+HostKey /run/os/ssh/host
+AuthorizedKeysFile /run/os/ssh/authorized
+AllowUsers intentic
+PermitRootLogin no
+AuthenticationMethods publickey
+PubkeyAuthentication yes
+RequiredRSASize 2048
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+HostbasedAuthentication no
+PermitEmptyPasswords no
+# No ports, no agent, no screen and no tunnel: what is on this PC's network is not reached through it.
+DisableForwarding yes
+PermitTunnel no
+PermitUserRC no
+PermitUserEnvironment no
+LoginGraceTime 20
+MaxSessions 4
+ClientAliveInterval 60
+ClientAliveCountMax 3
+UseDNS no
+PrintMotd no
+PrintLastLog no
+LogLevel VERBOSE
+Subsystem sftp internal-sftp

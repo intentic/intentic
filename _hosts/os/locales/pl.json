@@ -186,6 +186,12 @@
             "wrong": "Ten klucz jej nie otwiera.",
             "notWhole": "To nie jest cały klucz odzyskiwania."
         },
+        "ssh": {
+            "home": "Kto ma jeden z tych kluczy, może zalogować się do tego komputera przez SSH z jego własnej sieci i uruchamiać tu programy jako ty:",
+            "anywhere": "Kto ma jeden z tych kluczy, może zalogować się do tego komputera przez SSH zewsząd, skąd da się do niego dotrzeć, i uruchamiać tu programy jako ty:",
+            "stillOff": "SSH pozostaje wyłączone, dopóki ktoś go nie włączy.",
+            "confirm": "Jeśli ta prośba nie wyszła od ciebie, naciśnij Enter. Aby na to pozwolić, wpisz {word} i naciśnij Enter:"
+        },
         "passwords": {
             "type": "Wpisz swoją frazę dostępu do Haseł albo klucz odzyskiwania tego komputera i naciśnij Enter. Podczas pisania nic nie widać. Sam Enter przerywa.",
             "wrong": "To nie to."

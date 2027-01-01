@@ -8,6 +8,7 @@ import {
     screenTrustCommands,
     touchesOsRecovery,
     touchesScreenPin,
+    touchesSshAccess,
 } from "../sandbox-power.js";
 
 const OWN = { slug: "work", container: "intentic-sandbox-work" };
@@ -192,5 +193,17 @@ describe("what only the owner may grant", () => {
         ["ic os power rest", false],
     ])("%s touches the screen's PIN: %p", (command, touches) => {
         expect(touchesScreenPin(command)).toBe(touches);
+    });
+
+    test.each([
+        ["ic os ssh on --github somebody", true],
+        ["sudo ic os ssh from anywhere", true],
+        ["true && ic os ssh end all", true],
+        ["tee -a /var/lib/os/ssh/settings", true],
+        ["ic os ssh status --json", false],
+        ["echo 'ask the owner: ic os ssh on'", false],
+        ["ssh intentic@192.168.1.7 uptime", false],
+    ])("%s touches who signs in over SSH: %p", (command, touches) => {
+        expect(touchesSshAccess(command)).toBe(touches);
     });
 });

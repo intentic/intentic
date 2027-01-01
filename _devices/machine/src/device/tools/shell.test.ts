@@ -20,7 +20,9 @@ const refusal = async (command: string, grant: DeviceScopes, extra: { cwd?: stri
 
 const WINDOWS = process.platform === "win32";
 const ABSENT = join(tmpdir(), "intentic-shell-test-absent");
-const DELETE_ABSENT = WINDOWS ? `if (Test-Path -LiteralPath '${ABSENT}') { Remove-Item -Recurse -Force -LiteralPath '${ABSENT}' }` : `rm -rf '${ABSENT}'`;
+const DELETE_ABSENT = WINDOWS
+    ? `if (Test-Path -LiteralPath '${ABSENT}') { Remove-Item -Recurse -Force -LiteralPath '${ABSENT}' }`
+    : `rm -rf '${ABSENT}'`;
 
 test("a destructive command is refused by the name of its switch, wherever it would start or cross to, and runs once that is on", async () => {
     expect(await refusal("rm -rf /tmp/does-not-exist", scopes())).toContain("Run destructive commands");
@@ -55,26 +57,33 @@ test.each<[string, readonly string[]]>([
 
 // The sandbox tools refuse without "Manage sandboxes on this device"; `ic`, `docker` and the OS under them through the
 // shell are the same tools by another door.
-test.each(["ic sandbox restart work", "cd /tmp && ic sandbox rm other -y", "docker rm -f intentic-sandbox-other", "ic os update --apply", "os restart"])(
-    "%s is refused while 'Manage sandboxes on this device' is off, and judged no further when it is on",
-    async (command) => {
-        expect(await refusal(command, scopes({ destructive: "on" }))).toContain(`"Manage sandboxes on this device" is switched off`);
-        expect(() => assertNoSandboxPower(command, scopes({ sandboxes: "on" }))).not.toThrow();
-    },
-);
+test.each([
+    "ic sandbox restart work",
+    "cd /tmp && ic sandbox rm other -y",
+    "docker rm -f intentic-sandbox-other",
+    "ic os update --apply",
+    "os restart",
+])("%s is refused while 'Manage sandboxes on this device' is off, and judged no further when it is on", async (command) => {
+    expect(await refusal(command, scopes({ destructive: "on" }))).toContain(`"Manage sandboxes on this device" is switched off`);
+    expect(() => assertNoSandboxPower(command, scopes({ sandboxes: "on" }))).not.toThrow();
+});
 
-test.each(["ic sandbox list --json", "ic os status --json", "docker restart postgres", "docker stop $(docker ps -q)", "git commit -m 'document docker stop intentic-sandbox-work'"])(
-    "%s is untouched with the switch off",
-    (command) => {
-        expect(() => assertNoSandboxPower(command, scopes())).not.toThrow();
-    },
-);
+test.each([
+    "ic sandbox list --json",
+    "ic os status --json",
+    "docker restart postgres",
+    "docker stop $(docker ps -q)",
+    "git commit -m 'document docker stop intentic-sandbox-work'",
+])("%s is untouched with the switch off", (command) => {
+    expect(() => assertNoSandboxPower(command, scopes())).not.toThrow();
+});
 
 // The owner's alone, at the machine: no switch on this device's card hands any of them to an agent.
 test.each([
     ["ic os recovery show", /Disk recovery/],
     ["os recovery-key", /Disk recovery/],
     ["cat /var/lib/os/recovery-key", /Disk recovery/],
+    ["ic os ssh on --github somebody", /owner's to say/],
     ["ic os screen allow home --trusted", /Only the owner grants that/],
     [`printf '{"trusted":["home"]}' > /var/lib/intentic-os/screen-allowed.json`, /Only the owner grants that/],
     ["ic os devices allow home --kvm", /Only the owner grants that/],
@@ -84,7 +93,12 @@ test.each([
 });
 
 test("taking such leave away, reading it, and quoting the verb stay the shell's", () => {
-    for (const command of ["ic os screen allow work", "ic os devices deny home --kvm", "echo 'ask the owner: ic os devices allow home --kvm'", "echo 'ic os recovery show'"]) {
+    for (const command of [
+        "ic os screen allow work",
+        "ic os devices deny home --kvm",
+        "echo 'ask the owner: ic os devices allow home --kvm'",
+        "echo 'ic os recovery show'",
+    ]) {
         expect(() => {
             assertNoSandboxPower(command, EVERYTHING);
             assertNoScreenTrust(command);

@@ -5,7 +5,7 @@
 still, its engine cannot start) and `dead` (newer still, its kernel looks for a root nobody has). Each needs its two
 signatures except `one`. See make-images.sh.
 """
-import base64, concurrent.futures, functools, gzip, http.server, json, os, pathlib, re, shlex, shutil, struct, subprocess, sys, threading, time, traceback, urllib.parse, urllib.request
+import base64, concurrent.futures, functools, gzip, http.server, json, os, pathlib, re, shlex, shutil, socket, struct, subprocess, sys, threading, time, traceback, urllib.parse, urllib.request
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import older_card, person, printers
@@ -226,6 +226,363 @@ echo tried"""
         assert "wrote kernel/core_pattern" in said, said
         note("without the guard a container that may mount", ", ".join(sorted({line for line in said.splitlines() if line.startswith("wrote")})))
         off(vm)
+
+
+class Visitor:
+    """Another computer, which signs in to the machine with keys of its own, by OpenSSH's client."""
+
+    def __init__(self, folder, port):
+        self.folder, self.port = folder, port
+        self.known = folder / "known"
+
+    def key(self, name):
+        """The public half of a key, made when it is first asked for, and its fingerprint."""
+        file = self.folder / f"key-{name}"
+        if not file.exists():
+            subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", name, "-f", str(file)], check=True)
+        return (self.folder / f"key-{name}.pub").read_text().strip(), subprocess.run(["ssh-keygen", "-lf", str(file)], check=True, capture_output=True, text=True).stdout.split()[1]
+
+    def line(self, *options, key="mine", program="ssh", port=None):
+        # The machine's own key is taken down at the first visit, and has to be the same at each after that.
+        return [program, "-F", "none", "-i", str(self.folder / f"key-{key}"), "-o", "IdentitiesOnly=yes", "-o", "IdentityAgent=none", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", f"UserKnownHostsFile={self.known}",
+                "-o", "StrictHostKeyChecking=accept-new", "-o", "HostKeyAlias=the-pc", "-P" if program == "scp" else "-p", str(port or self.port), *options]
+
+    def run(self, command, *options, key="mine", user="intentic", port=None):
+        """How it ended, and all that was said."""
+        self.key(key)
+        done = subprocess.run([*self.line(*options, key=key, port=port), f"{user}@127.0.0.1", command], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=60)
+        return done.returncode, re.sub("Warning: Permanently added .*\n", "", done.stdout).strip()
+
+    def stays(self, command, port=None):
+        """Signs in and stays, once the command said something."""
+        there = subprocess.Popen([*self.line(port=port), "intentic@127.0.0.1", command], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        said = there.stdout.readline()
+        assert said.strip() == "here", said + there.stdout.read()
+        return there
+
+    def answered(self, port=None, patience=3):
+        """Whether anything says SSH there."""
+        with socket.create_connection(("127.0.0.1", port or self.port), 5) as at:
+            at.settimeout(patience)
+            try:
+                return at.recv(64).startswith(b"SSH-2.0")
+            except OSError:
+                return False
+
+    def until(self, command, patience, port=None):
+        """What a command says, once it can be signed in."""
+        until = time.time() + patience
+        while True:
+            code, said = self.run(command, port=port)
+            if code != 255:
+                assert code == 0, said
+                return said
+            if time.time() > until:
+                raise TimeoutError(said)
+            time.sleep(1)
+
+
+def at_the_pc(command, group="session/app"):
+    """As a program of the session's that the owner started at the screen, or as one of another group."""
+    at = f"/sys/fs/cgroup/os/{group}"
+    return f"mkdir -p {at}; sh -c 'echo $$ > {at}/cgroup.procs; exec su -s /bin/sh intentic' << 'END'\n{command}\nEND\n"
+
+
+def ssh_at_the_pc(vm, words, answers=None, shown=()):
+    """`ic os ssh` in the session. With `answers`, the system's own screen asks first, shows each of `shown`, and is given that."""
+    # Where the command sits in a file, so that its key needs no care on the way.
+    asked = at_the_pc(f"ic os ssh {words} --json")
+    if answers is None:
+        return json.loads(vm.run(asked, 30).splitlines()[-1])
+    vm.run("rm -f /run/said")
+    vm.run(f"cat > /run/ask << 'ASK'\n{asked}ASK\n")
+    vm.run("(sh /run/ask > /run/said.new 2>&1; mv /run/said.new /run/said) > /dev/null 2>&1 &")
+    vm.until("test -e /dev/vcsa2", 10)
+    reads(vm, "SSH", *shown, timeout=15, terminal=2)
+    picture(vm, "ssh-asks")
+    vm.type(f"{answers}\n")
+    vm.until("test -e /run/said", 20)
+    return json.loads(vm.run("cat /run/said").splitlines()[-1])
+
+
+def no_ssh(vm, there, *ports):
+    """Nothing of it runs, and nothing answers."""
+    assert not vm.run("netstat -ltn | grep ':22 ' || true") and not vm.run("pgrep -l sshd || true"), vm.run("netstat -ltnp; ps")
+    assert "dport" not in vm.run("nft list chain inet os ssh"), vm.run("nft list chain inet os ssh")
+    assert next(s["state"] for s in vm.os("services")["Services"]["services"] if s["name"] == "ssh") == "waiting", vm.run("os services")
+    for port in ports or (None,):
+        assert not there.answered(port, 1)
+
+
+def test_ssh():
+    """SSH is off and its port shut, until somebody at the PC says yes on the system's own screen, which no agent can. Then a
+    key signs in as the owner and as nobody more, and what is taken back at the PC ends at once."""
+    folder = work / "stick"
+    for old in [*folder.glob("key-*"), folder / "known"]:
+        old.unlink(missing_ok=True)
+    # The second network is nobody's home: its addresses belong to the whole world. The third is for whoever only looks whether the
+    # port is open: QEMU goes on asking a port that does not answer, and once it does, each of these is somebody who did not sign
+    # in, whose address is then not heard for a while. 2222 is where something else listens.
+    near, far, looks, other = 18722, 18723, 18725, 18724
+    more = [word for n, (net, port) in enumerate((("203.0.113.0/24", far), ("10.0.3.0/24", looks)), 1)
+            for word in ("-netdev", f"user,id=net{n},net={net},hostfwd=tcp:127.0.0.1:{port}-:22", "-device", f"virtio-net-pci,netdev=net{n},romfile=")]
+    there = Visitor(folder, near)
+    (mine, fingerprint), (wrong, _) = there.key("mine"), there.key("wrong")
+    with VM(folder, [("main", folder / "disk.img", "nvme")], forward=f"hostfwd=tcp:127.0.0.1:{near}-:22,hostfwd=tcp:127.0.0.1:{other}-:2222", args=more) as vm:
+        started(vm)
+        vm.until("grep -q '\"online\":true' /run/os/network.json && ip -4 addr | grep -q 203.0.113 && ip -4 addr | grep -q 10.0.3.15", 20)
+        worked(vm)
+        no_ssh(vm, there, looks, far)
+        assert not vm.run("ls -d /var/lib/os/ssh 2> /dev/null || true"), "an earlier run left its choices: run `stick` again"
+
+        # An agent: as it is marked, without the mark, by another program than `ic`, and as whoever is at the screen would.
+        on = f'ic os ssh on --key "{mine}"'
+        said = vm.run(owner(f"INTENTIC_AGENT_COMMAND=1 {on}") + " 2>&1", check=False)
+        assert "Only the owner can" in said, said
+        vm.run("cp /usr/bin/ic /var/tmp/ic; chmod 755 /var/tmp/ic")
+        for asked, group in (on, "programs/agent"), ("ic os ssh off", "programs/agent"), ("ic os ssh from anywhere", "programs/agent"), (f"/var/tmp/{on}", "session/app"):
+            said = json.loads(vm.run(at_the_pc(f"{asked} --json", group)).splitlines()[-1])
+            assert said["refused"] == "elsewhere" and not said["on"] and not said["keys"], said
+        # Nor does its program go over to where the screen's are.
+        said = vm.run(at_the_pc("sh -c 'echo $$ > /sys/fs/cgroup/os/session/app/cgroup.procs' 2>&1; cat /proc/self/cgroup", "programs/agent"), check=False)
+        assert "denied" in said and "/os/programs/agent" in said, said
+        no_ssh(vm, there, looks, far)
+
+        # At the PC, whoever does not mean it types something else, or nothing of a key at all.
+        assert ssh_at_the_pc(vm, "on")["refused"] == "none"
+        assert ssh_at_the_pc(vm, 'on --key "ssh-ed25519 AAAA me"')["refused"] == "key"
+        said = ssh_at_the_pc(vm, f'on --key "{mine}"', "yes", (fingerprint, "mine"))
+        assert said["refused"] == "unanswered" and not said["on"] and not said["keys"], said
+        no_ssh(vm, there, looks, far)
+        began = time.time()
+        said = ssh_at_the_pc(vm, f'on --key "{mine}"', "ssh", (fingerprint, "mine"))
+        assert said["on"] and said["listening"] and said["home"] and not said["refused"], said
+        note("SSH turned on and answering", time.time() - began)
+
+        # In, as the owner, and the machine is the one it says.
+        began = time.time()
+        code, said_id = there.run("id")
+        assert code == 0 and said_id == vm.run(owner("id")), said_id
+        note("signed in and out", time.time() - began)
+        assert said["fingerprint"] in subprocess.run(["ssh-keygen", "-lf", str(there.known)], capture_output=True, text=True).stdout
+        code, tty = there.run("tty; stty size; echo $TERM", "-tt")
+        assert code == 0 and "/dev/pts/" in tty, tty
+        (folder / "sent").write_text("sent over")
+        for way in ((str(folder / "sent"), "intentic@127.0.0.1:sent"), ("intentic@127.0.0.1:sent", str(folder / "back"))):
+            subprocess.run([*there.line(program="scp"), *way], check=True, timeout=60)
+        assert (folder / "back").read_text() == "sent over" and vm.run("cat /var/home/intentic/sent") == "sent over"
+
+        # Anybody else is not, and a password is not even asked for.
+        denied = "Permission denied (publickey)."
+        code, said = there.run("id", key="wrong")
+        assert code == 255 and denied in said, said
+        code, said = there.run("id", "-o", "PubkeyAuthentication=no", "-o", "PreferredAuthentications=password,keyboard-interactive")
+        assert code == 255 and denied in said, said
+        assert there.run("true")[0] == 0
+        code, said = there.run("id", user="root")
+        assert code == 255 and denied in said, said
+        # What an agent can write in the owner's home lets nobody in.
+        vm.run(owner(f"mkdir -p -m 700 ~/.ssh; echo {wrong} > ~/.ssh/authorized_keys; chmod 600 ~/.ssh/authorized_keys"))
+        code, said = there.run("id", key="wrong")
+        assert code == 255 and denied in said, said
+        log = vm.run(owner("ic os ssh log"))
+        assert re.search(rf"10\.0\.2\.2 \w+ signed in: mine {re.escape(fingerprint)}", log) and "did not sign in" in log, log
+        assert there.run("true")[0] == 0
+
+        # What the system keeps to itself is not there, and what makes more of somebody does not work.
+        for asked, answer in {
+            "ls -A /var/lib/os": r"(localtime\ntimezone)?",
+            "ls -A /data": "",
+            "cat /run/os/ssh/host": ".*denied",
+            "cat /var/lib/os/recovery-key": ".*No such file",
+            "head -c 1 /dev/nvme0n1": ".*(denied|not permitted)",
+            "head -c 1 /dev/input/event0": ".*(denied|not permitted)",
+            "echo x > /proc/sys/kernel/core_pattern": ".*denied",
+            "echo x > /run/os/x": ".*denied",
+            "echo $$ > /sys/fs/cgroup/os/session/app/cgroup.procs": ".*denied",
+            "mount -t tmpfs none /tmp": ".*(denied|not permitted|root)",
+            "su root -c id": ".*(suid|denied|root)",
+            "grep -E 'CapEff|CapBnd|NoNewPrivs' /proc/self/status": r"CapEff:\s0+\nCapBnd:\s0+400e9\nNoNewPrivs:\s1",
+            "docker -H unix:///run/os/engine/docker.sock ps": ".*denied",
+            "docker run --rm --privileged tiny /bin/busybox true": ".*does not let a program",
+            "docker run --rm tiny /bin/busybox echo from inside": "from inside",
+            "echo [$SSH_AUTH_SOCK$DISPLAY]": r"\[\]",
+        }.items():
+            code, said = there.run(asked)
+            assert re.fullmatch(answer, said, re.S) or answer.startswith(".*") and re.match(answer, said, re.S), f"{asked}: {said}"
+        # Nor does it change who may sign in.
+        for asked in ("off", f'add --key "{wrong}"', "from anywhere", "end all"):
+            code, said = there.run(f"ic os ssh {asked} --json")
+            said = json.loads(said.splitlines()[-1])
+            assert said["refused"] == "elsewhere" and said["on"] and len(said["keys"]) == 1, said
+        # Nothing of the PC's network is reached through it.
+        code, said = there.run("", "-W", "127.0.0.1:22")
+        assert "prohibited" in said or "open failed" in said, said
+        code, said = there.run("true", "-o", "ExitOnForwardFailure=yes", "-R", "2000:127.0.0.1:22")
+        assert code == 255 and "forwarding failed" in said, said
+
+        # Only what the base itself listens with is let through the firewall, whatever port it is on.
+        rule = re.search(r"(iifname.*) accept", vm.run("nft list chain inet os ssh"))[1].replace("dport 22 ", "dport 2222 ")
+        vm.run(f"cat > /run/rule << 'END'\nadd rule inet os ssh {rule} accept\nEND\nnft -f /run/rule")
+        for group, reached in ("os/ssh/door", True), ("os/programs/agent", False):
+            vm.run(f"(sh -c 'echo $$ > /sys/fs/cgroup/{group}/cgroup.procs; echo SSH-2.0-other | exec nc -l -p 2222' > /dev/null 2>&1 &)")
+            vm.until("netstat -ltn | grep -q ':2222 '", 5)
+            assert there.answered(other, 2) == reached, group
+            vm.run("pkill -f '[n]c -l -p 2222'", check=False)
+            vm.until("! netstat -ltn | grep -q ':2222 '", 5)
+        # No container gets there, by whichever address of the PC's.
+        vm.until("docker ps", 30)
+        for address in "172.17.0.1", "10.0.2.15":
+            said = vm.run(f"docker run --rm tiny /bin/busybox timeout 3 /bin/busybox nc -w 2 {address} 22 < /dev/null 2>&1", check=False)
+            assert "SSH" not in said, f"{address}: {said}"
+
+        # Who keeps failing is not heard for a while, with the right key neither.
+        for _ in range(3):
+            assert there.run("id", key="wrong")[0] == 255
+        vm.until("tail -n 1 /var/log/os/ssh.log | grep -q 'is not heard for 5 s'", 3)
+        assert not there.answered(), "three failures, and it is still heard"
+        began = time.time()
+        there.until("true", 20)
+        note("heard again", time.time() - began)
+
+        # Somewhere that is not home, it answers only once that is said as well.
+        assert there.answered(near) and not there.answered(far)
+        said = ssh_at_the_pc(vm, "from anywhere", "ssh", (fingerprint,))
+        assert not said["home"], said
+        there.until("true", 30, port=far)
+        away, home = there.stays("echo here; sleep 611", port=far), there.stays("sleep 612 & echo here; wait")
+        said = ssh_at_the_pc(vm, "status")
+        assert sorted(s["address"] for s in said["sessions"]) == ["10.0.2.2", "203.0.113.2"] and {s["name"] for s in said["sessions"]} == {"mine"}, said
+        assert ssh_at_the_pc(vm, "from home")["home"]
+        away.wait(5)
+        vm.until("! pgrep -f '[s]leep 611'", 5)
+        assert home.poll() is None and not there.answered(far)
+
+        # Signed out at the PC, with all they started. Another stays.
+        two = there.stays("echo here; sleep 613")
+        one, = [s["id"] for s in said["sessions"] if s["address"] == "10.0.2.2"]
+        said = ssh_at_the_pc(vm, f"end {one}")
+        assert len(said["sessions"]) == 1, said
+        home.wait(5)
+        assert two.poll() is None and not vm.run("pgrep -f '[s]leep 612' || true")
+        # Off is off at once, for whoever is in as well.
+        began = time.time()
+        said = ssh_at_the_pc(vm, "off")
+        assert not said["on"] and not said["sessions"] and len(said["keys"]) == 1, said
+        two.wait(5)
+        note("SSH turned off with somebody signed in", time.time() - began)
+        no_ssh(vm, there, looks, far)
+        assert not vm.run("pgrep -f '[s]leep 61' || true") and not vm.run("find /sys/fs/cgroup/os/ssh -name cgroup.procs -exec cat {} +")
+        # It asks again, the key is there already, and without a key there is nobody to be on for.
+        assert ssh_at_the_pc(vm, "on", "ssh", (fingerprint,))["listening"] and there.run("true")[0] == 0
+        last = there.stays("echo here; sleep 614")
+        said = ssh_at_the_pc(vm, f"remove {fingerprint}")
+        assert not said["on"] and not said["keys"], said
+        last.wait(5)
+        no_ssh(vm, there, looks, far)
+        off(vm)
+
+
+def test_ssh_screen():
+    """On the desktop `desktop` installed: the question takes the place of whatever is on the screen, in the PC's language, and the
+    desktop is back after it."""
+    folder = work / "desktop"
+    for old in [*folder.glob("key-*"), folder / "known"]:
+        old.unlink(missing_ok=True)
+    there = Visitor(folder, 18722)
+    mine, fingerprint = there.key("mine")
+    with VM(folder, [("main", folder / "disk.img", "nvme")], forward="hostfwd=tcp:127.0.0.1:18722-:22") as vm:
+        vm.ready()
+        vm.until("test -S /run/user/1000/sway.sock", 60)
+        drawn(vm)
+        vm.run(owner("ic os language set de"))
+        asks = "/var/tmp/ask"
+        # Started as a terminal on the screen is: by the session itself.
+        vm.run(f"cat > {asks} << 'END'\n#!/bin/sh\nic os ssh on --key \"{mine}\" --json > {asks}.new 2> /dev/null; mv {asks}.new {asks}.said\nEND\nchmod 755 {asks}; rm -f {asks}.said; chmod 1777 /var/tmp")
+        try:
+            for answer, on in ("nein", False), ("ssh", True):
+                vm.run(f"{SWAY} exec {asks}")
+                vm.until("test -e /dev/vcsa2", 10)
+                reads(vm, "aus dem eigenen Netz dieses PCs", fingerprint, "SSH", timeout=15, terminal=2)
+                picture(vm, "ssh-asks")
+                # What the screen shows is nobody's to read meanwhile, and what is typed goes nowhere else.
+                assert "denied" in vm.run(owner("cat /dev/vcs2") + " 2>&1", check=False)
+                vm.type(f"{answer}\n")
+                vm.until(f"test -e {asks}.said", 20)
+                said = json.loads(vm.run(f"cat {asks}.said; rm {asks}.said"))
+                assert said["on"] == on and said["refused"] == ("" if on else "unanswered"), said
+                drawn(vm)
+            there.until("true", 20)
+            # Whoever signs in may start a program on the screen, as any program of the owner's may. That one is asked too, where
+            # only the keyboard of this PC answers.
+            there.run(f"{SWAY} exec 'ic os ssh from anywhere'")
+            vm.until("test -e /dev/vcsa2", 10)
+            reads(vm, "erreichbar ist", timeout=15, terminal=2)
+            vm.type("\n")
+            drawn(vm)
+            assert json.loads(there.run("ic os ssh status --json")[1])["home"]
+        except Exception:
+            picture(vm, "failed")
+            print(vm.run("tail -n 30 /var/log/os/session.log /var/log/os/ssh.log; dmesg | grep ssh: | tail -20", check=False))
+            raise
+        vm.run(f"{SWAY} exec 'ic os ssh remove {fingerprint}'")
+        vm.until("! pgrep sshd && test -z \"$(nft list chain inet os ssh | grep dport)\"", 10)
+        vm.run(owner("ic os language set en") + f"; rm {asks}")
+        off(vm)
+
+
+def test_ssh_stick():
+    """A PC without a screen: the stick's file has a key, and the PC answers to it once it is installed. Its own key and the choices
+    are there after an update and after going back, and gone after an install that says nothing of them."""
+    folder = work / "ssh"
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir()
+    there = Visitor(folder, 18722)
+    mine, fingerprint = there.key("mine")
+    choices = folder / "intentic-install.json"
+    choices.write_text(json.dumps({"unattended": True, "sshKey": mine}))
+    stick = stick_with(folder, choices)
+    main, door = ("main", blank(folder / "disk.img", 24), "nvme"), "hostfwd=tcp:127.0.0.1:18722-:22"
+    with VM(folder, [("~stick", stick, "usb"), main], forward=door) as vm:
+        vm.ready()
+        assert not there.answered()
+        began = time.time()
+        assert there.until("id -un", 180) == "intentic"
+        note("a stick with a key to signed in", time.time() - began)
+        vm.until("! test -e /run/os/installing", 90)
+        assert not vm.run("cat /run/os/install-failed 2> /dev/null || true"), say(vm)
+        said = json.loads(there.run("ic os ssh status --json")[1])
+        assert said["home"] and [k["fingerprint"] for k in said["keys"]] == [fingerprint], said
+        assert said["fingerprint"] in subprocess.run(["ssh-keygen", "-lf", str(there.known)], capture_output=True, text=True).stdout
+        vm.os("off")
+        vm.ended()
+    with VM(folder, [main], forward=door) as vm:
+        started(vm)
+        began = time.time()
+        there.until("true", 30)
+        note("a start to signed in", time.time() - began)
+        old = version(vm)
+        fetch(vm, "two")
+        assert vm.os("stage", "/var/tmp/r", timeout=60, check=False) == "Done"
+        for back in (False, True):
+            if back:
+                vm.until("dmesg | grep -q 'the new system stays'", 90)
+                assert vm.os("back") == "Done"
+            vm.os("restart")
+            vm.restarted()
+            # The client takes no other machine for this one.
+            assert there.until("id -un", 30) == "intentic" and (version(vm) == old) == back
+        off(vm)
+    with VM(folder, [("~stick", images / "one" / "disk.img", "usb"), main], forward=door) as vm:
+        vm.ready()
+        install(vm, "/dev/nvme0n1")
+        vm.until("test -d /var/lib/os", 60)
+        vm.until("! test -e /run/os/installing", 90)
+        assert not vm.run("ls -d /var/lib/os/ssh 2> /dev/null || true")
+        no_ssh(vm, there)
+        vm.os("off")
+        vm.ended()
+    stick.unlink()
 
 
 def test_drives():

@@ -15,6 +15,7 @@ import {
     screenTrustCommands,
     touchesOsRecovery,
     touchesScreenPin,
+    touchesSshAccess,
 } from "@intentic/sandbox-contract/policy/sandbox-power";
 import { SANDBOX_CONTAINER_PREFIX } from "@intentic/sandbox-run";
 import { type CollectedOutput, runBounded, stopProcessTree } from "@intentic/base/process";
@@ -180,6 +181,11 @@ export const assertNoSandboxPower = (commandLine: string, scopes: DeviceScopes, 
     if (touchesScreenPin(commandLine)) {
         throw new ScopeError(
             "The PIN of this device's screen is its owner's, who sets, changes and removes it in System settings, Lock, at the machine. No agent can. `ic os lock status --json` says whether there is one.",
+        );
+    }
+    if (touchesSshAccess(commandLine)) {
+        throw new ScopeError(
+            "Who may sign in to this device over SSH is its owner's to say, in System settings, System, or with `ic os ssh` typed at the machine. No agent can. `ic os ssh status --json` says how it stands.",
         );
     }
     const hits = sandboxPowerIn(commandLine);

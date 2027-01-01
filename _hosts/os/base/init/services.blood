@@ -4,7 +4,7 @@
 /// loaded or linked to start one. A foreign one is a program from the verified root.
 namespace base
 
-@derive(Copy, std.Eq) pub enum Task { Devices, Graphics, GraphicsDriver, Memory, Network, Clock, Engine, Control, Welcome, Verdict, Programs, Updates, Buttons, Keys, Session, Ahead, Watchdog, Power, Rest, Brightness, Bluetooth, Telemetry, Boost, Door, Browser, Passwords, Printing }
+@derive(Copy, std.Eq) pub enum Task { Devices, Graphics, GraphicsDriver, Memory, Network, Clock, Engine, Control, Welcome, Verdict, Programs, Updates, Buttons, Keys, Session, Ahead, Watchdog, Power, Rest, Brightness, Bluetooth, Telemetry, Boost, Door, Browser, Passwords, Printing, Ssh }
 
 pub enum Run { Own(Task), Foreign { path: str, args: Vec<str> } }
 
@@ -70,6 +70,8 @@ pub fn services(edition: str, has: Extras) -> Vec<Service> {
         }
         // What everybody but root asks it through (engine/door.blood).
         Service { name: "docker", run: .Own(.Door), need: .Data, ready: DOCKER_SOCKET }
+        // Only while its owner wants it (init.blood). Those who sign in are beside the listener, each in a group of their own.
+        Service { name: "ssh", run: .Own(.Ssh), need: .Data, weight: 50, parts: [SSH_DOOR] }
         Service { name: "memory", run: .Own(.Memory), need: .Nothing, once: true }
         Service { name: "verdict", run: .Own(.Verdict), need: .Data, once: true }
         Service { name: "programs", run: .Own(.Programs), need: .Data, parts: ["keeper"] }

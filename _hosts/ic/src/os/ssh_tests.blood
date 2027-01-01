@@ -1,0 +1,77 @@
+namespace ic.os.ssh
+
+const KEY: str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJaJDE46NiJxAloRpuR84GrYB5sh3WJOmx21CxAliNB9"
+const FINGERPRINT: str = "SHA256:ElqJqFT0/G3BmjFduQsaQ9JZcni71wN122FyNvBPcI4"
+
+fn standing(refused: str) -> base.SshReply {
+    base.SshReply {
+        on: true, listening: true, home: true, fingerprint: "SHA256:host", keys: [base.SshKey { fingerprint: FINGERPRINT, name: "laptop" }], addresses: ["192.168.1.7"]
+        sessions: [base.SshSession { id: "00aa11bb22cc", address: "192.168.1.9", fingerprint: FINGERPRINT, name: "laptop", since: 1_798_806_605 }], refused: refused.clone()
+    }
+}
+
+fn says(request: str, reply: base.SshReply) needs { ic.os.base.Replies } { ic.os.base.Replies.answers(request, base.reply_text(.Ssh(reply.clone()))) }
+
+test "the state says how to sign in, whose keys do and who is there" {
+    if std.os.target() is .Windows { return }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        says("\"Ssh\"", standing(""))
+        status(false)?
+        let said = std.sys.Stdio.Capture.stdout_text()?
+        for part in ["ssh intentic@192.168.1.7", "SHA256:host", "laptop", FINGERPRINT, "00aa11bb22cc", "192.168.1.9", "2027-01-01 12:30 UTC"] { assert said.contains(part) }
+        status(true)?
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("\"listening\":true")
+        // Questions about it are the owner's as well.
+        assert ic.os.base.Replies.heard()[0].0 == "owner"
+    }
+}
+
+test "a change goes to the base whole, and what it refuses is said" {
+    if std.os.target() is .Windows { return }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let wish = Wish { on: .Some(true), keys: ["$KEY me\n\n$KEY you\n"] }
+        let asked = std.json.encode(base.Request.SetSsh(base.SshChange { on: .Some(true), add: ["$KEY me", "$KEY you"] }))
+        says(asked, standing("unanswered"))
+        assert (try change(wish.clone(), false)).err().get()?.said.contains("nobody said yes")
+        // A program reads the word.
+        change(wish, true)?
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("\"refused\":\"unanswered\"")
+        for word in ["elsewhere", "unanswered", "screen", "key", "private", "many", "none", "busy"] { assert refusal(word) != refusal("failed") }
+    }
+}
+
+test "an agent changes nothing and the base is not even asked" {
+    if !(std.os.target() is .Linux) { return }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Env.Test.set("INTENTIC_AGENT_COMMAND", "1")
+        for wish in [Wish { on: .Some(true) }, Wish { on: .Some(false) }, Wish { keys: [KEY] }, Wish { home: .Some(false) }, Wish { github: .Some("somebody") }] {
+            assert (try change(wish, true)).err().get()?.said == OWNER_ONLY
+        }
+        assert (try end("all", false)).err().get()?.said == OWNER_ONLY
+        assert ic.os.base.Replies.heard().is_empty() && fetch.Http.Stub.seen().is_empty()
+    }
+}
+
+test "an account's keys are only the whole ones, each with its fingerprint" {
+    if std.os.target() is .Windows { return }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        fetch.Http.Stub.on(.Get, "https://github.com/some-body.keys", fetch.Canned { body: std.bytes.of_str("$KEY\nssh-dss AAAA\nfrom=\"*\" $KEY\n") })
+        keys("some-body", true)?
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("{\"keys\":[{\"fingerprint\":\"$FINGERPRINT\",\"key\":\"$KEY some-body@github\",\"name\":\"some-body@github\"}]}")
+        for bad in ["", "-a", "a/b", "a.keys?", "..", "a b", "0123456789012345678901234567890123456789"] { assert !is_account(bad) }
+        assert is_account("Some-Body1")
+    }
+}
+
+test "keys taken from an account are on the terminal before the screen asks" {
+    if std.os.target() is .Windows { return }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        fetch.Http.Stub.on(.Get, "https://github.com/some-body.keys", fetch.Canned { body: std.bytes.of_str("$KEY\n") })
+        says(std.json.encode(base.Request.SetSsh(base.SshChange { add: ["$KEY some-body@github"] })), standing(""))
+        change(Wish { github: .Some("some-body") }, false)?
+        let said = std.sys.Stdio.Capture.stdout_text()?
+        let shown = said.find("some-body@github: $FINGERPRINT")?
+        let asks = said.find("This machine's own screen asks now")?
+        assert shown < asks
+    }
+}

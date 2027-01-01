@@ -186,6 +186,12 @@
             "wrong": "That key does not open it.",
             "notWhole": "That is not a whole recovery key."
         },
+        "ssh": {
+            "home": "With these keys, whoever has one can sign in to this PC over SSH from its own network and run programs as you:",
+            "anywhere": "With these keys, whoever has one can sign in to this PC over SSH from anywhere that reaches it and run programs as you:",
+            "stillOff": "SSH stays off until it is turned on.",
+            "confirm": "If you did not ask for this just now, press Enter. To allow it, type {word} and press Enter:"
+        },
         "passwords": {
             "type": "Type your passphrase for Passwords, or this PC's recovery key, and press Enter. Nothing shows as you type. Enter alone stops.",
             "wrong": "That was not it."

@@ -150,6 +150,7 @@ priv fn os_spec() -> ic.cli.Spec {
         os_scanners_spec(),
         os_drives_spec(),
         os_recovery_spec(),
+        os_ssh_spec(),
         os_graphics_spec(),
         os_own_sandbox_spec(),
     ])
@@ -191,6 +192,50 @@ priv fn os_recovery_spec() -> ic.cli.Spec {
         ]),
     ])
 }
+
+/// `ic os ssh`: its commands and arguments, and what the help says of them.
+priv fn os_ssh_spec() -> ic.cli.Spec {
+    let key = ic.cli.option("key", "A public key, as the one line of its .pub file. Repeat for each").repeated()
+    let github = ic.cli.option("github", "The public keys that this GitHub account has now. They are shown first").called("ACCOUNT")
+    ic.cli.family("ssh", """
+        Sign in to this machine from another over SSH, as its owner. Off until somebody at the machine turns it on. Keys only,
+        no passwords. Changes are refused to an agent's command, and whoever is at the machine confirms them on its own screen
+        """, [
+        ic.cli.command("status", """
+            Whether it is on, this machine's fingerprint, who may sign in and who is signed in
+            """, [ic.cli.flag("json", OS_SSH_JSON)]),
+        ic.cli.command("on", "Let these keys, and those from before, sign in from this machine's own network", [
+            key.clone(), github.clone(),
+            ic.cli.flag("anywhere", "From every network that reaches this machine, not only its own"),
+            ic.cli.flag("json", OS_SSH_JSON),
+        ]),
+        ic.cli.command("off", "Close it, sign everybody out and keep the keys for the next time", [ic.cli.flag("json", OS_SSH_JSON)]),
+        ic.cli.command("add", "Let another key sign in", [key, github, ic.cli.flag("json", OS_SSH_JSON)])
+            .grouped(ic.cli.Group { id: "whose", members: ["key", "github"], required: true, several: true }),
+        ic.cli.command("remove", "Take a key away and sign out whoever is here with it", [
+            ic.cli.operand("fingerprint", "The key's fingerprint, as status has it").must(),
+            ic.cli.flag("json", OS_SSH_JSON),
+        ]),
+        ic.cli.command("from", "Where it may be signed in from: home is this machine's own network", [
+            ic.cli.operand("where", "").must().one_of(["home", "anywhere"]),
+            ic.cli.flag("json", OS_SSH_JSON),
+        ]),
+        ic.cli.command("keys", "The public keys of a GitHub account, to look at. Nothing is changed", [
+            ic.cli.operand("account", "Its name at GitHub").must(),
+            ic.cli.flag("json", "One line of JSON: {\"keys\":[{\"key\",\"fingerprint\",\"name\"}]}"),
+        ]),
+        ic.cli.command("end", "Sign somebody out, with all they started", [
+            ic.cli.operand("id", "Who, by the name that status has, or all").must(),
+            ic.cli.flag("json", OS_SSH_JSON),
+        ]),
+        ic.cli.command("log", "Who signed in and who was refused, the newest last", []),
+    ])
+}
+
+const OS_SSH_JSON: str = """
+    One line of JSON: {"on","listening","home","fingerprint","keys":[{"fingerprint","name"}],"addresses","sessions":[{"id",
+    "address","fingerprint","name","since"}],"refused"}, where refused says in a word why nothing was changed
+    """
 
 /// `ic os graphics`: its commands and arguments, and what the help says of them.
 priv fn os_graphics_spec() -> ic.cli.Spec {

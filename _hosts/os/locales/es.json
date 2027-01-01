@@ -186,6 +186,12 @@
             "wrong": "Esa clave no la abre.",
             "notWhole": "Esa no es una clave de recuperación completa."
         },
+        "ssh": {
+            "home": "Con estas claves, quien tenga una puede entrar en este PC por SSH desde su propia red y ejecutar programas en tu nombre:",
+            "anywhere": "Con estas claves, quien tenga una puede entrar en este PC por SSH desde cualquier lugar que llegue a él y ejecutar programas en tu nombre:",
+            "stillOff": "SSH sigue apagado hasta que se active.",
+            "confirm": "Si no acabas de pedirlo tú, pulsa Intro. Para permitirlo, escribe {word} y pulsa Intro:"
+        },
         "passwords": {
             "type": "Escribe tu frase de contraseña de Contraseñas o la clave de recuperación de este PC y pulsa Intro. No se ve nada mientras escribes. Solo Intro lo cancela.",
             "wrong": "No era esa."

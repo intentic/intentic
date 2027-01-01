@@ -11,11 +11,14 @@ table inet os {
         type filter hook output priority filter; policy accept;
         ip daddr 224.0.0.251 udp dport 5353 update @asked { udp sport }
     }
+    # Empty until the owner turns SSH on (../../../../../base/ssh/settings.blood, `ssh_port`).
+    chain ssh { }
     chain input {
         type filter hook input priority filter; policy drop;
         ct state established,related accept
         ct state invalid drop
         iifname "lo" accept
+        jump ssh
         # Containers reach the host only for name resolution and time.
         iifname { "docker0", "br-*" } udp dport 53 accept
         iifname { "docker0", "br-*" } tcp dport 53 accept

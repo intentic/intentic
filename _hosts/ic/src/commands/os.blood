@@ -37,6 +37,7 @@ pub enum Os {
     Scanners(OsScanners),
     Drives(OsDrives),
     Recovery(OsRecovery),
+    Ssh(OsSsh),
     Graphics(OsGraphics),
 }
 
@@ -86,6 +87,7 @@ pub fn Os.read(m: ic.cli.Matches, at: u64) -> Os fails { Unread } {
         "scanners" => .Scanners(OsScanners.read(m, at + 1)?),
         "drives" => .Drives(OsDrives.read(m, at + 1)?),
         "recovery" => .Recovery(OsRecovery.read(m, at + 1)?),
+        "ssh" => .Ssh(OsSsh.read(m, at + 1)?),
         "graphics" => .Graphics(OsGraphics.read(m, at + 1)?),
         word => fail Unread { word: word.clone() }
     }
@@ -133,6 +135,31 @@ pub enum OsRecovery {
 pub fn OsRecovery.read(m: ic.cli.Matches, at: u64) -> OsRecovery fails { Unread } {
     match m.word(at) {
         "show" => .Show { json: m.on("json") },
+        word => fail Unread { word: word.clone() }
+    }
+}
+
+@derive(Eq, Show)
+pub enum OsSsh {
+    Status { json: bool },
+    Change { wish: ic.os.ssh.Wish, json: bool },
+    Keys { account: str, json: bool },
+    End { id: str, json: bool },
+    Log,
+}
+
+pub fn OsSsh.read(m: ic.cli.Matches, at: u64) -> OsSsh fails { Unread } {
+    let json = m.on("json")
+    match m.word(at) {
+        "status" => .Status { json },
+        "on" => .Change { json, wish: ic.os.ssh.Wish { on: .Some(true), home: if m.on("anywhere") { .Some(false) } else { .None }, keys: m.all("key"), github: m.text("github") } },
+        "off" => .Change { json, wish: ic.os.ssh.Wish { on: .Some(false) } },
+        "add" => .Change { json, wish: ic.os.ssh.Wish { keys: m.all("key"), github: m.text("github") } },
+        "remove" => .Change { json, wish: ic.os.ssh.Wish { remove: [m.must("fingerprint")] } },
+        "from" => .Change { json, wish: ic.os.ssh.Wish { home: .Some(m.must("where") == "home") } },
+        "keys" => .Keys { json, account: m.must("account") },
+        "end" => .End { json, id: m.must("id") },
+        "log" => .Log,
         word => fail Unread { word: word.clone() }
     }
 }

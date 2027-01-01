@@ -1,0 +1,161 @@
+/// SSH, for an owner who uses this machine from elsewhere. The base ([[ic.os.base]]) keeps who may sign in, asks at the
+/// machine's own screen before anybody new may, and listens only while it is on. What is asked of it here is asked by the
+/// owner at the machine: an agent's command is refused, here in words and by the base whatever ic says, since an agent's
+/// programs run in another part of the system.
+///
+/// A key comes whole, or as a GitHub account, whose public keys GitHub hands to anybody. They are fetched once and shown, and
+/// then they are keys like any other: a key that the account gets later opens nothing here.
+namespace ic.os.ssh
+
+/// A question, which the base answers from what it has.
+const QUESTION_LIMIT: std.time.Duration = std.time.seconds(20)
+/// A change may wait a minute for somebody at the screen.
+const CHANGE_LIMIT: std.time.Duration = std.time.seconds(90)
+/// More keys than an account is likely to have.
+const LONGEST_KEYS: u64 = 64 << 10
+
+const OWNER_ONLY: str = "Only the owner can let somebody sign in over SSH: in System settings, System, or with this command typed at the machine. This command came from an agent, so nothing was changed; ask the owner to do it themselves."
+
+/// A change to who may sign in.
+@derive(Eq, Show)
+pub struct Wish {
+    on: Option<bool> = .None
+    home: Option<bool> = .None
+    keys: Vec<str> = []
+    github: Option<str> = .None
+    remove: Vec<str> = []
+}
+
+pub fn status(json: bool) needs { ic.Device } fails { ic.Fail } {
+    if json { ic.ui.Screen.human_to_stderr() }
+    told(answered(.Ssh, QUESTION_LIMIT)?, json)?
+}
+
+/// `ic os ssh on|off|add|remove|from`.
+pub fn change(wish: Wish, json: bool) needs { ic.Device } fails { ic.Fail } {
+    refuse_an_agent()?
+    if json { ic.ui.Screen.human_to_stderr() }
+    let add = lines_of(wish.keys)
+    if wish.github is .Some(account) {
+        let found = github_keys(account)?
+        ic.ui.Screen.report("The keys of $account on GitHub", .None)
+        ic.ui.Screen.fields([(k.name.clone(), base.ssh_fingerprint(k.key)) for k in found])
+        for k in found { add.push("${k.key} ${k.name}") }
+    }
+    if wish.on == .Some(true) || wish.home == .Some(false) || add.len() > 0 {
+        ic.ui.Screen.note("This machine's own screen asks now whether you want this. Answer there.")
+    }
+    told(answered(.SetSsh(base.SshChange { on: wish.on, home: wish.home, add, remove: wish.remove.clone() }), CHANGE_LIMIT)?, json)?
+}
+
+/// `ic os ssh end <id>|all`.
+pub fn end(id: str, json: bool) needs { ic.Device } fails { ic.Fail } {
+    refuse_an_agent()?
+    if json { ic.ui.Screen.human_to_stderr() }
+    told(answered(.EndSsh { id: id.clone() }, QUESTION_LIMIT)?, json)?
+}
+
+/// `ic os ssh keys <account>`: what GitHub has, for whoever decides.
+pub fn keys(account: str, json: bool) needs { ic.Device } fails { ic.Fail } {
+    if json { ic.ui.Screen.human_to_stderr() }
+    let found = github_keys(account)?
+    if !json {
+        ic.ui.Screen.report("The keys of $account on GitHub", .None)
+        return ic.ui.Screen.fields([(k.name.clone(), base.ssh_fingerprint(k.key)) for k in found])
+    }
+    let all = [ic.json.object([
+        ("key", ic.json.str("${k.key} ${k.name}"))
+        ("fingerprint", ic.json.str(base.ssh_fingerprint(k.key)))
+        ("name", ic.json.str(k.name))
+    ]) for k in found]
+    ic.os.emit_json(ic.json.object([("keys", ic.json.items(all))]))
+}
+
+/// `ic os ssh log`: who signed in and who was refused.
+pub fn log() needs { ic.Device } fails { ic.Fail } {
+    let text = ic.json.text(ic.os.base.ask(.SshLog, QUESTION_LIMIT)?, "/SshLog/text") ?? ""
+    if text == "" { return ic.ui.Screen.note("Nobody came over SSH yet.") }
+    ic.ui.Screen.line(text)
+}
+
+priv fn refuse_an_agent() needs { std.sys.Env } fails { ic.Fail } {
+    if ic.os.screen.from_an_agent() { fail ic.Fail { said: OWNER_ONLY } }
+}
+
+/// A file with public keys may be given whole.
+fn lines_of(given: [str]) -> Vec<str> {
+    // All of a private key is one thing, to be told from a public one.
+    let out: Vec<str> = []
+    for text in given {
+        if text.contains("PRIVATE KEY") { out.push(text.clone()); continue }
+        for line in text.lines() { if line.trim() != "" { out.push(line.trim().clone()) } }
+    }
+    out
+}
+
+/// A GitHub account's name: letters, digits and single hyphens, at most 39.
+fn is_account(name: str) -> bool {
+    if name == "" || name.len() > 39 || name.starts_with("-") { return false }
+    for i in 0..name.len() {
+        let c = name.byte(i)
+        if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-') { return false }
+    }
+    true
+}
+
+fn github_keys(account: str) -> Vec<base.SshKept> needs { fetch.Http } fails { ic.Fail } {
+    if !is_account(account) { fail ic.Fail { said: "${ic.sandbox.backup_repo.quoted(account)} is not the name of a GitHub account." } }
+    let request = fetch.Request { url: "https://github.com/$account.keys" }
+    let answer = try { ic.web.ask(move request, ic.web.LIMIT)? } catch { why => fail ic.Fail { said: "GitHub could not be asked for the keys of $account: ${why.message()}" } }
+    if answer.head.status == 404 { fail ic.Fail { said: "GitHub has no account called $account." } }
+    if !answer.head.is_success() { fail ic.Fail { said: "GitHub answered ${answer.head.status} when asked for the keys of $account." } }
+    let found = account_keys(std.text.from_utf8_lossy(answer.body.view_of()), account)
+    if found.is_empty() { fail ic.Fail { said: "$account has no public SSH key on GitHub that works here." } }
+    found
+}
+
+/// The keys of an account, called by it: GitHub says no name of its own.
+fn account_keys(text: str, account: str) -> Vec<base.SshKept> {
+    let out: Vec<base.SshKept> = []
+    if text.len() > LONGEST_KEYS { return out }
+    for line in text.lines() { if base.ssh_public(line) is .Some(k) { out.push(base.SshKept { key: k.key.clone(), name: if k.name == "" { "$account@github" } else { k.name.clone() } }) } }
+    out
+}
+
+priv fn answered(request: base.Request, limit: std.time.Duration) -> base.SshReply needs { ic.os.base.System, std.sys.Env } fails { ic.Fail } {
+    ic.os.base.held<base.SshReply>(ic.os.base.ask(request, limit)?, "Ssh")?
+}
+
+/// Says how it stands now, or why nothing was changed. A program is told both, and says it in its own words.
+priv fn told(r: base.SshReply, json: bool) needs { ic.Device } fails { ic.Fail } {
+    if json { return ic.os.emit_json(ic.json.parse(std.json.encode(r)) ?? .Null) }
+    if r.refused != "" { fail ic.Fail { said: refusal(r.refused) } }
+    if !r.on { ic.ui.Screen.done("SSH is off. Nothing on this machine listens for it.") } else {
+        if r.listening { ic.ui.Screen.done("SSH is on, for ${if r.home { "this machine's own network" } else { "anywhere that reaches it" }}.") } else { ic.ui.Screen.warn("SSH is on, but does not answer yet. Look again in a moment, and then at ic os ssh log.") }
+        for a in r.addresses { ic.ui.Screen.note("ssh intentic@$a") }
+    }
+    if r.fingerprint != "" { ic.ui.Screen.fields([("This machine's fingerprint", r.fingerprint.clone())]) }
+    if r.keys.len() > 0 {
+        ic.ui.Screen.report("May sign in", .None)
+        ic.ui.Screen.fields([(if k.name == "" { "a key" } else { k.name.clone() }, k.fingerprint.clone()) for k in r.keys])
+    }
+    if r.sessions.len() > 0 {
+        ic.ui.Screen.report("Signed in now", .None)
+        ic.ui.Screen.fields([(s.id.clone(), "${if s.name == "" { s.fingerprint.clone() } else { s.name.clone() }} from ${s.address} since ${ic.util.utc_minute(s.since * 1000)}") for s in r.sessions])
+    }
+}
+
+/// Each word of the base's ([[base.SshReply]]) in a sentence.
+fn refusal(word: str) -> str {
+    match word {
+        "elsewhere" => "Only whoever is at this machine can change that: in System settings, System, or with this command in its own terminal.",
+        "unanswered" => "Nothing was changed: nobody said yes on this machine's own screen.",
+        "screen" => "Nothing was changed: this machine's own screen could not ask. It may be busy with another question.",
+        "key" => "That is not a public SSH key that works here. It is one line, as in a file that ends with .pub: Ed25519, ECDSA or RSA with 2048 bits or more, and no options.",
+        "private" => "That is a private key, which never leaves the computer it is on. What is wanted here is the public half, in the file beside it that ends with .pub.",
+        "many" => "At most 16 keys can sign in.",
+        "none" => "Nobody could sign in yet. Say who may: ic os ssh on --key \"ssh-ed25519 ...\", or --github and the name of an account.",
+        "busy" => "Another change is waiting for an answer on this machine's own screen.",
+        _ => "That did not work. Nothing was changed.",
+    }
+}
