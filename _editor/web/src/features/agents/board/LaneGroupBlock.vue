@@ -23,16 +23,23 @@ const props = defineProps<{
     fill: Pick<LaneFill, `rest` | `attachSpacer`>;
 }>();
 
-const PANEL = `ground-rows board-plate sheet-ground px-1 py-2`;
+const PANEL = `ground-rows board-plate sheet-ground px-1`;
 // NO WASH UNDER THE POINTER ON THE HEAD: the first row begins where it ends, so a fill there ran into that row's own
 // (2026-12-27, the owner), and a gap to part them is height the lane needs. Its ink answers instead, name and chevron, and
 // with no fill to hold it is lower than a row; under a finger it keeps a row's height. In a panel its name starts over the
 // rows' rings and its chevron ends over their last words: a row's own inset.
 const HEAD = `gap-1.5 rounded-lg text-2xs text-muted transition-colors hover:text-content`;
-// The cards over no panel stand off their head, while there are any.
+// Keep the panel's extra space inside the fold so it moves with the rows. A folded group can still show the selected card.
+const holdsRows = computed(() => props.group.shown.length > 0 || (props.group.beside > 0 && !props.group.folded));
+const head = computed(() => {
+    if (!props.rows) {
+        return `${HEAD} lane-words px-1`;
+    }
+    return `${HEAD} px-3 py-1.5 pointer-coarse:py-2 ${holdsRows.value ? `mt-1.5 pointer-coarse:mt-2` : `pointer-coarse:my-1`}`;
+});
 const body = computed(() => {
-    const holds = props.group.shown.length > 0 || (props.group.beside > 0 && !props.group.folded);
-    return [props.rows ? `gap-px` : `gap-4`, props.spans ? `grid grid-cols-2 items-start` : `flex flex-col`, !props.rows && holds ? `mt-2.5` : ``].join(` `);
+    const space = holdsRows.value ? (props.rows ? `pb-2` : `mt-2.5`) : ``;
+    return [props.rows ? `gap-px` : `gap-4`, props.spans ? `grid grid-cols-2 items-start` : `flex flex-col`, space].join(` `);
 });
 const run = computed(() => (props.sheet ? `lane-sheet ground-rows flex flex-col` : props.spans ? `grid grid-cols-2 items-start gap-4` : `flex flex-col gap-4`));
 </script>
@@ -44,7 +51,7 @@ const run = computed(() => (props.sheet ? `lane-sheet ground-rows flex flex-col`
         :open="!group.folded"
         class="col-span-full"
         :class="rows ? PANEL : ``"
-        :head="`${HEAD} ${rows ? `px-3 pb-1.5 pt-1 pointer-coarse:py-2` : `lane-words px-1`}`"
+        :head="head"
         :body="body"
         data-lane-panel
         :data-routines="group.key === `routines` ? `` : undefined"
