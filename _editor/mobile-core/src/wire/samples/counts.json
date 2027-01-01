@@ -484,7 +484,7 @@
                 "cameraFrameKeepDays": 7
             },
             "audit": { "retentionDays": 365, "recordReads": false, "forwardUrl": "", "forwardSecret": "" },
-            "productAnalytics": true, "searchEngine": "brave", "recordAgentBrowsing": false,
+            "productAnalytics": true, "problemReports": true, "searchEngine": "brave", "recordAgentBrowsing": false,
             "aiNotice": { "show": false, "text": "" }
         },
         "the owner on their way out": {
@@ -514,7 +514,7 @@
                 "cameraFrameKeepDays": 7
             },
             "audit": { "retentionDays": 365, "recordReads": false, "forwardUrl": "", "forwardSecret": "" },
-            "productAnalytics": true, "searchEngine": "brave", "recordAgentBrowsing": false,
+            "productAnalytics": true, "problemReports": true, "searchEngine": "brave", "recordAgentBrowsing": false,
             "aiNotice": { "show": false, "text": "" }
         }
     },
