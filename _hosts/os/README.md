@@ -222,12 +222,27 @@ An app in a sandbox with a window on the screen uses the PC's microphone and cam
 - Until somebody answers, and after a no, the app gets silence and a dark picture, not an error. So no app has to be started again after a yes, a sleep, or a change of microphone or camera.
 - The camera is a device of the kernel's module `v4l2loopback` ([kernel/build-camera.sh](kernel/build-camera.sh)), since apps for X11, Wine and Electron look for nothing else. Our own two patches are in [kernel/camera](kernel/camera); both have to apply to a newer version of it.
 - A sandbox may mount (`SYS_ADMIN`), and with the kernel's own device folder it has the file of every camera and sound card. [A guard](base/kernel/guard.blood) on the group of all containers refuses to open them, and what is plugged in at USB. Once `ic` has made a sandbox its camera, it puts its own in that place, which lets each open its own and no other.
-- Every picture goes in at 1280×720. A camera that is read through PipeWire alone, with no file in `/dev`, needs nothing more here.
+- Every picture goes in at 1280×720. A camera that is read through PipeWire alone, as [a laptop's own](#a-laptops-own-camera), needs nothing more here.
 - In the sandbox its sound server has the microphone as `intentic_microphone`, the default source. The commands of agents record silence unless they name it, so that none of them asks the owner by accident.
 - A sandbox in a microVM gets neither: a pipe does not reach into another kernel. Its row in the settings says so.
 - While the screen is locked nobody is asked and nothing begins. What already ran goes on, as a call should.
 
 The `call` test does all of it with a made-up microphone and camera ([test/call.c](test/call.c)), and tries from inside a sandbox to get past it. What it takes is in [measured](test/measured.md#microphone-and-camera).
+
+## A laptop's own camera
+
+Many laptops since 2021 have a camera that is not on USB but a bare sensor, on a receiver in the processor: Intel's IPU6 and IPU7, and IPU3 in tablets before. The kernel gives what the sensor has, raw, and [libcamera](nix/libcamera.nix) makes a picture of it that programs can use. **No such laptop was at hand**: all of this is proven with the kernel's made-up sensors alone.
+
+- libcamera runs in the session's sound server, which is where the apps of a sandbox get their camera from already. The browser opens a file in `/dev` as for a webcam, so the base makes a camera for each sensor ([base/built_in_camera.blood](base/built_in_camera.blood)) and [capture](capture/capture.c) puts the picture in while somebody looks. About a second after the last look the sensor is off, and its light with it.
+- The raw files are for the owner's programs and not for the browser. They are numbered from 64 and the made ones from 32 ([kernel/patches](kernel/patches)), since apps for Windows look no further than `/dev/video9`.
+- Without such a camera nothing of it loads, libcamera in the sound server included. `/run/os/cameras` says so, which the base writes before the session starts.
+- A sensor needs a driver and a line in the kernel's `ipu-bridge.c`. With a line and no driver it also keeps away the laptop's other camera, for good. Linux 7.3 came with eight such lines, which our patch takes out, and [kernel/compare.py](kernel/compare.py) stops the build at the next.
+- A camera that has its receiver and gives no picture is named like any device without a driver ([base/undriven.blood](base/undriven.blood)), once libcamera had 40 seconds.
+- On AMD's processors the graphics card's firmware makes the picture (ISP4). That camera is a webcam to everybody, and none of this is for it.
+- Intel's own image processing (`ipu6-camera-bins`, `ipu7-camera-bins`) is left out, and with it what it knows of each sensor's colours and light. It is a closed binary that wants a driver from outside the kernel, and its licence gives no patents for using it together with anything. libcamera has one setting for every sensor, so the picture is plainer than on Windows.
+- These sensors have no driver in this kernel: OV01A1S, OV05C10 on Intel, OV08A10, HM11B1, HM2170, HM2172, and the infrared HM1092. What Intel and others have for them outside it is not taken.
+
+The `built_in_camera` test goes from three made-up sensors into a page and into an app of a sandbox. Their driver is in the tests' images alone. A virtual machine has no graphics chip, so there the processor makes the picture, and how it goes on a real one is not tested. Which real laptops have what is [counted](test/measured.md#laptops-with-a-camera-of-their-own).
 
 ## Games
 

@@ -1,0 +1,54 @@
+namespace base
+
+test "a raw camera is known by its number" {
+    assert is_raw_camera("video64") && is_raw_camera("video127")
+    assert !is_raw_camera("video0") && !is_raw_camera("video63") && !is_raw_camera("v4l-subdev70") && !is_raw_camera("video") && !is_raw_camera("")
+}
+
+test "only a camera made here is called like one" {
+    assert is_own_label("Built-in camera\n") && is_own_label("Built-in camera 2\n") && is_own_label("Built-in rear camera\n")
+    assert !is_own_label("Integrated Camera: Integrated C\n") && !is_own_label("Built-in iSight\n") && !is_own_label("")
+    assert own_label("front", 0) == "Built-in camera" && own_label("", 1) == "Built-in camera 2" && own_label("back", 1) == "Built-in rear camera"
+}
+
+test "such a camera works when a sensor answered and its picture was not missed" {
+    assert works("32 81:130\n", false)
+    assert !works("32 81:130\n", true) && !works("\n", false) && !works("", false)
+}
+
+test "the list of them is read as it is written" {
+    let made = own_cameras("32 81:130\n33 81:131\n\nx 81:9\n34\n")
+    assert made.len() == 2 && made[0].0 == 32 && made[0].1 == "81:130" && made[1].0 == 33 && made[1].1 == "81:131"
+}
+
+/// What the kernel answers about a part: what it does and the device it has.
+priv fn part(does: u64, major: u64, minor: u64, called: str = "ov2740 1-0036") -> Vec<u8> {
+    let b = zeros(256)
+    put32(mut b, 0, 7)
+    put_bytes(mut b, 4, called)
+    put32(mut b, 36, does)
+    put32(mut b, 72, major)
+    put32(mut b, 76, minor)
+    b
+}
+
+test "a receiver's sensors are the parts that are one and have a file" {
+    assert sensor_in(part(0x20001, 81, 130)) == .Some("81:130")
+    assert sensor_in(part(0x20001, 0, 0)) is .None
+    assert sensor_in(part(0x20001, 81, 132, "ov7251 2-0060")) is .None
+    // A lens, and one of the receiver's own.
+    assert sensor_in(part(0x20003, 81, 131)) is .None && sensor_in(part(0x10001, 81, 3)) is .None
+    let what = zeros(256)
+    put_bytes(mut what, 0, "intel-ipu6")
+    put_bytes(mut what, 16, "ipu6")
+    assert is_raw_media(what)
+    let webcam = zeros(256)
+    put_bytes(mut webcam, 0, "uvcvideo")
+    assert !is_raw_media(webcam)
+}
+
+test "a camera that is made says its number, its name and its size" {
+    let b = camera_words(33, "Built-in rear camera")
+    assert b.len() == 72 && le32(b, 0) == 33 && le32(b, 4) == 33 && until_nul(b[8..40]) == "Built-in rear camera"
+    assert le32(b, 44) == 1280 && le32(b, 52) == 720 && le32(b, 60) == 64
+}

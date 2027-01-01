@@ -110,6 +110,22 @@ Measured in a virtual machine of 4 processors, with a microphone and a camera th
 - In the published sandbox with this tree's server Chromium, Electron 45, OBS 30.2, ffmpeg, and a Windows program in Wine 10 found both by themselves, or had them in their list, and recorded at 30 pictures a second with sound.
 - The camera takes one program at a time, as a real one does.
 
+## Laptops with a camera of their own
+
+Counted on 1 January 2027 from [linux-hardware.org's device lists](https://github.com/linuxhw/LsPCI), whose newest are of January 2025, and not tried on any of them. A list says that a laptop has a receiver and not which sensor is on it. That is from the same PCs' [kernel logs](https://github.com/linuxhw/Dmesg), which end in May 2023, and for later models from what their owners pasted into reports on GitHub. What one PC of a model has, all of that model are taken to have.
+
+| PCs by receiver | All | A camera on USB after all | Sensor with a driver | Sensor without | Not known |
+| --- | --- | --- | --- | --- | --- |
+| IPU6 and IPU7, Tiger Lake to Lunar Lake | 1008 | 72 | 491 | 54 | 391 |
+| IPU3, tablets of 2015 to 2021 | 1001 | 24 | 672 | 69 | 236 |
+| Ice Lake, whose receiver has no driver on any Linux | 143 | 56 | 0 | 87 | 0 |
+
+- So of the laptops since Tiger Lake whose sensor is known, 9 in 10 should have a camera now: Dell XPS 13 (9315, 9320, 9340) and 14 (9440), Latitude 7440 and 7450, Precision 5480 and 5680, ThinkPad X1 Carbon Gen 10 and 12, Acer Swift 3 (SF314-512 and SF314-71), HP Spectre and Envy x360 of 2022, Samsung Galaxy Book3 and Book4.
+- Still without: Surface Pro 9, Intel's NUC laptop LAPBC710, Lenovo IdeaPad Duet 5, ASUS BR1100F, HP's 11-inch tablets, Surface Laptop 1 and 2, and with Ice Lake Surface Pro 7 and Surface Book 3.
+- The way from the sensor is measured in a virtual machine of 4 processors, with the kernel's made-up sensors of 1932×1092. They give 10 pictures a second, of which 7 to 9 arrive in a page and in an app of a sandbox, at 1280×720. The sensor is off 1.2 seconds after the last look.
+- On the disk and in the download the drivers, their firmware and libcamera are 7 MB more. In memory a PC without such a camera has 2 MB more of kernel and 2.6 MB less of sound server, which loaded libcamera for nobody before. With such a camera it is 10 MB more while nobody looks.
+- Laptops with AMD's ISP4 came after these lists. The kernel knows one sensor of theirs, OV05C10 by the name `OMNI5C10`.
+
 ## Memory
 
 [limits.json](limits.json), which every release is held to: what each part takes with nobody at the PC, without the file cache. The part without the desktop leaves out everything of the `session`.

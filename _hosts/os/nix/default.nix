@@ -314,6 +314,16 @@ rec {
     install -D -m 0644 -t $out/licenses LICENCE.* Notice.NXP
   '';
 
+  # What Intel and AMD let their firmware for a laptop's camera be passed on under, which wants to go along.
+  cameraLicenses = pkgs.runCommand "intentic-os-camera-licenses" { } (let
+    of = name: sha256: pkgs.fetchurl { url = "https://gitlab.com/kernel-firmware/linux-firmware/-/raw/20261224/LICENSES/LICENSE.${name}"; inherit sha256; };
+  in ''
+    install -D -m 644 ${of "ivsc" "646957007887aed50d56c1f4fd9c6ef760d5b96d0a03577bda3492206dba1d05"} $out/LICENSE.ivsc
+    install -m 644 ${of "intel" "23b74c4d8fa70f9ec99166804b6369f6f9f833ef105c529bb245a1184f7570c9"} $out/LICENSE.intel
+    install -m 644 ${of "ipu3-firmware" "22324f462d5c82e0ea4e265413af7b019454e478112822d21ed0c65eb3cb3cc2"} $out/LICENSE.ipu3-firmware
+    install -m 644 ${of "amdisp" "632bd1450a8e26ee4996cdec5d956f6a5ddfe29ca3167f6ec74b066a5cdd6bb6"} $out/LICENSE.amdisp
+  '');
+
   microcode = pkgs.runCommand "microcode" { nativeBuildInputs = [ pkgs.cpio ]; } ''
     mkdir -p $out/amd-ucode
     cpio -i --to-stdout kernel/x86/microcode/GenuineIntel.bin < ${pkgs.microcode-intel}/intel-ucode.img > $out/GenuineIntel.bin
@@ -355,7 +365,7 @@ rec {
     export OS_HOSTLDFLAGS="${lib.concatMapStringsSep " " (p: "-L${lib.getLib p}/lib -Wl,-rpath,${lib.getLib p}/lib") headers}"
     export PKG_CONFIG_PATH=${lib.concatMapStringsSep ":" (p: "${lib.getDev p}/lib/pkgconfig") headers}
     export BLOOD_CC=${bloodCC} BLOOD_CPU=generic BLOOD_MUSL_SYSROOT=${muslSysroot}
-    export OS_FIRMWARE=${firmware} SOUND_LICENSES=${soundFirmware}/licenses OS_MICROCODE_FROM=${microcode} CAMERA_SOURCE=${camera} PARTS=${parts} CONSOLE_FONTS=${consoleFonts}
+    export OS_FIRMWARE=${firmware} SOUND_LICENSES=${soundFirmware}/licenses CAMERA_LICENSES=${cameraLicenses} OS_MICROCODE_FROM=${microcode} CAMERA_SOURCE=${camera} PARTS=${parts} CONSOLE_FONTS=${consoleFonts}
     # For the tests: an access point is made with the first one's help, a firmware that trusts one key with the second's.
     export WPA_CLI=${static.wpa_supplicant}/bin/wpa_cli STUCK_ROUTER=${stuckRouter} TEST_PAD=${testPad} TEST_CARD=${testCard} TEST_CALL=${testCall} VIRT_FW_VARS=${pkgs.python3Packages.virt-firmware}/bin/virt-fw-vars
     # How an image made for testing is reached over a network (../test/on-a-pc.sh).

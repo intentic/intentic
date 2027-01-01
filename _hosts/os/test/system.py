@@ -3576,6 +3576,45 @@ def lately(vm, box, what, test, limit=15):
         time.sleep(0.3)
 
 
+LOOKS = "exec /bin/call looks $(echo /run/intentic/camera/video*) > /tmp/seen"
+
+
+def recording_box(vm, slug, more=""):
+    """A sandbox as `ic` makes one (_hosts/ic/src/os/policy/desktop.blood), of a program that waits, with test/call.c in it."""
+    vm.run(f"install -d -o 1000 -g 1000 -m 700 /run/user/1000/intentic/screen/{slug}; docker run -d --name intentic-sandbox-{slug} --label dev.intentic.sandbox={slug} "
+           f"--label dev.intentic.kind=sandbox --device-cgroup-rule='c 81:* rw' -v /run/user/1000/intentic/screen/{slug}:/run/intentic/screen:ro "
+           f"-v /run/intentic/camera/{slug}:/run/intentic/camera:ro -v /var/tmp/p/call:/bin/call:ro --tmpfs /tmp:mode=1777 {more} tiny /bin/busybox sleep 100000")
+
+
+def as_an_app(slug, script, how=""):
+    """A program in there, as the account apps have."""
+    return f"docker exec -u 1000:1000 {how} intentic-sandbox-{slug} /bin/busybox sh -c '{script}'"
+
+
+def sound_nodes(vm):
+    """The sound server's, by name."""
+    found = json.loads(vm.run(session("pw-dump")))
+    return {one["info"]["props"].get("node.name"): one for one in found if one["type"].endswith("Node")}
+
+
+def answers_recording(vm, allows):
+    """The card's own button, pressed with the mouse. The card is in the middle of the screen, and the yes is the light one."""
+    until = time.time() + 20
+    while True:
+        wide, seen = dots(vm)
+        middle = wide // 2, len(seen) // 3 // wide // 2
+        at = (middle[1] + 46) * wide + middle[0] + 150
+        if sum(seen[at * 3:at * 3 + 3]) > 400:
+            break
+        assert time.time() < until, "nobody is asked on the screen"
+    # What is pressed in its first moment does not count.
+    time.sleep(1)
+    picture(vm, "asked to record")
+    vm.run(f"{SWAY} seat - cursor set {middle[0] + (150 if allows else 70)} {middle[1] + 56}")
+    person.move(vm, 1, 1)
+    person.click(vm)
+
+
 def test_call():
     """On the desktop `desktop` installed: an app in a sandbox hears the microphone and sees the camera once its owner says so
     on the shell's card, for as long as it has them open, and by no other way."""
@@ -3596,21 +3635,11 @@ def test_call():
         # What a run of this before it was answered.
         vm.run("rm -f /var/lib/intentic-os/devices-allowed.json")
 
-        def sandbox(slug, more=""):
-            """As `ic` makes one (_hosts/ic/src/os/policy/desktop.blood), of a program that waits."""
-            vm.run(f"install -d -o 1000 -g 1000 -m 700 /run/user/1000/intentic/screen/{slug}; docker run -d --name intentic-sandbox-{slug} --label dev.intentic.sandbox={slug} "
-                   f"--label dev.intentic.kind=sandbox --device-cgroup-rule='c 81:* rw' -v /run/user/1000/intentic/screen/{slug}:/run/intentic/screen:ro "
-                   f"-v /run/intentic/camera/{slug}:/run/intentic/camera:ro -v /var/tmp/p/call:/bin/call:ro --tmpfs /tmp:mode=1777 {more} tiny /bin/busybox sleep 100000")
-
-        def inside(slug, script, how=""):
-            """A program in there, as the account apps have."""
-            return f"docker exec -u 1000:1000 {how} intentic-sandbox-{slug} /bin/busybox sh -c '{script}'"
-
         def listens(slug):
-            vm.run(inside(slug, f"exec 3> {wanted}; printf . >&3; exec /bin/call listens 2 < {heard} > /tmp/heard", "-d"))
+            vm.run(as_an_app(slug, f"exec 3> {wanted}; printf . >&3; exec /bin/call listens 2 < {heard} > /tmp/heard", "-d"))
 
         def looks(slug):
-            vm.run(inside(slug, "exec /bin/call looks $(echo /run/intentic/camera/video*) > /tmp/seen", "-d"))
+            vm.run(as_an_app(slug, LOOKS, "-d"))
 
         def microphone(name, loudness):
             """One that is not there, hears beeps and is the one in use."""
@@ -3619,28 +3648,7 @@ def test_call():
             vm.until(session(f"pw-link beeps-{name}:output_MONO {name}:input_MONO"), 10, 0.2)
             vm.run(session(f"pactl set-default-source {name}"))
 
-        def nodes():
-            """The sound server's, by name."""
-            found = json.loads(vm.run(session("pw-dump")))
-            return {one["info"]["props"].get("node.name"): one for one in found if one["type"].endswith("Node")}
-
-        def answers(allows):
-            """The card's own button, pressed with the mouse. The card is in the middle of the screen, and the yes is the light one."""
-            until = time.time() + 20
-            while True:
-                wide, seen = dots(vm)
-                middle = wide // 2, len(seen) // 3 // wide // 2
-                at = (middle[1] + 46) * wide + middle[0] + 150
-                if sum(seen[at * 3:at * 3 + 3]) > 400:
-                    break
-                assert time.time() < until, "nobody is asked on the screen"
-            # What is pressed in its first moment does not count.
-            time.sleep(1)
-            picture(vm, "asked to record")
-            vm.run(f"{SWAY} seat - cursor set {middle[0] + (150 if allows else 70)} {middle[1] + 56}")
-            person.move(vm, 1, 1)
-            person.click(vm)
-
+        nodes, answers = lambda: sound_nodes(vm), lambda allows: answers_recording(vm, allows)
         silent, dark = lambda now: now["loudest"] == 0 and now["seconds"] > 0.9, lambda now: now["ofTheCamera"] == 0 and now["pictures"] >= 8
         hears, sees = lambda now: now["loudest"] > 15000, lambda now: now["ofTheCamera"] >= 20
         try:
@@ -3650,16 +3658,22 @@ def test_call():
             own = vm.run("basename $(cat /var/tmp/p/camera)")
             microphone("first", 20000)
 
-            sandbox("box")
+            recording_box(vm, "box")
             # What a sandbox may have at most, and then some.
-            sandbox("other", "--cap-add=SYS_ADMIN --security-opt apparmor=unconfined")
+            recording_box(vm, "other", "--cap-add=SYS_ADMIN --security-opt apparmor=unconfined")
             for slug in ("box", "other"):
-                vm.until(inside(slug, f"test -p {heard} && test -c /run/intentic/camera/video*"), 20, 0.2)
-            cameras = {slug: vm.run(inside(slug, "cd /run/intentic/camera; echo *")) for slug in ("box", "other")}
+                vm.until(as_an_app(slug, f"test -p {heard} && test -c /run/intentic/camera/video*"), 20, 0.2)
+            cameras = {slug: vm.run(as_an_app(slug, "cd /run/intentic/camera; echo *")) for slug in ("box", "other")}
             assert own not in cameras.values() and cameras["box"] != cameras["other"], (own, cameras)
             # The PC's own programs are not offered the sandboxes' cameras, and nothing of the PC's is open while nobody records.
-            offered = [one["info"]["props"].get("api.v4l2.cap.card") for one in nodes().values() if one["info"]["props"].get("media.class") == "Video/Source"]
-            assert offered == ["Test Camera"], offered
+            offered = lambda: [one["info"]["props"].get("api.v4l2.cap.card") for one in nodes().values() if one["info"]["props"].get("media.class") == "Video/Source"]
+            began = time.time()
+            while "Test Camera" not in offered():
+                assert time.time() < began + 10, offered()
+                time.sleep(0.2)
+            # WirePlumber shows a camera a second after it came, so one of a sandbox's would be here by then.
+            time.sleep(1.5)
+            assert offered() == ["Test Camera"], offered()
             assert asked_to_record(vm) == {} and not [name for name in nodes() if "sandbox" in str(name)], nodes().keys()
 
             # A program records: silence and a dark picture until the owner has answered, and then the real ones.
@@ -3763,6 +3777,121 @@ for at in dev/{own} dev/{cameras["box"]} dev/snd/* dev/bus/usb/*/*; do echo "$at
         # Their cameras go with them.
         vm.until("test $(grep -l 'Intentic camera' /sys/class/video4linux/*/name | wc -l) = 0", 20)
         off(vm)
+
+
+def test_built_in_camera():
+    """On the desktop `desktop` installed: a laptop's camera that is not on USB is one camera to a page and to an app in a sandbox, in
+    colour and only while somebody looks. The kernel's made-up sensors stand in for a real one."""
+    folder, page = work / "desktop", person.Page()
+    site, own = "http://localhost:8099", "/var/home/intentic/.local/share/dev.intentic.desktop/browser"
+    args = [*USB_ONLY, "-device", "usb-kbd,bus=xhci.0", "-device", "usb-mouse,bus=xhci.0"]
+    with VM(folder, [("main", folder / "disk.img", "nvme")], args=args) as vm:
+        started(vm)
+        vm.until("test -S /run/user/1000/sway.sock", 60)
+        vm.until(f"{SWAY} -t get_tree | grep -q intentic", 90)
+        unlocks(vm)
+        # Without such a camera nothing of it is there: no driver, no library, no process, no file.
+        vm.until("pgrep -x wireplumber && pgrep -f '[b]rowser-engine/intentic-browser'", 60)
+        time.sleep(3)
+        assert vm.run("lsmod | grep -cE '^(ipu|intel_ipu|vimc|ov[0-9]|hi556|ivsc|v4l2_fwnode|v4l2_cci)' || true") == "0", vm.run("lsmod")
+        assert not vm.run("grep -l libcamera /proc/[0-9]*/maps 2> /dev/null; pgrep -f '[i]ntentic-capture own'; ls /run/os/cameras 2> /dev/null; true")
+        # The real drivers load, every one, and find nothing to do here.
+        drivers = vm.run("cd /usr/lib/modules/*/kernel/drivers; find media/i2c media/pci/intel staging/media media/platform/amd platform/x86/intel/int3472 . -name '*.ko' | grep -E '^[^.]|(mei-vsc|ljca|usbio)[^/]*$' | sed 's|.*/||; s|\\.ko$||' | sort -u").split()
+        assert len(drivers) > 25, drivers
+        vm.run(f"for one in {' '.join(drivers)}; do modprobe -q -- $one || exit 1; done")
+        loaded = vm.run("cut -d ' ' -f 1 /proc/modules").split()
+        assert not [one for one in drivers if one.replace("-", "_") not in loaded], (drivers, loaded)
+        vm.run("sleep 1; ! test -e /run/os/cameras")
+
+        # Three sensors, which is how many the kernel makes up, before the session that is to have them starts.
+        vm.run(f"rm -rf /var/tmp/p; mkdir -p /var/tmp/p {own}; cd /var/tmp/p; wget -q {served()}/tools/call; chmod 755 . call; echo '{{\"{site}\":{{\"camera\":\"allow\"}}}}' > {own}/permissions.json; chown -R 1000:1000 {own}/permissions.json")
+        vm.run("rm -f /var/lib/intentic-os/devices-allowed.json; docker rm -f intentic-sandbox-box 2> /dev/null; modprobe -q -- vimc")
+        vm.until("test $(grep -c . /run/os/cameras) = 3", 10)
+        made = dict(line.split() for line in vm.run("cat /run/os/cameras").splitlines())
+        assert sorted(made) == ["32", "33", "34"], made
+        was = vm.run("pgrep -ox sway")
+        vm.run("pkill -x sway")
+        vm.until(f"pgrep -ox sway | grep -vx {was} && test -S /run/user/1000/sway.sock && {SWAY} -t get_tree | grep -q intentic", 90)
+        unlocks(vm)
+        try:
+            # Who may have what: the owner's programs the parts, the browser's account only the made one.
+            said = vm.run("stat -c '%n %U %G %a' /dev/media* /dev/v4l-subdev* /dev/video*")
+            print("    " + said.replace("\n", "\n    "))
+            assert all(line.split()[1:] == (["root", "video", "660"] if line.split()[0].startswith("/dev/video3") else ["root", "intentic", "660"]) for line in said.splitlines()), said
+            assert not [line for line in said.splitlines() if re.match(r"/dev/video([0-9]|[12][0-9]) ", line)], "a raw camera has a webcam's number"
+            vm.until(f"grep -q YUYV /sys/class/video4linux/video32/format", 60)
+            cameras = lambda: {name: one for name, one in sound_nodes(vm).items() if one["info"]["props"].get("media.class") == "Video/Source"}
+            there = cameras()
+            assert len(there) == 3 and all(one["info"]["props"]["device.api"] == "libcamera" for one in there.values()), there
+            rests = lambda: all(one["info"]["state"] == "suspended" for one in cameras().values()) and not vm.run("pgrep vimc || true")
+            assert rests(), cameras()
+
+            # A page.
+            vm.run(f"mkdir -p /tmp/site; cat > /tmp/site/index.html << 'END'\n{person.PAGE.decode()}\nEND\nbusybox httpd -p 127.0.0.1:8099 -h /tmp/site")
+            opens(vm, page, f"camera=1&who=owner&to=http://10.0.2.2:{page.port}", site)
+            labels = page.wait("owner", "cameras", timeout=90)
+            assert labels == ["Built-in camera", "Built-in camera 2", "Built-in camera 3"], labels
+            seen = page.wait("owner", "camera", lambda now: isinstance(now, str) or now["pictures"] >= 5 and bars(now["bars"]), timeout=30)
+            picture(vm, "a page with the camera")
+            assert not isinstance(seen, str) and seen["size"] == [1280, 720], seen
+            note("a built-in camera's pictures a second, in a page", seen["pictures"])
+            print("   ", seen)
+            assert not rests(), "a page has pictures and the camera rests"
+            # Its light is out soon after the last one looked.
+            person.move(vm, 4, 4)
+            vm.type("h")
+            page.wait("owner", "hung up")
+            began = time.time()
+            while not rests():
+                assert time.time() < began + 10, cameras()
+                time.sleep(0.2)
+            note("a built-in camera, until it rests after the last look (s)", time.time() - began)
+
+            # An app in a sandbox, by its own way.
+            vm.until("os services | grep -q '\"name\":\"engine\",\"state\":\"up\"'", 40)
+            container(vm)
+            recording_box(vm, "box")
+            # A camera to programs once somebody can give it a picture.
+            vm.until("for one in /run/intentic/camera/box/video*; do grep -q YUYV \"/sys/class/video4linux/${one##*/}/format\"; done", 20, 0.2)
+            vm.run(as_an_app("box", LOOKS, "-d"))
+            lately(vm, "box", "seen", lambda now: now.get("pictures", 0) >= 8 and not bars(now["bars"], yuv=True))
+            assert rests(), "nobody allowed it, and the camera does not rest"
+            answers_recording(vm, True)
+            now = lately(vm, "box", "seen", lambda now: now.get("pictures", 0) >= 5 and bars(now["bars"], yuv=True), 20)
+            note("a built-in camera's pictures a second, in a sandbox", now["pictures"])
+            print("   ", now)
+            vm.run("docker rm -f intentic-sandbox-box")
+            time.sleep(4)
+            assert rests(), cameras()
+
+            # What `ic os check` shows of it.
+            drawn = json.loads(vm.run(session("ic os check --json --probe camera")))["detail"]
+            assert len(set(drawn.replace("\n", ""))) >= 4, drawn
+
+            # A driver that is taken out takes its cameras along. libcamera itself lets go only of cameras on USB: what
+            # sits on a mainboard never leaves, so PipeWire's list is not looked at here.
+            vm.run("echo vimc.0 > /sys/bus/platform/drivers/vimc/unbind")
+            vm.until("! ls /dev/video3*", 10)
+            vm.until("! grep -q . /run/os/cameras", 5)
+        except Exception:
+            picture(vm, "failed")
+            print(vm.run("tail -n 60 /var/log/os/session.log; cat /run/os/cameras; cat /run/user/1000/camera-without-picture; dmesg | tail -20", check=False))
+            raise
+        off(vm)
+
+
+def unlocks(vm):
+    if vm.run("pgrep -x swaylock || true"):
+        vm.type("4711\n")
+        vm.until("! pgrep -x swaylock", 20)
+
+
+def bars(seen, yuv=False):
+    """Whether eight colours are white, yellow, cyan, green, magenta, red, blue and black, one darker than the one before it."""
+    if yuv:
+        seen = [(y + 1.4 * (v - 128), y - .34 * (u - 128) - .71 * (v - 128), y + 1.77 * (u - 128)) for y, u, v in seen]
+    high = [[light > sum(each) / 3 + 15 for light in each] for each in seen]
+    return [each for each in high[1:7]] == [[True, True, False], [False, True, True], [False, True, False], [True, False, True], [True, False, False], [False, False, True]] and sum(seen[0]) > sum(seen[7]) + 200
 
 
 def inner(vm):

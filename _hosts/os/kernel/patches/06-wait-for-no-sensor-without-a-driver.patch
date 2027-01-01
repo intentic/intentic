@@ -1,0 +1,47 @@
+Wait for no camera sensor that has no driver here.
+
+The receiver of a laptop's own camera shows its sensors to nobody before every one that the firmware and this list name is there.
+Eight of the list have no driver in this kernel. Among them is the infrared one beside the camera of Dell's XPS and Latitude
+laptops (HM1092), which came into the list with Linux 7.3 and ahead of its driver: since then those laptops have no
+camera at all with a kernel as it is released. Without their lines they are as if they were not there.
+
+`compare.py` stops the build when a sensor of this list has no driver, so the next kernel's are decided on too.
+
+--- a/drivers/media/pci/intel/ipu-bridge.c
++++ b/drivers/media/pci/intel/ipu-bridge.c
+@@ -49,14 +49,6 @@
+  * Please keep the list sorted by ACPI HID.
+  */
+ static const struct ipu_sensor_config ipu_supported_sensors[] = {
+-	/* Himax HM1092 */
+-	IPU_SENSOR_CONFIG("HIMX1092", 2, 180000000, 180480000),
+-	/* Himax HM11B1 */
+-	IPU_SENSOR_CONFIG("HIMX11B1", 1, 384000000),
+-	/* Himax HM2170 */
+-	IPU_SENSOR_CONFIG("HIMX2170", 1, 384000000),
+-	/* Himax HM2172 */
+-	IPU_SENSOR_CONFIG("HIMX2172", 1, 384000000),
+ 	/* GalaxyCore GC0310 */
+ 	IPU_SENSOR_CONFIG("INT0310", 1, 55692000),
+ 	/* Omnivision OV5693 */
+@@ -73,19 +65,12 @@
+ 	IPU_SENSOR_CONFIG("INT347E", 1, 319200000),
+ 	/* Hynix Hi-556 */
+ 	IPU_SENSOR_CONFIG("INT3537", 1, 437000000),
+-	/* Lontium lt6911uxe */
+-	IPU_SENSOR_CONFIG("INTC10C5", 0),
+-	/* Omnivision OV01A10 / OV01A1S */
++	/* Omnivision OV01A10 */
+ 	IPU_SENSOR_CONFIG("OVTI01A0", 1, 400000000),
+-	IPU_SENSOR_CONFIG("OVTI01AS", 1, 400000000),
+ 	/* Omnivision OV02C10 */
+ 	IPU_SENSOR_CONFIG("OVTI02C1", 1, 400000000),
+ 	/* Omnivision OV02E10 */
+ 	IPU_SENSOR_CONFIG("OVTI02E1", 1, 360000000),
+-	/* Omnivision ov05c10 */
+-	IPU_SENSOR_CONFIG("OVTI05C1", 1, 480000000),
+-	/* Omnivision OV08A10 */
+-	IPU_SENSOR_CONFIG("OVTI08A1", 1, 500000000),
+ 	/* Omnivision OV08x40 */
+ 	IPU_SENSOR_CONFIG("OVTI08F4", 3, 400000000, 749000000, 800000000),
+ 	/* Omnivision OV13B10 */

@@ -56,6 +56,7 @@ pub fn devices_service() needs { Kernel } {
     ready_nvidia()
     for at in list_dir("/sys/bus/thunderbolt/devices") { let_in("/sys/bus/thunderbolt/devices/$at") }
     note_devices()
+    square_cameras()
     let _ = try save_file(if later { ALL_BUT_THE_CARD } else { "/run/os/devices" }, "", 0o644)
     let buf = zeros(16384)
     while true {
@@ -67,6 +68,7 @@ pub fn devices_service() needs { Kernel } {
         if e.action == "add" && e.subsystem == "thunderbolt" { let_in("/sys${e.path}") }
         if e.subsystem == "drm" { end_what_hung(field(buf[0..n], "WEDGED="), field(buf[0..n], "PID=")) }
         pass_on(events, buf[0..n], e)
+        if e.subsystem == "media" || e.subsystem == "video4linux" { square_cameras() }
         if e.subsystem == "backlight" {
             if e.action == "add" { restore_brightness() }
             if e.action == "change" { brightness_moved(field(buf[0..n], "SOURCE=")) }

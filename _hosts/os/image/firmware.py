@@ -5,7 +5,7 @@ All the firmware there is comes in several folders, with a colon between them.
 
 What is left out is an expression for the names' beginnings: with NVIDIA's own driver in the image, nouveau is never asked to
 drive a card that needs a hundred megabytes of it. Drivers name their files, some by pattern, and Bluetooth's put many
-together from what the chip says it is, and sound's from what the laptop does: those are under BUILT. A name that is a link in the collection stays one, beside
+together from what the chip says it is, and sound's and a camera's from what the laptop has: those are under BUILT. A name that is a link in the collection stays one, beside
 what it points at.
 """
 import glob, os, pathlib, re, shutil, subprocess, sys
@@ -31,6 +31,10 @@ BUILT = {
     "snd-hda-scodec-aw88399": ["awinic/aw88399_acf*.bin"],
     "snd-soc-rt1320-sdw": ["realtek/rt13*/*"],
     "snd-soc-sdca": ["sdca"],
+    # A laptop's own camera: the processor's receiver, and the chip beside the sensor that some have.
+    "intel-ipu6": ["intel/ipu/ipu6*_fw.bin"],
+    "intel-ipu7": ["intel/ipu/ipu7*_fw.bin", "intel/ipu/ipu8_fw.bin"],
+    "mei-vsc-hw": ["intel/vsc/ivsc_*.bin"],
 }
 
 

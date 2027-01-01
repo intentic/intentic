@@ -1,0 +1,62 @@
+Number the files of a raw camera from 64.
+
+Intel's receiver has up to 64 files for the one sensor of a laptop, and took the first 64 numbers. Nothing can be seen through
+them without libcamera (../../README.md, "A laptop's own camera"), and programs for Windows look no further than /dev/video9:
+a webcam, and the camera each sandbox has, came after all of them or got no number at all. The number is free to say. It is
+only the first one that is tried.
+
+--- a/drivers/media/pci/intel/ipu3/ipu3-cio2.c
++++ b/drivers/media/pci/intel/ipu3/ipu3-cio2.c
+@@ -1584,7 +1584,7 @@
+ 	vdev->queue = &q->vbq;
+ 	vdev->device_caps = V4L2_CAP_VIDEO_CAPTURE_MPLANE | V4L2_CAP_STREAMING;
+ 	video_set_drvdata(vdev, cio2);
+-	r = video_register_device(vdev, VFL_TYPE_VIDEO, -1);
++	r = video_register_device(vdev, VFL_TYPE_VIDEO, 64);
+ 	if (r) {
+ 		dev_err(dev, "failed to register video device (%d)\n", r);
+ 		goto fail_vdev;
+--- a/drivers/media/test-drivers/vimc/vimc-capture.c
++++ b/drivers/media/test-drivers/vimc/vimc-capture.c
+@@ -469,7 +469,7 @@
+ 	video_set_drvdata(vdev, &vcapture->ved);
+ 
+ 	/* Register the video_device with the v4l2 and the media framework */
+-	ret = video_register_device(vdev, VFL_TYPE_VIDEO, -1);
++	ret = video_register_device(vdev, VFL_TYPE_VIDEO, 64);
+ 	if (ret) {
+ 		dev_err(vimc->mdev.dev, "%s: video register failed (err=%d)\n",
+ 			vcapture->vdev.name, ret);
+--- a/drivers/staging/media/ipu7/ipu7-isys-video.c
++++ b/drivers/staging/media/ipu7/ipu7-isys-video.c
+@@ -1051,7 +1051,7 @@
+ 
+ 	video_set_drvdata(&av->vdev, av);
+ 
+-	ret = video_register_device(&av->vdev, VFL_TYPE_VIDEO, -1);
++	ret = video_register_device(&av->vdev, VFL_TYPE_VIDEO, 64);
+ 	if (ret)
+ 		goto out_media_entity_cleanup;
+ 
+--- a/drivers/staging/media/ipu3/ipu3-v4l2.c
++++ b/drivers/staging/media/ipu3/ipu3-v4l2.c
+@@ -1239,7 +1239,7 @@
+ 	vdev->queue = &node->vbq;
+ 	vdev->vfl_dir = node->output ? VFL_DIR_TX : VFL_DIR_RX;
+ 	video_set_drvdata(vdev, imgu);
+-	r = video_register_device(vdev, VFL_TYPE_VIDEO, -1);
++	r = video_register_device(vdev, VFL_TYPE_VIDEO, 64);
+ 	if (r) {
+ 		dev_err(dev, "failed to register video device (%d)", r);
+ 		media_entity_cleanup(&vdev->entity);
+--- a/drivers/media/pci/intel/ipu6/ipu6-isys-video.c
++++ b/drivers/media/pci/intel/ipu6/ipu6-isys-video.c
+@@ -1286,7 +1286,7 @@
+ 
+ 	video_set_drvdata(&av->vdev, av);
+ 
+-	ret = video_register_device(&av->vdev, VFL_TYPE_VIDEO, -1);
++	ret = video_register_device(&av->vdev, VFL_TYPE_VIDEO, 64);
+ 	if (ret)
+ 		goto out_media_entity_cleanup;
+ 

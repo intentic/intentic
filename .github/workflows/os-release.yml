@@ -108,6 +108,13 @@ jobs:
           . "$OS_WORK/inputs"
           python3 _hosts/os/test/system.py "$OS_WORK/vm" "$OS_WORK/images" release
 
+      # Before the others and not among them: it has the kernel make up a camera, which no other test should find there. They
+      # begin with a `desktop` of their own.
+      - name: A laptop's own camera, in a virtual machine
+        run: |
+          . "$OS_WORK/inputs"
+          python3 _hosts/os/test/system.py "$OS_WORK/vm" "$OS_WORK/images" desktop built_in_camera
+
       # `sandbox`, `organisation`, `windows`, `rest` and `battery` are left out, because each fetches a released sandbox image into
       # its machine. Run them by hand before a release: two of them had failed for days when somebody did (2027-01-01).
       - name: The desktop and the system, in virtual machines

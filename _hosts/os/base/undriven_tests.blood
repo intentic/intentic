@@ -47,6 +47,15 @@ test "a driver that got nothing going has failed" {
     assert listed(pci_lacking([pci("0000:01:00.0", "030000", "10de:2684", "vfio-pci")], [])) == ""
 }
 
+test "a laptop's own camera is named until there is a picture of it" {
+    // A ThinkPad X1 of 2022. Its receiver has a driver, whether the camera shows something or not.
+    let receiver: Vec<OnPci> = [pci("0000:00:05.0", "048000", "8086:465d", "intel-ipu6")]
+    assert listed(pci_lacking(receiver, [])) == "camera 8086:465d failed"
+    assert listed(pci_lacking(receiver, [NO_CAMERA_FAILED.clone()])) == ""
+    // Ice Lake's has none on any Linux.
+    assert listed(pci_lacking([pci("0000:00:05.0", "048000", "8086:8a19", "")], [NO_CAMERA_FAILED.clone()])) == "camera 8086:8a19"
+}
+
 priv fn usb(move id: str, move name: str, classes: Vec<str>, driven: bool) -> OnUsb {
     OnUsb { vendor: id[0..4].clone(), product: id[5..9].clone(), name, parts: [UsbPart { class: c.clone(), driven, name: "" } for c in classes] }
 }

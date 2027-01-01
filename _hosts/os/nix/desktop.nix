@@ -11,10 +11,11 @@ let
   # licence for each computer they go out to, so none of it comes along: ./free-codecs.sh reads the finished list and the
   # engine and says what does. The four packages below brought it.
   #
+  libcamera = import ./libcamera.nix { inherit pkgs; };
   # Sound: PipeWire without ffmpeg, which it only used to play files from a terminal, and without AAC for headphones,
   # which then take LDAC, aptX, LC3, Opus or SBC. Our patch tells programs of the channels surround on headphones has. Only
   # what is named with it here is built again; a name bound here goes before the one in `pkgs`, also below `with pkgs`.
-  pipewire = (pkgs.pipewire.override { inherit (pkgs) bluez; }).overrideAttrs (was: {
+  pipewire = (pkgs.pipewire.override { inherit libcamera; inherit (pkgs) bluez; }).overrideAttrs (was: {
     buildInputs = lib.filter (p: !lib.elem (lib.getName p) [ "ffmpeg-headless" "fdk-aac" ]) was.buildInputs;
     mesonFlags = was.mesonFlags ++ map (o: lib.mesonEnable o false) [ "ffmpeg" "pw-cat-ffmpeg" "bluez5-codec-aac" "installed_tests" "docs" "man" ];
     outputs = lib.subtractLists [ "doc" "man" "installedTests" ] was.outputs;

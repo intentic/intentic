@@ -337,9 +337,7 @@ fn screens_now() -> u64 needs { Kernel } {
 }
 
 fn camera_here() -> bool needs { Kernel } {
-    for name in list_dir("/sys/class/video4linux") {
-        if name.starts_with("video") && !(read_text("/sys/class/video4linux/$name/name") ?? "").starts_with("Intentic camera") { return true }
-    }
+    for name in list_dir("/sys/class/video4linux") { if is_camera(name) { return true } }
     false
 }
 

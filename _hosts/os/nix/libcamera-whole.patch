@@ -1,0 +1,94 @@
+All of what the camera sees, and the kernel's made-up camera as one of a laptop.
+
+What makes a picture out of a raw one does not scale it: asked for a smaller size, it cuts out the middle. Of a sensor with
+1920x1080, 1280x720 would be two thirds of the width. Now only the whole picture is offered, and who wants another size
+scales it (../capture/capture.c).
+
+Without a graphics chip that Mesa has a driver for, the processor makes the picture with libcamera's own code for it. It did so
+only without any OpenGL, which Mesa always has.
+
+The other changes are for the test (../test/system.py, `built_in_camera`): vimc is a camera of this kind too, and its sensor one
+like any other, which has all that is asked of them (../kernel/patches/04). No kernel of ours that goes out has vimc.
+
+diff -ruN a/src/libcamera/pipeline/simple/simple.cpp b/src/libcamera/pipeline/simple/simple.cpp
+--- a/src/libcamera/pipeline/simple/simple.cpp	2027-01-01 12:38:12.594861804 +0000
++++ b/src/libcamera/pipeline/simple/simple.cpp	2027-01-01 12:38:12.604933765 +0000
+@@ -266,6 +266,7 @@
+ 	{ "mxc-isi", {}, false },
+ 	{ "qcom-camss", {}, true },
+ 	{ "sun6i-csi", {}, false },
++	{ "vimc", {}, true },
+ };
+ 
+ bool isRaw(const StreamConfiguration &cfg)
+@@ -746,7 +747,8 @@
+ 			config.outputSizes = converter_->sizes(format.size);
+ 		} else if (swIsp_) {
+ 			config.outputFormats = swIsp_->formats(pixelFormat);
+-			config.outputSizes = swIsp_->sizes(pixelFormat, format.size);
++			/* A smaller picture would be the middle of this one. */
++			config.outputSizes = swIsp_->sizes(pixelFormat, format.size).max;
+ 			if (config.outputFormats.empty()) {
+ 				/* Do not use swIsp for unsupported pixelFormat's. */
+ 				config.outputFormats = { pixelFormat };
+diff -ruN a/src/libcamera/sensor/camera_sensor_legacy.cpp b/src/libcamera/sensor/camera_sensor_legacy.cpp
+--- a/src/libcamera/sensor/camera_sensor_legacy.cpp
++++ b/src/libcamera/sensor/camera_sensor_legacy.cpp
+@@ -242,26 +242,6 @@
+ 	auto last = std::unique(sizes_.begin(), sizes_.end());
+ 	sizes_.erase(last, sizes_.end());
+ 
+-	/*
+-	 * VIMC is a bit special, as it does not yet support all the mandatory
+-	 * requirements regular sensors have to respect.
+-	 *
+-	 * Do not validate the driver if it's VIMC and initialize the sensor
+-	 * properties with static information.
+-	 *
+-	 * \todo Remove the special case once the VIMC driver has been
+-	 * updated in all test platforms.
+-	 */
+-	if (entity_->device()->driver() == "vimc") {
+-		initVimcDefaultProperties();
+-
+-		ret = initProperties();
+-		if (ret)
+-			return ret;
+-
+-		return discoverAncillaryDevices();
+-	}
+-
+ 	/* Get the color filter array pattern (only for RAW sensors). */
+ 	for (unsigned int mbusCode : mbusCodes_) {
+ 		const BayerFormat &bayerFormat = BayerFormat::fromMbusCode(mbusCode);
+diff -ruN a/src/libcamera/software_isp/software_isp.cpp b/src/libcamera/software_isp/software_isp.cpp
+--- a/src/libcamera/software_isp/software_isp.cpp
++++ b/src/libcamera/software_isp/software_isp.cpp
+@@ -41,6 +41,16 @@
+ 
+ LOG_DEFINE_CATEGORY(SoftwareIsp)
+ 
++#if HAVE_DEBAYER_EGL
++/* Mesa draws on the processor where no graphics chip can, slower than DebayerCpu. */
++static bool drawsOnProcessor(EGLDisplay display)
++{
++	auto name = reinterpret_cast<const char *(*)(EGLDisplay)>(eglGetProcAddress("eglGetDisplayDriverName"));
++	const char *driver = name ? name(display) : nullptr;
++	return driver && std::string(driver).find("swrast") != std::string::npos;
++}
++#endif
++
+ /**
+  * \class SoftwareIsp
+  * \brief Class for the Software ISP
+@@ -120,6 +130,10 @@
+ 
+ 	if (!softISPMode || softISPMode == "gpu") {
+ 		auto display = eGL::probeDisplay();
++		if (display != EGL_NO_DISPLAY && !softISPMode && drawsOnProcessor(display)) {
++			eglTerminate(display);
++			display = EGL_NO_DISPLAY;
++		}
+ 		if (display != EGL_NO_DISPLAY) {
+ 			debayer_ = std::make_unique<DebayerEGL>(std::move(stats), cm, display);
+ 		} else {

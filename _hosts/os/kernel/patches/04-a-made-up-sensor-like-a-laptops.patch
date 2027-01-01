@@ -1,0 +1,88 @@
+Give vimc's sensors what libcamera asks of a laptop's.
+
+Only for the test of a built-in camera (../../test/system.py, `built_in_camera`): vimc is in no image but the tests'
+(../../image/assemble.sh). A picture that is raw is made into one by libcamera, which sets how long and how strongly the
+sensor takes light, and picks from the sizes it has. vimc's has neither control and every size there is, the largest of
+which a virtual machine is too slow for. Each was also joined for good to a part that makes colours, which nobody here uses and
+which kept the sensor from starting until it was set to the same size.
+
+diff -ruN a/drivers/media/test-drivers/vimc/vimc-core.c b/drivers/media/test-drivers/vimc/vimc-core.c
+--- a/drivers/media/test-drivers/vimc/vimc-core.c
++++ b/drivers/media/test-drivers/vimc/vimc-core.c
+@@ -131,14 +131,12 @@
+ 
+ static const struct vimc_data_link data_links[] = {
+ 	/* Link: Sensor A (Pad 0)->(Pad 0) Debayer A */
+-	VIMC_DATA_LINK(SENSOR_A, 0, DEBAYER_A, 0,
+-		       MEDIA_LNK_FL_ENABLED | MEDIA_LNK_FL_IMMUTABLE),
++	VIMC_DATA_LINK(SENSOR_A, 0, DEBAYER_A, 0, 0),
+ 	/* Link: Sensor A (Pad 0)->(Pad 0) Raw Capture 0 */
+ 	VIMC_DATA_LINK(SENSOR_A, 0, RAW_CAPTURE_0, 0,
+ 		       MEDIA_LNK_FL_ENABLED | MEDIA_LNK_FL_IMMUTABLE),
+ 	/* Link: Sensor B (Pad 0)->(Pad 0) Debayer B */
+-	VIMC_DATA_LINK(SENSOR_B, 0, DEBAYER_B, 0,
+-		       MEDIA_LNK_FL_ENABLED | MEDIA_LNK_FL_IMMUTABLE),
++	VIMC_DATA_LINK(SENSOR_B, 0, DEBAYER_B, 0, 0),
+ 	/* Link: Sensor B (Pad 0)->(Pad 0) Raw Capture 1 */
+ 	VIMC_DATA_LINK(SENSOR_B, 0, RAW_CAPTURE_1, 0,
+ 		       MEDIA_LNK_FL_ENABLED | MEDIA_LNK_FL_IMMUTABLE),
+diff -ruN a/drivers/media/test-drivers/vimc/vimc-sensor.c b/drivers/media/test-drivers/vimc/vimc-sensor.c
+--- a/drivers/media/test-drivers/vimc/vimc-sensor.c
++++ b/drivers/media/test-drivers/vimc/vimc-sensor.c
+@@ -52,13 +52,18 @@
+ 	return 0;
+ }
+ 
++/* What a laptop's sensor gives: all of it, or every second pixel. */
++static const struct v4l2_frmsize_discrete vimc_sensor_sizes[] = {
++	{ 1932, 1092 }, { 964, 544 },
++};
++
+ static int vimc_sensor_enum_frame_size(struct v4l2_subdev *sd,
+ 				       struct v4l2_subdev_state *sd_state,
+ 				       struct v4l2_subdev_frame_size_enum *fse)
+ {
+ 	const struct vimc_pix_map *vpix;
+ 
+-	if (fse->index)
++	if (fse->index >= ARRAY_SIZE(vimc_sensor_sizes))
+ 		return -EINVAL;
+ 
+ 	/* Only accept code in the pix map table */
+@@ -66,10 +71,10 @@
+ 	if (!vpix)
+ 		return -EINVAL;
+ 
+-	fse->min_width = VIMC_FRAME_MIN_WIDTH;
+-	fse->max_width = VIMC_FRAME_MAX_WIDTH;
+-	fse->min_height = VIMC_FRAME_MIN_HEIGHT;
+-	fse->max_height = VIMC_FRAME_MAX_HEIGHT;
++	fse->min_width = vimc_sensor_sizes[fse->index].width;
++	fse->max_width = vimc_sensor_sizes[fse->index].width;
++	fse->min_height = vimc_sensor_sizes[fse->index].height;
++	fse->max_height = vimc_sensor_sizes[fse->index].height;
+ 
+ 	return 0;
+ }
+@@ -354,6 +359,9 @@
+ 		break;
+ 	case V4L2_CID_HBLANK:
+ 		break;
++	case V4L2_CID_EXPOSURE:
++	case V4L2_CID_ANALOGUE_GAIN:
++		break;
+ 	case V4L2_CID_VBLANK:
+ 		vimc_sensor_update_frame_timing(&vsensor->sd,
+ 						vsensor->hw.size.width,
+@@ -443,6 +451,11 @@
+ 			  V4L2_CID_HUE, -128, 127, 1, 0);
+ 	v4l2_ctrl_new_std(&vsensor->hdl, &vimc_sensor_ctrl_ops,
+ 			  V4L2_CID_SATURATION, 0, 255, 1, 128);
++	/* Taken and without effect: every pattern is lit well. */
++	v4l2_ctrl_new_std(&vsensor->hdl, &vimc_sensor_ctrl_ops,
++			  V4L2_CID_EXPOSURE, 4, 1088, 1, 500);
++	v4l2_ctrl_new_std(&vsensor->hdl, &vimc_sensor_ctrl_ops,
++			  V4L2_CID_ANALOGUE_GAIN, 1, 16, 1, 1);
+ 	/* Timing controls for frame interval configuration */
+ 	vsensor->pixel_rate = v4l2_ctrl_new_std(&vsensor->hdl, &vimc_sensor_ctrl_ops,
+ 						V4L2_CID_PIXEL_RATE,

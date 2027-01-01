@@ -26,7 +26,10 @@ pub struct OnUsb { vendor: str, product: str, name: str, parts: Vec<UsbPart> }
 pub struct UsbPart { class: str, driven: bool, name: str }
 
 pub fn lacking() -> Vec<Lacking> needs { Kernel } {
-    let all = pci_lacking(on_pci(), working_places())
+    let working = working_places()
+    if own_camera_works() || !has_sensor_power() { working.push(NO_CAMERA_FAILED.clone()) }
+    let all = pci_lacking(on_pci(), working)
+    if amd_camera_lacking() is .Some(one) { all.push(one) }
     for one in move usb_lacking(on_usb()) { all.push(one) }
     if touchpad_lacking(read_text("/proc/bus/input/devices") ?? "") is .Some(one) { all.push(one) }
     all
@@ -43,6 +46,10 @@ pub fn lacking_for_good() -> Vec<Lacking> needs { Kernel } {
 }
 
 // ---- PCIe
+
+/// Among the working places: that no camera on Intel's receiver failed. Either one has a picture (built_in_camera.blood), or the
+/// laptop has the receiver and its camera on USB, as most that have one do.
+const NO_CAMERA_FAILED: str = "camera"
 
 /// Where the kernel has a working sound card, network card or screen output: each link goes through the device it is of.
 priv fn working_places() -> Vec<str> needs { Kernel } {
@@ -97,6 +104,7 @@ priv fn slot(at: str) -> str { if at.len() < 2 { at.clone() } else { at[0..at.le
 
 /// Whether a device with a driver does what it is for, as far as the kernel shows it.
 priv fn is_working(kind: str, at: str, working: Vec<str>) -> bool {
+    if kind == "camera" { return working.contains(NO_CAMERA_FAILED) }
     let class = match kind { "sound" => "sound", "wifi" | "network" => "net", "graphics" => "drm", _ => return true }
     for place in working { if place.starts_with("$class:") && place.contains("/$at/") { return true } }
     false
@@ -153,6 +161,20 @@ fn maker(vendor: str) -> str {
         "1000" => "Broadcom"
         _ => ""
     }
+}
+
+// ---- a laptop's camera on AMD's processor
+
+/// The sensor whose picture AMD's graphics card makes, by what ACPI calls it. Its driver is a part of the card's.
+const AMD_SENSOR: str = "OMNI5C10"
+
+priv fn amd_camera_lacking() -> Option<Lacking> needs { Kernel } {
+    let here = false
+    for name in list_dir("/sys/bus/acpi/devices") {
+        if name.starts_with("$AMD_SENSOR:") && read_text("/sys/bus/acpi/devices/$name/status") == .Some("15") { here = true }
+    }
+    if !here || list_dir("/sys/bus/platform/drivers/amd_isp4_capture").any({ name => exists("/sys/bus/platform/drivers/amd_isp4_capture/$name/video4linux") }) { return .None }
+    .Some(Lacking { kind: "camera", name: "AMD", id: AMD_SENSOR, failed: true })
 }
 
 // ---- USB

@@ -17,13 +17,22 @@ The bar shows the sandbox's name in red. Press it to stop at once. The next time
 
 ## Change your answer
 
-Open **System settings ▸ Sandbox windows**, unfold the sandbox and switch **Microphone** or **Camera**. It counts at once, also in a call that is running.
+Open **System settings ▸ Sandbox windows**, unfold the sandbox and switch **Microphone** or **Camera**. It counts at once, also in a running call.
 
 Switched off, the sandbox is not asked about any more. No agent can switch it on.
 
 ## Choose which one
 
 Apps get the microphone that **System settings ▸ Sound** has chosen. Choose another or unplug it, and the call goes on with the next one.
+
+## The built-in camera of a newer laptop
+
+In many laptops since 2021 the camera is not on USB. Intentic OS has drivers for the most common ones, but **this is untried on a real laptop**. To find out:
+
+1. Run `ic os check` in a terminal. It shows a small picture from the camera.
+2. Open a video call in Intentic Browser. The camera is called **Built-in camera**.
+
+The first picture takes a second or two. Colours are plainer than on Windows: Intel's own software is not included. A camera without a driver is listed in **System settings ▸ System**. A webcam on USB always works.
 
 ## Good to know
 

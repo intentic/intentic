@@ -26,10 +26,17 @@
 // THE CAMERA is a device of the kernel's with two ends (v4l2loopback, ../kernel/build-camera.sh). This process holds the one
 // pictures go into, from before anybody looks: without a writer, a program does not take it for a camera. Every picture goes in
 // at one size and in the one format every program reads (YUYV), so that the PC's camera can change under it.
+//
+//   intentic-capture own                the camera of a laptop that only the sound server can show, for the PC's own programs
+//
+// That is another process of the session, on a PC with such a camera and on no other (../base/built_in_camera.blood). It does
+// the same for the browser, which opens video devices too: a device for each sensor, which the base made, and in it what
+// libcamera makes of that sensor while somebody looks. Nobody is asked here. The browser asks for each page, as for a webcam.
 
 #include <errno.h>
 #include <fcntl.h>
 #include <libyuv.h>
+#include <limits.h>
 #include <linux/videodev2.h>
 #include <pipewire/pipewire.h>
 #include <signal.h>
@@ -40,6 +47,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/inotify.h>
 #include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <time.h>
@@ -61,6 +69,8 @@ enum { WIDTH = 1280, HEIGHT = 720, PICTURE = WIDTH * HEIGHT * 2, PER_SECOND = 30
 // The picture of no camera, this often, and once nothing came from the camera for this long.
 #define STILL 100
 #define STARES 700
+// How much longer a laptop's own camera has for its first picture: a sensor wakes, and libcamera finds out how bright it is.
+#define WAKES 1500
 // A stream that ended, or never found a microphone or a camera, is made again after this.
 #define AGAIN 1000
 
@@ -105,6 +115,9 @@ struct box {
     struct box *next;
     char slug[64], name[128], folder[512];
     struct end ends[2];
+    // Of a laptop's own camera: its path in the sound server, and its name there, while it is there.
+    char path[512], node[256];
+    bool kept;
 };
 
 static struct box *boxes;
@@ -117,6 +130,8 @@ static struct spa_hook core_hook;
 // The sound server is gone, and what was had of it with it.
 static bool lost;
 static uint8_t none[PICTURE], picture[PICTURE];
+// This is the process for a laptop's own camera.
+static bool own;
 
 static void say(const char *what, const struct end *e) {
     printf("%s %s %s\n", what, e->box->slug, SENSES[e->sense]);
@@ -247,6 +262,9 @@ static bool drawn(const struct end *e, const uint8_t *bytes, size_t len, int str
     int wide = WIDTH, high = HEIGHT;
     if ((int64_t)width * HEIGHT > (int64_t)height * WIDTH) high = (int)((int64_t)height * WIDTH / width) & ~1;
     else wide = (int)((int64_t)width * HEIGHT / height) & ~1;
+    // A sensor has a few rows more than its shape. Nobody sees a picture that is a hundredth wider, and everybody a black line.
+    if (WIDTH - wide <= WIDTH / 50) wide = WIDTH;
+    if (HEIGHT - high <= HEIGHT / 50) high = HEIGHT;
     const struct planes *from = &read;
     if (wide != width || high != height) {
         if (!planes_of(&ours, wide, high)) return false;
@@ -309,7 +327,10 @@ static const struct pw_stream_events SEES = { PW_VERSION_STREAM_EVENTS, .state_c
 
 static void core_lost(void *data, uint32_t id, int seq, int res, const char *message) {
     (void)data, (void)seq, (void)message;
-    if (id == PW_ID_CORE && res == -EPIPE) lost = true;
+    if (id != PW_ID_CORE || res != -EPIPE) return;
+    lost = true;
+    // It is started again, as the sound server is.
+    if (own) pw_main_loop_quit(loop);
 }
 static const struct pw_core_events CORE = { PW_VERSION_CORE_EVENTS, .error = core_lost };
 
@@ -336,15 +357,16 @@ static void disconnect(void) {
 
 #define SIZES(least, best, most) SPA_POD_CHOICE_RANGE_Rectangle(&best, &least, &most)
 
-// The formats asked for, the best first: our own size at full speed. Most cameras have that only as JPEG, and give a few
-// pictures a second in any other.
+// The formats asked for, the best first: our own size at full speed, then the camera's first that is larger. Most cameras have
+// those only as JPEG, and give a few pictures a second in any other.
+enum { FORMATS = 8 };
 static uint32_t formats(struct spa_pod_builder *b, const struct spa_pod **into) {
-    const struct spa_rectangle ours = { WIDTH, HEIGHT }, least = { 160, 120 }, most = { 4096, 2304 };
+    const struct spa_rectangle ours = { WIDTH, HEIGHT }, least = { 160, 120 }, most = { 4608, 3456 };
     const struct spa_fraction full = { PER_SECOND, 1 }, quick = { 20, 1 }, any = { 0, 1 }, fastest = { 60, 1 };
     uint32_t count = 0;
-    for (int pass = 0; pass < 6; pass++) {
-        const struct spa_rectangle smallest = pass < 2 ? ours : least, largest = pass < 2 ? ours : most;
-        const struct spa_fraction slowest = pass < 4 ? quick : any;
+    for (int pass = 0; pass < FORMATS; pass++) {
+        const struct spa_rectangle smallest = pass < 4 ? ours : least, largest = pass < 2 ? ours : most;
+        const struct spa_fraction slowest = pass < 6 ? quick : any;
         struct spa_pod_frame object, choice;
         spa_pod_builder_push_object(b, &object, SPA_TYPE_OBJECT_Format, SPA_PARAM_EnumFormat);
         spa_pod_builder_add(b, SPA_FORMAT_mediaType, SPA_POD_Id(SPA_MEDIA_TYPE_video),
@@ -371,14 +393,19 @@ static void take(struct end *e) {
     struct pw_properties *p = pw_properties_new(PW_KEY_MEDIA_TYPE, hears ? "Audio" : "Video", PW_KEY_MEDIA_CATEGORY, "Capture",
         PW_KEY_MEDIA_ROLE, hears ? "Communication" : "Camera", PW_KEY_APP_NAME, e->box->name, PW_KEY_MEDIA_NAME, e->box->name,
         PW_KEY_NODE_DESCRIPTION, e->box->name, NULL);
-    pw_properties_setf(p, PW_KEY_NODE_NAME, "intentic-sandbox-%s-%s", e->box->slug, SENSES[e->sense]);
+    pw_properties_setf(p, PW_KEY_NODE_NAME, "intentic-%s-%s-%s", own ? "own" : "sandbox", e->box->slug, SENSES[e->sense]);
+    if (own) {
+        // That sensor and no other camera, also when it goes.
+        pw_properties_set(p, PW_KEY_TARGET_OBJECT, e->box->node);
+        pw_properties_set(p, "node.dont-fallback", "true");
+    }
     if (hears) pw_properties_set(p, PW_KEY_NODE_LATENCY, QUANTUM);
     e->stream = pw_stream_new(core, e->box->name, p);
     if (e->stream == NULL) return;
     pw_stream_add_listener(e->stream, &e->hook, hears ? &HEARS : &SEES, e);
     uint8_t room[8192];
     struct spa_pod_builder b = SPA_POD_BUILDER_INIT(room, sizeof room);
-    const struct spa_pod *params[6];
+    const struct spa_pod *params[FORMATS];
     uint32_t count = 1;
     if (hears) {
         struct spa_audio_info_raw is = SPA_AUDIO_INFO_RAW_INIT(.format = SPA_AUDIO_FORMAT_S16_LE, .rate = RATE, .channels = CHANNELS,
@@ -387,7 +414,7 @@ static void take(struct end *e) {
     } else {
         count = formats(&b, params);
     }
-    atomic_store(&e->came, now_ms());
+    atomic_store(&e->came, now_ms() + (own ? WAKES : 0));
     enum pw_stream_flags how = PW_STREAM_FLAG_AUTOCONNECT | PW_STREAM_FLAG_MAP_BUFFERS;
     if (hears) how |= PW_STREAM_FLAG_RT_PROCESS;
     if (pw_stream_connect(e->stream, PW_DIRECTION_INPUT, PW_ID_ANY, how, params, count) == 0) e->again = 0;
@@ -421,8 +448,8 @@ static void keep_rhythm(void) {
             if (want == 0 || mine < want) want = mine;
         }
     }
-    // Nobody hears or sees: not even connected.
-    if (!live) disconnect();
+    // Nobody hears or sees: not even connected, but to be told when a laptop's own camera comes or goes.
+    if (!live && !own) disconnect();
     if (want == rhythm) return;
     rhythm = want;
     struct timespec every = { .tv_nsec = (long)want * 1000000 }, soon = { .tv_nsec = want == 0 ? 0 : 1 };
@@ -485,11 +512,11 @@ static void wants(struct end *e, bool is) {
     e->wanted = is;
     e->went = now_ms();
     // Let anew each time, by who decides.
-    if (!is) e->open = false;
-    // Whoever looks gets no picture from before they did.
-    if (is && e->sense == CAMERA) picture_in(e, none);
+    e->open = is && own;
+    // There is a picture while that takes its time.
+    if (is && e->sense == CAMERA && !own) picture_in(e, none);
     square(e);
-    say(is ? "wants" : "rests", e);
+    if (!own) say(is ? "wants" : "rests", e);
 }
 
 // ---- the microphone's two pipes
@@ -608,16 +635,22 @@ static void end_box(const char *slug) {
     }
 }
 
-static void serve(const char *slug, const char *folder, const char *name) {
-    end_box(slug);
+static struct box *box_new(const char *slug, const char *name) {
     struct box *b = calloc(1, sizeof *b);
-    if (b == NULL) return;
+    if (b == NULL) return NULL;
     snprintf(b->slug, sizeof b->slug, "%s", slug);
-    snprintf(b->folder, sizeof b->folder, "%s", folder);
     snprintf(b->name, sizeof b->name, "%s", name);
     for (int i = 0; i < 2; i++) b->ends[i] = (struct end){ .box = b, .sense = (enum sense)i, .out = -1 };
     b->next = boxes;
     boxes = b;
+    return b;
+}
+
+static void serve(const char *slug, const char *folder, const char *name) {
+    end_box(slug);
+    struct box *b = box_new(slug, name);
+    if (b == NULL) return;
+    snprintf(b->folder, sizeof b->folder, "%s", folder);
     microphone_ready(b);
 }
 
@@ -662,9 +695,157 @@ static void input(void *data, int fd, uint32_t mask) {
     if (len == sizeof held - 1) len = 0;
 }
 
+// ---- a laptop's own camera
+
+// What the base made: `32 81:130` a line, the number of a video device and the sensor it is for.
+#define OWN_FOLDER "/run/os"
+#define OWN_FILE "cameras"
+// What the base finds when libcamera knew none of the sensors, and how long that is waited for.
+#define NO_PICTURE "camera-without-picture"
+#define PATIENCE 40
+
+// The cameras libcamera gave the sound server.
+static struct seen { uint32_t id; char path[512], node[256]; } seen[8];
+static struct spa_source *patience;
+static struct pw_registry *registry;
+static struct spa_hook registry_hook;
+
+// Each video device is a camera while there is something to show in it, and until then none to any program.
+static void square_own(void) {
+    bool any = false, missing = false;
+    for (struct box *b = boxes; b != NULL; b = b->next) {
+        const struct seen *its = NULL;
+        for (size_t i = 0; i < SPA_N_ELEMENTS(seen); i++) if (seen[i].id != 0 && strcmp(seen[i].path, b->path) == 0) its = &seen[i];
+        bool open = b->ends[CAMERA].out >= 0;
+        snprintf(b->node, sizeof b->node, "%s", its == NULL ? "" : its->node);
+        char device[80];
+        snprintf(device, sizeof device, "/dev/video%s", b->slug);
+        if (its != NULL && !open) camera_ready(b, device);
+        if (its == NULL && open) camera_shut(&b->ends[CAMERA]);
+        if (its == NULL) missing = true;
+        else any = true;
+    }
+    char note[512];
+    snprintf(note, sizeof note, "%s/" NO_PICTURE, getenv("XDG_RUNTIME_DIR"));
+    if (any) unlink(note);
+    struct timespec once = { .tv_sec = !any && missing ? PATIENCE : 0 };
+    pw_loop_update_timer(pw_main_loop_get_loop(loop), patience, &once, NULL, false);
+}
+
+static void gave_up(void *data, uint64_t times) {
+    (void)data, (void)times;
+    fprintf(stderr, "capture: libcamera has no picture of this laptop's camera\n");
+    char note[512];
+    snprintf(note, sizeof note, "%s/" NO_PICTURE, getenv("XDG_RUNTIME_DIR"));
+    int fd = open(note, O_WRONLY | O_CREAT | O_CLOEXEC, 0644);
+    if (fd >= 0) close(fd);
+}
+
+static void came(void *data, uint32_t id, uint32_t permissions, const char *type, uint32_t version, const struct spa_dict *is) {
+    (void)data, (void)permissions, (void)version;
+    if (is == NULL || strcmp(type, PW_TYPE_INTERFACE_Node) != 0) return;
+    const char *path = spa_dict_lookup(is, PW_KEY_OBJECT_PATH), *name = spa_dict_lookup(is, PW_KEY_NODE_NAME);
+    if (path == NULL || name == NULL || strncmp(path, "libcamera:", 10) != 0) return;
+    for (size_t i = 0; i < SPA_N_ELEMENTS(seen); i++) {
+        if (seen[i].id != 0) continue;
+        seen[i].id = id;
+        snprintf(seen[i].path, sizeof seen[i].path, "%s", path);
+        snprintf(seen[i].node, sizeof seen[i].node, "%s", name);
+        break;
+    }
+    square_own();
+}
+
+static void went(void *data, uint32_t id) {
+    (void)data;
+    for (size_t i = 0; i < SPA_N_ELEMENTS(seen); i++) {
+        if (seen[i].id != id) continue;
+        seen[i].id = 0;
+        square_own();
+    }
+}
+
+static const struct pw_registry_events REGISTRY = { PW_VERSION_REGISTRY_EVENTS, .global = came, .global_remove = went };
+
+static void first_line(const char *path, char *into, size_t room) {
+    int fd = open(path, O_RDONLY | O_CLOEXEC);
+    ssize_t len = fd < 0 ? 0 : read(fd, into, room - 1);
+    if (fd >= 0) close(fd);
+    into[len < 0 ? 0 : len] = 0;
+    into[strcspn(into, "\n")] = 0;
+}
+
+// What libcamera calls a sensor: where it is in the firmware's tree, or in the kernel's where the firmware has none, as the
+// tests' made-up one is.
+static void name_sensor(struct box *b, const char *sensor) {
+    char at[128], real[PATH_MAX], name[128];
+    strcpy(b->path, "libcamera:");
+    snprintf(at, sizeof at, "/sys/dev/char/%s/device/firmware_node/path", sensor);
+    first_line(at, b->path + 10, sizeof b->path - 10);
+    if (b->path[10] != 0) return;
+    snprintf(at, sizeof at, "/sys/dev/char/%s/name", sensor);
+    first_line(at, name, sizeof name);
+    snprintf(at, sizeof at, "/sys/dev/char/%s/device", sensor);
+    if (realpath(at, real) == NULL || strncmp(real, "/sys/devices/", 13) != 0) return;
+    snprintf(b->path, sizeof b->path, "libcamera:%.300s %s", real + 13, name);
+}
+
+static void read_own(void) {
+    FILE *f = fopen(OWN_FOLDER "/" OWN_FILE, "re");
+    if (f == NULL) return;
+    for (struct box *b = boxes; b != NULL; b = b->next) b->kept = false;
+    char line[128], number[16], sensor[32];
+    while (fgets(line, sizeof line, f) != NULL) {
+        if (sscanf(line, "%15[0-9] %31[0-9:]", number, sensor) != 2) continue;
+        struct box *b = box_of(number);
+        if (b == NULL) b = box_new(number, "Built-in camera");
+        if (b == NULL) continue;
+        name_sensor(b, sensor);
+        b->kept = true;
+    }
+    fclose(f);
+    for (struct box *b = boxes, *next; b != NULL; b = next) {
+        next = b->next;
+        if (!b->kept) end_box(b->slug);
+    }
+    square_own();
+}
+
+static void own_changed(void *data, int fd, uint32_t mask) {
+    (void)data, (void)mask;
+    _Alignas(struct inotify_event) char said[4096];
+    bool ours = false;
+    for (ssize_t len; (len = read(fd, said, sizeof said)) > 0;) {
+        for (char *at = said; at < said + len; at += sizeof(struct inotify_event) + ((struct inotify_event *)at)->len) {
+            const struct inotify_event *e = (const struct inotify_event *)at;
+            if (e->len > 0 && strcmp(e->name, OWN_FILE) == 0) ours = true;
+        }
+    }
+    if (ours) read_own();
+}
+
+static int show_own(void) {
+    struct pw_loop *l = pw_main_loop_get_loop(loop);
+    int changes = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+    if (getenv("XDG_RUNTIME_DIR") == NULL || changes < 0 || inotify_add_watch(changes, OWN_FOLDER, IN_CLOSE_WRITE | IN_MOVED_TO) < 0 || !connected()) {
+        fprintf(stderr, "capture: a laptop's own camera needs a session with its sound server\n");
+        return 1;
+    }
+    patience = pw_loop_add_timer(l, gave_up, NULL);
+    pw_loop_add_io(l, changes, SPA_IO_IN, true, own_changed, NULL);
+    read_own();
+    registry = pw_core_get_registry(core, PW_VERSION_REGISTRY, 0);
+    pw_registry_add_listener(registry, &registry_hook, &REGISTRY, NULL);
+    pw_main_loop_run(loop);
+    spa_hook_remove(&registry_hook);
+    pw_proxy_destroy((struct pw_proxy *)registry);
+    return lost ? 1 : 0;
+}
+
 int main(int argc, char **argv) {
-    int commands = argc > 1 ? open(argv[1], O_RDONLY | O_NONBLOCK | O_CLOEXEC) : STDIN_FILENO;
-    if (commands < 0) {
+    own = argc > 1 && strcmp(argv[1], "own") == 0;
+    int commands = own ? -1 : argc > 1 ? open(argv[1], O_RDONLY | O_NONBLOCK | O_CLOEXEC) : STDIN_FILENO;
+    if (commands < 0 && !own) {
         fprintf(stderr, "capture: %s: %s\n", argv[1], strerror(errno));
         return 1;
     }
@@ -675,11 +856,16 @@ int main(int argc, char **argv) {
     if (loop == NULL) return 1;
     struct pw_loop *l = pw_main_loop_get_loop(loop);
     beat = pw_loop_add_timer(l, beats, NULL);
-    pw_loop_add_io(l, commands, SPA_IO_IN | SPA_IO_HUP, false, input, NULL);
-    pw_main_loop_run(loop);
+    int result = 0;
+    if (own) {
+        result = show_own();
+    } else {
+        pw_loop_add_io(l, commands, SPA_IO_IN | SPA_IO_HUP, false, input, NULL);
+        pw_main_loop_run(loop);
+    }
     while (boxes != NULL) end_box(boxes->slug);
     disconnect();
     pw_main_loop_destroy(loop);
     pw_deinit();
-    return 0;
+    return result;
 }

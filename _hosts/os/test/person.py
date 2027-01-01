@@ -53,6 +53,32 @@ if (new URLSearchParams(location.search).has('film')) {
     document.body.append(film);
     film.play().then(() => say('film', 'plays'), (error) => say('film', String(error)));
 }
+if (new URLSearchParams(location.search).has('camera')) {
+    // A call's own side: which cameras there are, and every second how many pictures came from the first one and what is in the
+    // last, at the middle of eight columns.
+    const film = Object.assign(document.createElement('video'), { muted: true }), canvas = document.createElement('canvas');
+    document.body.append(film);
+    const pen = canvas.getContext('2d', { willReadFrequently: true });
+    const calls = async () => {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 } });
+        say('cameras', (await navigator.mediaDevices.enumerateDevices()).filter(one => one.kind === 'videoinput').map(one => one.label));
+        film.srcObject = stream;
+        await film.play();
+        let pictures = 0;
+        const counts = () => { pictures++; film.requestVideoFrameCallback(counts); };
+        film.requestVideoFrameCallback(counts);
+        const each = setInterval(() => {
+            [canvas.width, canvas.height] = [film.videoWidth, film.videoHeight];
+            pen.drawImage(film, 0, 0);
+            const bars = [0, 1, 2, 3, 4, 5, 6, 7].map(at => [...pen.getImageData(canvas.width * (at + .5) / 8, canvas.height / 2, 1, 1).data].slice(0, 3));
+            say('camera', { size: [canvas.width, canvas.height], pictures, bars });
+            pictures = 0;
+        }, 1000);
+        // H hangs up.
+        addEventListener('keydown', e => { if (e.key === 'h') { clearInterval(each); for (const track of stream.getTracks()) track.stop(); say('hung up', 1); } });
+    };
+    calls().catch(error => say('camera', String(error)));
+}
 if (new URLSearchParams(location.search).has('keep')) {
     // What a site keeps of who came: the moment of their first visit. A tab that is opened again finds that one, or makes
     // another where nothing was kept, so nobody takes the second for the first.

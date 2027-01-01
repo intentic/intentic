@@ -8,12 +8,16 @@ export LADSPA_PATH=/usr/lib/os/programs/ladspa
 tries=0
 until [ -S "$XDG_RUNTIME_DIR/pipewire-0" ] || [ $((tries += 1)) -gt 500 ]; do sleep 0.02; done
 export XDG_DATA_DIRS="/usr/lib/os/sound:$XDG_DATA_DIRS"
-# Only WirePlumber needs this extra rule. ic writes compact JSON at each settings change.
-if grep -q '"hdmiAwake":true' /var/lib/intentic-os/games.json 2>/dev/null; then
-    XDG_CONFIG_DIRS="/usr/lib/os/hdmi:${XDG_CONFIG_DIRS:-/etc/xdg}" "$keep" wireplumber &
-else
-    "$keep" wireplumber &
+# Only WirePlumber needs these extra rules. ic writes compact JSON at each settings change.
+rules=${XDG_CONFIG_DIRS:-/etc/xdg}
+if grep -q '"hdmiAwake":true' /var/lib/intentic-os/games.json 2>/dev/null; then rules=/usr/lib/os/hdmi:$rules; fi
+# A laptop whose camera is not on USB: libcamera makes its picture, and this has it shown to the browser as well. The base
+# says so before there is a session (../../../../../../../base/built_in_camera.blood).
+if [ -e /run/os/cameras ]; then
+    rules=/usr/lib/os/camera:$rules
+    "$keep" intentic-capture own &
 fi
+XDG_CONFIG_DIRS=$rules "$keep" wireplumber &
 "$keep" pipewire-pulse &
 # The headphones that were in use when the machine went down.
 ic os bluetooth reconnect &

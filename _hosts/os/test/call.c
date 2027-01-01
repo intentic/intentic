@@ -6,7 +6,8 @@
      call looks <device>       a program that looks into a camera
      call listens <channels>   and one that listens to its input, 48 kHz 16-bit
 
-   The last two go on for ever, and say what they got every second, as a line of JSON. */
+   The last two go on for ever, and say what they got every second, as a line of JSON. Of a picture they say its light and its
+   two colours at the middle of eight columns too, which is what a made-up sensor shows (../kernel/patches/04). */
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/videodev2.h>
@@ -93,7 +94,7 @@ static int looks(const char *device) {
     }
     if (ioctl(fd, VIDIOC_STREAMON, &type) < 0) return refused();
     for (int64_t began = now_us();; began = now_us()) {
-        int all = 0, timed = 0, oldest = 0;
+        int all = 0, timed = 0, oldest = 0, bars[8][3] = {{0}};
         for (int64_t now = began, until = began + 1000000; now < until; now = now_us()) {
             struct pollfd comes = {.fd = fd, .events = POLLIN};
             if (poll(&comes, 1, (int)((until - now) / 1000) + 1) <= 0) continue;
@@ -107,11 +108,17 @@ static int looks(const char *device) {
             if (old > oldest) oldest = old;
             uint32_t is = 0;
             for (int i = 0; i < BITS; i++) is = is << 1 | (at[b.index][(HEIGHT / 2 * WIDTH + i * WIDTH / BITS + WIDTH / BITS / 2) * 2] > 125);
+            for (int i = 0; i < 8; i++) {
+                const uint8_t *two = at[b.index] + (HEIGHT / 2 * WIDTH + i * WIDTH / 8 + WIDTH / 16) / 2 * 4;
+                bars[i][0] = two[0], bars[i][1] = two[1], bars[i][2] = two[3];
+            }
             all++;
             if (stamp(is >> 8) == is && timed < MOST) took[timed++] = (int)((now_us() / 1000 - (is >> 8)) & 0xffffff);
             if (ioctl(fd, VIDIOC_QBUF, &b) < 0) return refused();
         }
-        printf("{\"pictures\": %d, \"ofTheCamera\": %d, \"delayMs\": %d, \"oldestMs\": %d}\n", all, timed, middle(took, timed), oldest);
+        printf("{\"pictures\": %d, \"ofTheCamera\": %d, \"delayMs\": %d, \"oldestMs\": %d, \"bars\": [", all, timed, middle(took, timed), oldest);
+        for (int i = 0; i < 8; i++) printf("%s[%d, %d, %d]", i == 0 ? "" : ", ", bars[i][0], bars[i][1], bars[i][2]);
+        puts("]}");
         if (fflush(stdout) != 0) return 0;
     }
 }

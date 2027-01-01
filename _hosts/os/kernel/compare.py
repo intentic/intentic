@@ -4,6 +4,9 @@
 A driver nobody thought of is found out by somebody whose laptop has no sound. So each one is either in base.config or named
 in left-out.txt with the reason, and the build stops (../build.sh) at one that is in neither. Only what somebody could have
 chosen counts: an option with no words of its own follows from others.
+
+It stops as well at a laptop's camera sensor that Intel's receiver waits for and nothing here drives: the other camera of that
+laptop would never come (patches/06).
 """
 import fnmatch, pathlib, re, sys
 
@@ -48,5 +51,14 @@ for pattern, number in reasons:
         print(f"{left_out.name}:{number}: {pattern} leaves nothing out any more")
 for where, name in undecided:
     print(f"{where}: {name}: neither in base.config nor in {left_out.name}")
+# The sensors the receiver has a line for, and the drivers that answer to those names.
+sensors = source / "drivers/media/i2c"
+driver = {file: option for option, file in re.findall(r"obj-\$\(CONFIG_(\w+)\)\s*\+=\s*(\w+)\.o", (sensors / "Makefile").read_text())}
+driven = {name for file, option in driver.items() if option in chosen(ours) and (sensors / f"{file}.c").exists()
+          for name in re.findall(r'"([A-Z]{3,4}[0-9A-F]{4})"', (sensors / f"{file}.c").read_text())}
+waited = re.findall(r'IPU_SENSOR_CONFIG\("(\w+)"', (source / "drivers/media/pci/intel/ipu-bridge.c").read_text())
+alone = [name for name in waited if name not in driven]
+for name in alone:
+    print(f"drivers/media/pci/intel/ipu-bridge.c: {name}: a camera sensor that is waited for and has no driver here")
 print(f"drivers: {len(missing)} of a big distribution's are left out, {len(undecided)} of them by nobody's decision")
-sys.exit(1 if undecided else 0)
+sys.exit(1 if undecided or alone or not waited else 0)

@@ -8,7 +8,8 @@
 # PARTS                    a folder laid over the root: Docker, nft, mkfs.xfs, certificates (../nix)
 # CONSOLE_FONTS            the console's letters, as ./languages.py takes them (../nix)
 # OS_FIRMWARE              the folders with every firmware file there is, a colon between them; those this kernel's drivers
-#                          name are taken (left out: none). SOUND_LICENSES has the licences of Intel's for sound
+#                          name are taken (left out: none). SOUND_LICENSES has the licences of Intel's for sound,
+#                          CAMERA_LICENSES those for a laptop's own camera
 # NVIDIA, NVIDIA_MODULES   NVIDIA's driver: what is laid over the root, and its modules for this kernel (../nix/nvidia.nix,
 #                          ../kernel/build-nvidia.sh; left out: nouveau drives what it can of every NVIDIA card)
 # OLDER_NVIDIA, OLDER_NVIDIA_MODULES, …   the same for the cards before, which is not in the image: it only knows the part
@@ -105,10 +106,16 @@ fi
 [ -z "${OS_TRACE:-}" ] || touch "$root/usr/lib/os/tracing-kernel"
 version=$(ls "$KERNEL_OUT/mods/lib/modules")
 cp -a "$KERNEL_OUT/mods/lib/modules/$version" "$root/usr/lib/modules/"
+drivers=$root/usr/lib/modules/$version/kernel/drivers
+# A camera that the kernel makes up is for the tests.
+[ -n "${OS_HARNESS:-}" ] || rm -rf "$drivers"/media/test-drivers "$drivers"/media/common/v4l2-tpg
 if [ "${OS_EDITION:-server}" = desktop ]; then
-  install -D -m 0644 -t "$root/usr/lib/modules/$version/kernel/drivers/media" "$CAMERA_MODULES"/*.ko
-  depmod -b "$root" "$version"
+  install -D -m 0644 -t "$drivers/media" "$CAMERA_MODULES"/*.ko
+else
+  # What a laptop's own camera gives is made into a picture in the session, which only the desktop edition has.
+  rm -rf "$drivers"/media/{i2c,pci/intel,test-drivers} "$drivers"/staging/media
 fi
+depmod -b "$root" "$version"
 if [ -n "${NVIDIA:-}" ]; then
   install -D -m 0644 -t "$root/usr/lib/modules/$version/kernel/drivers/nvidia" "$NVIDIA_MODULES"/*.ko
   depmod -b "$root" "$version"
@@ -121,6 +128,7 @@ fi
 if [ -n "${OS_FIRMWARE:-}" ]; then
   python3 "$here/firmware.py" "$root/usr/lib/modules/$version" "$OS_FIRMWARE" "$root/usr/lib/firmware" ${NVIDIA:+'nvidia/(tu|ga|ad|gh|gb)[0-9a-z]+/|nvidia/[0-9]'}
   install -D -m 0644 -t "$root/usr/share/licenses/sof" "$SOUND_LICENSES"/*
+  [ "${OS_EDITION:-server}" != desktop ] || install -D -m 0644 -t "$root/usr/share/licenses/camera" "$CAMERA_LICENSES"/*
 fi
 ln -s /run/os/resolv.conf "$root/etc/resolv.conf"
 ln -s /run/os/machine-id "$root/etc/machine-id"
