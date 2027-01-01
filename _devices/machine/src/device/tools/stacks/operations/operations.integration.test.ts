@@ -173,6 +173,93 @@ test("a computer that was off past the time limit goes back to the version befor
     expect(world.engine.running(world.stack)["web"]?.image).toBe("sha256:web-old");
 });
 
+// A stack whose manifest says `onFailure: "stay"` is handed over with nothing to go back to: once its new version has begun
+// it may have written what the old one cannot read (2027-01-01), so running out of time must not bring the old one back.
+describe("out of time with nothing to go back to", () => {
+    const LATE_MS = 31 * 60_000;
+    const CUT = { status: null, stdout: "", stderr: "" };
+    const late = async (world: ReturnType<typeof computer>, agentOf: () => ReturnType<typeof fakeAgent>, health = HEALTH) => {
+        const one = world.agent();
+        await one.operations.ask(world.deploy("first", OLD, "one"), GRANTED, SANDBOX);
+        await ended(one.operations, "first", world.stack);
+        await one.quiet(world.stack);
+        world.engine.publish(WEB, "web-new");
+        const two = agentOf();
+        const ask = begin(
+            "second",
+            { source: pushed(files("two")), name: world.stack, commit: NEW, mode: "images", health, hooks: { preDeploy: "fetch" } },
+            { limitSeconds: 30 * 60 },
+        );
+        await two.operations.ask(ask, GRANTED, SANDBOX);
+        const operation = await ended(two.operations, "second", world.stack);
+        await two.quiet(world.stack);
+        const ups = two.life.calls.filter((call) => call.includes(" up ")).length;
+        return { operation, ups, conf: conf(world.dir), runs: world.engine.running(world.stack)["web"]?.image };
+    };
+
+    test("in the hook before compose: the old version was never stopped, and its files are back under it", async () => {
+        const world = computer();
+        const hook = () => {
+            world.clock.pass(LATE_MS);
+            return CUT;
+        };
+        const { operation, ...left } = await late(world, () => world.agent({ hook }));
+        expect(operation).toMatchObject({ state: "failed", error: expect.stringContaining("preDeploy") });
+        expect(operation?.back).toBeUndefined();
+        expect(left).toEqual({ ups: 0, conf: "one", runs: "sha256:web-old" });
+    });
+
+    test("in compose, cut off after it had started the new version: that one stays", async () => {
+        const world = computer();
+        const docker: typeof world.engine.docker = async (args, options) => {
+            const done = await world.engine.docker(args, options);
+            if (!args.includes("up")) {
+                return done;
+            }
+            world.clock.pass(LATE_MS);
+            return CUT;
+        };
+        const { operation, ...left } = await late(world, () => fakeAgent({ ...world.engine, docker }, world.clock, { root: world.root }));
+        expect(operation?.state).toBe("failed");
+        expect(operation?.back).toBeUndefined();
+        expect(left).toEqual({ ups: 1, conf: "two", runs: "sha256:web-new" });
+    });
+
+    test("waiting for it to be healthy: the new version stays", async () => {
+        const world = computer();
+        world.engine.broken.add("sha256:web-new");
+        // Most of the time went before the wait began, so the deploy's limit ends it and not the health check's own.
+        const hook = () => {
+            world.clock.pass(25 * 60_000);
+            return undefined;
+        };
+        const { operation, ...left } = await late(world, () => world.agent({ hook }), { http: [], timeoutSeconds: 600 });
+        expect(operation?.state).toBe("failed");
+        expect(operation?.back).toBeUndefined();
+        expect((operation?.endedAt ?? 0) - (operation?.startedAt ?? 0)).toBeLessThan(LATE_MS);
+        expect(left).toEqual({ ups: 1, conf: "two", runs: "sha256:web-new" });
+    });
+
+    test("the computer off for the rest of it: the next agent leaves the new version where it is", async () => {
+        const world = computer();
+        const one = world.agent();
+        await one.operations.ask(world.deploy("first", OLD, "one"), GRANTED, SANDBOX);
+        await ended(one.operations, "first", world.stack);
+        await one.quiet(world.stack);
+        world.engine.publish(WEB, "web-new");
+        await stoppedWaiting(world, world.deploy("second", NEW, "two"));
+        world.clock.pass(3 * 60 * 60_000);
+        const two = world.agent();
+        await two.operations.start();
+        const operation = await ended(two.operations, "second", world.stack);
+        await two.quiet(world.stack);
+        expect(operation).toMatchObject({ state: "failed", error: expect.stringContaining("had 14 minutes") });
+        expect(operation?.back).toBeUndefined();
+        expect([conf(world.dir), world.engine.running(world.stack)["web"]?.image]).toEqual(["two", "sha256:web-new"]);
+        expect(two.life.calls.filter((call) => call.includes(" up "))).toEqual([]);
+    });
+});
+
 test("a deploy made since by an agent without operations stands: the unfinished one is not put back over it", async () => {
     const world = computer();
     await stoppedWaiting(world, world.deploy("d", OLD, "one"));
