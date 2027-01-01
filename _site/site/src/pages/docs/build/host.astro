@@ -117,7 +117,7 @@ export const activateServer = (api: ExtensionServerApi, context: ExtensionServer
         </li>
         <li>
             <strong>Floor at the newest member.</strong> Set <code>engines.<wbr>intentic</code> to the version that added the newest member you
-            use. The current API is 2.114.0. Feature-detect the optional members.
+            use. The current API is 2.115.0. Feature-detect the optional members.
         </li>
         <li>
             <strong>Five modules come from the host.</strong> Mark <code>vue</code>, <code>@tanstack/<wbr>vue-query</code>,{" "}
@@ -1082,7 +1082,8 @@ export const activateServer = (api: ExtensionServerApi, context: ExtensionServer
                 <td><code>daemon.<wbr>request(<wbr>path, init?)</code>, <code>daemon.<wbr>json&lt;T&gt;(<wbr>path, init?)</code></td>
                 <td>
                     The same door by path, for what the contract does not carry: bytes, hand-written routes. Same token; the daemon refuses a
-                    route outside the same allowlist.
+                    route outside the same allowlist. <code>request</code> with <code>patient: true</code> and a <code>signal</code> waits for a
+                    slow answer until the signal ends it, where Node's fetch gives up after five minutes. Since 2.115.0.
                 </td>
             </tr>
             <tr>
@@ -1339,7 +1340,7 @@ export const activateServer = (api: ExtensionServerApi, context: ExtensionServer
     <h2>Versioning</h2>
     <p>
         <code>api.<wbr>apiVersion</code> is the host's extension API version, checked against your manifest's <code>engines.<wbr>intentic</code>{" "}
-        before your code is loaded. The current API is <strong>2.114.0</strong>. A new member is a minor version, a breaking change a major one.
+        before your code is loaded. The current API is <strong>2.115.0</strong>. A new member is a minor version, a breaking change a major one.
     </p>
     <ul>
         <li>

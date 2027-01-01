@@ -1,3 +1,4 @@
+import { patientFetch } from "@intentic/base/patient-fetch";
 import type { Context } from "hono";
 import type { AppEnv } from "../../app-env.js";
 import type { MountCall } from "../../agent/tools/turn-mounts.routes.js";
@@ -10,7 +11,6 @@ import { REMOTE_SILENCE_MS } from "./mcp-call-deadline.js";
 import { answeredYesOrNo, askedYesOrNo, type AskingSession, createAskingSessions } from "./mcp-person-asks.js";
 import { mcpSessionOf } from "./mcp-session.js";
 import { type CalledTool, failedCall, silentAnswers, type WaitedCall, waitedAnswer, wentSilent } from "./mcp-waited-answer.js";
-import { patientFetch } from "../../http/patient-fetch.js";
 import { changedAnswer } from "../../http/rpc-answers.js";
 import { isList, isRecord, isText, type Json, parseJson, patch } from "../../privacy/gateway/protocols/walk.js";
 import { resolveCallSecrets, type SecretAccess } from "../../secrets/secret-access.js";

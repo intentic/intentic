@@ -1,9 +1,9 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { rename } from "@intentic/sandbox-contract/documents";
-import { waitFor } from "@intentic/testing/bun";
+import { stubGlobal, unstubAllGlobals, waitFor } from "@intentic/testing/bun";
 import { z } from "zod";
-import { connectExtensionProcess } from "../runtime.js";
+import { connectExtensionProcess, createDaemonApi } from "../runtime.js";
 import type { ExtensionServerApi, ServerActivation, StoredJson } from "../server.js";
 import { type FakeExtension, fakeExtensionApi } from "../testing.js";
 
@@ -46,6 +46,35 @@ test("a JSON call sends a caller's body as JSON, and a refusal quotes one bounde
     const failure = await extension.api.daemon.json("/ports").catch((error: unknown) => error);
     expect(String(failure)).toMatch(/^Error: daemon answered 500 for GET \/ports: nope x+…$/);
     expect(String(failure).length).toBeLessThan(400);
+});
+
+// Node's fetch gives up on an answer after five minutes of its own (2027-01-01: deploys of seven were written down as
+// failed), so a call that says it is patient must not go through it.
+test("a patient call reaches the daemon without the global fetch, whole, and ends at its signal alone", async () => {
+    const sent: { readonly token: boolean; readonly type: string | null; readonly body: string }[] = [];
+    const server = Bun.serve({
+        port: 0,
+        fetch: async (request) => {
+            sent.push({ token: request.headers.get("x-intentic-extension") === "minted", type: request.headers.get("content-type"), body: await request.text() });
+            return new URL(request.url).pathname === "/never" ? await new Promise<Response>(() => undefined) : Response.json({ message: "no" }, { status: 422 });
+        },
+    });
+    stubGlobal("fetch", async () => {
+        throw new TypeError("fetch failed");
+    });
+    try {
+        const daemon = createDaemonApi({ url: `http://127.0.0.1:${String(server.port)}`, token: "minted", id: "acme.probe", permissions: [] });
+        const post = { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "zażółć" }), patient: true };
+        const answer = await daemon.request("/deploy", { ...post, signal: AbortSignal.timeout(5_000) });
+        expect([answer.status, await answer.json()]).toEqual([422, { message: "no" }]);
+        expect(sent).toEqual([{ token: true, type: "application/json", body: post.body }]);
+        await expect(daemon.request("/never", { ...post, signal: AbortSignal.timeout(50) })).rejects.toThrow();
+        await expect(daemon.request("/deploy", post)).rejects.toThrow(/its signal alone/);
+        expect(sent).toHaveLength(2);
+    } finally {
+        unstubAllGlobals();
+        await server.stop(true);
+    }
 });
 
 test("a typed call outside permissions.daemon is refused before anything is sent", async () => {

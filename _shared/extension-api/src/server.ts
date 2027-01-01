@@ -542,7 +542,7 @@ export interface ExtensionServerApi {
         // schema. Refused before anything is sent unless `permissions.daemon` covers the method and path it resolves to.
         readonly rpc: ContractRouterClient<typeof sandboxContract>;
         // For what the contract does not carry: bytes (`/workspace/raw`) and the daemon's hand-written routes.
-        request(path: string, init?: RequestInit): Promise<Response>;
+        request(path: string, init?: DaemonRequestInit): Promise<Response>;
         json<T>(path: string, init?: RequestInit): Promise<T>;
         // (2026-11-26) The same doors carrying a caller's assertion beside the extension's token, for the routes that act
         // as whoever pressed: POST /agent starts the turn as that person, held to their access as it stands then. Every
@@ -550,6 +550,13 @@ export interface ExtensionServerApi {
         // another extension or in another sandbox.
         asCaller(caller: ExtensionCaller): DaemonDoors;
     };
+}
+
+// (2027-01-01) `patient`: the answer may take longer than five minutes, which is where Node's fetch gives up on one by
+// itself (`fetch failed`), whatever the signal allows. Such a call ends at its `signal` alone, so it must carry one. An
+// older host ignores it, and the five minutes hold.
+export interface DaemonRequestInit extends RequestInit {
+    readonly patient?: boolean | undefined;
 }
 
 // Authenticated transport to the daemon's own routes, as `api.daemon` and `api.daemon.asCaller(caller)` both carry it.

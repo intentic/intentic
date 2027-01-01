@@ -95,6 +95,17 @@
                 "default": "./dist/cloudflare.js"
             }
         },
+        "./patient-fetch": {
+            "types": "./dist/node/patient-fetch.d.ts",
+            "import": {
+                "@intentic/src": "./src/node/patient-fetch.ts",
+                "default": "./dist/node/patient-fetch.js"
+            },
+            "require": {
+                "@intentic/src": "./src/node/patient-fetch.ts",
+                "default": "./dist/node/patient-fetch.js"
+            }
+        },
         "./web-stream": {
             "types": "./dist/node/web-stream.d.ts",
             "import": {

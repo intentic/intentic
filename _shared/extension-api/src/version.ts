@@ -478,4 +478,8 @@
 // is still to happen (rows of Up next) and what was done (a panel at Finished's foot), each an `AnsweredAsk`. `view` and
 // `open` are optional beside them. An older host refuses a source that names no view and draws none of the three, so an
 // extension that leaves its view out raises its `engines.intentic` floor to here. The recorded surface is unchanged.
-export const extensionApiVersion = "2.114.0";
+// 2.115.0 (2027-01-01) lets a backend wait for a slow answer: `patient` on `api.daemon.request` ends the call at its
+// `signal` alone, where Node's fetch gives up on any answer after five minutes of its own (`DaemonRequestInit`). Additive:
+// an older host ignores it and the five minutes hold, so it needs no higher `engines.intentic` floor. The recorded surface
+// is unchanged.
+export const extensionApiVersion = "2.115.0";

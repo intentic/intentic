@@ -5,6 +5,7 @@ import { within } from "@intentic/base/async";
 import { errorMessage, undefinedIfMissing } from "@intentic/base/errors";
 import { FetchJsonError, fetchJson } from "@intentic/base/fetch-json";
 import { queueOnFile, writeFileAtomic } from "@intentic/base/fs";
+import { patientFetch } from "@intentic/base/patient-fetch";
 import {
     EXTENSION_FIRE_HANDLER,
     type ExtensionDeclaredReach,
@@ -70,6 +71,7 @@ export type {
     BackendRouteHandler,
     BrowserCall,
     DaemonDoors,
+    DaemonRequestInit,
     ExtensionCaller,
     ExtensionCallerWho,
     ExtensionHealth,
@@ -183,6 +185,20 @@ const typedClient = (options: DaemonApiOptions, send: Fetch): Rpc => {
     );
 };
 
+// A `patient` request, which only its signal ends. Read through a Request, so a body of any kind goes with the type fetch
+// would give it.
+const waited = async (url: string, init: RequestInit, given: Fetch | undefined): Promise<Response> => {
+    if (init.signal === undefined || init.signal === null) {
+        throw new Error(`a patient request ends at its signal alone, and the one to ${new URL(url).pathname} carries none`);
+    }
+    if (given !== undefined) {
+        return await given(url, init);
+    }
+    const request = new Request(url, init);
+    const body = request.body === null ? null : new Uint8Array(await request.arrayBuffer());
+    return await patientFetch(url, { method: request.method, headers: request.headers, body, signal: init.signal });
+};
+
 // One extension's `api.daemon`, every door presenting its minted token, which the daemon judges each request by. The
 // typed client is also judged here, before anything is sent: on the method and path a call resolves to, against the same
 // `permissions.daemon` list, so a refusal names the missing declaration instead of arriving as the daemon's 403. It is
@@ -210,7 +226,11 @@ export const createDaemonApi = (options: DaemonApiOptions): DaemonApi => {
             const { asCaller: _nested, ...doors } = createDaemonApi({ ...options, headers: { ...options.headers, [EXTENSION_CALLER_HEADER]: caller.assertion } });
             return doors;
         },
-        request: (path, init) => send(`${options.url}${path}`, { ...init, headers: granted(init) }),
+        request: (path, { patient, ...init } = {}) => {
+            const url = `${options.url}${path}`;
+            const asked = { ...init, headers: granted(init) };
+            return patient === true ? waited(url, asked, options.fetch) : send(url, asked);
+        },
         // Over base's transport, through the same `send`: a 30 s deadline (with the caller's signal), and a refusal's
         // body cut to one line in the message instead of quoted whole.
         json: async <T>(path: string, init?: RequestInit): Promise<T> => {
