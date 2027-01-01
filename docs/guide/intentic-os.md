@@ -48,4 +48,4 @@ Updates download daily and start with the next restart. If one fails, the old ve
 - **System settings ▸ Usage** stays on the PC.
 - **System settings ▸ Sound** has effects for thin speakers, quiet speech and surround.
 - A TPM 2.0 chip opens the encrypted disk. Without one, only a passphrase does.
-- NVIDIA cards work from GTX 16 and RTX 20 on, [games](intentic-os-games.md) too. `ic os trust <sandbox>` and **GPU access** in its Docker capability give a sandbox the card instead of Docker.
+- NVIDIA cards work from GTX 16 and RTX 20 on, [games](intentic-os-games.md) too; [older](intentic-os-nvidia.md) may. `ic os trust <sandbox>` and **GPU access** in its Docker capability give a sandbox the card instead of Docker.

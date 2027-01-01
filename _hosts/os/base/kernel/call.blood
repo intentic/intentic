@@ -94,6 +94,8 @@ pub const EPERM: i32 = 1
 pub const ENOENT: i32 = 2
 pub const EINTR: i32 = 4
 pub const EIO: i32 = 5
+/// A program that did not run to its end.
+pub const ENOEXEC: i32 = 8
 pub const EAGAIN: i32 = 11
 pub const EBUSY: i32 = 16
 pub const EEXIST: i32 = 17
@@ -101,6 +103,7 @@ pub const ENODEV: i32 = 19
 /// What a driver says that is for another maker's processor.
 pub const EOPNOTSUPP: i32 = 95
 pub const EINVAL: i32 = 22
+pub const EFBIG: i32 = 27
 pub const ENOSPC: i32 = 28
 pub const ELOOP: i32 = 40
 /// What should be text is none.

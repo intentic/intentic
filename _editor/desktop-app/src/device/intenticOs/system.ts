@@ -1,10 +1,16 @@
-import type { IntenticOsChannel, IntenticOsStatus, IntenticOsUpdateCheck } from "@intentic/sandbox-contract/schemas/intentic-os";
+import type {
+    IntenticOsChannel,
+    IntenticOsGraphicsDriver,
+    IntenticOsStatus,
+    IntenticOsUpdateCheck,
+} from "@intentic/sandbox-contract/schemas/intentic-os";
 import { t } from "@intentic/ui/i18n";
 import { ref, shallowRef } from "vue";
 import { track } from "../../analytics";
 import { revealLog } from "../../desktop";
 import {
     osChannel,
+    osGraphics,
     osReboot,
     osRebootToRecovery,
     osRollback,
@@ -246,6 +252,10 @@ export const switchOsChannel = (channel: IntenticOsChannel): Promise<void> =>
         },
         channel,
     );
+
+/** Use this driver for the older NVIDIA card from the next restart on. Its row says so at once and one press takes it back, so
+ *  nothing is asked. */
+export const useGraphicsDriver = (driver: IntenticOsGraphicsDriver): Promise<void> => change(`graphics`, false, () => osGraphics(driver));
 
 /** Ask the image's registry whether a newer version is out on this channel. Downloads nothing. */
 export const checkOsUpdate = async (): Promise<void> => {

@@ -18,8 +18,8 @@ mkdir -p -m 700 "$XDG_RUNTIME_DIR/intentic-browser"
 # Left in, sway would look for another compositor to draw its window in.
 unset WAYLAND_DISPLAY
 # NVIDIA's own driver, whose libraries do not say where they lie (../../../../../../nix/desktop.nix). Sway refuses it unless
-# told to go on.
-if [ -d /proc/driver/nvidia/gpus ]; then
+# told to go on. A driver that was loaded and got no card going has an empty list (../../../../../../base/older_card.blood).
+if [ -n "$(ls /proc/driver/nvidia/gpus 2> /dev/null)" ]; then
     export LD_LIBRARY_PATH=/usr/lib/nvidia/lib:/usr/lib/os/programs/gl-nvidia/needs
     first=$(for card in /sys/class/drm/card[0-9]/device; do [ "$(cat "$card/boot_vga" 2> /dev/null)" != 1 ] || cat "$card/vendor"; done | head -n 1)
     if [ "$first" = 0x10de ]; then

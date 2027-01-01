@@ -37,6 +37,7 @@ pub enum Os {
     Scanners(OsScanners),
     Drives(OsDrives),
     Recovery(OsRecovery),
+    Graphics(OsGraphics),
 }
 
 pub fn Os.read(m: ic.cli.Matches, at: u64) -> Os fails { Unread } {
@@ -85,6 +86,7 @@ pub fn Os.read(m: ic.cli.Matches, at: u64) -> Os fails { Unread } {
         "scanners" => .Scanners(OsScanners.read(m, at + 1)?),
         "drives" => .Drives(OsDrives.read(m, at + 1)?),
         "recovery" => .Recovery(OsRecovery.read(m, at + 1)?),
+        "graphics" => .Graphics(OsGraphics.read(m, at + 1)?),
         word => fail Unread { word: word.clone() }
     }
 }
@@ -101,6 +103,24 @@ pub fn OsOwnSandbox.read(m: ic.cli.Matches, at: u64) -> OsOwnSandbox fails { Unr
         "status" => .Status { json: m.on("json") },
         "claim" => .Claim { slug: m.must("slug"), sandbox: m.must("sandbox"), account: m.must("account") },
         "settle" => .Settle,
+        word => fail Unread { word: word.clone() }
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub enum OsGraphics {
+    Status { json: bool },
+    Fetch,
+    Nvidia,
+    Nouveau,
+}
+
+pub fn OsGraphics.read(m: ic.cli.Matches, at: u64) -> OsGraphics fails { Unread } {
+    match m.word(at) {
+        "status" => .Status { json: m.on("json") },
+        "fetch" => .Fetch,
+        "nvidia" => .Nvidia,
+        "nouveau" => .Nouveau,
         word => fail Unread { word: word.clone() }
     }
 }

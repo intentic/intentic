@@ -528,6 +528,20 @@
                 "other": "Gerät"
             }
         },
+        "graphics": {
+            "nvidia": "Läuft mit NVIDIAs Treiber.",
+            "toNvidia": "Langsam bis zum nächsten Neustart. Danach läuft sie mit NVIDIAs Treiber.",
+            "toFree": "Ab dem nächsten Neustart läuft sie mit dem freien Treiber, der langsam ist.",
+            "missing": "Mit dem freien Treiber langsam. NVIDIAs Treiber ({size} MB) wird von selbst geladen und ab dem Neustart danach verwendet.",
+            "failed": "Mit dem freien Treiber langsam. NVIDIAs Treiber zeigte auf diesem Computer kein Bild.",
+            "battery": "Mit dem freien Treiber langsam. NVIDIAs Treiber ist schneller und braucht mehr Akku.",
+            "off": "Mit dem freien Treiber langsam, wie von Ihnen gewählt.",
+            "none": "Mit dem freien Treiber langsam, auch bei Videos und Spielen. NVIDIA hat keinen, der hier läuft."
+        },
+        "graphicsUse": {
+            "nvidia": "NVIDIAs Treiber verwenden",
+            "nouveau": "Freien Treiber verwenden"
+        },
         "isolationTitle": "Trennung der Sandboxes",
         "isolation": {
             "auto": "MicroVMs für Sandboxes, die Docker nutzen können, sonst Container.",
@@ -554,6 +568,7 @@
             "rollbackApply": "Neustart in der vorherigen Version",
             "channel": "Kanal wird gewechselt",
             "channelTo": "Wechsel zu {channel}",
+            "graphics": "Grafiktreiber wird gewechselt",
             "reboot": "Dieser Computer wird neu gestartet",
             "recovery": "Neustart ins Wiederherstellungsmenü",
             "shutdown": "Dieser Computer wird heruntergefahren"
@@ -566,6 +581,7 @@
             "update": "Das Update wurde nicht abgeschlossen",
             "rollback": "Die Rückkehr wurde nicht abgeschlossen",
             "channel": "Der Wechsel wurde nicht abgeschlossen",
+            "graphics": "Der Grafiktreiber wurde nicht gewechselt",
             "reboot": "Der Neustart hat nicht stattgefunden",
             "recovery": "Der Neustart hat nicht stattgefunden",
             "shutdown": "Dieser Computer wurde nicht heruntergefahren"

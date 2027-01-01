@@ -33,6 +33,10 @@ pub const STATUS_SOCKET: str = "/run/os/status.sock"
     RecoveryKey
     /// Writes a release that was already downloaded into the spare slot, to be tried at the next start.
     Stage { folder: str }
+    /// Puts NVIDIA's driver for this PC's older card in place for the next start, out of the folder it was downloaded to.
+    TakeDriver { folder: str }
+    /// `nvidia` or `nouveau`, for an older card of NVIDIA's from the next start on (older_card.blood).
+    ChooseDriver { driver: str }
     /// Goes back to the system in the other slot at the next start.
     GoBack
     /// The running system is good: keep starting it.

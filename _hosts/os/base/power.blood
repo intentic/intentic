@@ -35,13 +35,16 @@ pub fn suspend(until: u64) -> Reply needs { Kernel } {
     } catch { std.os.Errno { code } => return Reply.Refused { why: "the clock that wakes it cannot be set: ${errno_text(code)}" } }
     say("power", if seconds > 0 { "going to sleep for $seconds s" } else { "going to sleep" })
     let _ = Kernel.w6(162, 0, 0, 0, 0, 0, 0) catch { std.os.Errno { .. } => 0i64 }
-    // NVIDIA's driver needs nothing from here: this release hears of a sleep from the kernel, keeps what is in the card's
-    // memory by itself (NVreg_UseKernelSuspendNotifiers, on by default) and has no /proc/driver/nvidia/suspend to write to.
+    // NVIDIA's newer driver needs nothing from here: it hears of a sleep from the kernel, keeps what is in the card's memory by
+    // itself (NVreg_UseKernelSuspendNotifiers, on by default) and has no /proc/driver/nvidia/suspend to write to. The older one
+    // is told.
+    let told = older_sleeps() catch { std.os.Errno { code } => return Reply.Refused { why: "the graphics card cannot sleep now: ${errno_text(code)}" } }
     // The clock that stands still in a sleep, and the one that does not.
     let (awake, all) = (clock_ns(1), clock_ns(7))
     let slept = try put_text(SLEEP_STATE, "mem")
     let passed = (clock_ns(7) - all) / 1_000_000
     let asleep = passed - (clock_ns(1) - awake) / 1_000_000
+    older_wakes(told)
     let _ = try put_text(ALARM, "0")
     // Some firmware wakes a laptop's screen at a light of its own.
     restore_brightness()

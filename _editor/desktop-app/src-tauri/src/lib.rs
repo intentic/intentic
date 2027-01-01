@@ -397,6 +397,7 @@ pub fn run() {
             os::os_browser_backup,
             os::os_shutdown,
             os::os_channel,
+            os::os_graphics,
             shell::lock::os_lock_status,
             shell::lock::os_lock_set_pin,
             shell::lock::os_lock_off,

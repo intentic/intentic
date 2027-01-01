@@ -10,7 +10,7 @@ to=$1
 commit=${GITHUB_SHA:-$(git -C "$here" rev-parse HEAD)}
 linux=$(basename "$KERNEL_SRC")
 nixpkgs=$(grep -o 'https://github.com/NixOS/nixpkgs/archive/[0-9a-f]*.tar.gz' "$here/../nix/default.nix")
-version=$(sed -n 's/.*"version":"\([^"]*\)".*/\1/p' "$to/release.json")
+version=$(sed -n 's/^{"release":{[^}]*"version":"\([^"]*\)".*/\1/p' "$to/release.json")
 [ -n "$version" ] && [ -n "$nixpkgs" ]
 cp "$KERNEL_SRC.tar.xz" "$to/$linux.tar.xz"
 {
@@ -41,6 +41,12 @@ names it. Its source is https://snapshot.debian.org/package/shim/, and its licen
 NVIDIA's driver: its kernel modules are built from the source _hosts/os/nix/nvidia.nix names, by
 _hosts/os/kernel/build-nvidia.sh, and are under the MIT licence and the GPL. Its libraries and firmware are NVIDIA's, have
 no source, are not changed, and come under NVIDIA's licence, which is in the image: /usr/share/licenses/nvidia/LICENSE.
+
+nvidia-580.img, which only a PC with an older NVIDIA card fetches: NVIDIA's release for those cards, as
+_hosts/os/nix/nvidia.nix names it, under the licence in it: /usr/share/licenses/nvidia/LICENSE. Two of its kernel modules,
+nvidia-drm and nvidia-uvm, and the kernel's side of the other two are built from the source in that release by
+_hosts/os/kernel/build-nvidia-580.sh, and are under the MIT licence and the GPL. The rest of those two has no source and is
+not changed. The PC links them itself.
 
 The sandboxes' cameras: v4l2loopback, under the GPL, from the source of Nixpkgs' "linuxPackages.v4l2loopback.src" with the
 patches in _hosts/os/kernel/camera, by _hosts/os/kernel/build-camera.sh.

@@ -4,14 +4,15 @@
 // .github/workflows/os-release.yml). Nothing here is trusted by a machine, which checks two signatures and every block.
 //
 //   /os/system/<channel>.json, .sig, .slh.sig   what the channel's newest release is (_hosts/os/image/feed.sh)
-//   /os/system/<version>/root.img, kernel.efi   a release's own files, which never change
+//   /os/system/<version>/root.img, kernel.efi,   a release's own files, which never change; the last is for PCs with an older
+//                        nvidia-580.img          NVIDIA card alone
 //   /os/stick                                   the newest release as a USB stick's image, for a person
 
 const GITHUB_DOWNLOAD_BASE = "https://github.com/intentic/intentic/releases/download";
 // The better one first: `/os/stick` hands out a beta only while nothing is stable.
 const CHANNELS = ["stable", "beta"] as const;
 const CHANNEL_FILE = /^\/os\/system\/(?<channel>stable|beta)\.(?<kind>json|sig|slh\.sig)$/u;
-const RELEASE_FILE = /^\/os\/system\/(?<version>\d+\.\d+\.\d+\.\d+)\/(?<file>root\.img|kernel\.efi)$/u;
+const RELEASE_FILE = /^\/os\/system\/(?<version>\d+\.\d+\.\d+\.\d+)\/(?<file>root\.img|kernel\.efi|nvidia-580\.img)$/u;
 const VERSION = /^\d+\.\d+\.\d+\.\d+$/u;
 export const STICK_PATH = "/os/stick";
 

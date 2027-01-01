@@ -118,9 +118,13 @@ test "every status the contract shows is what the mapping makes" {
                     id: ic.json.text(one, "/id").get()?, failed: ic.json.flag(one, "/failed").get()?,
                 } for one in ic.json.list(example, "/withoutDriver")])
             }
+            let graphics: Option<base.GraphicsReply> = .None
+            if ic.json.has(example, "/graphics") {
+                graphics = .Some(std.json.decode<base.GraphicsReply>(jsonx.encode(ic.fake.part(example, "/graphics")))?)
+            }
             let status = status_value(Read {
                 release: named, channel, standing, health, policy: ic.os.policy.Policy { isolation },
-                kata: ic.json.flag(example, "/vmRuntime") == .Some(true), trials, lacking,
+                kata: ic.json.flag(example, "/vmRuntime") == .Some(true), trials, lacking, graphics,
             })
             assert status == example
         }

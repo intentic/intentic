@@ -90,6 +90,7 @@ pub fn keep_screens() needs { Kernel } {
 /// Writes everything out and lets the disk go, so the next start finds it as it was left.
 pub fn close_data() needs { Kernel } {
     let _ = Kernel.w6(162, 0, 0, 0, 0, 0, 0) catch { std.os.Errno { .. } => 0i64 }
+    lift_older_card()
     for at in [SCREENS, "/var", DATA] {
         for _ in 0..20 {
             let r: Result<(), std.os.Errno> = try { let _ = Kernel.p1(166, z(at), 0, 0, 0)? }

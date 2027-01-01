@@ -51,7 +51,7 @@ pub fn starts_well() needs { Kernel } { let _ = try unlink(STARTS) }
 
 // ---- the menu
 
-@derive(Copy, std.Eq) enum Way { Go, Other, Screen, Engine, Disk, Off }
+@derive(Copy, std.Eq) enum Way { Go, Other, Screen, Card, Engine, Disk, Off }
 
 /// What the owner set for the screen, the keyboard and the mouse, and where it goes when they want what the PC came with.
 const SCREEN_SETTINGS: str = "/var/lib/intentic-os/etc/sway.d"
@@ -95,6 +95,7 @@ priv fn ways_out(why: str) -> Vec<Way> needs { Kernel } {
     let out: Vec<Way> = [Way.Go]
     if other_version() != "" { out.push(Way.Other) }
     if has_desktop() && list_dir(SCREEN_SETTINGS).len() > 0 { out.push(Way.Screen) }
+    if graphics_reply() is .Some(card) && card.next == "nvidia" { out.push(Way.Card) }
     if exists(NO_ENGINE) { out.push(Way.Engine) }
     out.push(Way.Disk)
     out.push(Way.Off)
@@ -106,6 +107,7 @@ priv fn way_text(words: Phrases, w: Way) -> str needs { Kernel } {
         .Go => words.text("console.recovery.go")
         .Other => words.filled("console.recovery.other", [("other", other_version()), ("this", release().version)])
         .Screen => words.text("console.recovery.screen")
+        .Card => words.text("console.recovery.card")
         .Engine => words.text("console.recovery.engine")
         .Disk => words.text("console.recovery.disk")
         .Off => words.text("console.recovery.off")
@@ -128,6 +130,13 @@ priv fn go_that_way(mut c: Console, w: Way) -> bool needs { Kernel } {
             let to = set_aside(SCREEN_SETTINGS) catch { std.os.Errno { code } => { c.say_filled("console.failed", [("why", errno_text(code))]); return false } }
             say("recovery", "the screen's settings are in $to")
             c.say_filled("console.recovery.screenKept", [("path", to)])
+            c.say("console.starting")
+            go_on()
+            true
+        }
+        .Card => {
+            if choose_driver("nouveau") is .Some(why) { c.say_filled("console.failed", [("why", why)]); return false }
+            c.say("console.recovery.cardSlow")
             c.say("console.starting")
             go_on()
             true

@@ -1,0 +1,59 @@
+/// AN OLDER NVIDIA CARD'S DRIVER: `ic os graphics`. The cards from the GTX 745 to the TITAN V have a driver of NVIDIA's own
+/// that no image carries; the base knows which card this machine has and which driver its next start gets
+/// (`_hosts/os/base/older_card.blood`), and ic fetches it ([[ic.os.base.release.fetch_driver]]), which the base asks for by
+/// itself. What a person can say is which of the two drivers they want.
+namespace ic.os.graphics
+
+/// Writing down a choice.
+const CHOOSE_LIMIT: std.time.Duration = std.time.seconds(60)
+
+/// The card as the status carries it.
+pub fn value(card: base.GraphicsReply) -> std.json.Value {
+    ic.json.object([
+        ("card", ic.json.str(card.card)), ("id", ic.json.str(card.id)), ("driver", ic.json.str(card.driver)),
+        ("next", ic.json.str(card.next)), ("version", ic.json.str(card.version)), ("bytes", ic.json.num(card.bytes)),
+    ])
+}
+
+/// What that says to a person.
+pub fn told(card: std.json.Value) -> str {
+    let named = ic.json.text(card, "/card") ?? ""
+    let name = if named.len() > 0 { named } else { "NVIDIA ${ic.json.text(card, "/id") ?? ""}" }
+    let now = ic.json.text(card, "/driver") == .Some("nvidia")
+    let version = ic.json.text(card, "/version") ?? ""
+    let megabytes = (ic.json.count(card, "/bytes") ?? 0) / 1_000_000
+    let then = match ic.json.text(card, "/next") ?? "" {
+        "nvidia" => if now { "NVIDIA's driver $version" } else { "NVIDIA's driver $version from the next start on, nouveau until then" }
+        "missing" => "nouveau until NVIDIA's driver is here ($megabytes MB, fetched by itself) and the machine was restarted"
+        "failed" => "nouveau, because NVIDIA's driver did not show a picture; `ic os graphics nvidia` tries it again"
+        "battery" => "nouveau, which lets it sleep; `ic os graphics nvidia` is faster and takes more of the battery"
+        "off" => if now { "nouveau from the next start on" } else { "nouveau, as chosen; `ic os graphics nvidia` changes it" }
+        _ => "nouveau, because NVIDIA has no driver for it that works here"
+    }
+    "$name: $then"
+}
+
+/// `ic os graphics status [--json]`.
+pub fn status(json: bool) needs { ic.Device } fails { ic.Fail } {
+    if json { ic.ui.Screen.human_to_stderr() }
+    let card = ic.os.base.hardware()?.graphics
+    if json { return ic.os.emit_json(ic.json.object([("graphics", if card is .Some(c) { value(c) } else { std.json.Value.Null })])) }
+    let .Some(found) = card else { return ic.ui.Screen.note("This machine's graphics cards have the driver this system comes with.") }
+    ic.ui.Screen.done("${told(value(found))}.")
+}
+
+/// `ic os graphics fetch`: the base's own.
+pub fn fetch() needs { ic.Device } fails { ic.Fail } {
+    let .Some(card) = ic.os.base.hardware()?.graphics else { fail ic.Fail { said: "this machine has no card that needs a driver." } }
+    if card.next != "missing" { return ic.ui.Screen.done("${told(value(card))}.") }
+    ic.ui.Screen.note("downloading NVIDIA's driver ${card.version} for the ${card.card}…")
+    ic.os.base.release.fetch_driver()?
+    ic.ui.Screen.done("NVIDIA's driver ${card.version} is used from the next start on (ic os reboot).")
+}
+
+/// `ic os graphics nvidia` and `nouveau`.
+pub fn choose(driver: str) needs { ic.Device } fails { ic.Fail } {
+    ic.os.base.tell(.ChooseDriver { driver: driver.clone() }, CHOOSE_LIMIT)?
+    let .Some(card) = ic.os.base.hardware()?.graphics else { return }
+    ic.ui.Screen.done("${told(value(card))}.")
+}

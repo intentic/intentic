@@ -528,6 +528,20 @@
                 "other": "Urządzenie"
             }
         },
+        "graphics": {
+            "nvidia": "Działa ze sterownikiem NVIDII.",
+            "toNvidia": "Powolna do następnego ponownego uruchomienia. Potem będzie działać ze sterownikiem NVIDII.",
+            "toFree": "Od następnego ponownego uruchomienia będzie działać z otwartym sterownikiem, który jest powolny.",
+            "missing": "Powolna z otwartym sterownikiem. Sterownik NVIDII ({size} MB) pobierze się sam i będzie używany od następnego ponownego uruchomienia.",
+            "failed": "Powolna z otwartym sterownikiem. Sterownik NVIDII nie pokazał na tym komputerze obrazu.",
+            "battery": "Powolna z otwartym sterownikiem. Sterownik NVIDII jest szybszy, ale zużywa więcej baterii.",
+            "off": "Powolna z otwartym sterownikiem, zgodnie z Twoim wyborem.",
+            "none": "Powolna z otwartym sterownikiem, także przy filmach i grach. NVIDIA nie ma takiego, który tu działa."
+        },
+        "graphicsUse": {
+            "nvidia": "Użyj sterownika NVIDII",
+            "nouveau": "Użyj otwartego sterownika"
+        },
         "isolationTitle": "Izolacja sandboxów",
         "isolation": {
             "auto": "Mikromaszyny dla sandboxów z dostępem do Dockera, kontenery dla reszty.",
@@ -554,6 +568,7 @@
             "rollbackApply": "Ponowne uruchamianie w poprzedniej wersji",
             "channel": "Zmiana kanału",
             "channelTo": "Przełączanie na kanał {channel}",
+            "graphics": "Zmiana sterownika karty graficznej",
             "reboot": "Ponowne uruchamianie tego komputera",
             "recovery": "Ponowne uruchamianie do menu odzyskiwania",
             "shutdown": "Wyłączanie tego komputera"
@@ -566,6 +581,7 @@
             "update": "Aktualizacja nie została ukończona",
             "rollback": "Powrót nie został ukończony",
             "channel": "Zmiana kanału nie została ukończona",
+            "graphics": "Sterownik karty graficznej nie został zmieniony",
             "reboot": "Ponowne uruchomienie nie nastąpiło",
             "recovery": "Ponowne uruchomienie nie nastąpiło",
             "shutdown": "Ten komputer się nie wyłączył"

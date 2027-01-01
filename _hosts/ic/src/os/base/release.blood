@@ -143,11 +143,58 @@ priv fn handed_over(from: ic.os.base.feed.Feed, found: Newest, channel: str, sta
     put("$folder/release.slh.sig", from.small("$channel.slh.sig")?)?
     from.kernel(version, "$folder/kernel.efi")?
     let running = ic.os.base.feed.Running { image: status.image.clone(), blocks: status.blocks }
-    let kept = from.image(version, "$folder/root.img", bytes, running)?
+    let kept = from.image(version, ROOT, "$folder/$ROOT", bytes, running)?
+    downloaded(bytes, kept)
+    // A PC whose older NVIDIA card has its driver from us keeps it: the new system brings its own.
+    if found.offer.olderCard is .Some(part) && graphics() is .Some(card) && card.next == "nvidia" {
+        ic.ui.Screen.note("downloading NVIDIA's driver ${part.version} for the ${card.card}…")
+        downloaded(part.bytes, from.image(version, base.OLDER_FILE, "$folder/${base.OLDER_FILE}", part.bytes, driver_here())?)
+    }
+    ic.os.base.tell(.Stage { folder: folder.clone() }, STAGE_LIMIT)?
+}
+
+priv fn downloaded(bytes: u64, kept: u64) needs { ic.ui.Screen } {
     ic.ui.Screen.note(
         "downloaded ${(bytes - kept) / 1_000_000} MB of ${bytes / 1_000_000} MB; the rest was already here.",
     )
-    ic.os.base.tell(.Stage { folder: folder.clone() }, STAGE_LIMIT)?
+}
+
+/// The name of a system's image in its release.
+const ROOT: str = "root.img"
+
+/// This machine's NVIDIA card, where its driver is not simply a part of the system.
+pub fn graphics() -> Option<base.GraphicsReply> needs { ic.os.base.System, std.sys.Env } {
+    (try ic.os.base.hardware()).ok()?.graphics
+}
+
+/// What the running system says of the driver for such a card.
+priv fn driver_part() -> Option<base.OlderPart> needs { std.sys.Env, std.sys.Fs } {
+    let text = ic.files.text(ic.os.Paths.here().at("${base.OLDER_KNOWN}/part.json"))?
+    (try std.json.decode<base.OlderPart>(text)).ok()
+}
+
+/// The driver that is here, to copy from what the next one has in common with it.
+priv fn driver_here() -> ic.os.base.feed.Running needs { std.sys.Env, std.sys.Fs } {
+    let .Some(part) = driver_part() else { return ic.os.base.feed.Running { image: "", blocks: 0 } }
+    ic.os.base.feed.Running {
+        image: ic.os.Paths.here().at("${base.OLDER_KEPT}/${part.rootHash}/${base.OLDER_FILE}"),
+        blocks: ic.os.base.image.data_blocks(part.bytes / ic.os.base.image.BLOCK),
+    }
+}
+
+/// Downloads the running system's driver for an older NVIDIA card and hands it to the base for the next start.
+pub fn fetch_driver() needs { ic.Machine, ic.ui.Screen } fails { ic.Fail } {
+    let .Some(part) = driver_part() else { fail ic.Fail { said: "this system has no driver to fetch." } }
+    let from = ic.os.base.feed.Feed.here()?
+    let version = ic.os.base.status()?.release.version
+    let folder = own_folder()?
+    let done = try {
+        let nothing = ic.os.base.feed.Running { image: "", blocks: 0 }
+        let _none = from.image(version, base.OLDER_FILE, "${folder.path}/${base.OLDER_FILE}", part.bytes, nothing)?
+        ic.os.base.tell(.TakeDriver { folder: folder.path.clone() }, STAGE_LIMIT)?
+    }
+    folder.gone()
+    done?
 }
 
 priv fn put(path: str, bytes: [u8]) needs { std.sys.Fs } fails { ic.Fail } {

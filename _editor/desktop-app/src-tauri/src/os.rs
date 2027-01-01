@@ -80,6 +80,30 @@ impl Channel {
     }
 }
 
+/// Which driver an older NVIDIA card is to have: the two words `ic os graphics` takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Driver {
+    Nvidia,
+    Nouveau,
+}
+
+impl Driver {
+    pub fn parse(value: &str) -> Result<Driver, String> {
+        match value {
+            "nvidia" => Ok(Driver::Nvidia),
+            "nouveau" => Ok(Driver::Nouveau),
+            other => Err(format!("{other:?} is not a driver: say nvidia or nouveau")),
+        }
+    }
+
+    fn as_str(self) -> &'static str {
+        match self {
+            Driver::Nvidia => "nvidia",
+            Driver::Nouveau => "nouveau",
+        }
+    }
+}
+
 /// A change to the OS, run and followed to its end. `apply` reboots into what it staged or queued.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Verb {
@@ -89,6 +113,8 @@ pub enum Verb {
     Rollback { apply: bool },
     /// Stage the same edition from the other channel.
     Channel(Channel),
+    /// Use this driver for the older NVIDIA card from the next start on.
+    Graphics(Driver),
     /// Restart into whatever waits, the orderly way.
     Reboot,
     /// Restart into the menu that repairs this computer, before anything on it starts.
@@ -115,6 +141,7 @@ impl Verb {
                 }
             }
             Verb::Channel(channel) => args.extend(["channel", channel.as_str()]),
+            Verb::Graphics(driver) => args.extend(["graphics", driver.as_str()]),
             Verb::Reboot => args.push("reboot"),
             Verb::Recovery => args.extend(["reboot", "--recovery"]),
             Verb::Shutdown => args.push("shutdown"),
@@ -128,6 +155,7 @@ impl Verb {
             Verb::Update { .. } => "update",
             Verb::Rollback { .. } => "rollback",
             Verb::Channel(_) => "channel",
+            Verb::Graphics(_) => "graphics",
             Verb::Reboot => "reboot",
             Verb::Recovery => "recovery",
             Verb::Shutdown => "shutdown",
@@ -141,6 +169,7 @@ impl Verb {
             Verb::Update { .. } => "os-update",
             Verb::Rollback { .. } => "os-rollback",
             Verb::Channel(_) => "os-channel",
+            Verb::Graphics(_) => "os-graphics",
             Verb::Reboot => "os-reboot",
             Verb::Recovery => "os-recovery",
             Verb::Shutdown => "os-shutdown",
@@ -151,7 +180,7 @@ impl Verb {
     pub fn restarts(self) -> bool {
         match self {
             Verb::Update { apply } | Verb::Rollback { apply } => apply,
-            Verb::Channel(_) => false,
+            Verb::Channel(_) | Verb::Graphics(_) => false,
             Verb::Reboot | Verb::Recovery | Verb::Shutdown => true,
         }
     }
@@ -192,7 +221,7 @@ pub fn check_from(stdout: &str) -> Option<Value> {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RunEnd {
-    /// `update`, `rollback`, `channel`, `reboot`, `recovery` or `shutdown`.
+    /// `update`, `rollback`, `channel`, `graphics`, `reboot`, `recovery` or `shutdown`.
     pub verb: &'static str,
     /// It was to restart this computer into what it staged or queued, or to turn it off.
     pub apply: bool,
@@ -580,6 +609,13 @@ pub async fn os_channel(app: AppHandle, channel: String) -> Result<RunEnd, Strin
     change(app, Verb::Channel(channel)).await
 }
 
+/// `ic os graphics <nvidia|nouveau>`: which driver an older NVIDIA card has from the next start on.
+#[tauri::command]
+pub async fn os_graphics(app: AppHandle, driver: String) -> Result<RunEnd, String> {
+    let driver = Driver::parse(&driver)?;
+    change(app, Verb::Graphics(driver)).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -641,7 +677,7 @@ mod tests {
 
     #[test]
     fn each_change_is_its_verb_on_ics_command_line() {
-        let cases: [(Verb, &[&str]); 9] = [
+        let cases: [(Verb, &[&str]); 11] = [
             (Verb::Update { apply: false }, &["os", "update"]),
             (Verb::Update { apply: true }, &["os", "update", "--apply"]),
             (Verb::Rollback { apply: false }, &["os", "rollback"]),
@@ -651,6 +687,14 @@ mod tests {
             ),
             (Verb::Channel(Channel::Beta), &["os", "channel", "beta"]),
             (Verb::Channel(Channel::Stable), &["os", "channel", "stable"]),
+            (
+                Verb::Graphics(Driver::Nvidia),
+                &["os", "graphics", "nvidia"],
+            ),
+            (
+                Verb::Graphics(Driver::Nouveau),
+                &["os", "graphics", "nouveau"],
+            ),
             (Verb::Reboot, &["os", "reboot"]),
             (Verb::Recovery, &["os", "reboot", "--recovery"]),
             (Verb::Shutdown, &["os", "shutdown"]),
@@ -671,6 +715,7 @@ mod tests {
         assert!(!Verb::Rollback { apply: false }.restarts());
         assert!(Verb::Rollback { apply: true }.restarts());
         assert!(!Verb::Channel(Channel::Beta).restarts());
+        assert!(!Verb::Graphics(Driver::Nvidia).restarts());
         assert!(Verb::Reboot.restarts());
         assert!(Verb::Recovery.restarts());
         assert!(Verb::Shutdown.restarts());
@@ -679,6 +724,7 @@ mod tests {
             Verb::Update { apply: true },
             Verb::Rollback { apply: false },
             Verb::Channel(Channel::Stable),
+            Verb::Graphics(Driver::Nouveau),
             Verb::Reboot,
         ] {
             assert!(verb.run().starts_with("os-"), "{verb:?}");
@@ -686,9 +732,11 @@ mod tests {
     }
 
     #[test]
-    fn a_channel_is_stable_or_beta_and_nothing_else_reaches_the_command_line() {
+    fn a_channel_and_a_driver_are_one_of_two_words_and_nothing_else_reaches_the_command_line() {
         assert_eq!(Channel::parse("stable"), Ok(Channel::Stable));
         assert_eq!(Channel::parse("beta"), Ok(Channel::Beta));
+        assert_eq!(Driver::parse("nvidia"), Ok(Driver::Nvidia));
+        assert_eq!(Driver::parse("nouveau"), Ok(Driver::Nouveau));
         for bad in [
             "",
             "Beta",
@@ -698,6 +746,7 @@ mod tests {
             "stable;reboot",
         ] {
             assert!(Channel::parse(bad).is_err(), "{bad:?}");
+            assert!(Driver::parse(bad).is_err(), "{bad:?}");
         }
     }
 

@@ -100,6 +100,24 @@ export type IntenticOsFailedUpdate = z.infer<typeof IntenticOsFailedUpdateSchema
 export const IntenticOsUndrivenSchema = z.object({ kind: z.string(), name: z.string(), id: z.string(), failed: z.boolean() });
 export type IntenticOsUndriven = z.infer<typeof IntenticOsUndrivenSchema>;
 
+// An NVIDIA card from before the GTX 16 and RTX 20 (_hosts/os/base/older_card.blood). `driver` is what runs it now (`nvidia`,
+// `nouveau` or empty) and `next` what the next start gives it: `nvidia`, or why not (`missing`: not downloaded yet, `failed`:
+// it showed no picture here, `off`: the owner's choice, `battery`: a laptop's second card, `none`: NVIDIA has none that works
+// here). `version` and `bytes` are of NVIDIA's driver for it, empty and 0 when there is none.
+export const IntenticOsGraphicsSchema = z.object({
+    card: z.string(),
+    id: z.string(),
+    driver: z.string(),
+    next: z.string(),
+    version: z.string(),
+    bytes: z.number(),
+});
+export type IntenticOsGraphics = z.infer<typeof IntenticOsGraphicsSchema>;
+
+// `ic os graphics` takes these two.
+export const IntenticOsGraphicsDriverSchema = z.enum(["nvidia", "nouveau"]);
+export type IntenticOsGraphicsDriver = z.infer<typeof IntenticOsGraphicsDriverSchema>;
+
 // `ic os status --json`: one line. A key a newer ic adds is dropped, not refused.
 export const IntenticOsStatusSchema = z.object({
     os: z.literal(INTENTIC_OS_NAME),
@@ -125,6 +143,8 @@ export const IntenticOsStatusSchema = z.object({
     keyKept: z.boolean().nullable(),
     // Absent from a system that does not say, as the ones before it was added (2027-01) did not.
     withoutDriver: z.array(IntenticOsUndrivenSchema).optional(),
+    // Absent when every graphics card here has the driver its system comes with.
+    graphics: IntenticOsGraphicsSchema.optional(),
 });
 export type IntenticOsStatus = z.infer<typeof IntenticOsStatusSchema>;
 

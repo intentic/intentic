@@ -33,7 +33,8 @@ pub fn verdict_service() needs { Kernel } {
         .Some("the container engine did not start")
     } else {
         let _ = try unlink(NO_ENGINE)
-        screen_problem()
+        let seen = screen_problem()
+        if seen is .None && trial { older_problem() } else { seen }
     }
     let worked_at = now_ms()
     if problem is .None {
@@ -58,6 +59,12 @@ pub fn verdict_service() needs { Kernel } {
                 kill(1, SIGUSR1)
                 return ()
             }
+            // The engine works and the screen does not. Nobody could see what to do about it, and the next start has nouveau.
+            if !exists(WORKS) && !exists(NO_ENGINE) && older_is_tried() {
+                warn("verdict", "starting again without the graphics card's new driver")
+                kill(1, SIGUSR1)
+                return ()
+            }
         }
     }
     if !exists(WORKS) { return () }
@@ -66,14 +73,15 @@ pub fn verdict_service() needs { Kernel } {
     starts_well()
     clear_old_engine()
     keep_room()
+    older_works_in_time()
 }
 
 /// On the way down in order, so a start that worked is not among those that did not, however short it was.
 pub fn note_how_it_went() needs { Kernel } {
     if !exists(WORKS) { return () }
     starts_well()
-    if !has_desktop() { return () }
-    let _ = if shows_a_window() { try save_file(SCREEN_WORKED, "", 0o644) } else { try unlink(SCREEN_WORKED) }
+    if !has_desktop() { older_works(); return () }
+    let _ = if shows_a_window() { older_works(); try save_file(SCREEN_WORKED, "", 0o644) } else { try unlink(SCREEN_WORKED) }
 }
 
 priv fn screen_problem() -> Option<str> needs { Kernel } {

@@ -4,6 +4,8 @@ namespace base
 pub fn run_task(t: Task) needs { Kernel, std.sys.Env } {
     match t {
         .Devices => devices_service()
+        .Graphics => graphics_service()
+        .GraphicsDriver => graphics_driver_service()
         .Memory => memory_service()
         .Network => network_service()
         .Clock => clock_service()

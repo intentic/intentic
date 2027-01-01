@@ -2,7 +2,7 @@
 # Signs a release of Intentic OS and puts it where every machine looks: publish-os.sh <image folder>
 #
 # <image folder> is what _hosts/os/image/assemble.sh, sources.sh and sign.sh left: release.json, kernel.efi, stick.efi,
-# shimx64.efi, root.img, disk.img, SOURCES.txt and the kernel's source. release.json says which version it is and on which
+# shimx64.efi, root.img, nvidia-580.img, disk.img, SOURCES.txt and the kernel's source. release.json says which version it is and on which
 # channel. The keys are in OS_RELEASE_SIGNING_KEY and OS_RELEASE_PQ_SIGNING_SEED (release-os-sign.mjs), and `gh` is signed in.
 #
 # Two GitHub releases, which https://intentic.dev/os/system leads to (_site/site/src/lib/worker/os-releases.ts):
@@ -29,6 +29,9 @@ for kernel in kernel.efi stick.efi; do
     { echo "error: $kernel is not signed for Secure Boot with our key (_hosts/os/image/sign.sh)" >&2; exit 1; }
 done
 [ "$edition" = desktop ] || { echo "error: the feed has one edition, the desktop's, and this is the $edition one" >&2; exit 1; }
+# The system says which driver an older NVIDIA card has. Without the file such a PC would ask for it for ever.
+older=$(jq -r '.olderCard.bytes // empty' release.json)
+[ -n "$older" ] && [ "$(stat -c %s nvidia-580.img 2> /dev/null)" = "$older" ] || { echo "error: nvidia-580.img is not the one release.json names" >&2; exit 1; }
 
 newest=$(gh release download "os-$channel" --pattern release.json --output - 2> /dev/null | jq -r .release.version || true)
 if [ -n "$newest" ] && [ "$newest" != "$version" ] && [ "$(printf '%s\n' "$newest" "$version" | sort -V | tail -1)" != "$version" ]; then
@@ -41,7 +44,7 @@ if [ "$draft" != false ]; then
   (cd "$repo" && pnpm exec bun --conditions=@intentic/src _tools/scripts/release/release-os-sign.mjs "$folder")
   stick=Intentic-OS-$version.img
   ln -f disk.img "$stick"
-  files=("$stick" root.img kernel.efi shimx64.efi release.json release.sig release.slh.sig SOURCES.txt linux-*.tar.xz)
+  files=("$stick" root.img kernel.efi nvidia-580.img shimx64.efi release.json release.sig release.slh.sig SOURCES.txt linux-*.tar.xz)
   for file in "${files[@]}"; do
     # What GitHub takes for one file.
     [ "$(stat -c %s "$file")" -lt $((2 << 30)) ] || { echo "error: $file has 2 GiB or more, which a GitHub release does not take" >&2; exit 1; }

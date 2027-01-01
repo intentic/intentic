@@ -150,6 +150,7 @@ priv fn os_spec() -> ic.cli.Spec {
         os_scanners_spec(),
         os_drives_spec(),
         os_recovery_spec(),
+        os_graphics_spec(),
         os_own_sandbox_spec(),
     ])
 }
@@ -188,6 +189,24 @@ priv fn os_recovery_spec() -> ic.cli.Spec {
                 One line of JSON: {"recoveryKeys":[{"volume","key"}]}, none when the disk is not encrypted
                 """),
         ]),
+    ])
+}
+
+/// `ic os graphics`: its commands and arguments, and what the help says of them.
+priv fn os_graphics_spec() -> ic.cli.Spec {
+    ic.cli.family("graphics", """
+        The driver of an older NVIDIA card, from the GTX 745 to the TITAN V. A machine with another card has nothing to
+        choose
+        """, [
+        ic.cli.command("status", """
+            What drives the card now and from the next start on: {"graphics":{"card","id","driver","next","version",
+            "bytes"}}, or null for a card whose driver comes with the system
+            """, [
+            ic.cli.flag("json", "One line of JSON; every human line goes to stderr"),
+        ]),
+        ic.cli.command("fetch", "Download NVIDIA's driver for it now, which the system otherwise does by itself", []),
+        ic.cli.command("nvidia", "Use NVIDIA's driver from the next start on, also after it did not work", []),
+        ic.cli.command("nouveau", "Use the free driver from the next start on, which is slow", []),
     ])
 }
 

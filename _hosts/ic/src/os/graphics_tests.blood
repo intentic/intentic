@@ -1,0 +1,53 @@
+namespace ic.os.graphics
+
+fn card(driver: str, next: str) -> base.GraphicsReply {
+    base.GraphicsReply {
+        card: "NVIDIA GeForce GTX 1060 6GB", id: "10de:1c03", driver: driver.clone(), next: next.clone(), version: "580.196.11",
+        bytes: 397_402_112,
+    }
+}
+
+fn says(driver: str, next: str) -> str { told(value(card(driver, next))) }
+
+test "a person is told which driver the card has and how to change it" {
+    assert says("nvidia", "nvidia") == "NVIDIA GeForce GTX 1060 6GB: NVIDIA's driver 580.196.11"
+    assert says("nouveau", "nvidia").contains("from the next start on")
+    assert says("nouveau", "missing").contains("(397 MB, fetched by itself)")
+    for next in ["failed", "battery", "off"] { assert says("nouveau", next).contains("`ic os graphics nvidia`") }
+    // Chosen just now, and still in use.
+    assert says("nvidia", "off") == "NVIDIA GeForce GTX 1060 6GB: nouveau from the next start on"
+    let none = base.GraphicsReply { card: "", id: "10de:1004", driver: "nouveau", next: "none" }
+    assert told(value(none)) == "NVIDIA 10de:1004: nouveau, because NVIDIA has no driver for it that works here"
+}
+
+priv fn answers(found: Option<base.GraphicsReply>) needs { ic.os.base.Replies } {
+    ic.os.base.scripted([(.Hardware, .Hardware(base.HardwareReply { lacking: [], graphics: found.clone() }))])
+}
+
+test "nothing is fetched that is not missing" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        answers(.Some(card("nvidia", "nvidia")))
+        fetch()?
+        assert fetch.Http.Stub.seen().is_empty()
+    }
+}
+
+test "the choice is the base's to keep" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        answers(.Some(card("nvidia", "off")))
+        ic.os.base.scripted([(.ChooseDriver { driver: "nouveau" }, .Done)])
+        choose("nouveau")?
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("nouveau from the next start on.")
+        assert [request.clone() for (_, request) in ic.os.base.Replies.heard()].contains("{\"ChooseDriver\":{\"driver\":\"nouveau\"}}")
+    }
+}
+
+test "a status is one line of JSON and null without such a card" {
+    for (found, says) in [(Option.None<base.GraphicsReply>, "{\"graphics\":null}"), (.Some(card("nouveau", "missing")), "\"next\":\"missing\"")] {
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            answers(found)
+            status(true)?
+            assert std.sys.Stdio.Capture.stdout_text()?.contains(says)
+        }
+    }
+}

@@ -1,6 +1,7 @@
-/// WHERE RELEASES COME FROM. A release is five files under `release.json`'s `repository`, a URL: `<channel>.json` (what
-/// it is and the hash of every block), its two signatures `<channel>.sig` and `<channel>.slh.sig`, and
-/// `<version>/root.img` and `<version>/kernel.efi`. Nothing here is trusted by the base, which checks the signatures
+/// WHERE RELEASES COME FROM. A release is a few files under `release.json`'s `repository`, a URL: `<channel>.json` (what
+/// it is and the hash of every block), its two signatures `<channel>.sig` and `<channel>.slh.sig`,
+/// `<version>/root.img` and `<version>/kernel.efi`, and `<version>/nvidia-580.img`, which only a PC with an older NVIDIA
+/// card fetches. Nothing here is trusted by the base, which checks the signatures
 /// and every block again, so a download that went wrong costs time and nothing else. What a stranger sends is bounded
 /// all the same: it is written to this machine's disk before anybody has checked it.
 namespace ic.os.base.feed
@@ -120,34 +121,27 @@ priv fn stretch(url: str, file: std.os.Fd, from: u64, to: u64, cancel: fetch.Can
     if got != to - from { fail unread(url, "it ended after $got of ${to - from} bytes") }
 }
 
-/// The image that runs: where it is, and how many blocks of data it holds.
+/// The image that is here already: where it is, and how many blocks of data it holds.
 @derive(Eq, Show)
 struct Running {
     image: str
     blocks: u64
 }
 
-/// The system image of the release `version`, `bytes` long, at `into`: its known blocks out of the image that runs, and
+/// The image `name` of the release `version`, `bytes` long, at `into`: its known blocks out of the one that is here, and
 /// the rest from the feed. Answers how many bytes did not have to come.
-fn Feed.image(feed: Feed, version: str, into: str, bytes: u64, running: Running) -> u64
+fn Feed.image(feed: Feed, version: str, name: str, into: str, bytes: u64, running: Running) -> u64
     needs { awslc.Native, fetch.Http, std.sys.Fs, std.tasks.Tasks } fails { ic.Fail }
 {
-    let url = "${feed.url}/$version/root.img"
+    let url = "${feed.url}/$version/$name"
     let .Some((blocks, whole)) = ic.os.base.image.parts(bytes) else {
         fail ic.Fail { said: "the release names a size no system has: $bytes bytes" }
     }
     let file = made(into)?
     defer std.sys.Fs.close_quiet(move file)
     try { std.sys.Fs.truncate(file, bytes)? } catch { e => fail unwritten(into, e) }
-    let .Some(known) = known_blocks(running) else {
-        let cancel = fetch.Cancel.new()
-        defer cancel.release()
-        let exchange = opened(url, .None, cancel)?
-        defer fetch.Http.close(move exchange)
-        let got = carried(url, mut exchange, file, 0, bytes)?
-        if got != bytes { fail unread(url, "it ended after $got of $bytes bytes") }
-        return 0
-    }
+    // With nothing here it comes in stretches all the same: one request for all of it would take too long on a slow line.
+    let known = known_blocks(running) ?? ic.os.base.image.Known.of([])
     // The tree first: it says what each block has to be.
     let none = fetch.Cancel.new()
     defer none.release()
@@ -157,7 +151,7 @@ fn Feed.image(feed: Feed, version: str, into: str, bytes: u64, running: Running)
     have.count({ here => here }) * BLOCK
 }
 
-/// The blocks of the image that runs. `.None` when it cannot be read, and then all of the new one is downloaded.
+/// The blocks of the image that is here. `.None` when it cannot be read, and then all of the new one is downloaded.
 priv fn known_blocks(running: Running) -> Option<ic.os.base.image.Known> needs { std.sys.Fs } {
     if running.blocks < 2 || running.blocks > ic.os.base.image.LARGEST / BLOCK { return .None }
     let source = (try std.sys.Fs.open(running.image, .Read)).ok()?

@@ -105,6 +105,7 @@ priv fn install_talk(mut c: Console) needs { Kernel } {
             if way != 2 { c.say("console.nothingChanged"); c.put("\n"); continue }
         }
         say_lacking(mut c)
+        say_graphics(mut c)
         c.ask(c.words.filled("console.install.confirm", [("disk", list[pick - 1].name.clone()), ("word", "ERASE")]))
         if !is_the_word(c.hear(), "ERASE") { c.say("console.nothingChanged"); c.put("\n"); continue }
         let _ = install_on(mut c, list[pick - 1].path, true)
@@ -120,6 +121,17 @@ priv fn say_lacking(mut c: Console) needs { Kernel } {
         let who = if one.name == "" { one.id.clone() } else { "${one.name} (${one.id})" }
         c.put("  ${c.words.text("console.hardware.${one.kind}")}: $who\n")
     }
+    c.put("\n")
+}
+
+/// What an older NVIDIA card will do here.
+priv fn say_graphics(mut c: Console) needs { Kernel } {
+    let .Some(g) = graphics_reply() else { return () }
+    c.say_filled(match g.next {
+        "none" => "console.install.cardTooOld"
+        "battery" => "console.install.cardBeside"
+        _ => "console.install.cardLater"
+    }, [("card", if g.card == "" { g.id.clone() } else { g.card.clone() }), ("size", "${g.bytes / 1_000_000}")])
     c.put("\n")
 }
 

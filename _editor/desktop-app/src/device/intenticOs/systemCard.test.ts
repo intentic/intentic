@@ -7,6 +7,7 @@ import {
     checkSaidOf,
     endSaidOf,
     foldRun,
+    graphicsOf,
     isolationOf,
     nextChannelOf,
     restartOf,
@@ -34,9 +35,15 @@ it.each<[string, IntenticOsStatus, (string | boolean | undefined)[]]>([
 });
 
 it(`reads the channel the next boot runs from its image's tag, a registry's port being none`, () => {
-    expect([`https://intentic.dev/os/system:beta@sha256:abc`, `localhost:5000/os/system`, `intentic.dev/os/system@sha256:abc`, `https://intentic.dev/os/system:`, null].map(tagOf)).toEqual(
-        [`beta`, undefined, undefined, undefined, undefined],
-    );
+    expect(
+        [
+            `https://intentic.dev/os/system:beta@sha256:abc`,
+            `localhost:5000/os/system`,
+            `intentic.dev/os/system@sha256:abc`,
+            `https://intentic.dev/os/system:`,
+            null,
+        ].map(tagOf),
+    ).toEqual([`beta`, undefined, undefined, undefined, undefined]);
     expect(nextChannelOf(BOOTED)).toBe(`stable`);
     expect(nextChannelOf({ ...STAGED, staged: { ...UNNAMED, image: `https://intentic.dev/os/system:beta` } })).toBe(`beta`);
     expect(nextChannelOf({ ...STAGED, staged: UNNAMED })).toBe(`stable`);
@@ -56,7 +63,10 @@ it(`offers a newer version to download, unless it is already staged or failed he
     expect(checkSaidOf({ ...found, version: `2026.10.27.0`, digest: `sha256:d` }, STAGED)).toEqual({ kind: `available`, version: `2026.10.27.0` });
     expect(checkSaidOf(none, BOOTED)).toEqual({ kind: `current` });
     // Not "up to date": this computer went back from it.
-    expect(checkSaidOf({ ...none, failed: { version: `2026.10.14.0`, digest: `sha256:b` } }, BOOTED)).toEqual({ kind: `failed`, version: `2026.10.14.0` });
+    expect(checkSaidOf({ ...none, failed: { version: `2026.10.14.0`, digest: `sha256:b` } }, BOOTED)).toEqual({
+        kind: `failed`,
+        version: `2026.10.14.0`,
+    });
 });
 
 const END: OsRunEnd = { verb: `update`, apply: false, outcome: `done`, code: 0, timedOut: false, reason: null, log: `/logs/u.log`, ran: true };
@@ -64,7 +74,12 @@ const line = (text: string, verb: `update` | `channel` = `update`): OsRunEvent =
 
 it(`gathers a change's lines from its start, or from where a window joined it, keeping the last of a long download`, () => {
     const begun = foldRun(undefined, { kind: `started`, verb: `channel`, apply: false, channel: `beta` });
-    expect(foldRun(foldRun(begun, line(`a`, `channel`)), line(`b`, `channel`))).toEqual({ verb: `channel`, apply: false, channel: `beta`, lines: [`a`, `b`] });
+    expect(foldRun(foldRun(begun, line(`a`, `channel`)), line(`b`, `channel`))).toEqual({
+        verb: `channel`,
+        apply: false,
+        channel: `beta`,
+        lines: [`a`, `b`],
+    });
     expect(foldRun(begun, { kind: `exit`, ...END, verb: `channel` })).toBeUndefined();
     expect(foldRun(undefined, line(`40%`))).toEqual({ verb: `update`, apply: false, lines: [`40%`] });
     // A line of another change starts that one's reading rather than joining this one's.
@@ -82,6 +97,22 @@ it(`says how a change ended only where the status read after it cannot`, () => {
     expect([said({}), said({ apply: true }), said({ verb: `shutdown`, apply: true })]).toEqual([undefined, `restarting`, `shuttingDown`]);
     expect([said({ outcome: `failed`, code: 1 }), said({ outcome: `failed`, code: null, timedOut: true })]).toEqual([`failed`, `timedOut`]);
     expect([said({ outcome: `notOs`, code: 3 }), said({ outcome: `busy`, code: null, ran: false })]).toEqual([`notOs`, `busy`]);
+});
+
+it.each<[driver: string, next: string, standing: string, step: string | undefined]>([
+    [`nvidia`, `nvidia`, `nvidia`, `nouveau`],
+    [`nouveau`, `nvidia`, `toNvidia`, `restart`],
+    [`nvidia`, `off`, `toFree`, `restart`],
+    [`nouveau`, `missing`, `missing`, undefined],
+    [`nouveau`, `failed`, `failed`, `nvidia`],
+    [`nouveau`, `battery`, `battery`, `nvidia`],
+    [`nouveau`, `off`, `off`, `nvidia`],
+    [`nouveau`, `none`, `none`, undefined],
+    [`nouveau`, `of a newer system`, `none`, undefined],
+])(`with %s running an older NVIDIA card and %s next, its row says %s and offers %s`, (driver, next, standing, step) => {
+    const graphics = { card: `NVIDIA GeForce GTX 1060 6GB`, id: `10de:1c03`, driver, next, version: `580.196.11`, bytes: 397_402_112 };
+    expect(graphicsOf({ ...BOOTED, graphics })).toEqual({ card: graphics.card, standing, megabytes: 397, step } as ReturnType<typeof graphicsOf>);
+    expect(graphicsOf(BOOTED)).toBeUndefined();
 });
 
 it(`names what has no driver by what it is for its owner, a kind it does not know being a device, and nothing where the system does not say`, () => {

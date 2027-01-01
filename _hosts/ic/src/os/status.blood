@@ -16,6 +16,8 @@ struct Read {
     trials: ic.os.update_trial.Trials = ic.os.update_trial.Trials {}
     /// What this computer has and cannot use; `.None` when the base does not say.
     lacking: Option<Vec<base.Lacking>> = .None
+    /// Its NVIDIA card, where the driver is not simply a part of the system.
+    graphics: Option<base.GraphicsReply> = .None
 }
 
 /// `ic os status [--json]`.
@@ -36,6 +38,7 @@ pub fn run(json: bool) needs { ic.Device } fails { ic.Fail } {
             .None
         },
     }
+    let hardware = (try ic.os.base.hardware()).ok()
     let status = status_value(Read {
         release,
         channel: ic.os.base.release.followed(),
@@ -44,7 +47,8 @@ pub fn run(json: bool) needs { ic.Device } fails { ic.Fail } {
         policy: ic.os.policy.current()?,
         kata: ic.os.policy.kata_available() ?? false,
         trials,
-        lacking: (try ic.os.base.lacking()).ok(),
+        lacking: if hardware is .Some(h) { .Some(h.lacking.clone()) } else { .None },
+        graphics: if hardware is .Some(h) { h.graphics.clone() } else { .None },
     })
     if json { return ic.os.emit_json(status) }
     ic.ui.Screen.report("Intentic OS ${word(status, "/edition")}", .Some(word(status, "/image")))
@@ -86,6 +90,7 @@ fn status_value(read: Read) -> std.json.Value {
         ("keyKept", if key_kept is .Some(kept) { ic.json.bool(kept) } else { std.json.Value.Null }),
     ]
     if read.lacking is .Some(all) { fields.push(("withoutDriver", ic.json.items([lacking_value(one) for one in all]))) }
+    if read.graphics is .Some(card) { fields.push(("graphics", ic.os.graphics.value(card))) }
     ic.json.object(fields)
 }
 
@@ -144,6 +149,7 @@ fn facts(status: std.json.Value) -> Vec<(str, str)> {
     if ic.json.flag(status, "/keyKept") is .Some(kept) {
         fields.push(("Recovery key", if kept { "kept" } else { "not kept yet: `ic os recovery show`" }))
     }
+    if ic.json.has(status, "/graphics/next") { fields.push(("Graphics card", ic.os.graphics.told(ic.json.find(status, "/graphics") ?? .Null))) }
     for one in ic.json.list(status, "/withoutDriver") {
         let what = ic.util.trimmed("${word(one, "/name")} (${word(one, "/id")})")
         fields.push((if ic.json.flag(one, "/failed") == .Some(true) { "Did not start" } else { "No driver" }, "${word(one, "/kind")}: $what"))

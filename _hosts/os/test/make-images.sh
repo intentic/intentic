@@ -53,9 +53,25 @@ channel() { # name image
   "$here/../image/feed.sh" "$out/$2" "$out/feed" "$1"
 }
 want=" ${2:-one two bad dead} "
-case $want in *" one "*) make one 2026.12.1.0 "$PARTS" ;; esac
+# An older NVIDIA card's driver takes a minute to pack, so only these know of it: `one`, `two` and `now`. The one of `two` is
+# another, by a file.
+older=${OLDER_NVIDIA_MODULES:-}
+unset OLDER_NVIDIA_MODULES
+with_older() { if [ -n "$older" ]; then OLDER_NVIDIA_MODULES=$older "$@"; else "$@"; fi; }
+case $want in *" one "*)
+  with_older make one 2026.12.1.0 "$PARTS"
+  # Where a machine finds its own system's, after it was installed from a stick.
+  if [ -n "$older" ]; then mkdir -p "$out/feed/2026.12.1.0"; ln -f "$out/one/nvidia-580.img" "$out/feed/2026.12.1.0/"; fi ;;
+esac
 case $want in *" two "*)
-  make two 2026.12.2.0 "$PARTS"; channel "$OS_CHANNEL" two
+  if [ -n "$older" ]; then
+    rm -rf "$out/older-two"; cp -a "$OLDER_NVIDIA" "$out/older-two"; chmod -R u+w "$out/older-two"
+    echo two > "$out/older-two/share/two"
+    OLDER_NVIDIA=$out/older-two with_older make two 2026.12.2.0 "$PARTS"; rm -rf "$out/older-two"
+  else
+    make two 2026.12.2.0 "$PARTS"
+  fi
+  channel "$OS_CHANNEL" two
   # The same release, had its kernel not been signed.
   mkdir -p "$out/unsigned"; ln -f "$out/two/root.img" "$out/unsigned/root.img"
   cp "$out/two/kernel.efi" "$out/two/release.json" "$out/unsigned/"
@@ -66,7 +82,7 @@ esac
 case $want in *" desktop "*) OS_EDITION=desktop make desktop 2026.12.1.0 "$PARTS" ;; esac
 case $want in *" desktop-two "*) OS_EDITION=desktop make desktop-two 2026.12.2.0 "$PARTS" ;; esac
 # What is built right now, newer than any before it: for a PC that is given one after the other (../metal).
-case $want in *" now "*) make now "$(date -u +%Y.%-m.%-d.%-H%M)" "$PARTS" ;; esac
+case $want in *" now "*) with_older make now "$(date -u +%Y.%-m.%-d.%-H%M)" "$PARTS" ;; esac
 case $want in *" bad "*)
   # An engine that cannot start: its program is not one.
   rm -rf "$out/parts-bad"; cp -a "$PARTS" "$out/parts-bad"; chmod -R u+w "$out/parts-bad"

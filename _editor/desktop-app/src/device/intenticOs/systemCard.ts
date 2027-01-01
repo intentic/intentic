@@ -1,4 +1,9 @@
-import type { IntenticOsChannel, IntenticOsStatus, IntenticOsUpdateCheck } from "@intentic/sandbox-contract/schemas/intentic-os";
+import type {
+    IntenticOsChannel,
+    IntenticOsGraphicsDriver,
+    IntenticOsStatus,
+    IntenticOsUpdateCheck,
+} from "@intentic/sandbox-contract/schemas/intentic-os";
 import type { IconName, StatusVariant } from "@intentic/ui";
 import type { OsRunEnd, OsRunEvent, OsVerb } from "../../desktopOs";
 
@@ -74,7 +79,8 @@ export const tagOf = (image: string | null | undefined): string | undefined => {
 };
 
 /** The channel the next boot runs: a staged image's tag (a switch waits for the restart), else the booted one's. */
-export const nextChannelOf = (status: IntenticOsStatus): string => (status.staged === null ? undefined : tagOf(status.staged.image)) ?? status.channel;
+export const nextChannelOf = (status: IntenticOsStatus): string =>
+    (status.staged === null ? undefined : tagOf(status.staged.image)) ?? status.channel;
 
 /** One of the two channels, from whatever ic said; undefined for a tag the switch does not offer. */
 export const channelOf = (value: string): IntenticOsChannel | undefined => CHANNELS.find((channel) => channel === value);
@@ -142,6 +148,60 @@ export const undrivenOf = (status: IntenticOsStatus): UndrivenRow[] =>
         const known = kind in HARDWARE_ICONS ? (kind as HardwareKind) : `other`;
         return { kind: known, icon: HARDWARE_ICONS[known], about: [name, id].filter((part) => part !== ``).join(` · `), failed };
     });
+
+/** How an older NVIDIA card stands: NVIDIA's driver runs it, or why the free one does. `toNvidia` and `toFree` wait for a
+ *  restart. */
+export type GraphicsStanding = `nvidia` | `toNvidia` | `toFree` | `missing` | `failed` | `battery` | `off` | `none`;
+
+/** The one step a person can take with it: restart into the driver that waits, or ask for the other one. */
+export type GraphicsStep = `restart` | IntenticOsGraphicsDriver;
+
+export interface GraphicsRow {
+    /** Empty when the card has no name the system knows. */
+    readonly card: string;
+    readonly standing: GraphicsStanding;
+    /** NVIDIA's driver to download, in MB. */
+    readonly megabytes: number;
+    readonly step: GraphicsStep | undefined;
+}
+
+const GRAPHICS_STEPS: Record<GraphicsStanding, GraphicsStep | undefined> = {
+    nvidia: `nouveau`,
+    toNvidia: `restart`,
+    toFree: `restart`,
+    // It downloads by itself, and the driver of this start stays until the next.
+    missing: undefined,
+    failed: `nvidia`,
+    battery: `nvidia`,
+    off: `nvidia`,
+    none: undefined,
+};
+
+const graphicsStandingOf = (driver: string, next: string): GraphicsStanding => {
+    if (driver === `nvidia`) {
+        return next === `nvidia` ? `nvidia` : `toFree`;
+    }
+    switch (next) {
+        case `nvidia`:
+            return `toNvidia`;
+        case `missing`:
+        case `failed`:
+        case `battery`:
+        case `off`:
+            return next;
+        default:
+            return `none`;
+    }
+};
+
+/** The NVIDIA card whose driver is not simply a part of the system; nothing on any other computer. */
+export const graphicsOf = ({ graphics }: IntenticOsStatus): GraphicsRow | undefined => {
+    if (graphics === undefined) {
+        return undefined;
+    }
+    const standing = graphicsStandingOf(graphics.driver, graphics.next);
+    return { card: graphics.card, standing, megabytes: Math.round(graphics.bytes / 1_000_000), step: GRAPHICS_STEPS[standing] };
+};
 
 /** What a check for updates found, as the card says it. `waiting`: the version it found is the one staged already.
  * `failed`: the newest version is one that failed its checks on this computer, which ic never installs again. */

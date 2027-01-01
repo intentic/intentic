@@ -339,9 +339,11 @@ rec {
 
   nvidia = import ./nvidia.nix { inherit pkgs; };
 
-  # Apart as well: half a gigabyte to fetch, which an image for virtual machines does without.
+  # Apart as well: a gigabyte to fetch, which an image for virtual machines does without.
   nvidiaEnv = pkgs.writeText "intentic-os-nvidia-env" ''
     export NVIDIA=${nvidia.parts} NVIDIA_CARDS=${nvidia.parts.cards} NVIDIA_SOURCE=${nvidia.source}
+    export OLDER_NVIDIA=${nvidia.older.parts} OLDER_NVIDIA_CARDS=${nvidia.older.cards} OLDER_NVIDIA_DRIVER=${nvidia.older.driver}
+    export OLDER_NVIDIA_VERSION=${nvidia.older.version} OLDER_NVIDIA_LD=${nvidia.older.ld}
   '';
 
   env = pkgs.writeText "intentic-os-env" ''

@@ -107,10 +107,9 @@ pub fn check() -> base.CheckReply needs { System, std.sys.Env } fails { ic.Fail 
     held<base.CheckReply>(ask(.Check, QUESTION_LIMIT)?, "Check")?
 }
 
-/// What this machine has and cannot use, for want of a driver that works.
-pub fn lacking() -> Vec<base.Lacking> needs { System, std.sys.Env } fails { ic.Fail } {
-    let all = held<base.HardwareReply>(ask(.Hardware, QUESTION_LIMIT)?, "Hardware")?
-    all.lacking.clone()
+/// What this machine has and cannot use, for want of a driver that works, and how an older NVIDIA card does.
+pub fn hardware() -> base.HardwareReply needs { System, std.sys.Env } fails { ic.Fail } {
+    held<base.HardwareReply>(ask(.Hardware, QUESTION_LIMIT)?, "Hardware")?
 }
 
 /// How this machine is online, link by link.

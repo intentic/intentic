@@ -52,7 +52,7 @@ PCs trust what Microsoft signed, and Microsoft signs no kernel of ours. So the f
 
 ## NVIDIA
 
-Both editions have NVIDIA's own driver for the GTX 16, the RTX 20 and newer; older cards get nouveau. The images grow by about 290 MB, and a machine without such a card loads none of it.
+Both editions have NVIDIA's own driver for the GTX 16, the RTX 20 and newer. The images grow by about 290 MB, and a machine without such a card loads none of it. [Cards before those](#nvidia-cards-before-the-gtx-16) get another.
 
 - One version for everything: [nix/nvidia.nix](nix/nvidia.nix) names it, and the kernel modules and the libraries only work together.
 - The libraries go into the image as NVIDIA made them, with their licence beside them. It forbids changing them, so no `patchelf` or `strip`.
@@ -61,6 +61,23 @@ Both editions have NVIDIA's own driver for the GTX 16, the RTX 20 and newer; old
 - A laptop's second card switches itself off while nobody uses it. Whatever opens it wakes it, so the desktop's programs draw on the first. While it stays at work and the charger is in, the firmware's profile is `performance`, which gave a game 9 % more frames, unless somebody chose another ([base/power.blood](base/power.blood)).
 - Containers get the drawing libraries for 32-bit programs too: many Windows games are 32-bit, and do not find the card without them.
 - They get the driver's few Windows libraries as well (`nvidia/wine`): Proton gives them to a game, which offers no DLSS without them.
+
+### NVIDIA cards before the GTX 16
+
+GTX 745 to TITAN V (Maxwell, Pascal, Volta) need NVIDIA's 580 driver, which has security fixes [until June 2028](https://docs.nvidia.com/datacenter/tesla/drivers/supported-drivers-and-cuda-toolkit-versions.html). Nouveau shows a picture on them and [never leaves the clock they start with](https://nouveau.freedesktop.org/FeatureMatrix.html) from the GTX 950 on, without video decoding. Older ones than these stay with nouveau.
+
+**No such card was ever here.** That the driver fits this kernel, loads, and gives way to nouveau is tested with [an emulated one](test/older_card.py), which draws nothing. Whether a real one shows a picture, and how fast, is not known.
+
+- Only a PC with such a card fetches the driver: `nvidia-580.img` of its own release, about 400 MB, and 120 MB more on its disk for the modules ([base/older_card.blood](base/older_card.blood)). Until then, and on a stick, nouveau has the card.
+- The verified root holds the part's root hash, so the system's signatures cover it, and the kernel checks each block it reads.
+- **The PC links the modules itself.** Half of two of them is a file of NVIDIA's that may only be handed on as it is. Linker and input are the same as where they were signed, so the result is too, or its hash is wrong ([image/older-card.sh](image/older-card.sh)).
+- The kernel takes modules from the root alone. `CONFIG_SECURITY_LOADPIN_VERITY` adds the one file system that the root names.
+- An update brings its own part, and each of the two systems keeps one.
+- The first start is a try. If the card does not start, nouveau takes it at once. If nobody could see anything, the next start has nouveau. Then only `ic os graphics nvidia` or System settings tries again.
+- A laptop's second card keeps nouveau, because 580 cannot put one of these to sleep. Its owner can choose otherwise.
+- Patches 01 and 04 of [kernel/nvidia](kernel/nvidia) are here too ([kernel/nvidia-580](kernel/nvidia-580)). The others change `nvidia-modeset`, whose source NVIDIA keeps for these cards.
+- NVIDIA's half knows nothing of kCFI: what calls into it does not check ([kernel/build-nvidia-580.sh](kernel/build-nvidia-580.sh)).
+- A new kernel needs NVIDIA's changes for it. They are on the branch [`580-linux-compat`](https://github.com/NVIDIA/open-gpu-kernel-modules/commits/580-linux-compat/) before they are in a release.
 
 ## Build and test
 

@@ -100,11 +100,12 @@ if [ "$(cat "$work/kernel$trace.built" 2> /dev/null)" != "$want" ]; then
   python3 "$here/kernel/compare.py" "$KERNEL_OUT/.config" "$theirs" "$KERNEL_SRC" "$here/kernel/left-out.txt"
   "$here/kernel/build-kernel.sh" "$KERNEL_SRC" "$KERNEL_OUT" modules > "$work/kernel$trace.log" 2>&1 || { tail -30 "$work/kernel$trace.log"; exit 1; }
   echo "$want" > "$work/kernel$trace.built"
-  rm -f "$work/nvidia$trace.built"
+  rm -f "$work"/nvidia{,-580}"$trace.built"
 fi
 
 # ---- NVIDIA's modules, for this kernel and signed with its key
 export NVIDIA_MODULES=$work/nvidia$trace
+kernel_is=$want
 if [ -z "${OS_NO_NVIDIA:-}" ]; then
   want=$want-$(sum "$here/kernel/build-nvidia.sh" "$here"/kernel/nvidia/*.patch <(echo "$NVIDIA_SOURCE $NVIDIA_CARDS"))
   if [ "$(cat "$work/nvidia$trace.built" 2> /dev/null)" != "$want" ]; then
@@ -112,6 +113,19 @@ if [ -z "${OS_NO_NVIDIA:-}" ]; then
     "$here/kernel/build-nvidia.sh" "$NVIDIA_SOURCE" "$KERNEL_SRC" "$KERNEL_OUT" "$NVIDIA_CARDS" "$work/nvidia-src" "$NVIDIA_MODULES" \
       > "$work/nvidia.log" 2>&1 || { tail -30 "$work/nvidia.log"; exit 1; }
     echo "$want" > "$work/nvidia$trace.built"
+  fi
+fi
+# And what a PC with an older card makes its modules from (image/older-card.sh).
+export OLDER_NVIDIA_MODULES=$work/nvidia-580$trace
+if [ -n "${OS_NO_NVIDIA:-}" ]; then
+  unset OLDER_NVIDIA_MODULES
+else
+  want=$kernel_is-$(sum "$here/kernel/build-nvidia-580.sh" "$here"/kernel/nvidia-580/*.patch <(echo "$OLDER_NVIDIA_DRIVER $OLDER_NVIDIA_LD"))
+  if [ "$(cat "$work/nvidia-580$trace.built" 2> /dev/null)" != "$want" ]; then
+    rm -f "$work/nvidia-580$trace.built"
+    "$here/kernel/build-nvidia-580.sh" "$OLDER_NVIDIA_DRIVER" "$KERNEL_SRC" "$KERNEL_OUT" "$OLDER_NVIDIA_LD" "$work/nvidia-580-src" "$OLDER_NVIDIA_MODULES" \
+      > "$work/nvidia-580.log" 2>&1 || { tail -30 "$work/nvidia-580.log"; exit 1; }
+    echo "$want" > "$work/nvidia-580$trace.built"
   fi
 fi
 
@@ -138,7 +152,7 @@ echo 'Workspace { members: [".", "program"] }' > "$work/base-src/workspace.blood
 
 [ -z "${OS_NO_FIRMWARE:-}" ] || OS_FIRMWARE=""
 if [ "${OS_ONLY:-}" = inputs ]; then
-  { cat "$work/env"; [ -n "${OS_NO_NVIDIA:-}" ] || { cat "$work/nvidia-env"; echo "export NVIDIA_MODULES=$NVIDIA_MODULES"; }
+  { cat "$work/env"; [ -n "${OS_NO_NVIDIA:-}" ] || { cat "$work/nvidia-env"; echo "export NVIDIA_MODULES=$NVIDIA_MODULES OLDER_NVIDIA_MODULES=$OLDER_NVIDIA_MODULES"; }
     [ "${OS_EDITION:-}" != desktop ] || { cat "$work/desktop-env"; echo "export OS_KEYRING=$OS_KEYRING CAMERA_MODULES=$CAMERA_MODULES"; }; echo "export OS_TRACE=${OS_TRACE:-}"; printf 'export KERNEL_SRC=%s KERNEL_OUT=%s BASE=%s OS_FIRMWARE=%s\n' "$KERNEL_SRC" "$KERNEL_OUT" "$BASE" "$OS_FIRMWARE"; } > "$work/inputs"
   exit 0
 fi

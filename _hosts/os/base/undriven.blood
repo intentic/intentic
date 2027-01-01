@@ -16,7 +16,7 @@ namespace base
     /// There is a driver, and it did not get it going.
     pub failed: bool
 }
-@derive(std.Json) pub struct HardwareReply { pub lacking: Vec<Lacking> }
+@derive(std.Json) pub struct HardwareReply { pub lacking: Vec<Lacking>, @std.Json(omit_empty: true) pub graphics: Option<GraphicsReply> = .None }
 
 /// A device on PCIe as /sys has it. `driver` is empty without one.
 pub struct OnPci { at: str, class: str, vendor: str, device: str, driver: str }

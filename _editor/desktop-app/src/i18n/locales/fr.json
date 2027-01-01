@@ -528,6 +528,20 @@
                 "other": "Périphérique"
             }
         },
+        "graphics": {
+            "nvidia": "Fonctionne avec le pilote de NVIDIA.",
+            "toNvidia": "Lente jusqu’au prochain redémarrage. Elle fonctionnera ensuite avec le pilote de NVIDIA.",
+            "toFree": "À partir du prochain redémarrage, elle fonctionne avec le pilote libre, qui est lent.",
+            "missing": "Lente avec le pilote libre. Celui de NVIDIA ({size} Mo) se télécharge tout seul et sert à partir du redémarrage suivant.",
+            "failed": "Lente avec le pilote libre. Celui de NVIDIA n’a affiché aucune image sur cet ordinateur.",
+            "battery": "Lente avec le pilote libre. Celui de NVIDIA est plus rapide et consomme plus de batterie.",
+            "off": "Lente avec le pilote libre, comme vous l’avez choisi.",
+            "none": "Lente avec le pilote libre, aussi pour les vidéos et les jeux. NVIDIA n’en a pas qui fonctionne ici."
+        },
+        "graphicsUse": {
+            "nvidia": "Utiliser celui de NVIDIA",
+            "nouveau": "Utiliser le pilote libre"
+        },
         "isolationTitle": "Isolation des sandboxes",
         "isolation": {
             "auto": "MicroVM pour les sandboxes qui peuvent utiliser Docker, conteneur pour les autres.",
@@ -554,6 +568,7 @@
             "rollbackApply": "Redémarrage sur la version précédente",
             "channel": "Changement de canal",
             "channelTo": "Passage à {channel}",
+            "graphics": "Changement du pilote graphique",
             "reboot": "Redémarrage de cet ordinateur",
             "recovery": "Redémarrage dans le menu de récupération",
             "shutdown": "Extinction de cet ordinateur"
@@ -566,6 +581,7 @@
             "update": "La mise à jour ne s'est pas terminée",
             "rollback": "Le retour en arrière ne s'est pas terminé",
             "channel": "Le changement de canal ne s'est pas terminé",
+            "graphics": "Le pilote graphique n’a pas été changé",
             "reboot": "Le redémarrage n'a pas eu lieu",
             "recovery": "Le redémarrage n'a pas eu lieu",
             "shutdown": "Cet ordinateur ne s’est pas éteint"

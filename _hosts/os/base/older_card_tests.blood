@@ -1,0 +1,75 @@
+namespace base
+
+const KNOWN_CARDS: str = "1C03 NVIDIA GeForce GTX 1060 6GB\n1D10 NVIDIA GeForce MX150\n17C8 NVIDIA GeForce GTX 980 Ti\n"
+
+priv fn nvidia_card(device: str, first: bool) -> Graphics { Graphics { vendor: "0x10de", firmware_drew_on_it: first, device: device.clone(), at: "at $device" } }
+
+test "a card is known by its number" {
+    assert card_name(KNOWN_CARDS, "0x1c03") == .Some("NVIDIA GeForce GTX 1060 6GB")
+    assert card_name(KNOWN_CARDS, "0x17c8") == .Some("NVIDIA GeForce GTX 980 Ti")
+    // An RTX 2060 has the newer driver, and a GTX 780 none.
+    for other in ["0x1f11", "0x1004", "", "0x", "0x1c0"] { assert card_name(KNOWN_CARDS, other) is .None }
+    assert card_name("", "0x1c03") is .None
+}
+
+test "the older driver is for a PC that has no other card of NVIDIA's" {
+    assert older_among([nvidia_card("0x1c03", true)], KNOWN_CARDS) is .Some(_)
+    assert older_among([nvidia_card("0x1c03", true), nvidia_card("0x1f11", false)], KNOWN_CARDS) is .None
+    assert older_among([nvidia_card("0x1004", true), nvidia_card("0x1c03", false)], KNOWN_CARDS) is .None
+    let none: Vec<Graphics> = []
+    assert older_among(none, KNOWN_CARDS) is .None
+    // The one the screen hangs on is what a person is told of.
+    let .Some(first) = older_among([nvidia_card("0x1d10", false), nvidia_card("0x1c03", true)], KNOWN_CARDS) else { assert false; return () }
+    assert first.device == "0x1c03"
+}
+
+priv fn next_with(choice: str, second: bool, here: bool, works: bool, failed: bool) -> str {
+    older_next(OlderFacts { choice: choice.clone(), second, here, works, failed })
+}
+
+test "the next start has the driver once it is here, unless it failed or somebody said no" {
+    assert next_with("", false, false, false, false) == "missing"
+    assert next_with("", false, true, false, false) == "nvidia"
+    assert next_with("", false, true, true, false) == "nvidia"
+    assert next_with("", false, true, false, true) == "failed"
+    // Nothing is fetched for one that failed.
+    assert next_with("", false, false, false, true) == "failed"
+    // It has shown a picture since.
+    assert next_with("", false, true, true, true) == "nvidia"
+    assert next_with("nouveau", false, true, true, false) == "off"
+    // A laptop's second card is left asleep until its owner wants it.
+    assert next_with("", true, true, false, false) == "battery"
+    assert next_with("nvidia", true, false, false, false) == "missing"
+    assert next_with("nvidia", true, true, false, false) == "nvidia"
+}
+
+test "parts that no system has are taken away, and nothing else is" {
+    let mine: str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    let old = mine.replace("0", "f")
+    assert !older_is_over(mine, [mine.clone()])
+    assert older_is_over(old, [mine.clone()])
+    assert older_is_over("$mine.new", [mine.clone()])
+    for mark in ["choice", "trying", "works", "failed"] { assert !older_is_over(mark, [mine.clone()]) }
+}
+
+test "an image's size says how much of it is the tree" {
+    for blocks in [1u64, 2, 128, 129, 16_384, 16_385, 97_023, 1_000_000] { assert data_blocks((blocks + tree_blocks(blocks)) * 4096) == blocks }
+}
+
+test "a release says which part goes with it, and an older one says nothing" {
+    let start = "{\"release\":{\"name\":\"Intentic OS\",\"edition\":\"desktop\",\"version\":\"1\",\"channel\":\"stable\",\"repository\":\"r\"},\"rootHash\":\"h\",\"rootBytes\":4096,\"kernelSha256\":\"s\""
+    let plain = std.json.decode<Offer>("$start}") catch { std.json.Bad { .. } => { assert false; return () } }
+    assert plain.olderCard is .None
+    let more = std.json.decode<Offer>("$start,\"olderCard\":{\"version\":\"580.1\",\"bytes\":8192,\"rootHash\":\"p\",\"modulesBytes\":4096,\"modulesHash\":\"m\"}}") catch { std.json.Bad { .. } => { assert false; return () } }
+    let .Some(part) = more.olderCard else { assert false; return () }
+    assert part.version == "580.1" && part.bytes == 8192 && part.rootHash == "p" && part.modulesHash == "m"
+}
+
+/// What a system from before 2027 reads of a release.
+@derive(std.Json) struct OfferBefore { release: Release, rootHash: str, rootBytes: u64, kernelSha256: str }
+
+test "a system that knows nothing of such a part still takes the release that names one" {
+    let text = "{\"release\":{\"name\":\"a\",\"edition\":\"server\",\"version\":\"1\",\"channel\":\"stable\",\"repository\":\"r\"},\"rootHash\":\"ab\",\"rootBytes\":1,\"kernelSha256\":\"c\",\"olderCard\":{\"version\":\"580.1\",\"bytes\":8192}}"
+    let offer = std.json.decode<OfferBefore>(text) catch { std.json.Bad { .. } => { assert false; return () } }
+    assert offer.rootHash == "ab" && offer.rootBytes == 1 && offer.kernelSha256 == "c" && offer.release.version == "1"
+}

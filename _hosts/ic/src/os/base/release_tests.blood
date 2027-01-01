@@ -57,12 +57,14 @@ fn machine(runs: [u8], waiting: str) needs { ic.Device, ic.os.base.Replies } {
 fn body(text: str) -> fetch.Canned { fetch.Canned { body: std.bytes.of_str(text) } }
 
 /// Puts release 1.1 on `channel`, unlike what runs in one block, and answers its note as it is signed.
-fn puts(channel: str, runs: [u8]) -> str needs { awslc.Native, fetch.StubControl } {
+fn puts(channel: str, runs: [u8], driver: Option<base.OlderPart> = .None) -> str needs { awslc.Native, fetch.StubControl } {
     let blocks = runs.to_vec()
     blocks[5] = 254
     let image = ic.os.base.image.image_of(blocks)
     // Signed as it is, spaces and all.
-    let note = "${std.json.encode(offered("1.1", "bb", image.len()))} \n"
+    let offer = offered("1.1", "bb", image.len())
+    offer.olderCard = driver.clone()
+    let note = "${std.json.encode(offer)} \n"
     fetch.Http.Stub.on(.Get, "$FEED/$channel.json", body(note))
     fetch.Http.Stub.on(.Get, "$FEED/$channel.sig", body("signed"))
     fetch.Http.Stub.on(.Get, "$FEED/$channel.slh.sig", body("signed too"))
@@ -94,6 +96,50 @@ test "a release is fetched and handed to the base and nothing of it stays" {
         assert std.sys.Stdio.Capture.stdout_text()?.contains("downloaded 0 MB of 0 MB; the rest was already here.")
         // Only the newest that is out was looked at before.
         assert standing()?.newest.get()?.version == "1.1"
+    }
+}
+
+const CARD_HASH: str = "cc"
+
+/// What the base says of a GTX 1060.
+fn older_card(next: str) -> base.GraphicsReply {
+    base.GraphicsReply { card: "NVIDIA GeForce GTX 1060 6GB", id: "10de:1c03", driver: "nvidia", next: next.clone(), version: "580.1", bytes: 1 }
+}
+
+/// Puts the driver for an older card beside release `version`, all of it new, and answers what a system says of it.
+fn puts_driver(version: str) -> base.OlderPart needs { awslc.Native, fetch.StubControl } {
+    let image = ic.os.base.image.image_of([9, 8, 7])
+    for piece in [image[3 * BLOCK..].to_vec(), image[..3 * BLOCK].to_vec()] {
+        fetch.Http.Stub.on(.Get, "$FEED/$version/nvidia-580.img", fetch.Canned { status: 206, body: piece.clone() })
+    }
+    base.OlderPart { version: "580.1", bytes: image.len(), rootHash: CARD_HASH, modulesBytes: 1, modulesHash: "m" }
+}
+
+test "a card's driver is fetched for the system that runs and handed to the base" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        machine([1, 2, 3], "")
+        assert said(try fetch_driver()) == "this system has no driver to fetch."
+        ic.fake.file("${base.OLDER_KNOWN}/part.json", std.json.encode(puts_driver("1.0")))
+        ic.os.base.scripted([(.TakeDriver { folder: FOLDER }, .Done)])
+        fetch_driver()?
+        assert orders() == ["{\"TakeDriver\":{\"folder\":\"$FOLDER\"}}"]
+        assert fetched() == ["$FEED/1.0/nvidia-580.img", "$FEED/1.0/nvidia-580.img"]
+        assert !ic.files.exists(FOLDER)
+    }
+}
+
+/// The next start of a PC that has the driver is the new system's, which has one of its own.
+test "a new system brings its driver to a PC that uses one and to no other" {
+    for (next, brings) in [("nvidia", true), ("missing", false), ("off", false), ("failed", false)] {
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            let runs = ic.os.base.feed.fills(40)
+            machine(runs, "")
+            ic.os.base.scripted([(.Hardware, .Hardware(base.HardwareReply { lacking: [], graphics: .Some(older_card(next)) }))])
+            let _note = puts("stable", runs, .Some(puts_driver("1.1")))
+            stage()?
+            assert fetched().contains("$FEED/1.1/nvidia-580.img") == brings
+            assert orders().contains("{\"Stage\":{\"folder\":\"$FOLDER\"}}")
+        }
     }
 }
 

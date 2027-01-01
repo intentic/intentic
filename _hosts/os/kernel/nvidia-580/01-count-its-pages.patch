@@ -1,0 +1,35 @@
+Count the pages the driver holds where Linux counts those of every graphics driver, GPUActive in /proc/meminfo, as the
+drivers in the kernel do. Otherwise some 300 MB are missing from what uses the memory (../../base/telemetry/minute.blood).
+The newer driver's (../nvidia/01-count-its-pages.patch) has a pool of its own as well, which this one does not.
+
+--- a/kernel/common/inc/nv-linux.h
++++ b/kernel/common/inc/nv-linux.h
+@@ -443,18 +443,28 @@
+         kfree((void *) (ptr)); \
+     }
+ 
++// Linux counts the pages that graphics drivers hold (GPUActive in /proc/meminfo).
++#define NV_COUNT_PAGES(page, pages) \
++    mod_node_page_state(page_pgdat(page), NR_GPU_ACTIVE, (pages))
++
+ #define NV_ALLOC_PAGES_NODE(ptr, nid, order, gfp_mask) \
+     { \
+         (ptr) = (unsigned long) alloc_pages_node(nid, gfp_mask, order); \
++        if (ptr)                                     \
++            NV_COUNT_PAGES((struct page *)(ptr), 1L << (order)); \
+     }
+ 
+ #define NV_GET_FREE_PAGES(ptr, order, gfp_mask)      \
+     {                                                \
+         (ptr) = __get_free_pages(gfp_mask, order);   \
++        if (ptr)                                     \
++            NV_COUNT_PAGES(virt_to_page((void *)(ptr)), 1L << (order)); \
+     }
+ 
+ #define NV_FREE_PAGES(ptr, order)                    \
+     {                                                \
++        if (ptr)                                     \
++            NV_COUNT_PAGES(virt_to_page((void *)(ptr)), -(1L << (order))); \
+         free_pages(ptr, order);                      \
+     }
+ 

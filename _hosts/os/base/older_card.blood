@@ -1,0 +1,486 @@
+/// The driver of older NVIDIA cards, GTX 745 to TITAN V. NVIDIA's newer driver does not know them, and nouveau leaves most of
+/// them at the speed they start with, so they get NVIDIA's older driver. It is 380 MB, which no image has in it: a PC with
+/// such a card fetches it, and keeps it on its disk for each of its two systems.
+///
+/// The verified root knows its own part by two root hashes (../image/older-card.sh). One is of the file that is fetched. The
+/// other is of the kernel modules, which the PC makes out of it: half of them is a file of NVIDIA's that may only be handed
+/// on as it is. They go into a file system of their own, and it comes out the same to the last byte or its hash is wrong,
+/// and the kernel takes modules from nowhere else but the root (LoadPin).
+///
+/// Nobody here had such a card when this was written, so a PC never depends on it. Until the part is there, nouveau shows the
+/// picture, and on an install stick too. The first start with the driver is a try: one that shows nothing, or ends any other
+/// way than in order, is followed by one with nouveau, which stays until the owner asks for another try.
+namespace base
+
+/// What this system knows of its part: `part.json`, `cards` and `modules`.
+pub const OLDER_KNOWN: str = "/usr/lib/os/nvidia-580"
+/// The parts on this PC, each in a folder by its root hash, and beside them what the owner chose (`choice`) and how the driver
+/// has done: `trying` from before its first start until that has ended well, and then `works` or `failed`.
+pub const OLDER_KEPT: str = "/var/lib/os/nvidia-580"
+/// The part as a release has it, and as it is kept. Anybody may read it: the next one is made from what is here
+/// (`../../ic/src/os/base/feed.blood`).
+pub const OLDER_FILE: str = "nvidia-580.img"
+const OLDER_MODULES: str = "modules.img"
+/// Where the modules are while they are loaded, and a part while it is being checked.
+const OLDER_AT: str = "/run/os/nvidia-580"
+/// There when this start was to have the driver and has nouveau instead.
+pub const OLDER_FELL_BACK: str = "/run/os/nvidia-580-failed"
+/// A driver that has been in use for so long works, however the machine ends.
+const OLDER_WORKS_AFTER_MS: u64 = 1_800_000
+const LOADPIN: str = "/sys/kernel/security/loadpin/dm-verity"
+
+/// `part.json`, which a release says of itself as well ([[Offer]]).
+@derive(std.Json) pub struct OlderPart { pub version: str, pub bytes: u64, pub rootHash: str, pub modulesBytes: u64, pub modulesHash: str }
+
+pub fn older_part() -> Option<OlderPart> needs { Kernel } {
+    let text = read_text("$OLDER_KNOWN/part.json")?
+    (try std.json.decode<OlderPart>(text)).ok()
+}
+
+/// This machine's card when its driver is the older one. A machine that also has a card of NVIDIA's which it does not drive is
+/// left as it was: the kernel has one driver of NVIDIA's at a time.
+pub fn older_card() -> Option<Graphics> needs { Kernel } {
+    let nvidias = [c for c in move graphics_cards() if c.vendor == "0x10de"]
+    if nvidias.len() == 0 { return .None }
+    older_among(nvidias, read_text("$OLDER_KNOWN/cards") ?? "")
+}
+
+pub fn older_among(cards: Vec<Graphics>, known: str) -> Option<Graphics> {
+    let found: Option<Graphics> = .None
+    for c in cards {
+        if card_name(known, c.device) is .None { return .None }
+        if found is .None || c.firmware_drew_on_it { found = .Some(c.clone()) }
+    }
+    found
+}
+
+/// What a card is called, out of lines such as `1C03 NVIDIA GeForce GTX 1060 6GB`. `device` is its number as /sys has it, `0x1c03`.
+pub fn card_name(known: str, device: str) -> Option<str> {
+    if device.len() != 6 { return .None }
+    let number = device[2..6].upper()
+    for line in known.lines() { if line.starts_with(number) && line.len() > 5 { return .Some(line[5..line.len()].clone()) } }
+    .None
+}
+
+// ---- which driver a start has
+
+pub struct OlderFacts { choice: str, second: bool, here: bool, works: bool, failed: bool }
+
+/// The driver the next start has: `nvidia`, or why it is nouveau. `off` is the owner's word, `battery` a laptop's second card,
+/// which this driver cannot switch off while nobody uses it, `failed` a try that did not go well, `missing` a part that is
+/// not here yet.
+pub fn older_next(f: OlderFacts) -> str {
+    if f.choice == "nouveau" { return "off" }
+    if f.choice != "nvidia" && f.second { return "battery" }
+    if f.failed && !f.works { return "failed" }
+    if f.here { "nvidia" } else { "missing" }
+}
+
+fn older_facts(part: OlderPart) -> OlderFacts needs { Kernel } {
+    OlderFacts {
+        choice: read_text("$OLDER_KEPT/choice") ?? ""
+        second: second_card_of_a_laptop(graphics_cards(), chassis())
+        here: exists(older_folder(part.rootHash))
+        works: exists("$OLDER_KEPT/works")
+        // Another release of NVIDIA's is worth another try.
+        failed: read_text("$OLDER_KEPT/failed") == .Some(part.version.clone())
+    }
+}
+
+/// Whether the next start has the driver, and so the one of a new system is to have it too.
+pub fn older_goes_along() -> bool needs { Kernel } { older_card() is .Some(_) && older_part() is .Some(part) && older_next(older_facts(part)) == "nvidia" }
+
+fn older_folder(hash: str) -> str { "$OLDER_KEPT/$hash" }
+
+/// Gives a PC's older card its driver, and then says that every device has one, which the devices service leaves to this
+/// (devices.blood). It waits for the data, where the part is, for as long as that takes a person: until then the screen is the
+/// firmware's.
+pub fn graphics_service() needs { Kernel } {
+    if older_card() is .None || exists("/run/os/devices") { return () }
+    while !exists(ALL_BUT_THE_CARD) { sleep_ms(2) }
+    while !exists(DATA_KNOWN) { sleep_ms(5) }
+    let m = read_modules()
+    if !start_older_card(mut m) { load(mut m, "nouveau") }
+    ready_nvidia()
+    note_devices()
+    let _ = try save_file("/run/os/devices", "", 0o644)
+}
+
+/// Answers whether the driver runs: if not, the card is nouveau's.
+priv fn start_older_card(mut m: Modules) -> bool needs { Kernel } {
+    let .Some(part) = older_part() else { return false }
+    if !exists(OLDER_KEPT) { return false }
+    // The start before this one did not get to its end.
+    if read_text("$OLDER_KEPT/trying") is .Some(version) { older_mark("failed", version); let _ = try unlink("$OLDER_KEPT/trying") }
+    let f = older_facts(part)
+    if older_next(f) != "nvidia" { return false }
+    // On the disk before anything can go wrong.
+    if !f.works { older_mark("trying", part.version); let _ = try sync_names_in(OLDER_KEPT) }
+    let .Some(why) = older_loaded(mut m, part) else { say("devices", "NVIDIA's driver ${part.version} drives the card after ${now_ms()} ms"); return true }
+    warn("devices", "the older card's driver: $why, so nouveau drives it")
+    let _ = try save_file(OLDER_FELL_BACK, why, 0o644)
+    // One that has worked is asked again at the next start.
+    if !f.works { older_mark("failed", part.version); let _ = try unlink("$OLDER_KEPT/trying") }
+    // A module stays once it is loaded, and lets go of the card.
+    for at in move list_dir(NVIDIA_CARDS) { let _ = try_put("/sys/bus/pci/drivers/nvidia/unbind", at) }
+    lift_older_card()
+    false
+}
+
+priv fn older_mark(name: str, version: str) needs { Kernel } {
+    save_file("$OLDER_KEPT/$name", version, 0o644) catch { std.os.Errno { code } => warn("devices", "$name: ${errno_text(code)}") }
+}
+
+/// Puts the driver in place and loads it. Answers what is wrong when the card does not draw then.
+priv fn older_loaded(mut m: Modules, part: OlderPart) -> Option<str> needs { Kernel } {
+    let folder = older_folder(part.rootHash)
+    // The files are on a device of their own.
+    load(mut m, "loop")
+    try {
+        trust_older_modules()?
+        lay("older", "$folder/$OLDER_FILE", part.bytes, part.rootHash, NVIDIA)?
+        for place in ["nvidia", "egl/egl_external_platform.d", "licenses/nvidia"] {
+            let from = if place.starts_with("egl/") { "egl_external_platform.d" } else { place.clone() }
+            mount("$NVIDIA/share/$from", "/usr/share/$place", "", MS_BIND, "")?
+        }
+        let _ = try mkdir(OLDER_AT, 0o700)
+        lay("older-modules", "$folder/$OLDER_MODULES", part.modulesBytes, part.modulesHash, OLDER_AT)?
+    } catch { std.os.Errno { code } => return .Some("it cannot be put in place: ${errno_text(code)}") }
+    for name in (read_text("$OLDER_AT/needs") ?? "").lines() { load(mut m, name.clone()) }
+    let wrong: Option<str> = .None
+    for module in ["nvidia", "nvidia-modeset", "nvidia-drm", "nvidia-uvm"] {
+        // Without the first ones the others only say what they miss.
+        load_from("$OLDER_AT/$module.ko", older_options(module)) catch { std.os.Errno { code } => { wrong = .Some("$module: ${errno_text(code)}"); break } }
+    }
+    // They are in memory now.
+    let _ = try lift("older-modules", OLDER_AT)
+    if wrong is .None && !older_draws() { wrong = .Some("the card did not start") }
+    wrong
+}
+
+/// What the modules are told. Unlike the newer release this one does not hear of the machine's sleep by itself ([[older_sleeps]]),
+/// and then puts what is in the card's memory into a file, which for some cards is gigabytes.
+pub fn older_options(module: str) -> str {
+    match module {
+        "nvidia" => "NVreg_PreserveVideoMemoryAllocations=1 NVreg_TemporaryFilePath=/var/tmp"
+        "nvidia-drm" => "modeset=1 fbdev=1"
+        _ => ""
+    }
+}
+
+/// Whether the driver has every card going: the kernel has a graphics card in its place. One without a socket for a screen only
+/// computes.
+priv fn older_draws() -> bool needs { Kernel } {
+    for c in graphics_cards() {
+        if c.vendor != "0x10de" { continue }
+        let here = "/sys/bus/pci/devices/${c.at}"
+        let draws = (read_text("$here/class") ?? "").starts_with("0x0302")
+        for name in list_dir("$here/drm") { if name.starts_with("card") { draws = true } }
+        if !draws || !exists("$NVIDIA_CARDS/${c.at}") { return false }
+    }
+    true
+}
+
+/// Whether this start has it.
+pub fn older_runs() -> bool needs { Kernel } { older_card() is .Some(card) && exists("$NVIDIA_CARDS/${card.at}") }
+
+/// Takes the part away from where it is laid, for the disk to be let go of.
+pub fn lift_older_card() needs { Kernel } {
+    let _ = try lift("older-modules", OLDER_AT)
+    for at in ["/usr/share/nvidia", "/usr/share/egl/egl_external_platform.d", "/usr/share/licenses/nvidia"] { let _ = try unmount(at) }
+    let _ = try lift("older", NVIDIA)
+}
+
+/// Tells the kernel the root hash of the file system it may take modules from beside the root, which it reads from this file of
+/// the root's and from no other. It is told once.
+priv fn trust_older_modules() needs { Kernel } fails { std.os.Errno } {
+    let list = open("$OLDER_KNOWN/modules", O_RDONLY, 0)?
+    defer close(list)
+    let door = open(LOADPIN, O_RDONLY, 0)?
+    defer close(door)
+    let which: [u8; 4] = [0; 4]
+    put32(mut which, 0, list.to_u64())
+    let _ = ioctl_buf(door, 0x40044c00, mut which) catch { std.os.Errno { code } => { if code != EPERM { fail std.os.Errno { code } }; 0i64 } }
+}
+
+// ---- how it has done
+
+/// What is wrong with a new system on trial where the driver did not start and has worked before: the system before it has it
+/// going. At any other start nouveau is good enough.
+pub fn older_problem() -> Option<str> needs { Kernel } {
+    if exists(OLDER_FELL_BACK) && exists("$OLDER_KEPT/works") { .Some("the graphics card's driver did not start") } else { .None }
+}
+
+/// Whether nobody can tell yet that it shows a picture.
+pub fn older_is_tried() -> bool needs { Kernel } { exists("$OLDER_KEPT/trying") }
+
+/// It had a picture: the machine ends in order, which on a desktop takes somebody who sees where to click, or has been in use
+/// for long enough.
+pub fn older_works() needs { Kernel } {
+    if !older_is_tried() { return () }
+    older_mark("works", read_text("$OLDER_KEPT/trying") ?? "")
+    let _ = try unlink("$OLDER_KEPT/trying")
+}
+
+/// The same for a machine that is not turned off for weeks.
+pub fn older_works_in_time() needs { Kernel } {
+    if !older_is_tried() { return () }
+    sleep_ms(OLDER_WORKS_AFTER_MS)
+    if !has_desktop() || shows_a_window() { older_works() }
+}
+
+// ---- sleep
+
+const OLDER_SLEEP: str = "/proc/driver/nvidia/suspend"
+/// A terminal that nobody uses, as NVIDIA's own script for this has it.
+const NOBODYS: u64 = 63
+
+/// Before the machine sleeps. This driver wants to be told, with the session off the screen, and its yes means that what was in
+/// the card's memory is safe. Answers which terminal was on the screen, for [[older_wakes]], or none where there is no such driver.
+pub fn older_sleeps() -> Option<u64> needs { Kernel } fails { std.os.Errno } {
+    if !older_runs() || !exists(OLDER_SLEEP) { return .None }
+    let tty = open("/dev/tty0", O_RDWR | O_NOCTTY | O_NONBLOCK, 0)?
+    defer close(tty)
+    let from = on_screen(tty)
+    switch_terminal(tty, NOBODYS)
+    let until = now_ms() + 8000
+    while on_screen(tty) != NOBODYS && now_ms() < until { sleep_ms(2) }
+    put_text(OLDER_SLEEP, "suspend") catch { std.os.Errno { code } => { switch_terminal(tty, from); fail std.os.Errno { code } } }
+    .Some(from)
+}
+
+pub fn older_wakes(from: Option<u64>) needs { Kernel } {
+    let .Some(terminal) = from else { return () }
+    put_text(OLDER_SLEEP, "resume") catch { std.os.Errno { code } => warn("power", "the graphics card's driver: ${errno_text(code)}") }
+    let tty = open("/dev/tty0", O_RDWR | O_NOCTTY | O_NONBLOCK, 0) catch { std.os.Errno { .. } => return () }
+    switch_terminal(tty, terminal)
+    close(tty)
+}
+
+// ---- getting it
+
+/// What a person is told of this machine's NVIDIA card where its driver is not simply the image's own.
+@derive(std.Json) pub struct GraphicsReply {
+    /// What it is called, or empty for one too old for any of NVIDIA's drivers here.
+    pub card: str
+    pub id: str
+    /// What drives it now: `nvidia` or `nouveau`.
+    pub driver: str
+    /// What the next start has: `nvidia`, or why not ([[older_next]]), and `none` for a card that only nouveau knows.
+    pub next: str
+    /// The driver's release, and what fetching it takes.
+    pub version: str = ""
+    pub bytes: u64 = 0
+}
+
+pub fn graphics_reply() -> Option<GraphicsReply> needs { Kernel } {
+    if older_card() is .Some(card) && older_part() is .Some(part) {
+        return .Some(GraphicsReply {
+            card: card_name(read_text("$OLDER_KNOWN/cards") ?? "", card.device) ?? "", id: pci_id(card)
+            driver: if older_runs() { "nvidia" } else { "nouveau" }, next: older_next(older_facts(part)), version: part.version.clone(), bytes: part.bytes
+        })
+    }
+    for c in graphics_cards() {
+        // Nouveau is loaded for such a card alone.
+        if c.vendor == "0x10de" && exists("/sys/module/nouveau") && last_name(read_link("/sys/bus/pci/devices/${c.at}/driver") ?? "") != "nvidia" {
+            return .Some(GraphicsReply { card: "", id: pci_id(c), driver: "nouveau", next: "none" })
+        }
+    }
+    .None
+}
+
+priv fn pci_id(c: Graphics) -> str { "${c.vendor.replace("0x", "")}:${c.device.replace("0x", "")}" }
+
+/// What the owner wants for the card: `nvidia` also asks for another try, `nouveau` is the driver without NVIDIA's.
+pub fn choose_driver(driver: str) -> Option<str> needs { Kernel } {
+    if driver != "nvidia" && driver != "nouveau" { return .Some("there is no driver $driver") }
+    if older_card() is .None || older_part() is .None { return .Some("this PC's graphics card has one driver only") }
+    let kept: Result<(), std.os.Errno> = try {
+        mkdir(OLDER_KEPT, 0o755)?
+        // Another try. Before the choice, which whoever fetches it waits for.
+        if driver == "nvidia" { let _ = try unlink("$OLDER_KEPT/failed") }
+        save_file("$OLDER_KEPT/choice", driver, 0o644)?
+    }
+    match kept { .Ok(_) => .None, .Err(e) => .Some("could not keep it: ${errno_text(e.code)}") }
+}
+
+/// Fetches the part while it is wanted and missing. The network is `ic`'s, as for an update.
+pub fn graphics_driver_service() needs { Kernel } {
+    let (.Some(_), .Some(part)) = (older_card(), older_part()) else { return () }
+    if !exists("/usr/bin/ic") { return () }
+    // What this start has is known then.
+    while !exists("/run/os/devices") { sleep_ms(20) }
+    let watched: Result<(i32, i32), std.os.Errno> = try {
+        mkdir(OLDER_KEPT, 0o755)?
+        let watch = folder_watch()?
+        // A file moved there: the owner chose.
+        let _ = Kernel.w2p3(254, watch.to_u64(), z(OLDER_KEPT), 0x80)?
+        let ep = epoll()?
+        epoll_add(ep, watch, 1)?
+        (ep, watch)
+    }
+    let (ep, watch) = match watched { .Ok(both) => both, .Err(e) => { warn("graphics-driver", errno_text(e.code)); return () } }
+    forget_older_parts()
+    if exists(OLDER_FELL_BACK) { mend_older_part(part) }
+    let buf = zeros(4096)
+    let pause: u64 = 15_000
+    while true {
+        let asks = older_next(older_facts(part)) == "missing" && !fetched_older_part()
+        // Without a network it is asked for again, less and less often. With nothing to fetch, only the owner changes that.
+        let heard = epoll_wait(ep, if asks { pause.to_i64() } else { -1 })
+        pause = if asks && heard.len() == 0 { std.num.min(pause * 2, 3_600_000) } else { 15_000 }
+        if heard.len() > 0 { let _ = read(watch, mut buf) catch { std.os.Errno { .. } => 0 } }
+    }
+}
+
+priv fn fetched_older_part() -> bool needs { Kernel } {
+    let f = fork_into(-1, 0) catch { std.os.Errno { .. } => return false }
+    if f.pid == 0 {
+        as_owner() catch { std.os.Errno { .. } => exit(1) }
+        let _ = try exec("/usr/bin/ic", ["ic", "os", "graphics", "fetch"], owner_environment())
+        exit(127)
+    }
+    let code = exit_code(wait_for(f.pid))
+    close(f.pidfd)
+    code == 0
+}
+
+/// Takes the part of the running system out of a folder it was downloaded to.
+pub fn take_driver(folder: str) -> Option<str> needs { Kernel } {
+    let .Some(part) = older_part() else { return .Some("this system has no such part") }
+    let writing = being_written(true) catch { std.os.Errno { code } => return .Some("could not put it in place: ${errno_text(code)}") }
+    defer close(writing)
+    if keep_older_part("$folder/$OLDER_FILE", part) is .Some(why) { warn("graphics-driver", why); return .Some(why) }
+    say("graphics-driver", "NVIDIA's driver ${part.version} is in place for the next start")
+    .None
+}
+
+/// Checks a part, makes the modules out of it and keeps both. Nothing of a part that is not right is left.
+pub fn keep_older_part(file: str, part: OlderPart) -> Option<str> needs { Kernel } {
+    // It becomes a part of a path.
+    if part.rootHash.len() != 64 || unhex(part.rootHash) is .None { return .Some("the driver's hash is not one") }
+    let folder = older_folder(part.rootHash)
+    if exists(folder) { return .None }
+    if !exists(file) { return .Some("the graphics card's driver did not come along") }
+    let (_, free) = room_on("/var") catch { std.os.Errno { .. } => (0u64, 0u64) }
+    if free < part.bytes + 3 * part.modulesBytes { return .Some("there is no room for the graphics card's driver, which takes ${(part.bytes + part.modulesBytes) / 1_000_000} MB") }
+    let new = "$folder.new"
+    let wrong: Option<str> = .None
+    clear_folder(new)
+    try {
+        mkdir(OLDER_KEPT, 0o755)?
+        mkdir(new, 0o755)?
+        close(open("$new/$OLDER_FILE", O_WRONLY | O_CREAT | O_TRUNC, 0o644)?)
+        copy_image(file, "$new/$OLDER_FILE", part.bytes, "")?
+        load_by_name("loop")
+        mkdir("$OLDER_AT-check", 0o700)?
+    } catch { std.os.Errno { code } => { clear_folder(new); return .Some("the graphics card's driver could not be kept: ${errno_text(code)}") } }
+    try { checked_whole("older-check", "$new/$OLDER_FILE", part.bytes, part.rootHash)? } catch { std.os.Errno { .. } => wrong = .Some("the graphics card's driver is damaged") }
+    if wrong is .None {
+        try {
+            lay("older-check", "$new/$OLDER_FILE", part.bytes, part.rootHash, "$OLDER_AT-check")?
+            make_older_modules("$OLDER_AT-check/link", "$new/$OLDER_MODULES", part.modulesBytes)?
+        } catch { std.os.Errno { code } => wrong = .Some("the graphics card's driver could not be made: ${errno_text(code)}") }
+        let _ = try lift("older-check", "$OLDER_AT-check")
+    }
+    if wrong is .None {
+        try { checked_whole("older-check", "$new/$OLDER_MODULES", part.modulesBytes, part.modulesHash)? } catch {
+            std.os.Errno { .. } => wrong = .Some("the graphics card's driver came out differently than it should")
+        }
+    }
+    if wrong is .None {
+        try { sync_names_in(new)?; rename(new, folder)?; sync_names_in(OLDER_KEPT)? } catch { std.os.Errno { code } => wrong = .Some("the graphics card's driver could not be kept: ${errno_text(code)}") }
+    }
+    if wrong is .Some(_) { clear_folder(new) }
+    wrong
+}
+
+/// Makes the file system of the modules: as the part has it, with what is linked here put where `places` says, and behind each
+/// the signature that was made for it.
+priv fn make_older_modules(link: str, into: str, bytes: u64) needs { Kernel } fails { std.os.Errno } {
+    let to = open(into, O_RDWR | O_CREAT | O_TRUNC, 0o600)?
+    defer close(to)
+    copy_image("$link/$OLDER_MODULES", into, bytes, "")?
+    for line in (read_text("$link/places") ?? "").lines() {
+        let w = words(line.clone())
+        if w.len() != 3 { fail std.os.Errno { code: EINVAL } }
+        let (.Some(at), .Some(size)) = (whole(w[1].clone()), whole(w[2].clone())) else { fail std.os.Errno { code: EINVAL } }
+        let made = "$into.${w[0]}"
+        link_module(link, w[0].clone(), made)?
+        let linked = put_file(made, to, at, size)?
+        let signed = put_file("$link/${w[0]}.sig", to, at + linked, size - linked)?
+        unlink(made)?
+        if linked + signed != size { fail std.os.Errno { code: EINVAL } }
+    }
+    fsync(to)?
+}
+
+priv fn link_module(link: str, name: str, to: str) needs { Kernel } fails { std.os.Errno } {
+    let args: Vec<str> = ["ld"]
+    for a in (read_text("$link/$name.args") ?? "").lines() { args.push(a.clone()) }
+    args.push("-o")
+    args.push(to.clone())
+    let f = fork_into(-1, 0)?
+    if f.pid == 0 {
+        // The names it is given are of this folder.
+        let _ = try { chdir(link)?; exec("$link/ld", args, ["PATH=/usr/bin", "LC_ALL=C"])? }
+        exit(127)
+    }
+    let code = exit_code(wait_for(f.pid))
+    close(f.pidfd)
+    if code != 0 { fail std.os.Errno { code: ENOEXEC } }
+}
+
+/// Copies a file into an open one from `at` on, at most `most` bytes, and answers how many it was.
+priv fn put_file(from: str, to: i32, at: u64, most: u64) -> u64 needs { Kernel } fails { std.os.Errno } {
+    let fd = open(from, O_RDONLY, 0)?
+    defer close(fd)
+    let buf = zeros(1 << 20)
+    let done: u64 = 0
+    while true {
+        let n = read(fd, mut buf)?
+        if n == 0 { return done }
+        if n > most - done { fail std.os.Errno { code: EFBIG } }
+        pwrite_all(to, buf[0..n], at + done)?
+        done += n
+    }
+    done
+}
+
+/// After a start that was to have the driver and had not: a part that was damaged on this disk since is fetched again, and then
+/// has the try it did not get.
+priv fn mend_older_part(part: OlderPart) needs { Kernel } {
+    let writing = being_written(true) catch { std.os.Errno { .. } => return () }
+    defer close(writing)
+    let folder = older_folder(part.rootHash)
+    let whole_still: Result<(), std.os.Errno> = try {
+        checked_whole("older-check", "$folder/$OLDER_FILE", part.bytes, part.rootHash)?
+        checked_whole("older-check", "$folder/$OLDER_MODULES", part.modulesBytes, part.modulesHash)?
+    }
+    if whole_still is .Ok(_) { return () }
+    warn("graphics-driver", "NVIDIA's driver ${part.version} is damaged on this disk, so it is fetched again")
+    clear_folder(folder)
+    let _ = try unlink("$OLDER_KEPT/failed")
+}
+
+/// Takes away the parts of systems that are on this PC no more, and what was left half done.
+pub fn forget_older_parts() needs { Kernel } {
+    let writing = being_written(true) catch { std.os.Errno { .. } => return () }
+    defer close(writing)
+    let wanted = older_parts_noted()
+    if older_part() is .Some(own) { wanted.push(own.rootHash.clone()) }
+    for name in move list_dir(OLDER_KEPT) {
+        if older_is_over(name, wanted) { clear_folder(older_folder(name)) }
+    }
+}
+
+/// Whether a name in that folder is a part's that no system wants.
+pub fn older_is_over(name: str, wanted: Vec<str>) -> bool {
+    let hash = if name.ends_with(".new") { name[0..name.len() - 4].clone() } else { name.clone() }
+    hash.len() == 64 && (name != hash || !wanted.contains(hash))
+}
+
+priv fn clear_folder(folder: str) needs { Kernel } {
+    for name in move list_dir(folder) { let _ = try unlink("$folder/$name") }
+    let _ = try rmdir(folder)
+}

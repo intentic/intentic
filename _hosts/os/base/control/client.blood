@@ -18,6 +18,8 @@ pub fn client(args: Vec<str>) -> u8 needs { Kernel, std.sys.Env, std.sys.Stdio }
         "keep" => Request.Keep
         "back" => Request.GoBack
         "stage" => if words.len() == 2 { Request.Stage { folder: words[1].clone() } } else { return usage() }
+        "take-driver" => if words.len() == 2 { Request.TakeDriver { folder: words[1].clone() } } else { return usage() }
+        "choose-driver" => if words.len() == 2 { Request.ChooseDriver { driver: words[1].clone() } } else { return usage() }
         "timezone" => if words.len() == 2 { Request.TimeZone { name: words[1].clone() } } else { return usage() }
         "language" => if words.len() == 2 { Request.Language { code: words[1].clone() } } else {
             if words.len() != 1 { return usage() }
@@ -81,7 +83,7 @@ priv fn seconds_from_now(typed: str) -> u64 needs { Kernel } {
 }
 
 priv fn usage() -> u8 needs { std.sys.Stdio } {
-    std.sys.Stdio.eprintln("usage: os [status|services|disks|hardware|network|restart|off|keep|back|unlock|recovery|recovery-key|computer]\n       os sleep [<seconds>]\n       os stage <folder>\n       os install <disk> --erase [--passphrase]\n       os repair <disk>\n       os timezone <Area/City>\n       os language [<code>]\n       os say <phrase>...\n       os wifi [join <network>|forget <network>|on|off]\n       os bluetooth <on|off>\n       os brightness [<1 to 100>]\n       os dim <on|off>\n       os drives [open <device>|eject <device>]\n       os attest <random bytes in hexadecimal>\n       os telemetry [<minutes>]\n       os capture <moment>")
+    std.sys.Stdio.eprintln("usage: os [status|services|disks|hardware|network|restart|off|keep|back|unlock|recovery|recovery-key|computer]\n       os sleep [<seconds>]\n       os stage <folder>\n       os take-driver <folder>\n       os choose-driver <nvidia|nouveau>\n       os install <disk> --erase [--passphrase]\n       os repair <disk>\n       os timezone <Area/City>\n       os language [<code>]\n       os say <phrase>...\n       os wifi [join <network>|forget <network>|on|off]\n       os bluetooth <on|off>\n       os brightness [<1 to 100>]\n       os dim <on|off>\n       os drives [open <device>|eject <device>]\n       os attest <random bytes in hexadecimal>\n       os telemetry [<minutes>]\n       os capture <moment>")
     2
 }
 

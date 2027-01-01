@@ -107,6 +107,9 @@ class VM:
         line += ["-qmp", f"unix:{f}/qmp,server=on,wait=off"]
         if network:
             line += ["-netdev", "user,id=net0" + (f",{forward}" if forward else ""), "-device", "virtio-net-pci,netdev=net0,romfile="]
+        else:
+            # Told of none, QEMU brings one of its own.
+            line += ["-nic", "none"]
         for i, (name, file, kind) in enumerate(disks):
             keep = "off" if not name.startswith("~") else "on"
             name = name.lstrip("~")

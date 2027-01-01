@@ -528,6 +528,20 @@
                 "other": "Dispositivo"
             }
         },
+        "graphics": {
+            "nvidia": "Funciona con el controlador de NVIDIA.",
+            "toNvidia": "Lenta hasta el próximo reinicio. Después funciona con el controlador de NVIDIA.",
+            "toFree": "A partir del próximo reinicio funciona con el controlador libre, que es lento.",
+            "missing": "Lenta con el controlador libre. El de NVIDIA ({size} MB) se descarga solo y se usa a partir del reinicio siguiente.",
+            "failed": "Lenta con el controlador libre. El de NVIDIA no mostró imagen en este ordenador.",
+            "battery": "Lenta con el controlador libre. El de NVIDIA es más rápido y gasta más batería.",
+            "off": "Lenta con el controlador libre, como elegiste.",
+            "none": "Lenta con el controlador libre, también con vídeos y juegos. NVIDIA no tiene uno que funcione aquí."
+        },
+        "graphicsUse": {
+            "nvidia": "Usar el de NVIDIA",
+            "nouveau": "Usar el libre"
+        },
         "isolationTitle": "Aislamiento de los sandboxes",
         "isolation": {
             "auto": "MicroVM para los sandboxes que pueden usar Docker; contenedor para el resto.",
@@ -554,6 +568,7 @@
             "rollbackApply": "Reiniciando en la versión anterior",
             "channel": "Cambiando de canal",
             "channelTo": "Cambiando a {channel}",
+            "graphics": "Cambiando el controlador gráfico",
             "reboot": "Reiniciando este ordenador",
             "recovery": "Reiniciando en el menú de recuperación",
             "shutdown": "Apagando este ordenador"
@@ -566,6 +581,7 @@
             "update": "La actualización no terminó",
             "rollback": "La vuelta atrás no terminó",
             "channel": "El cambio de canal no terminó",
+            "graphics": "El controlador gráfico no se cambió",
             "reboot": "El reinicio no se produjo",
             "recovery": "El reinicio no se produjo",
             "shutdown": "Este ordenador no se apagó"

@@ -273,6 +273,7 @@ const COMMANDS: &[&str] = &[
     "os_browser_backup",
     "os_shutdown",
     "os_channel",
+    "os_graphics",
     "os_lock_status",
     "os_lock_set_pin",
     "os_lock_off",

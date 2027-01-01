@@ -161,7 +161,7 @@ priv fn settle(disk: str, root: Slice, keys: Keys) needs { Kernel } fails { std.
     put_kernel(boot, "/run/os/kernel.efi", PART_ROOT_A, true)?
     unlink("/run/os/kernel.efi")?
     start_from_now_on(name, PART_ROOT_A)?
-    note_slot(PART_ROOT_A, release(), hash)
+    note_slot(PART_ROOT_A, release(), hash, older_part())
     note_proven(hash)?
 }
 
@@ -176,10 +176,18 @@ pub fn new_uuid() -> str needs { Kernel } {
 // ---- a newer system
 
 /// What a release says of itself, `release.json`: signed, and what `ic` reads before it fetches one.
-@derive(std.Json) pub struct Offer { pub release: Release, pub rootHash: str, pub rootBytes: u64, pub kernelSha256: str }
+@derive(std.Json) pub struct Offer {
+    pub release: Release
+    pub rootHash: str
+    pub rootBytes: u64
+    pub kernelSha256: str
+    /// What a PC with an older NVIDIA card also fetches of it (older_card.blood).
+    pub olderCard: Option<OlderPart> = .None
+}
 
 /// Puts a downloaded release into the spare slot and has the firmware try it once. The folder holds
-/// `release.json`, its signatures `release.sig` and `release.slh.sig`, `root.img` and `kernel.efi`.
+/// `release.json`, its signatures `release.sig` and `release.slh.sig`, `root.img` and `kernel.efi`, and on a PC that has the
+/// driver for an older graphics card the new system's own ([[OLDER_FILE]]).
 ///
 /// Nothing in the folder is believed before it is checked: the note by the keys in this system's own root,
 /// the kernel by its sum in the note, and every block of the root by the hash in the note, read back from
@@ -207,6 +215,8 @@ pub fn stage(folder: str) -> Option<str> needs { Kernel } {
     // Let go of when this request ends, whichever way: a machine that slept now would wake into half a system.
     let writing = being_written(true) catch { std.os.Errno { code } => return .Some("could not put it in place: ${errno_text(code)}") }
     defer close(writing)
+    // Before the system: one without its driver is not to start.
+    if older_goes_along() && offer.olderCard is .Some(part) && keep_older_part("$folder/$OLDER_FILE", part) is .Some(why) { return .Some(why) }
     try {
         copy_image("$folder/root.img", "/dev/${slot.node}", offer.rootBytes, "")?
         if !check_slot(slot, offer.rootBytes, offer.rootHash)? { return .Some("the system is damaged") }
@@ -216,7 +226,7 @@ pub fn stage(folder: str) -> Option<str> needs { Kernel } {
             fail std.os.Errno { code: EINVAL }
         }
         trust_next(label, running, next, offer.rootHash)?
-        note_slot(label, offer.release, offer.rootHash)
+        note_slot(label, offer.release, offer.rootHash, offer.olderCard)
         let entry = entry_for(root.disk, label)?
         // The order keeps starting what runs now; only the next start is the new one.
         start_first(entry_for(root.disk, root.label)?)?
@@ -231,11 +241,7 @@ pub fn stage(folder: str) -> Option<str> needs { Kernel } {
 
 /// Reads the image of so many bytes in a slot from end to end against its root hash. False when a block does not match.
 pub fn check_slot(slot: Slice, bytes: u64, hash: str) -> bool needs { Kernel } fails { std.os.Errno } {
-    // The image is its data and then the tree over it, so the size of one gives the other.
-    let whole = bytes / 4096
-    let blocks = whole * 128 / 129
-    while blocks + tree_blocks(blocks) < whole { blocks += 1 }
-    while blocks + tree_blocks(blocks) > whole { blocks -= 1 }
+    let blocks = data_blocks(bytes)
     let at = device_number(slot.node)
     let minor = dm_make("check", blocks * 8, "verity", "1 $at $at 4096 4096 $blocks $blocks sha256 $hash -", DM_READONLY)?
     let r: Result<(), std.os.Errno> = try { read_through("/dev/dm-$minor", blocks * 4096)? }

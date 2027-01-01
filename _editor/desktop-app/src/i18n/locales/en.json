@@ -528,6 +528,20 @@
                 "other": "Device"
             }
         },
+        "graphics": {
+            "nvidia": "NVIDIA's driver runs it.",
+            "toNvidia": "Slow until the next restart, which starts it with NVIDIA's driver.",
+            "toFree": "From the next restart on, the free driver runs it, which is slow.",
+            "missing": "Slow with the free driver. NVIDIA's ({size} MB) downloads by itself and is used from the restart after that.",
+            "failed": "Slow with the free driver. NVIDIA's showed no picture on this computer.",
+            "battery": "Slow with the free driver. NVIDIA's is faster and uses more of the battery.",
+            "off": "Slow with the free driver, as you chose.",
+            "none": "Slow with the free driver, for video and games too. NVIDIA has none for it that works here."
+        },
+        "graphicsUse": {
+            "nvidia": "Use NVIDIA's driver",
+            "nouveau": "Use the free driver"
+        },
         "isolationTitle": "Sandbox isolation",
         "isolation": {
             "auto": "MicroVMs for sandboxes that can use Docker, containers for the rest.",
@@ -554,6 +568,7 @@
             "rollbackApply": "Restarting into the previous version",
             "channel": "Switching channel",
             "channelTo": "Switching to {channel}",
+            "graphics": "Changing the graphics driver",
             "reboot": "Restarting this computer",
             "recovery": "Restarting into the recovery menu",
             "shutdown": "Shutting down this computer"
@@ -566,6 +581,7 @@
             "update": "The update didn't finish",
             "rollback": "Going back didn't finish",
             "channel": "The switch didn't finish",
+            "graphics": "The graphics driver wasn't changed",
             "reboot": "The restart didn't happen",
             "recovery": "The restart didn't happen",
             "shutdown": "This computer didn't shut down"

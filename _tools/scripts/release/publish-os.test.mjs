@@ -56,11 +56,12 @@ const place = (name) => {
     const image = (version, channel = "beta", edition = "desktop") => {
         const folder = join(at, `image-${version}`);
         mkdirSync(folder, { recursive: true });
-        const files = ["kernel.efi", "stick.efi", "shimx64.efi", "root.img", "disk.img", "SOURCES.txt", "linux-7.3.10.tar.xz"];
+        const files = ["kernel.efi", "stick.efi", "shimx64.efi", "root.img", "nvidia-580.img", "disk.img", "SOURCES.txt", "linux-7.3.10.tar.xz"];
         for (const file of files) {
             writeFileSync(join(folder, file), `signed ${file} of ${version}`);
         }
-        writeFileSync(join(folder, "release.json"), JSON.stringify({ release: { version, channel, edition } }));
+        const olderCard = { bytes: `signed nvidia-580.img of ${version}`.length };
+        writeFileSync(join(folder, "release.json"), JSON.stringify({ release: { version, channel, edition }, olderCard }));
         return folder;
     };
     const publish = (folder, more = {}) => {
@@ -79,7 +80,7 @@ test("puts a release up whole, and only then on its channel, release.json last",
     const files = ["Intentic-OS-2026.12.27.130.img", "SHA256SUMS", "SOURCES.txt", "kernel.efi", "linux-7.3.10.tar.xz"];
     assert.deepEqual(
         readdirSync(join(hub, "os-2026.12.27.130")).sort(),
-        [...files, "release.json", "release.sig", "release.slh.sig", "root.img", "shimx64.efi"].sort(),
+        [...files, "nvidia-580.img", "release.json", "release.sig", "release.slh.sig", "root.img", "shimx64.efi"].sort(),
     );
     assert.equal(existsSync(join(hub, "os-2026.12.27.130.draft")), false);
     assert.equal(versionOn(hub, "beta"), "2026.12.27.130");
@@ -121,7 +122,7 @@ test("goes on where an earlier run broke off, and leaves a published release as 
     assert.equal(versionOn(hub, "beta"), "2026.12.27.130");
 });
 
-test("puts nothing up unsigned, with a kernel Secure Boot refuses, older than its channel, for tests, with a kernel that can be traced, of another edition or on another channel", () => {
+test("puts nothing up unsigned, with a kernel Secure Boot refuses, older than its channel, for tests, with a kernel that can be traced, without an older card's driver, of another edition or on another channel", () => {
     const { hub, image, publish } = place("refused");
     assert.notEqual(publish(image("2026.12.27.130"), { NO_KEYS: "1" }).code, 0);
     assert.match(publish(image("2026.12.27.131", "beta", "server")).said, /this is the server one/u);
@@ -132,6 +133,9 @@ test("puts nothing up unsigned, with a kernel Secure Boot refuses, older than it
     const traced = image("2026.12.27.134");
     appendFileSync(join(traced, "root.img"), "\0tracing-kernel\0");
     assert.match(publish(traced).said, /a kernel that can be traced/u);
+    const without = image("2026.12.27.136");
+    writeFileSync(join(without, "nvidia-580.img"), "half of it");
+    assert.match(publish(without).said, /nvidia-580\.img is not the one release\.json names/u);
     for (const kernel of ["kernel.efi", "stick.efi"]) {
         const unsigned = image("2026.12.27.135");
         writeFileSync(join(unsigned, kernel), "a kernel");

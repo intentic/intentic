@@ -310,7 +310,7 @@ priv fn forget_typed(tty: i32) needs { Kernel } { let _ = ioctl(tty, 0x540b, 0) 
 priv fn send(c: i32, r: Reply) needs { Kernel } { let _ = try write_all(c, "${reply_text(r)}\n") }
 
 priv fn answer(r: Request, peer: u64) -> Reply needs { Kernel, std.sys.Env } {
-    let waits = match r { .Status | .Install { .. } | .Repair { .. } | .Recovery | .Stage { .. } | .GoBack | .Keep | .TimeZone { .. } | .Language { .. } => true, _ => false }
+    let waits = match r { .Status | .Install { .. } | .Repair { .. } | .Recovery | .Stage { .. } | .TakeDriver { .. } | .ChooseDriver { .. } | .GoBack | .Keep | .TimeZone { .. } | .Language { .. } => true, _ => false }
     if waits { wait_for_data() }
     match r {
         .Status => Reply.Status(status())
@@ -319,7 +319,7 @@ priv fn answer(r: Request, peer: u64) -> Reply needs { Kernel, std.sys.Env } {
             Reply.Services(ServicesReply { services: list })
         }
         .Disks => Reply.Disks(DisksReply { disks: disks() })
-        .Hardware => Reply.Hardware(HardwareReply { lacking: lacking() })
+        .Hardware => Reply.Hardware(HardwareReply { lacking: lacking(), graphics: graphics_reply() })
         .Network => {
             let none = NetworkReply { links: [], online: false }
             let n = std.json.decode<NetworkReply>(read_text("/run/os/network.json") ?? "") catch { std.json.Bad { .. } => none }
@@ -347,6 +347,8 @@ priv fn answer(r: Request, peer: u64) -> Reply needs { Kernel, std.sys.Env } {
             show_key(key)
         }
         .Stage { folder } => done(stage(folder))
+        .TakeDriver { folder } => done(take_driver(folder))
+        .ChooseDriver { driver } => done(choose_driver(driver))
         .GoBack => done(go_back())
         .Keep => done(keep())
         .TimeZone { name } => done(set_time_zone(name))

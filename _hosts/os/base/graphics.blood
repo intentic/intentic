@@ -2,7 +2,8 @@
 ///
 /// On other systems a helper that anybody may run as root makes its device files, udev rules let the card sleep, and a
 /// toolkit tells the container engine what to hand over. Here the base does all three, once the drivers are loaded. A
-/// machine without such a card reads one folder of /sys for it.
+/// machine without such a card reads one folder of /sys for it. The cards before the GTX 16 have another driver
+/// (older_card.blood), and all of this too once it runs.
 namespace base
 
 /// Everything of the driver that programs use (../nix/nvidia.nix). An image may lack it.
@@ -15,14 +16,17 @@ const HANDED_OVER: str = "/run/cdi"
 const CARD_LIMIT_MS: u64 = 30_000
 
 /// A graphics card as the PCI bus shows it.
-pub struct Graphics { vendor: str, firmware_drew_on_it: bool }
+pub struct Graphics { vendor: str, firmware_drew_on_it: bool, device: str = "", at: str = "" }
 
 pub fn graphics_cards() -> Vec<Graphics> needs { Kernel } {
     let out: Vec<Graphics> = []
     for at in list_dir("/sys/bus/pci/devices") {
         let folder = "/sys/bus/pci/devices/$at"
         if !(read_text("$folder/class") ?? "").starts_with("0x03") { continue }
-        out.push(Graphics { vendor: read_text("$folder/vendor") ?? "", firmware_drew_on_it: read_text("$folder/boot_vga") == .Some("1") })
+        out.push(Graphics {
+            vendor: read_text("$folder/vendor") ?? "", firmware_drew_on_it: read_text("$folder/boot_vga") == .Some("1")
+            device: read_text("$folder/device") ?? "", at: at.clone()
+        })
     }
     out
 }
@@ -76,7 +80,8 @@ pub fn second_card_works() -> bool needs { Kernel } {
 /// the screen's 144 frames (2026-12-28). A card whose link stays fast counts as working.
 pub fn rests(link: str) -> bool { link.starts_with("2.5 GT/s") }
 
-pub fn has_nvidia() -> bool needs { Kernel } { exists("$NVIDIA_CARDS") }
+/// Whether NVIDIA's driver has a card, and was not only loaded for one.
+pub fn has_nvidia() -> bool needs { Kernel } { list_dir(NVIDIA_CARDS).len() > 0 }
 
 /// Once the drivers are loaded, and again when a card is plugged in: the device files, sleep, and the engine's list.
 pub fn ready_nvidia() needs { Kernel } {
@@ -162,7 +167,8 @@ priv fn node_list(nodes: Vec<str>) -> str {
 /// are not there yet, whoever made the card, so the engine waits for the drivers. A machine without one waits for nothing.
 pub fn engine_service() needs { Kernel } {
     if graphics_cards().len() > 0 {
-        while !exists("/run/os/devices") && now_ms() < CARD_LIMIT_MS { sleep_ms(5) }
+        let until = now_ms() + CARD_LIMIT_MS
+        while !exists("/run/os/devices") && now_ms() < until { sleep_ms(5) }
     }
     mark_engine_start()
     exec("/usr/bin/dockerd", ["dockerd", "--config-file", "/usr/lib/os/docker.json"], foreign_environment()) catch {

@@ -4,7 +4,7 @@
 /// loaded or linked to start one. A foreign one is a program from the verified root.
 namespace base
 
-@derive(Copy, std.Eq) pub enum Task { Devices, Memory, Network, Clock, Engine, Control, Welcome, Verdict, Programs, Updates, Buttons, Keys, Session, Ahead, Watchdog, Power, Rest, Brightness, Bluetooth, Telemetry, Boost, Door, Browser, Passwords, Printing }
+@derive(Copy, std.Eq) pub enum Task { Devices, Graphics, GraphicsDriver, Memory, Network, Clock, Engine, Control, Welcome, Verdict, Programs, Updates, Buttons, Keys, Session, Ahead, Watchdog, Power, Rest, Brightness, Bluetooth, Telemetry, Boost, Door, Browser, Passwords, Printing }
 
 pub enum Run { Own(Task), Foreign { path: str, args: Vec<str> } }
 
@@ -48,6 +48,9 @@ pub fn services(edition: str, has: Extras) -> Vec<Service> {
     let list: Vec<Service> = [
         Service { name: "keys", run: .Own(.Keys), need: .Nothing, once: true }
         Service { name: "devices", run: .Own(.Devices), need: .Nothing }
+        // Both are for an older card of NVIDIA's and end at once where there is none.
+        Service { name: "graphics", run: .Own(.Graphics), need: .Nothing, once: true }
+        Service { name: "graphics-driver", run: .Own(.GraphicsDriver), need: .Data, once: true }
         Service { name: "control", run: .Own(.Control), need: .Nothing, ready: "/run/os/owner.sock" }
         Service { name: "network", run: .Own(.Network), need: .Nothing }
         Service { name: "clock", run: .Own(.Clock), need: .Nothing }

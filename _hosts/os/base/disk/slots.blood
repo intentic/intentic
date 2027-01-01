@@ -5,8 +5,9 @@
 /// folder with both, and goes here by the file the firmware starts.
 namespace base
 
-/// What the data remembers about a slot. The slot itself holds only the image.
-@derive(std.Json) struct SlotNote { release: Release, hash: str }
+/// What the data remembers about a slot. The slot itself holds only the image. `olderCard` is the root hash of the part that
+/// system has for an older NVIDIA card (../older_card.blood).
+@derive(std.Json) struct SlotNote { release: Release, hash: str, olderCard: str = "" }
 
 @derive(std.Json) struct Trial { hash: str, entry: u64 }
 
@@ -15,9 +16,19 @@ const FAILED: str = "/var/lib/os/failed"
 
 priv fn note_path(label: str) -> str { "/var/lib/os/$label.json" }
 
-pub fn note_slot(label: str, release: Release, hash: str) needs { Kernel } {
-    let n = SlotNote { release: release.clone(), hash: hash.clone() }
+pub fn note_slot(label: str, release: Release, hash: str, older: Option<OlderPart>) needs { Kernel } {
+    let n = SlotNote { release: release.clone(), hash: hash.clone(), olderCard: match older { .Some(p) => p.rootHash.clone(), .None => "" } }
     let _ = try save_file(note_path(label), std.json.encode(n), 0o644)
+}
+
+/// The parts for an older card that the systems noted here have.
+pub fn older_parts_noted() -> Vec<str> needs { Kernel } {
+    let out: Vec<str> = []
+    for label in [PART_ROOT_A, PART_ROOT_B] {
+        let n = std.json.decode<SlotNote>(read_text(note_path(label)) ?? "") catch { std.json.Bad { .. } => continue }
+        out.push(n.olderCard.clone())
+    }
+    out
 }
 
 pub fn slots(disk: str) -> Vec<Slot> needs { Kernel } {
@@ -252,7 +263,7 @@ pub fn note_running() needs { Kernel } {
     let .Some(root) = root_slice() else { return () }
     let hash = root_hash()
     let noted = std.json.decode<SlotNote>(read_text(note_path(root.label)) ?? "") catch { std.json.Bad { .. } => SlotNote { release: release(), hash: "" } }
-    if noted.hash != hash { note_slot(root.label, release(), hash) }
+    if noted.hash != hash { note_slot(root.label, release(), hash, older_part()) }
 }
 
 /// At start: says whether this is a trial, and takes note of one that did not make it.

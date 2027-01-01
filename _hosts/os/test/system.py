@@ -8,7 +8,7 @@ signatures except `one`. See make-images.sh.
 import base64, concurrent.futures, functools, gzip, http.server, json, os, pathlib, re, shlex, shutil, struct, subprocess, sys, threading, time, traceback, urllib.parse, urllib.request
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
-import person, printers
+import older_card, person, printers
 from door import CODE, KEY, ORGANISATION_KEY, Door
 from vm import VM, WRAP, blank, inside
 
@@ -3827,6 +3827,14 @@ def worked(vm):
     vm.until("test -e /run/os/works", 60)
 
 
+def again(vm):
+    """A restart in order, until the data is there again."""
+    worked(vm)
+    vm.os("restart")
+    vm.restarted()
+    vm.until("test -d /var/lib/os", 20)
+
+
 def test_disk():
     """The installed disk starts by itself, with what was kept on it."""
     folder = work / "stick"
@@ -4146,11 +4154,16 @@ def served():
     return "http://10.0.2.2:18780"
 
 
+SPOILED_AT = 50_000_000
+
+
 class Files(http.server.SimpleHTTPRequestHandler):
     """Files, parts of files, and how many bytes went out. The feed is at the root and the images beside it."""
 
     protocol_version = "HTTP/1.1"
     sent = 0
+    # The name of a file that goes out with one byte changed.
+    spoiled = ""
 
     def log_message(self, *_):
         pass
@@ -4176,9 +4189,14 @@ class Files(http.server.SimpleHTTPRequestHandler):
         self.end_headers()
         with open(path, "rb") as f:
             f.seek(start)
-            left = end - start
+            left, at = end - start, start
             while left:
                 part = f.read(min(left, 1 << 20))
+                if path.name == Files.spoiled and at <= SPOILED_AT < at + len(part):
+                    wrong = bytearray(part)
+                    wrong[SPOILED_AT - at] ^= 1
+                    part = bytes(wrong)
+                at += len(part)
                 self.wfile.write(part)
                 left -= len(part)
         Files.sent += end - start
@@ -4369,6 +4387,199 @@ def test_nvidia():
         vm.run(f"mkdir -p /run/cdi; echo '{json.dumps(spec)}' > /run/cdi/nvidia.json")
         said = vm.run("docker run --rm --gpus=all tiny /bin/busybox ls -l /dev/fuse /usr/lib64/libcuda.so.1 2>&1")
         assert "/dev/fuse" in said and "/usr/lib64/libcuda.so.1" in said and "No such" not in said, said
+        off(vm)
+
+
+PARTS = "/var/lib/os/nvidia-580"
+CARD = "GeForce GTX 1060 6GB"
+
+
+# Whether the next start has the older driver.
+HERE = owner("ic os graphics status --json 2> /dev/null") + """ | grep -q '"next":"nvidia"'"""
+
+
+def older(vm):
+    """What the owner's tool says of an older NVIDIA card here, or nothing."""
+    return json.loads(vm.run(owner("ic os graphics status --json 2> /dev/null")))["graphics"]
+
+
+def loaded(vm):
+    """Which drivers this start loaded for a card of NVIDIA's: the release of NVIDIA's own, and whether nouveau. The modules stay
+    when they let go of a card."""
+    vm.until("test -e /run/os/devices", 60)
+    release = re.search(r"Module(?: for x86_64)? +([0-9.]+) ", vm.run("cat /proc/driver/nvidia/version 2> /dev/null || true"))
+    return release[1] if release else "", bool(vm.run("grep -o '^nouveau ' /proc/modules || true"))
+
+
+def of_image(vm, file):
+    return json.loads(vm.run(f"cat /usr/lib/os/nvidia-580/{file}"))
+
+
+def whole(vm):
+    """The kernel found no fault in what it ran, and the rest of the machine is as it is without such a card."""
+    said = vm.run("dmesg | grep -A 5 -E 'CFI failure|UBSAN|Oops|BUG:|Unknown symbol|LoadPin.*denied|WARNING: .*CPU#' || true")
+    assert not said, said
+    vm.until("os services | grep -q '\"name\":\"engine\",\"state\":\"up\"'", 60)
+
+
+def test_older_card():
+    """Each NVIDIA card gets the driver that knows its number, and the installer says what an older one will do. While that one's
+    driver cannot be fetched, nouveau has it. The cards are emulated and draw nothing: which driver starts them is all there is to see."""
+    folder = work / "stick"
+    disk = ("main", folder / "disk.img", "nvme")
+    with VM(folder, [disk]) as vm:
+        started(vm)
+        vm.run(f"rm -rf {PARTS}/*")
+        mine = of_image(vm, "part.json")["version"]
+        assert older(vm) is None
+        off(vm)
+    for kind, newer, nouveau, says in (
+        (older_card.RTX_2060, True, False, None),
+        (older_card.GTX_780, False, True, {"card": "", "id": "10de:1004", "driver": "nouveau", "next": "none"}),
+        (older_card.GTX_1060, False, True, {"card": f"NVIDIA {CARD}", "id": "10de:1c03", "driver": "nouveau", "next": "missing", "version": mine}),
+    ):
+        # Without a network, so that nothing is fetched meanwhile.
+        with VM(folder, [disk], network=False, args=older_card.Card(folder, kind).args) as vm:
+            started(vm)
+            release, other = loaded(vm)
+            tried = "nvidia" in vm.run("cut -d' ' -f1 /proc/modules").split()
+            assert (bool(release), tried, other) == (newer, newer, nouveau) and release != mine, (hex(kind[0]), release, tried, other)
+            said = older(vm)
+            assert (said is None) == (says is None) and (says or {}).items() <= (said or {}).items(), said
+            print(f"    {hex(kind[0])}: {release or 'nouveau'}")
+            whole(vm)
+            off(vm)
+    # The same card on a PC that still has the system it came with.
+    new = work / "older"
+    shutil.rmtree(new, ignore_errors=True)
+    new.mkdir()
+    with VM(new, [("~stick", images / "one" / "disk.img", "usb"), ("main", blank(new / "disk.img", 24), "nvme")], args=older_card.Card(new).args) as vm:
+        vm.ready()
+        assert loaded(vm) == ("", True), loaded(vm)
+        english(vm)
+        vm.type("1\n")
+        reads(vm, f"Graphics card: NVIDIA {CARD}. NVIDIA's driver for it, ", "is downloaded after the install")
+        picture(vm, "older-card")
+    shutil.rmtree(new)
+
+
+def test_older_fetched():
+    """An older NVIDIA card's driver is fetched by the machine itself, refused when a byte of it is wrong, made into modules the
+    kernel takes, and there without a network from then on. A card that stays dark with it is nouveau's again in the same start,
+    and is tried again only when somebody asks. One that was damaged on the disk is fetched again."""
+    folder = work / "stick"
+    disk = ("main", folder / "disk.img", "nvme")
+    with VM(folder, [disk]) as vm:
+        started(vm)
+        vm.run(f"rm -rf {PARTS}/*")
+        if version(vm) != "2026.12.1.0":
+            assert vm.os("back") == "Done"
+            again(vm)
+        off(vm)
+    served()
+    Files.spoiled, Files.sent = "nvidia-580.img", 0
+    with VM(folder, [disk], args=older_card.Card(folder).args) as vm:
+        started(vm)
+        mine = of_image(vm, "part.json")["version"]
+        vm.until("dmesg | grep -q \"graphics card's driver is damaged\"", 120)
+        assert older(vm)["next"] == "missing" and not vm.run(f"ls -d {PARTS}/*/ 2> /dev/null || true"), vm.run(f"ls -R {PARTS}")
+        Files.spoiled, Files.sent = "", 0
+        # It asks again by itself after half a minute.
+        vm.until(HERE, 120, 0.5)
+        note("downloaded", f"{Files.sent / 1e6:.1f} MB")
+        note("on the disk", vm.run(f"du -sm {PARTS} | cut -f1") + " MB")
+        assert older(vm)["next"] == "nvidia" and older(vm)["driver"] == "nouveau", older(vm)
+        off(vm)
+    with VM(folder, [disk], network=False, args=older_card.Card(folder).args) as vm:
+        # The kernel took the modules this machine linked, and the card then did not start.
+        def tried():
+            assert loaded(vm) == (mine, True), loaded(vm)
+            got = vm.run("cut -d' ' -f1 /proc/modules").split()
+            assert {"nvidia", "nvidia_modeset", "nvidia_drm", "nvidia_uvm"} <= set(got), got
+            assert older(vm)["driver"] == "nouveau" and older(vm)["next"] == "failed", older(vm)
+            # Nothing of it is left where programs look.
+            assert not vm.run("grep -E 'nvidia' /proc/mounts || true"), vm.run("cat /proc/mounts")
+            whole(vm)
+
+        started(vm)
+        tried()
+        print("    " + say(vm).replace("\n", "\n    "))
+        again(vm)
+        assert loaded(vm) == ("", True) and older(vm)["next"] == "failed", older(vm)
+        vm.run(owner("ic os graphics nvidia"))
+        assert older(vm)["next"] == "nvidia", older(vm)
+        again(vm)
+        tried()
+        vm.run(owner("ic os graphics nvidia"))
+        vm.run(owner("ic os graphics nouveau"))
+        assert older(vm)["next"] == "off", older(vm)
+        again(vm)
+        assert loaded(vm) == ("", True) and older(vm)["next"] == "off", older(vm)
+        vm.run(owner("ic os graphics nvidia"))
+        # A byte in the middle of what it linked.
+        vm.run(f"f=$(ls {PARTS}/*/modules.img); dd if=/dev/urandom of=$f bs=4096 seek=5000 count=1 conv=notrunc; sync")
+        again(vm)
+        assert loaded(vm)[1] and "nvidia" not in vm.run("cut -d' ' -f1 /proc/modules").split()
+        vm.until(f"! ls -d {PARTS}/*/ 2> /dev/null", 60)
+        assert older(vm)["next"] == "missing", older(vm)
+        whole(vm)
+        off(vm)
+
+
+def test_older_update():
+    """An update brings the driver of an older NVIDIA card in it, and each of the two systems keeps its own. A new system with
+    which a card that had worked does not start is left again."""
+    folder = work / "stick"
+    with VM(folder, [("main", folder / "disk.img", "nvme")], args=older_card.Card(folder).args) as vm:
+        started(vm)
+        served()
+        Files.spoiled = ""
+        if version(vm) != "2026.12.1.0":
+            assert vm.os("back") == "Done"
+            again(vm)
+        vm.until("grep -q '\"online\":true' /run/os/network.json", 15)
+        vm.run(f"rm -rf {PARTS}/*")
+        # Which also has it fetched at once.
+        vm.run(owner("ic os graphics nvidia"))
+        vm.until(HERE, 120, 0.5)
+        mine, first = of_image(vm, "part.json"), vm.run(f"ls {PARTS} | grep -E '^[0-9a-f]{{64}}$'").split()
+        assert first == [mine["rootHash"]] and older(vm)["next"] == "nvidia", (first, older(vm))
+        # Without it the new system would leave the card to nouveau.
+        fetch(vm, "two")
+        said = vm.os("stage", "/var/tmp/r", timeout=60, check=False)
+        assert "Refused" in said, said
+        print(f"    an update without the driver: {said['Refused']['why']}")
+        vm.run("rm -rf /var/tmp/r")
+        Files.sent = 0
+        print("    " + vm.run(owner("ic os update"), 180).replace("\n", "\n    "))
+        note("an update with an older card's driver", f"{Files.sent / 1e6:.1f} MB")
+        both = vm.run(f"ls {PARTS} | grep -E '^[0-9a-f]{{64}}$'").split()
+        assert len(both) == 2 and mine["rootHash"] in both, both
+        again(vm)
+        new = of_image(vm, "part.json")
+        assert version(vm) == "2026.12.2.0" and new["rootHash"] != mine["rootHash"] and new["rootHash"] in both, new
+        assert loaded(vm) == (new["version"], True), loaded(vm)
+        vm.until("dmesg | grep -q 'the new system stays'", 90)
+        assert sorted(both) == sorted(vm.run(f"ls {PARTS} | grep -E '^[0-9a-f]{{64}}$'").split())
+        # Back, with no network any more: its own driver is still there.
+        vm.run(owner("ic os graphics nvidia"))
+        assert vm.os("back") == "Done"
+        vm.qmp("set_link", name="net0", up=False)
+        again(vm)
+        assert version(vm) == "2026.12.1.0" and loaded(vm) == (mine["version"], True), (version(vm), loaded(vm))
+        # As if this card had worked with it. Then a new system with which it does not is worse than this one.
+        vm.qmp("set_link", name="net0", up=True)
+        vm.until("grep -q '\"online\":true' /run/os/network.json", 30)
+        vm.run(f"mv {PARTS}/failed {PARTS}/works")
+        vm.run(owner("ic os update"), 180)
+        worked(vm)
+        vm.os("restart")
+        vm.restarted()
+        assert version(vm) == "2026.12.2.0", version(vm)
+        vm.mark = len(vm.harness.data)
+        started(vm, 200)
+        assert version(vm) == "2026.12.1.0" and vm.os("status")["Status"]["failed"], status(vm)
+        vm.run(f"rm -rf {PARTS}/*")
         off(vm)
 
 

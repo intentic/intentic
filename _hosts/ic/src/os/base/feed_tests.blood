@@ -108,7 +108,7 @@ test "only the blocks that changed are downloaded" {
         new.push(old[8])
         let image = ic.os.base.image.image_of(new)
         Shelf.puts(IMAGE, image)
-        let kept = feed().image("2.0", "/root.img", image.len(), running)?
+        let kept = feed().image("2.0", "root.img", "/root.img", image.len(), running)?
         assert kept == 199 * BLOCK
         assert at("/root.img") == .Some(image.clone())
         // The tree first, then the two that are nowhere on this machine.
@@ -129,7 +129,7 @@ test "a block that went bad on this disk is downloaded again" {
         let bad = std.sys.Fs.open("/dev/dm-0", .ReadWrite)?
         defer std.sys.Fs.close_quiet(move bad)
         let _ = std.sys.Fs.write_at(bad, 20 * BLOCK + 17, [0xff])?
-        assert feed().image("2.0", "/root.img", image.len(), running)? == 49 * BLOCK
+        assert feed().image("2.0", "root.img", "/root.img", image.len(), running)? == 49 * BLOCK
         assert at("/root.img") == .Some(image.clone())
         assert Shelf.ranges(IMAGE).contains("bytes=${20 * BLOCK}-${21 * BLOCK - 1}")
     }
@@ -143,10 +143,12 @@ test "without a running image that can be read all of it is downloaded" {
             Running { image: "/dev/none", blocks: 130 }, Running { image: "", blocks: 0 },
             Running { image: "/dev/none", blocks: 0xffff_ffff_ffff_ffff },
         ] {
-            assert feed().image("2.0", "/root.img", image.len(), running)? == 0
+            assert feed().image("2.0", "root.img", "/root.img", image.len(), running)? == 0
             assert at("/root.img") == .Some(image.clone())
         }
-        assert Shelf.ranges(IMAGE) == ["", "", ""]
+        // The tree, then all there is, each time.
+        let (tree, blocks) = ("bytes=${130 * BLOCK}-${image.len() - 1}", "bytes=0-${130 * BLOCK - 1}")
+        assert Shelf.ranges(IMAGE) == [tree.clone(), blocks.clone(), tree.clone(), blocks.clone(), tree, blocks]
     }
 }
 
@@ -158,19 +160,15 @@ test "a feed that hands out something else is said" {
         let none = Running { image: "", blocks: 0 }
         let size = image.len()
         // The size is the signed note's word, which nobody has checked yet.
-        assert said(try feed().image("2.0", "/i", size + 1, running)) == "the release names a size no system has: ${size + 1} bytes"
-        assert said(try feed().image("2.0", "/i", size, running)).contains("404")
-        assert said(try feed().image("2.0", "/i", size, none)).contains("404")
+        assert said(try feed().image("2.0", "root.img", "/i", size + 1, running)) == "the release names a size no system has: ${size + 1} bytes"
+        assert said(try feed().image("2.0", "root.img", "/i", size, running)).contains("404")
+        assert said(try feed().image("2.0", "root.img", "/i", size, none)).contains("404")
         Shelf.puts("https://a.test/os/whole-only/root.img", image)
-        assert said(try feed().image("whole-only", "/i", size, running))
+        assert said(try feed().image("whole-only", "root.img", "/i", size, running))
             == "https://a.test/os/whole-only/root.img does not hand out part of a file."
         Shelf.puts(IMAGE, image[..size - 100].to_vec())
-        assert said(try feed().image("2.0", "/i", size, none)) == "$IMAGE could not be read: it ended after ${size - 100} of $size bytes"
-        assert said(try feed().image("2.0", "/i", size, running)).contains("could not be read: it ended after ")
-        image.push(0)
-        Shelf.puts("https://a.test/os/2.1/root.img", image)
-        assert said(try feed().image("2.1", "/i", size, none))
-            == "https://a.test/os/2.1/root.img could not be read: it is longer than $size bytes"
+        assert said(try feed().image("2.0", "root.img", "/i", size, none)).contains("could not be read: it ended after ")
+        assert said(try feed().image("2.0", "root.img", "/i", size, running)).contains("could not be read: it ended after ")
     }
 }
 

@@ -18,6 +18,7 @@ test("the files a machine asks for lead to their release", () => {
     expect(osFeedTarget("/os/system/beta.json")).toEqual({ url: `${FROM}/os-beta/release.json`, lasts: false });
     expect(osFeedTarget("/os/system/stable.slh.sig")).toEqual({ url: `${FROM}/os-stable/release.slh.sig`, lasts: false });
     expect(osFeedTarget("/os/system/2026.12.28.1405/root.img")).toEqual({ url: `${FROM}/os-2026.12.28.1405/root.img`, lasts: true });
+    expect(osFeedTarget("/os/system/2027.1.1.1405/nvidia-580.img")).toEqual({ url: `${FROM}/os-2027.1.1.1405/nvidia-580.img`, lasts: true });
     for (const other of ["/os/", "/os/system/nightly.json", "/os/system/2026.12.28.1405/release.pem", "/os/system/../root.img"]) {
         expect(osFeedTarget(other)).toBeUndefined();
     }

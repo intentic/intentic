@@ -1,0 +1,74 @@
+/// A file system in a file, put in place so that every block is checked as it is read.
+namespace base
+
+/// Mounts the image in `file` at `at`, read only. It is its data and then the hash tree over it, `bytes` in all, as
+/// ../../image/assemble.sh makes them.
+pub fn lay(name: str, file: str, bytes: u64, hash: str, at: str) needs { Kernel } fails { std.os.Errno } {
+    let node = verified(name, file, bytes, hash)?
+    mount("/dev/$node", at, "erofs", MS_RDONLY | MS_NOSUID | MS_NODEV, "") catch {
+        std.os.Errno { code } => { let _ = try dm_remove(name); fail std.os.Errno { code } }
+    }
+}
+
+/// Takes it away again.
+pub fn lift(name: str, at: str) needs { Kernel } fails { std.os.Errno } {
+    let _ = try unmount(at)
+    // A reader that is just ending may have it for a moment.
+    let until = now_ms() + 500
+    while true {
+        dm_remove(name) catch { std.os.Errno { code } => { if code == EBUSY && now_ms() < until { sleep_ms(5); continue }; fail std.os.Errno { code } } }
+        return ()
+    }
+}
+
+/// Reads all of an image against its root hash.
+pub fn checked_whole(name: str, file: str, bytes: u64, hash: str) needs { Kernel } fails { std.os.Errno } {
+    let node = verified(name, file, bytes, hash)?
+    let read: Result<(), std.os.Errno> = try { read_through("/dev/$node", data_blocks(bytes) * 4096)? }
+    dm_remove(name)?
+    read?
+}
+
+/// The device of a file, by the name it has in /dev.
+priv fn verified(name: str, file: str, bytes: u64, hash: str) -> str needs { Kernel } fails { std.os.Errno } {
+    if bytes == 0 || bytes % 4096 != 0 { fail std.os.Errno { code: EINVAL } }
+    let (loop_fd, node) = looped(file)?
+    // Once the other device has it open, it goes with that.
+    defer close(loop_fd)
+    let blocks = data_blocks(bytes)
+    let under = device_number(node)
+    "dm-${dm_make(name, blocks * 8, "verity", "1 $under $under 4096 4096 $blocks $blocks sha256 $hash -", DM_READONLY)?}"
+}
+
+/// How many of an image's blocks are its data: the rest is the tree, whose size follows from that.
+pub fn data_blocks(bytes: u64) -> u64 {
+    let all = bytes / 4096
+    let blocks = all * 128 / 129
+    while blocks + tree_blocks(blocks) < all { blocks += 1 }
+    while blocks + tree_blocks(blocks) > all { blocks -= 1 }
+    blocks
+}
+
+/// Makes a file a device, which is gone when nobody has it open any more. Answers it open, and its name.
+priv fn looped(file: str) -> (i32, str) needs { Kernel } fails { std.os.Errno } {
+    let backing = open(file, O_RDONLY, 0)?
+    defer close(backing)
+    let control = open("/dev/loop-control", O_RDWR, 0)?
+    defer close(control)
+    // `struct loop_config`: the file, the size of a block, and in the flags read only, gone when closed, and around the page cache.
+    let how = zeros(304)
+    put32(mut how, 0, backing.to_u64())
+    put32(mut how, 4, 4096)
+    put32(mut how, 60, 1 | 4 | 16)
+    for _ in 0..20 {
+        let number = ioctl(control, 0x4c82, 0)?
+        let fd = open("/dev/loop$number", O_RDONLY, 0)?
+        let taken: Result<i64, std.os.Errno> = try { ioctl_buf(fd, 0x4c0a, mut how)? }
+        match taken {
+            .Ok(_) => return (fd, "loop$number")
+            // Somebody else was faster.
+            .Err(e) => { close(fd); if e.code != EBUSY { fail e } }
+        }
+    }
+    fail std.os.Errno { code: EBUSY }
+}

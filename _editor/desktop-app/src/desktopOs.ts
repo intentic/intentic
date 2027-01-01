@@ -2,6 +2,7 @@ import {
     IntenticOsBarStatusSchema,
     type IntenticOsBarStatus,
     type IntenticOsChannel,
+    type IntenticOsGraphicsDriver,
     type IntenticOsStatus,
     type IntenticOsUpdateCheck,
 } from "@intentic/sandbox-contract/schemas/intentic-os";
@@ -12,7 +13,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
    and the changes System settings makes to it. The answers are ic's JSON (the contract's intentic-os schema). */
 
 /** A change to the OS, as every window hears it named. */
-export type OsVerb = `update` | `rollback` | `channel` | `reboot` | `recovery` | `shutdown`;
+export type OsVerb = `update` | `rollback` | `channel` | `graphics` | `reboot` | `recovery` | `shutdown`;
 
 /** How a change ended (os.rs `RunEnd`). */
 export interface OsRunEnd {
@@ -53,6 +54,8 @@ export const osRebootToRecovery = (): Promise<OsRunEnd> => invoke(`os_reboot_to_
 export const osShowRecoveryKey = (): Promise<void> => invoke(`os_show_recovery_key`);
 export const osShutdown = (): Promise<OsRunEnd> => invoke(`os_shutdown`);
 export const osChannel = (channel: IntenticOsChannel): Promise<OsRunEnd> => invoke(`os_channel`, { channel });
+/** Which driver an older NVIDIA card has from the next start on. */
+export const osGraphics = (driver: IntenticOsGraphicsDriver): Promise<OsRunEnd> => invoke(`os_graphics`, { driver });
 export const onOsRun = (handler: (event: OsRunEvent) => void): Promise<UnlistenFn> =>
     listen<OsRunEvent>(`desktop://os-run`, (event) => handler(event.payload));
 

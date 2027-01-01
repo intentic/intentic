@@ -11,6 +11,8 @@
 #                          name are taken (left out: none). SOUND_LICENSES has the licences of Intel's for sound
 # NVIDIA, NVIDIA_MODULES   NVIDIA's driver: what is laid over the root, and its modules for this kernel (../nix/nvidia.nix,
 #                          ../kernel/build-nvidia.sh; left out: nouveau drives what it can of every NVIDIA card)
+# OLDER_NVIDIA, OLDER_NVIDIA_MODULES, …   the same for the cards before, which is not in the image: it only knows the part
+#                          that ./older-card.sh makes of them (left out: nouveau drives those, and nothing is fetched)
 # CAMERA_MODULES           with OS_EDITION=desktop, the sandboxes' cameras for this kernel (../kernel/build-camera.sh)
 # IC                       the `ic` program (left out: a machine that runs containers and knows nothing of sandboxes)
 # OS_EDITION, OS_VERSION, OS_CHANNEL, OS_REPOSITORY
@@ -25,8 +27,9 @@
 # OS_EXTRA_CMDLINE         more kernel options, for a development image; the default is a quiet start
 #
 # Leaves in <out dir>: root.img (file system and its hash tree), kernel.efi (which holds the root hash), release.json,
-# stick.efi, the same kernel for a stick, shimx64.efi, which starts either on a PC with Secure Boot, and disk.img, a whole
-# disk to write to a stick or start in a virtual machine.
+# nvidia-580.img, which a PC with an older NVIDIA card fetches beside them, stick.efi, the same kernel for a stick,
+# shimx64.efi, which starts either on a PC with Secure Boot, and disk.img, a whole disk to write to a stick or start in a
+# virtual machine.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 out=$1
@@ -44,6 +47,13 @@ chmod -R u+w "$root"
 cp -a "$here/root/." "$root/"
 # The copy makes the root itself read-only too, as everything in the Nix store is.
 if [ -n "${NVIDIA:-}" ]; then cp -a "$NVIDIA/." "$root/"; chmod -R u+w "$root"; fi
+rm -rf "$out/nvidia-580" "$out/nvidia-580.img"
+if [ -n "${OLDER_NVIDIA_MODULES:-}" ]; then
+  "$here/older-card.sh" "$out"
+  cp -a "$out/nvidia-580" "$root/usr/lib/os/"
+  # What it is laid over (../base/older_card.blood), also where an image has nothing of NVIDIA's.
+  mkdir -p "$root"/usr/lib/nvidia "$root"/usr/share/{nvidia,egl/egl_external_platform.d,licenses/nvidia}
+fi
 if [ "${OS_EDITION:-server}" = desktop ]; then
   mkdir -p "$root/nix/store"
   xargs cp -a -t "$root/nix/store" < "$DESKTOP_PATHS"
@@ -162,8 +172,11 @@ kernel "$out/kernel.efi" "$(id 0)"
 # stick with the version a PC has would start the PC's copy, and could not repair one that is damaged.
 stick=$(id 32)
 kernel "$out/stick.efi" "$stick"
-printf '{"release":%s,"rootHash":"%s","rootBytes":%s,"kernelSha256":"%s"}\n' "$release" "$hash" \
-  "$(stat -c %s "$out/root.img")" "$(sha256sum "$out/kernel.efi" | cut -d' ' -f1)" > "$out/release.json"
+older=
+[ ! -e "$out/nvidia-580/part.json" ] || older=",\"olderCard\":$(cat "$out/nvidia-580/part.json")"
+printf '{"release":%s,"rootHash":"%s","rootBytes":%s,"kernelSha256":"%s"%s}\n' "$release" "$hash" \
+  "$(stat -c %s "$out/root.img")" "$(sha256sum "$out/kernel.efi" | cut -d' ' -f1)" "$older" > "$out/release.json"
+rm -rf "$out/nvidia-580"
 
 # ---- a stick that starts it: a boot partition with its kernel and the one an install puts on the disk, and the root
 root_mib=$(( ($(stat -c %s "$out/root.img") + 1048575) / 1048576 ))
