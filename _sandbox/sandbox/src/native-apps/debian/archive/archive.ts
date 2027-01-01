@@ -55,7 +55,7 @@ const LANGS = ["en", "de", "es", "fr", "pl"] as const;
 type Lang = (typeof LANGS)[number];
 
 // How many a search answers with. The poll never carries the rest.
-export const MOST_HITS = 40;
+const MOST_HITS = 40;
 
 export interface ArchiveText {
     readonly C: string;
@@ -140,7 +140,7 @@ export const listingIdOf = (raw: string): string | undefined => {
 };
 
 // Name and Summary keep C and the languages the editor speaks. Other locales are dropped before the parse.
-export const lighten = (doc: string): string => {
+const lighten = (doc: string): string => {
     const out: string[] = [];
     let keep = false;
     for (const line of doc.split("\n")) {

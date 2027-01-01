@@ -144,8 +144,3 @@ export const reportRepoIgnoreProblemsFrom = (key: string, problems: readonly str
         log(`${key}: ${problem}`);
     }
 };
-
-export const reportRepoIgnoreProblems = (key: string, localDir: string, project: boolean, log: (line: string) => void): void => {
-    const { problems } = readRepoIgnores(localDir, project);
-    reportRepoIgnoreProblemsFrom(key, problems, log);
-};
