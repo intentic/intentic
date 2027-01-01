@@ -3,16 +3,21 @@
      (2026-12-21) A new sandbox used to open on a free trial of ours, with connecting a plan a grey line under it. Of the 15
      cloud newcomers who used the trial in its last four weeks, 8 never got a finished answer from it, and none of the four
      people who came back a day later was relying on it. The trial is gone, and this stands where it was offered.
-     Four presses and the way to the rest, never the whole list: the plans most people arrive with, one of them free. Under
-     them, for a reader with another sandbox, the way to have its plans and all else here (parts/copies/CopyOffer.vue). -->
+     A few presses and the way to the rest, never the whole list: the plans most people arrive with, then the ways in that
+     cost nothing, under their own line. (2026-12-31) The free one was a "Free" beside one of four plans, under "Your agents
+     run on the plan you already have": of 19 recorded newcomers who reached this, 10 left without pressing anything. Both
+     free ways are ones their vendor allows here: a free Devin account, and Google's free API key, which its panel leads with
+     because Google's terms forbid the sign-in beside it (ProviderPanel.vue).
+     Under them, for a reader with another sandbox, the way to have its plans and all else here (parts/copies/CopyOffer.vue). -->
 <script setup lang="ts">
 import { providerSpec } from "@intentic/sandbox-contract/models/provider-specs";
 import { Button, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { computed, inject, onBeforeUnmount, ref } from "vue";
+import { computed, inject, onBeforeUnmount, ref, useId } from "vue";
 import { RouterLink } from "vue-router";
 import { modelsHref } from "../../../../lib/routes/modelsPath";
 import { startersOnBoard } from "../../../../models/starters/starters";
+import { track } from "../../../../app/analytics";
 import { useAudience } from "../../../../app/useAudience";
 import CopyOffer from "../../../../parts/copies/CopyOffer.vue";
 import ProviderLogo from "../../../../parts/providers/ProviderLogo.vue";
@@ -28,8 +33,14 @@ const { policy, modeOf } = useOrgPolicy();
 const heldBy = computed(() => (modeOf(`models`) === `open` ? undefined : policy.value?.orgName));
 
 // The plans offered by name, as the site names them; a reader with another one is a press away from the full list.
-const OFFERED = [`claude`, `codex`, `gemini`, `grok`] as const;
-const plans = OFFERED.map((id) => ({ id, spec: providerSpec(id) }));
+const PAID = [`claude`, `codex`, `grok`] as const;
+const FREE = [`devin`, `gemini`] as const;
+const named = (ids: readonly string[]) => ids.map((id) => ({ id, name: providerSpec(id)?.accountLabel ?? id }));
+const groups = [
+    { key: `paid`, plans: named(PAID), columns: `grid-cols-3` },
+    { key: `free`, plans: named(FREE), columns: `grid-cols-2` },
+];
+const freeId = useId();
 // Somebody new to all this is told what a plan is for.
 const { maker } = useAudience();
 
@@ -39,6 +50,9 @@ const nudge = inject(ACCOUNT_NUDGE, ref(0));
 // (the rail's, and Sandbox ▸ Models' beside the chat) have nothing to point at, so this outranks both.
 const offered = inject(PLANS_OFFERED, ref(false));
 offered.value = true;
+if (heldBy.value === undefined) {
+    track(`plan_choice_shown`, {});
+}
 const mark = registerMark(`models`, `chat`, 4);
 onBeforeUnmount(() => {
     offered.value = false;
@@ -58,23 +72,25 @@ onBeforeUnmount(() => {
         </div>
         <PlanElsewhere />
         <!-- Keyed by the nudge, so each press on a composer that cannot send shakes them again. -->
-        <div :key="nudge" class="grid w-full grid-cols-2 gap-2" :class="{ 'ui-shake': nudge > 0 }">
-            <Button
-                v-for="plan in plans"
-                :key="plan.id"
-                :as="RouterLink"
-                :to="modelsHref({ provider: plan.id })"
-                tier="boring"
-                :data-first-plan="plan.id"
-            >
-                <span class="flex items-baseline gap-2">
-                    <ProviderLogo :provider="plan.id" class="self-center" />
-                    {{ plan.spec?.accountLabel ?? plan.id }}
-                    <span v-if="plan.spec?.access.kind === `free`" class="text-2xs font-medium text-success">{{ t(`connect.connect.free`) }}</span>
-                </span>
-            </Button>
+        <div :key="nudge" class="flex w-full flex-col gap-4" :class="{ 'ui-shake': nudge > 0 }">
+            <div v-for="group in groups" :key="group.key" class="flex flex-col gap-2" role="group" :aria-labelledby="group.key === `free` ? freeId : undefined">
+                <p v-if="group.key === `free`" :id="freeId" class="text-sm font-medium text-content">{{ t(`chat.firstPlans.free`) }}</p>
+                <div class="grid gap-2" :class="group.columns">
+                    <Button
+                        v-for="plan in group.plans"
+                        :key="plan.id"
+                        :as="RouterLink"
+                        :to="modelsHref({ provider: plan.id })"
+                        tier="boring"
+                        :data-first-plan="plan.id"
+                        @click="track(`plan_choice_taken`, { plan: plan.id })"
+                    >
+                        <span class="flex items-center gap-2"><ProviderLogo :provider="plan.id" />{{ plan.name }}</span>
+                    </Button>
+                </div>
+            </div>
         </div>
-        <RouterLink :to="modelsHref()" :class="ui.textButton({ flush: true })" data-first-plan-other>{{
+        <RouterLink :to="modelsHref()" :class="ui.textButton({ flush: true })" data-first-plan-other @click="track(`plan_choice_taken`, { plan: `other` })">{{
             t(`chat.firstPlans.other`)
         }}</RouterLink>
         <CopyOffer v-if="!startersOnBoard" />

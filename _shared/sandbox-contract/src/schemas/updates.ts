@@ -81,8 +81,9 @@ export type RollbackTarget = z.infer<typeof RollbackTargetSchema>;
 // - paused: the owner asked for no automatic update until `until`.
 // - machine: the machine that runs this sandbox is not connected, so nothing here can ask it to restart anything.
 // - retry: the last try did not take; it is tried again at `until`.
-// - consent: the release changes something developers build on (its breaking notes), so it waits for a person to take
-//   it, however quiet the sandbox is. Never lifts by itself.
+// - consent: the release changes something developers build on (its breaking notes), and something here was built on it (an
+//   extension of the owner's own, a program holding a control token; since 2027-01-01, before then on every sandbox), so it
+//   waits for a person to take it, however quiet the sandbox is. Never lifts by itself.
 // - guardrails (2026-12-19): the owner's guardrails ask before this sandbox restarts (`sandbox.restart`, Secure), so every
 //   update waits for a person's press. Lifts when they allow it.
 export const AutoUpdateHoldSchema = z.object({

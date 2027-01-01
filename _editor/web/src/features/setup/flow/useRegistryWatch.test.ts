@@ -44,6 +44,7 @@ const stage = (rows: readonly SandboxSummary[] = [pending], opened: SandboxSumma
         machine: ref<Machine>(`mine`),
         lane: ref<HostedLane>(HOSTED_IDLE),
         hostedRow: ref<SandboxSummary[`hosted`]>(null),
+        hostedSince: ref<number | undefined>(undefined),
         hostedWait: ref(waitView()),
         readMachine: jest.fn(async (_id: string, _action: number) => undefined),
     };
@@ -156,6 +157,45 @@ describe(`the watch itself`, () => {
         await advanceTimersByTimeAsync(9_000);
         window.dispatchEvent(new Event(`focus`));
         expect(refresh).toHaveBeenCalledTimes(2);
+    });
+});
+
+describe(`out of sight`, () => {
+    const look = (visible: boolean): void => {
+        Object.defineProperty(document, `visibilityState`, { value: visible ? `visible` : `hidden`, configurable: true });
+        document.dispatchEvent(new Event(`visibilitychange`));
+    };
+    afterEach(() => look(true));
+
+    it(`pauses for an install of the reader's own, and asks at once when they are back`, async () => {
+        const { refresh } = stage();
+        look(false);
+        await advanceTimersByTimeAsync(30_000);
+        expect(refresh).not.toHaveBeenCalled();
+        look(true);
+        await advanceTimersByTimeAsync(0);
+        expect(refresh).toHaveBeenCalledTimes(1);
+    });
+
+    it(`goes on watching a machine of ours and opens it while the reader is away, but not for a tab left for good`, async () => {
+        const up = { ...pending, hosted: { region: `iad`, warm: true }, lastSeenAt: `2026-09-23T10:02:00Z` };
+        const { enter, hosted, refresh } = stage([up]);
+        hosted.machine.value = `hosted`;
+        hosted.hostedRow.value = up.hosted;
+        hosted.hostedSince.value = Date.now();
+        look(false);
+        await advanceTimersByTimeAsync(3_000);
+        expect(refresh).toHaveBeenCalledTimes(1);
+        expect(enter).not.toHaveBeenCalled();
+        hosted.hostedWait.value = waitView({ announced: true, boot: { reach: `reachable`, at: `2026-09-23T10:02:30Z` } });
+        await advanceTimersByTimeAsync(3_000);
+        expect(enter).toHaveBeenCalledTimes(1);
+
+        const left = stage([pending]);
+        left.hosted.hostedRow.value = up.hosted;
+        left.hosted.hostedSince.value = Date.now() - 16 * 60_000;
+        await advanceTimersByTimeAsync(30_000);
+        expect(left.refresh).not.toHaveBeenCalled();
     });
 });
 

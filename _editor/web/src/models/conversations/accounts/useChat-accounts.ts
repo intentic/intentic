@@ -23,7 +23,8 @@ import { endpointProviders } from "../../providers/providerCatalog";
 import { rememberedHarnessFor, rememberedProviderFor, turnDefaults } from "../run/turnDefaults";
 import { accessKnown, firstReadyProvider, hasSignIn, providerReadyOn, runningHarness } from "../../providers/access";
 import { myAiAccounts } from "../../providers/aiReach";
-import { conversations } from "../tabs/useChat-tabs";
+import type { Conversation } from "../session/conversation";
+import { homeBesideTabs, openChats } from "../tabs/openChats";
 import { loadActiveProviderModels, loadRunnableProviders, loadProviderCommands, readOrKeep } from "./useChat-catalog";
 import { orRefusal, SandboxHttpError } from "../../../client/sandbox/sandboxHttpError";
 import { sandboxRpc } from "../../../client/sandbox/sandboxRpc";
@@ -121,13 +122,14 @@ export const claudeConnected = computed(() => hasAccount(`claude`));
 // can send, and again when the person's own AI accounts land (aiReach.ts): a chat born on one they may not spend moves
 // onto one they may before anything is typed into it. Those are read only once the picture is known, which is when this
 // acts at all, so importing this module asks nothing of the daemon by itself.
-watch([providerAccounts, translatorAccounts, accessKnown, endpointProviders, () => (accessKnown.value ? myAiAccounts() : undefined)], () => {
+// A chat that comes on screen once all of that is known (Home's, opened again) is looked at as it arrives.
+watch([providerAccounts, translatorAccounts, accessKnown, endpointProviders, () => (accessKnown.value ? myAiAccounts() : undefined), homeBesideTabs], () => {
     // On this computer, computerSignIn.ts seats unsent drafts once every harness's sign-in and models land, and keeps
     // a signed-out harness selected so the reader can sign into another account.
     if (!accessKnown.value || computerAgents.value) {
         return;
     }
-    for (const conversation of conversations.value) {
+    for (const conversation of openChats.value) {
         if (conversation.session.value !== undefined || conversation.begun.value) {
             continue;
         }
@@ -156,7 +158,7 @@ watch([providerAccounts, translatorAccounts, accessKnown, endpointProviders, () 
 export const addAccount = (target: AgentProvider, added: OauthAccount): void => {
     const existing = accountsOf(target).filter((a) => a.id !== added.id);
     providerAccounts.value = { ...providerAccounts.value, [target]: [...existing, added] };
-    for (const conversation of conversations.value) {
+    for (const conversation of openChats.value) {
         if (conversation.selection.provider.value === target) {
             void conversation.turn.resume();
         }
@@ -165,7 +167,7 @@ export const addAccount = (target: AgentProvider, added: OauthAccount): void => 
 
 // Whether a conversation has run anywhere: the daemon has it on record, or this window holds its session. A chat that
 // has not can be pointed at any account, since nothing runs anywhere yet; one that has is moved only by a person.
-const hasRun = (conversation: (typeof conversations.value)[number]): boolean =>
+const hasRun = (conversation: Conversation): boolean =>
     conversation.registered.value || conversation.session.value !== undefined;
 
 // For chats that have not run: pinned to an account the list no longer has, they go back to
@@ -177,7 +179,7 @@ const repointStranded = (target: AgentProvider, live: readonly OauthAccount[]): 
     if (live.length === 0) {
         return;
     }
-    for (const conversation of conversations.value) {
+    for (const conversation of openChats.value) {
         const pin = conversation.selection.account.value;
         if (
             conversation.selection.provider.value === target &&

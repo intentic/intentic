@@ -1,6 +1,6 @@
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { isEndpointProvider, isFreeProvider, termsOf } from "@intentic/sandbox-contract/models/agent-catalog";
-import { isKeyOnlyProvider, KEY_ONLY_PROVIDERS, KEY_PROVIDERS, type KeyOnlyProvider } from "@intentic/sandbox-contract/models/key-providers";
+import { isKeyOnlyProvider, KEY_ONLY_PROVIDERS, KEY_PROVIDERS, keyBeside, type KeyOnlyProvider, type KeyProvider } from "@intentic/sandbox-contract/models/key-providers";
 import { NATIVE_PROVIDERS, type NativeProvider } from "@intentic/sandbox-contract/models/provider-specs";
 import type { ProviderKey, ProviderKeySource } from "@intentic/sandbox-contract/state/arrival";
 import { t } from "@intentic/ui/i18n";
@@ -111,6 +111,15 @@ export const arrivalTile = (
 
 /** Whether the vendor's terms forbid the one way its sign-in is used here. */
 export const forbidsSignIn = (provider: AgentProvider): boolean => termsOf(provider, `native`)?.status === `against-terms`;
+
+/**
+ * The vendor's key that costs nothing, where its terms forbid the sign-in beside it: the panel leads with the key and the
+ * sign-in follows with its warning. The lit press was the forbidden one, and nothing said the key under it was free.
+ */
+export const freeKeyBeside = (provider: AgentProvider): KeyProvider | undefined => {
+    const key = forbidsSignIn(provider) ? keyBeside(provider) : undefined;
+    return key?.freeTier === true ? key : undefined;
+};
 
 /**
  * What a link naming a provider (`?provider=`: the chat's Try again, a picker row, a job whose model is missing) does:

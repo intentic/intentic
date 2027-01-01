@@ -47,6 +47,8 @@ export const useSetupRow = ({ sandbox, enter, handOff, name }: SetupRowHost) => 
     const announceRefusal = ref<SandboxSummary[`announceRefusal`]>(null);
     // Whether the daemon has ever checked in, read off the poll rather than off `created` for the same reason.
     const announced = ref(false);
+    // When the registry last answered about this row (ms); undefined before it has. Nothing above is known past it.
+    const readAt = ref<number>();
 
     const rebase = (): void => {
         baseline.value = created.value?.lastSeenAt ?? null;
@@ -128,6 +130,7 @@ export const useSetupRow = ({ sandbox, enter, handOff, name }: SetupRowHost) => 
         bootReport,
         announceRefusal,
         announced,
+        readAt,
         autoCreate,
         connected,
         discardDraft,

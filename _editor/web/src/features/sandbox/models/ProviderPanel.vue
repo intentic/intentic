@@ -38,7 +38,7 @@ import ConnectAttempt from "./ConnectAttempt.vue";
 import ConnectLanded from "./ConnectLanded.vue";
 import ConnectPreflight from "./ConnectPreflight.vue";
 import HeightGlide from "./HeightGlide.vue";
-import { forbidsSignIn, type LandedCard } from "./providerGrid";
+import { forbidsSignIn, freeKeyBeside, type LandedCard } from "./providerGrid";
 import { type AccountStatus, accountStatus } from "./status/accountStatus";
 import AccountWhyCard from "./status/AccountWhyCard.vue";
 import { menuUnder } from "./rows/menuUnder";
@@ -458,6 +458,7 @@ const addAccount = (event: Event): void => {
 const offersKey = computed(() => canShip.value && !signingInHere.value && keyBeside(provider) !== undefined);
 const firstKey = computed(() => isKeyOnlyProvider(provider) && !holdsAny.value);
 const keyAsked = ref(false);
+const freeKey = computed(() => (offersKey.value ? freeKeyBeside(provider) : undefined));
 const keyForm = computed(() => offersKey.value && (keyAsked.value || firstKey.value));
 // A sign-in started from anywhere takes the form's place.
 watch(signingInHere, (now) => {
@@ -619,7 +620,16 @@ const otherName = computed(() => (otherLive === undefined ? `` : (providerSpec(o
                     <span class="inline-flex min-w-0 items-center gap-2"><Icon name="lock" class="shrink-0" />{{ emptyLine }}</span>
                     <AccessAsk :reason="{ kind: `tier`, floor: `maintainer` }" :place="t(`shared.models`)" small />
                 </div>
-                <ConnectPreflight v-else :provider="provider" :found="found" />
+                <div v-if="freeKey" class="flex w-full flex-col items-start gap-3 border-b border-line pb-4" data-free-key>
+                    <div class="flex flex-col gap-1">
+                        <p class="text-sm font-medium text-content">{{ t(`connect.providerPanel.freeKeyTitle`, { key: freeKey.label }) }}</p>
+                        <p class="text-xs text-muted">{{ t(`connect.providerPanel.freeKeyLine`, { vendor: spec?.vendor ?? freeKey.label }) }}</p>
+                    </div>
+                    <Button tier="accent" :label="t(`connect.providerPanel.useFreeKey`)" :disabled="busy" @click="keyAsked = true">
+                        <template #icon><Icon name="key" /></template>
+                    </Button>
+                </div>
+                <ConnectPreflight v-if="ways.length > 0 || canShip" :provider="provider" :found="found" />
                 <!-- What the vendor may do about a sign-in here is known before it is made, not after. -->
                 <Notice v-if="forbidden && ways.length > 0" tone="warning">{{ forbidden }}</Notice>
                 <!-- The plan is the sign-in's own first step, so it is asked beside the button, before anything starts. -->
@@ -628,7 +638,7 @@ const otherName = computed(() => (otherLive === undefined ? `` : (providerSpec(o
                     <!-- Full size: on an empty card this is the one step the page is asking for, the start of a reader's first run. -->
                     <Button
                         v-if="mainWay"
-                        tier="accent"
+                        :tier="freeKey ? `boring` : `accent`"
                         :label="t(`connect.providerPanel.connectWay`, { way: providerName })"
                         :disabled="busy"
                         @click="ask(mainWay.via, mainWay.variant)"
@@ -647,7 +657,7 @@ const otherName = computed(() => (otherLive === undefined ? `` : (providerSpec(o
                     </Button>
                     <!-- Saved on the owner's computer from another of their sandboxes: the alternative to signing in here. -->
                     <HubTakeOffer v-if="hubWant" :want="hubWant" :disabled="busy" :small="false" />
-                    <Button v-if="offersKey" tier="boring" :label="t(`connect.providerPanel.useKey`)" :disabled="busy" @click="keyAsked = true">
+                    <Button v-if="offersKey && !freeKey" tier="boring" :label="t(`connect.providerPanel.useKey`)" :disabled="busy" @click="keyAsked = true">
                         <template #icon><Icon name="key" /></template>
                     </Button>
                 </div>

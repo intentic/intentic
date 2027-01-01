@@ -1,16 +1,35 @@
 import { EventEmitter } from "node:events";
 import { stubGlobal, unstubAllGlobals, stubEnv, unstubAllEnvs, advanceTimersByTimeAsync } from "@intentic/testing/bun";
+import type { BootTracker } from "../boot/boot.js";
 
 // The platform post, mocked like announce.test.ts: every post succeeds and is recorded, since what matters is what gets
 // reported.
 const posted: Array<{ path: string; body: unknown }> = [];
-const requestMock = jest.fn((url: URL, _opts: unknown, cb: (res: { statusCode: number; resume: () => void }) => void) => {
+// How the platform answers each post in turn, 200 at once past the end of the list. `landed` is the order it took them in.
+let answers: Array<{ readonly status?: number; readonly afterMs?: number }> = [];
+const landed: Array<{ reach: string; boot?: { ready: boolean } }> = [];
+const requestMock = jest.fn((url: URL, _opts: unknown, cb: (res: EventEmitter) => void) => {
     const req = new EventEmitter() as EventEmitter & { end: (payload: string) => void; setTimeout: () => unknown };
     // Every platform exchange arms an idle cut (platform-client.ts); this one answers at once, so it never fires.
     req.setTimeout = () => req;
     req.end = (payload: string) => {
-        posted.push({ path: url.pathname, body: JSON.parse(payload) as unknown });
-        cb({ statusCode: 200, resume: () => {} });
+        const body = JSON.parse(payload) as (typeof landed)[number];
+        posted.push({ path: url.pathname, body });
+        const { status = 200, afterMs = 0 } = answers.shift() ?? {};
+        const answer = () => {
+            if (status === 200) {
+                landed.push(body);
+            }
+            const response = Object.assign(new EventEmitter(), { statusCode: status, headers: {} });
+            cb(response);
+            response.emit("data", Buffer.from(JSON.stringify(status === 200 ? { ok: true } : { error: "no" })));
+            response.emit("end");
+        };
+        if (afterMs === 0) {
+            answer();
+        } else {
+            setTimeout(answer, afterMs);
+        }
     };
     return req;
 });
@@ -45,6 +64,8 @@ const settle = async (): Promise<void> => {
 beforeEach(() => {
     jest.useFakeTimers();
     posted.length = 0;
+    landed.length = 0;
+    answers = [];
     requestMock.mockClear();
 });
 afterEach(() => {
@@ -181,6 +202,78 @@ describe("createReachReporter", () => {
         expect(signals).toHaveLength(1);
         expect(posted.map((post) => post.body)).toEqual([expect.objectContaining({ reach: "checking" })]);
         expect(reporter.status().state).toBe("checking");
+    });
+
+    /* 2027-01-01: the boot chain converges in the second the first probe answers. Both reports were in flight at once and
+     * the platform keeps the last to land, so 5 of 33 new cloud sandboxes stood as "checking" though they were up. */
+    it("leaves the platform with the final state when the boot converges while another report is on its way", async () => {
+        let ready = false;
+        let converged: ((progress: unknown) => void) | undefined;
+        const progress = () => ({ ready, steps: [{ id: "a", label: "A", state: ready ? "done" : "running" }] });
+        const tracker = {
+            progress,
+            subscribe: (listener: (progress: unknown) => void) => {
+                converged = listener;
+                return () => undefined;
+            },
+        } as unknown as BootTracker;
+        let answerProbe: (() => void) | undefined;
+        stubGlobal(
+            "fetch",
+            () =>
+                new Promise<Response>((resolve) => {
+                    answerProbe = () => resolve(new Response(JSON.stringify({ sandboxId: OWN_ID }), { status: 200 }));
+                }),
+        );
+        // The report the converging boot sends is the slow one.
+        answers = [{}, { afterMs: 400 }];
+        const reporter = createReachReporter(config, logger, () => tracker, noCgroup);
+        reporter.start({ by: "tunnel" });
+        await settle();
+        ready = true;
+        converged?.(progress());
+        await settle();
+        answerProbe?.();
+        await advanceTimersByTimeAsync(1_000);
+
+        expect(landed.at(-1)).toMatchObject({ reach: "reachable", boot: { ready: true } });
+    });
+
+    it("sends a verdict the platform did not take again until it does, and then goes quiet", async () => {
+        stubGlobal("fetch", async () => new Response(JSON.stringify({ sandboxId: OWN_ID }), { status: 200 }));
+        // "checking" is taken; the proof meets a platform restarting, then one that does not know this sandbox's token yet.
+        answers = [{}, { status: 502 }, { status: 404 }];
+        const reporter = makeReporter();
+        reporter.start({ by: "tunnel" });
+        await advanceTimersByTimeAsync(60_000);
+
+        expect(landed.map((report) => report.reach)).toEqual(["checking", "reachable"]);
+        const sent = posted.length;
+        expect(sent).toBe(4);
+        await advanceTimersByTimeAsync(10 * 60_000);
+        expect(posted).toHaveLength(sent);
+    });
+
+    it("gives up on a platform that never takes the report, and sends nothing after a stop", async () => {
+        stubGlobal("fetch", async () => new Response(JSON.stringify({ sandboxId: OWN_ID }), { status: 200 }));
+        const refuse = () => Array.from({ length: 200 }, () => ({ status: 503 }));
+        answers = refuse();
+        const gaveUp = makeReporter();
+        gaveUp.start({ by: "tunnel" });
+        await advanceTimersByTimeAsync(10 * 60_000);
+        const sent = posted.length;
+        expect(sent).toBeLessThan(40);
+        await advanceTimersByTimeAsync(10 * 60_000);
+        expect(posted).toHaveLength(sent);
+
+        answers = refuse();
+        const stopped = makeReporter();
+        stopped.start({ by: "tunnel" });
+        await settle();
+        stopped.stop();
+        const before = posted.length;
+        await advanceTimersByTimeAsync(10 * 60_000);
+        expect(posted).toHaveLength(before);
     });
 
     /* A container told a public name but given nothing to dial with. */

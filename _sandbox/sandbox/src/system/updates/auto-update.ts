@@ -57,7 +57,8 @@ export interface AutoUpdateOffer {
     // watch), as it named it. The staged marker survives a swap that is undone, and this process is the restored one,
     // with none of the last try's memory: without this it would hand the machine the same update again.
     readonly givenUp: string | undefined;
-    // Whether any release in the gap takes something away from developers (release-notes.ts breakingNotes).
+    // Whether any release in the gap takes something away from developers (release-notes.ts breakingNotes), on a sandbox
+    // that something was built on (bootstrap/built-on-here.ts).
     readonly breaking: boolean;
     // What earlier updates left for the container's next restart (switch-in-place.ts restartWaits).
     readonly waits?: RestartWaits | undefined;

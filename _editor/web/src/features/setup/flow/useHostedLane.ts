@@ -197,6 +197,11 @@ export const useHostedLane = (host: HostedLaneHost) => {
     // A call this page made, or one a page before it made on this row that is still out.
     const hostedBusy = computed(() => laneBusy(lane.value) || machineCall.value?.state === `running`);
     const releasingHosted = computed(() => lane.value.kind === `releasing` || releaseCall.value?.state === `running`);
+    // THE WAIT'S CLOCK RUNS TO THE LAST READING, not to now: a verdict by the clock ("hasn't checked in", "stopped") is about
+    // what was read meanwhile, and after a stretch nobody read (the window out of sight, the computer asleep, the platform
+    // unreachable) the page passed one on a sandbox that had long been ready, until its next reading took it back.
+    const heardAt = computed(() => Math.min(now.value, row.readAt.value ?? 0));
+    const heardFor = (since: number | undefined): number => (since === undefined ? 0 : Math.max(0, heardAt.value - since));
     const hostedWait = computed(() =>
         hostedWaitView({
             machine: power.value.reading,
@@ -205,8 +210,8 @@ export const useHostedLane = (host: HostedLaneHost) => {
             announced: row.announced.value,
             // The machine's origin decides which of the two boot-time promises the card makes.
             warm: hostedRow.value?.warm,
-            waitedMs: hostedSince.value === undefined ? 0 : now.value - hostedSince.value,
-            downForMs: power.value.downSince === undefined ? 0 : now.value - power.value.downSince,
+            waitedMs: heardFor(hostedSince.value),
+            downForMs: heardFor(power.value.downSince),
             waking: power.value.waking,
             wakeRefusal: power.value.refusal,
         }),

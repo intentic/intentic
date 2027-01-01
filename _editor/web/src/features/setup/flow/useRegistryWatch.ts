@@ -19,7 +19,8 @@ type SandboxStore = ReturnType<typeof useSandbox>;
 
 // Between two registry reads (ms).
 const POLL_MS = 3_000;
-
+// How long a machine of ours is watched with the window out of sight: well past a cold build, and never a tab left for good.
+const HIDDEN_WATCH_MS = 15 * 60_000;
 
 // Whether this reading opens the workspace. A hosted lane is held on its card until the workspace can be used: the
 // daemon proved its address answers and its boot chain converged. A check-in only proves a start, and handing over on
@@ -51,6 +52,7 @@ export interface RegistryWatchHost {
         readonly machine: Readonly<Ref<Machine>>;
         readonly lane: Readonly<Ref<HostedLane>>;
         readonly hostedRow: Readonly<Ref<SandboxSummary[`hosted`]>>;
+        readonly hostedSince: Readonly<Ref<number | undefined>>;
         readonly hostedWait: Readonly<Ref<HostedWaitView>>;
         readonly readMachine: (sandboxId: string, action: number) => Promise<void>;
     };
@@ -88,6 +90,7 @@ export const useRegistryWatch = ({ sandbox, row, hosted, mintedFor }: RegistryWa
         row.bootReport.value = found?.bootReport ?? null;
         row.announceRefusal.value = found?.announceRefusal ?? null;
         row.announced.value = (found?.lastSeenAt ?? null) !== null;
+        row.readAt.value = Date.now();
     };
 
     // On the own-computer rung, a row re-issued to another token, or carrying a machine, is not the one set up here.
@@ -148,10 +151,18 @@ export const useRegistryWatch = ({ sandbox, row, hosted, mintedFor }: RegistryWa
         }
     };
 
-    // For the life of the scope, paused while the window is out of sight (the whole install, run in a terminal): the
-    // reader is shown nothing until they come back, and the poll checks at once on a return.
-    // allow(product-polling): the platform's registry, which pushes nothing to a browser; paused out of sight, checked at once on return
-    usePoll({ everyMs: POLL_MS, check, immediate: false, visible: onScreen }).start();
+    // A MACHINE OF OURS IS WATCHED OUT OF SIGHT TOO, until it is ready. (2027-01-01) A new account that turned to another tab
+    // one second into its first start came back three minutes later to "stopped before it was ready", over a sandbox that had
+    // been ready for all but the first thirteen seconds: nothing had looked. Watched, it opens meanwhile, and the tab says so.
+    const hostedUnderWay = (): boolean => {
+        const since = hosted.hostedSince.value;
+        return hosted.hostedRow.value !== null && since !== undefined && !row.finished.value && Date.now() - since < HIDDEN_WATCH_MS;
+    };
+
+    // For the life of the scope. An install of the reader's own is paused while the window is out of sight (all of it, run in
+    // a terminal): they are shown nothing until they come back, and the poll checks at once on a return.
+    // allow(product-polling): the platform's registry, which pushes nothing to a browser; out of sight only for a machine of ours, bounded
+    usePoll({ everyMs: POLL_MS, check, immediate: false, visible: () => onScreen.value || hostedUnderWay() }).start();
 
     return { status, check };
 };

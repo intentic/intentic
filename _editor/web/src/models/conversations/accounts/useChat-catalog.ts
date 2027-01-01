@@ -22,7 +22,8 @@ import {
     readCatalogsWith,
 } from "../../providers/providerCatalog";
 import { advertisedLoops } from "../../providers/offeredLoops";
-import { active, conversations } from "../tabs/useChat-tabs";
+import { openChats } from "../tabs/openChats";
+import { active } from "../tabs/useChat-tabs";
 import { withConcurrency } from "../../../lib/concurrency";
 import { SandboxHttpError } from "../../../client/sandbox/sandboxHttpError";
 import { type ProcedureOutput, sandboxRpc } from "../../../client/sandbox/sandboxRpc";
@@ -131,7 +132,7 @@ const loadProviderModelsOnce = async (target: AgentProvider): Promise<void> => {
     // indistinguishable from here: a routed channel de-lists a model for as long as it is out of capacity for it, and
     // a one-way repoint spends the rest of the conversation on a model the user never chose.
     const valid = new Set(body.models.map((entry) => entry.id));
-    for (const conversation of conversations.value) {
+    for (const conversation of openChats.value) {
         if (conversation.selection.provider.value !== target) {
             continue;
         }

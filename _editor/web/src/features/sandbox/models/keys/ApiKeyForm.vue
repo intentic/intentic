@@ -2,10 +2,12 @@
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { endpointProvider } from "@intentic/sandbox-contract/models/agent-catalog";
 import { isKeyOnlyProvider, keyBeside } from "@intentic/sandbox-contract/models/key-providers";
+import { providerSpec } from "@intentic/sandbox-contract/models/provider-specs";
 import { messageOr } from "@intentic/ui/async";
 import { Button, Icon, LeaveAsk, RowNote, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, onMounted, ref, useId, useTemplateRef } from "vue";
+import { track } from "../../../../app/analytics";
 import { refreshConnections } from "../../../../models/conversations/accounts/useChat-accounts";
 import { useCapabilities } from "../../../../models/capabilities/useCapabilities";
 
@@ -32,8 +34,11 @@ const busy = ref(false);
 const fieldId = useId();
 const field = useTemplateRef<HTMLInputElement>(`field`);
 
+const told = () => ({ provider, way: `key` }) as const;
 onMounted(() => {
+    // A card that opens on this form was asked for nothing yet.
     if (!first) {
+        track(`model_connect_started`, told());
         field.value?.focus();
     }
 });
@@ -70,15 +75,18 @@ const submit = async (): Promise<void> => {
         if (status !== undefined && status.state !== `active`) {
             await remove.mutateAsync(id);
             problem.value = t(`connect.apiKey.notAccepted`, { vendor: entry.label });
+            track(`model_connect_failed`, { ...told(), reason: `refused` });
             return;
         }
         // Said before the connections are read again: that read lists the key as a row of this card, and the card closes this
         // form on this word.
         emit(`added`, endpointProvider(id), entry.label);
+        track(`model_connected`, told());
         key.value = ``;
         await refreshConnections();
     } catch (caught) {
         problem.value = messageOr(caught, t(`connect.apiKey.couldntAdd`, { vendor: entry.label }));
+        track(`model_connect_failed`, { ...told(), reason: `unstarted` });
     } finally {
         busy.value = false;
     }
@@ -100,7 +108,11 @@ const submit = async (): Promise<void> => {
                 </span>
             </div>
             <!-- The cost, said once and marked as money, before the field asks for anything. -->
-            <p class="flex items-center gap-2 rounded-md bg-warning-tint/50 px-2.5 py-1.5 text-content">
+            <p v-if="vendor.freeTier" class="flex items-start gap-2 rounded-md bg-success-tint px-2.5 py-1.5 text-content" data-key-free>
+                <span class="flex h-[1lh] shrink-0 items-center"><Icon name="gift" class="text-sm text-success" /></span>
+                {{ t(`connect.apiKey.free`, { vendor: providerSpec(provider)?.vendor ?? vendor.label }) }}
+            </p>
+            <p v-else class="flex items-center gap-2 rounded-md bg-warning-tint/50 px-2.5 py-1.5 text-content">
                 <Icon name="credit-card" class="shrink-0 text-sm text-warning" />
                 {{ isKeyOnlyProvider(provider) ? t(`connect.providerKeys.billed`, { vendor: vendor.label }) : t(`connect.apiKey.cost`, { vendor: vendor.label }) }}
             </p>

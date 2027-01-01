@@ -10,6 +10,7 @@ import { providerReady } from "../../providers/access";
 import { keysBeside } from "../../providers/providerCatalog";
 import { translatorAccounts } from "../../providers/providerAccounts";
 import { error } from "../accounts/useChat-accounts";
+import { track } from "../../../app/analytics";
 import { SANDBOX_SELF_ACCESS } from "../../../lib/queryKeys";
 import { queryClient } from "../../../lib/queryPersistence";
 import { useNotifications } from "../../../workbench/notifications/notifications";
@@ -39,6 +40,7 @@ const connectedAtAll = (provider: AgentProvider): boolean => providerReady(provi
 export const failSignIn = (provider: AgentProvider, message: string, kind: SignInFailureKind): void => {
     error.value = message;
     signInFailure.value = { provider, message, kind, connectedBefore: connectedAtAll(provider) };
+    track(`model_connect_failed`, { provider, way: `sign-in`, reason: kind });
 };
 
 // A failure says a provider did not connect. Once it has connected another way (the API key on the same card, a sign-in
@@ -114,6 +116,7 @@ export const holdModelsView = (): (() => void) => {
 export const landSignIn = (provider: AgentProvider, arrival: SignInArrival = {}): void => {
     const landing = { provider, at: Date.now(), refreshed: arrival.refreshed === true, tab: tripped } satisfies SignInLanding;
     signInLanded.value = arrival.who === undefined || arrival.who === `` ? landing : { ...landing, who: arrival.who };
+    track(`model_connected`, { provider, way: `sign-in` });
     // Connecting a personal account grants its use to this member, including from the chat's sign-in strip.
     void queryClient.invalidateQueries({ queryKey: SANDBOX_SELF_ACCESS.of() });
     if (!modelsOnScreen.value) {

@@ -6480,7 +6480,8 @@
         },
         "firstPlans": {
             "title": "Welchen KI-Tarif haben Sie?",
-            "line": "Ihre Agenten laufen über den Tarif, den Sie schon haben.",
+            "line": "Ihre Agenten laufen darüber.",
+            "free": "Kein Tarif? Kostenlos starten mit",
             "other": "Anderer Tarif, API-Schlüssel oder lokales Modell",
             "plain": {
                 "title": "Wählen Sie einen KI-Tarif",
@@ -6832,6 +6833,9 @@
             "addAccount": "Konto hinzufügen",
             "addKey": "API-Schlüssel hinzufügen",
             "useKey": "API-Schlüssel verwenden",
+            "freeKeyTitle": "Kostenlos mit einem {key}-API-Schlüssel",
+            "freeKeyLine": "Auf der Website von {vendor} erstellt, ohne Abrechnung. Es gilt ein Tageslimit.",
+            "useFreeKey": "Kostenlosen API-Schlüssel verwenden",
             "otherLive": "Ihre Anmeldung bei {other} wartet noch. Das Verbinden von {provider} ersetzt sie.",
             "showOther": "{other} anzeigen",
             "emptyFullAccess": "Noch nicht verbunden. Dieses verbindet der Eigentümer oder jemand mit vollem Zugriff."
@@ -6869,6 +6873,7 @@
         "apiKey": {
             "title": "{vendor}-API-Schlüssel",
             "cost": "Pro Token von {vendor} berechnet, getrennt vom Abo. Agenten verbrauchen viel: Ausgabenlimit setzen.",
+            "free": "Kostenlos bis zu einem Tageslimit, solange Sie keine Abrechnung einrichten. {vendor} darf lesen, was ein kostenloser Schlüssel sendet.",
             "prices": "Preise",
             "createKey": "Schlüssel erstellen",
             "field": "{vendor}-API-Schlüssel",
@@ -19178,8 +19183,8 @@
                 "line": "Geben Sie ihm eine Aufgabe. Er arbeitet auf seiner eigenen Kopie, während Sie weitermachen."
             },
             "models": {
-                "title": "Verbinden Sie Ihren KI-Tarif",
-                "line": "Melden Sie sich mit einem vorhandenen Tarif an oder fügen Sie einen Schlüssel hinzu. Agenten laufen darüber."
+                "title": "Verbinden Sie einen KI-Tarif",
+                "line": "Melden Sie sich mit einem vorhandenen Tarif an oder starten Sie kostenlos mit Devin oder Google. Agenten laufen darüber."
             },
             "land": {
                 "title": "Seine Arbeit prüfen und landen",
@@ -19214,12 +19219,12 @@
                 "line": "Jeder Agent bekommt dort eine Karte: was er tut, was er von Ihnen braucht, und seine Arbeit, wenn er fertig ist. Starten Sie weitere nebeneinander."
             },
             "modelsRail": {
-                "title": "Verbinden Sie Ihren KI-Tarif",
-                "line": "Melden Sie sich mit dem Claude-, ChatGPT- oder Gemini-Abo an, das Sie schon bezahlen, oder fügen Sie einen Schlüssel hinzu. Modelle, Umgebung und Secrets dieser Sandbox finden Sie alle hier."
+                "title": "Verbinden Sie einen KI-Tarif",
+                "line": "Melden Sie sich mit Claude, ChatGPT oder einem anderen Tarif an. Kein Tarif? Devin und Google sind kostenlos. Modelle, Umgebung und Secrets dieser Sandbox finden Sie alle hier."
             },
             "modelsHere": {
-                "title": "Nutzen Sie, was Sie schon bezahlen",
-                "line": "Melden Sie sich bei einem Anbieter an oder fügen Sie einen Schlüssel hinzu. Neue Agenten laufen darüber."
+                "title": "Verbinden Sie einen KI-Tarif",
+                "line": "Melden Sie sich bei einem Anbieter an oder fügen Sie einen Schlüssel hinzu. Kein Tarif? Devin und Google sind kostenlos."
             },
             "landCard": {
                 "title": "Prüfen und landen",
@@ -19479,7 +19484,7 @@
         "loginTitle": "In der Cloud starten",
         "loginDetail": "Melden Sie sich an, um Ihre Cloud-Sandbox weiter einzurichten.",
         "firstTask": "Ihre erste Aufgabe starten",
-        "connectPlan": "Ihren KI-Tarif verbinden"
+        "connectPlan": "Ihren KI-Tarif oder einen kostenlosen verbinden"
     },
     "inbox": {
         "title": "Eingang",

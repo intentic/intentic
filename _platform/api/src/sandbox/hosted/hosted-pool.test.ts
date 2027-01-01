@@ -2,6 +2,7 @@ import { sandboxIdFromToken } from "@intentic/sandbox-contract/tunnel-ids";
 import { stubGlobal, unstubAllGlobals } from "@intentic/testing/bun";
 import type { Config } from "../../config.js";
 import { fakeHostedAppLock } from "../../testing.js";
+import { forgetProviderCapacity, noteProviderAtCapacity } from "./hosted-capacity.js";
 import { reconcileHostedPool } from "./hosted-pool.js";
 import { hostedInstanceId } from "./hosted.js";
 
@@ -115,8 +116,9 @@ afterEach(() => {
 
 // One region, so a pass builds one machine at most; the pool's rows, what a read of its machine answers, and what follows.
 const ONE_REGION = config({ regionEu: `` });
+const SUPERSEDED = `ghcr.io/intentic/sandbox:old`;
 const stale = () => new Date(Date.now() - 60 * 60 * 1000);
-const pass = async (rows: unknown[], over: { machine?: () => Response; adopted?: boolean; config?: Config } = {}) => {
+const pass = async (rows: unknown[], over: { machine?: () => Response; adopted?: boolean; config?: Config; counted?: Record<string, Record<string, ReturnType<typeof jest.fn>>> } = {}) => {
     const { machine } = over;
     const calls = stubFetch([
         ...(machine === undefined
@@ -127,12 +129,14 @@ const pass = async (rows: unknown[], over: { machine?: () => Response; adopted?:
     const update = jest.fn().mockResolvedValue({});
     const del = jest.fn().mockResolvedValue({});
     const prisma = fakePrisma({
-        hostedPoolMachine: { findMany: jest.fn().mockResolvedValue(rows), update, delete: del },
+        ...over.counted,
+        hostedPoolMachine: { findMany: jest.fn().mockResolvedValue(rows), update, delete: del, ...over.counted?.[`hostedPoolMachine`] },
         ...(over.adopted === true ? { hostedMachine: { findUnique: jest.fn().mockResolvedValue({ id: `h1` }) } } : {}),
     });
-    await reconcileHostedPool(prisma, over.config ?? ONE_REGION, logger);
+    const building = await reconcileHostedPool(prisma, over.config ?? ONE_REGION, logger);
     return {
         update,
+        building,
         // Rows dropped, apps destroyed, machines built.
         dropped: del.mock.calls.map(([query]) => (query as { where: { id: string } }).where.id),
         destroyed: calls.filter((entry) => entry.method === `DELETE`).map((entry) => new URL(entry.url).pathname.split(`/`).at(-1)),
@@ -197,7 +201,7 @@ describe(`reconcileHostedPool`, () => {
     // Tearing down a late-noticed build would pay for the same pull twice.
     it(`banks a build once its prewarm boot is observed stopped, however late it is noticed`, async () => {
         const row = poolRow({ state: `building`, createdAt: stale() });
-        const { update, ...done } = await pass([row], { machine: () => json({ id: `m1`, state: `stopped` }) });
+        const { update, building: _building, ...done } = await pass([row], { machine: () => json({ id: `m1`, state: `stopped` }) });
         expect(update).toHaveBeenCalledWith({ where: { id: `p1` }, data: { state: `ready` } });
         expect(done).toEqual({ dropped: [], destroyed: [], built: 0 });
     });
@@ -206,9 +210,45 @@ describe(`reconcileHostedPool`, () => {
     it.each([
         // Claims take the oldest row first, so a phantom `ready` row would be handed out before any live machine.
         [`Fly no longer has`, poolRow(), () => json({ error: `machine not found` }, 404)],
-        [`on an image that drifted from config`, poolRow({ image: `ghcr.io/intentic/sandbox:old` }), undefined],
+        [`still building on a superseded image`, poolRow({ state: `building`, image: SUPERSEDED }), undefined],
     ])(`replaces standing stock %s`, async (_, row, machine) => {
         expect(await pass([row], { machine })).toMatchObject({ dropped: [`p1`], destroyed: [row.appName], built: 1 });
+    });
+
+    /* 2027-01-01: every release destroyed the stock before building its replacement, and with several a day the people who
+     * arrived in between waited 80 to 200 seconds for a machine built to order. */
+    describe(`stock on a superseded image`, () => {
+        const asleep = () => json({ id: `m1`, state: `stopped` });
+        const old = poolRow({ id: `old`, appName: `intentic-sbx-old`, image: SUPERSEDED });
+        const next = (over: Record<string, unknown> = {}) => poolRow({ id: `new`, appName: `intentic-sbx-new`, ...over });
+
+        it(`stands while its replacement is made and boots, and goes once that one is ready`, async () => {
+            expect(await pass([old], { machine: asleep })).toMatchObject({ dropped: [], destroyed: [], built: 1 });
+            const booting = () => json({ id: `m1`, state: `started` });
+            expect(await pass([old, next({ state: `building` })], { machine: booting })).toMatchObject({ dropped: [], destroyed: [], built: 0 });
+            expect(await pass([old, next({ state: `building` })], { machine: asleep })).toMatchObject({ dropped: [`old`], destroyed: [`intentic-sbx-old`], built: 0 });
+        });
+
+        it(`gives its room to its replacement at our own ceiling, and keeps it when the provider has none to give`, async () => {
+            const counted = { hostedPoolMachine: { count: jest.fn().mockResolvedValue(1) }, hostedMachine: { count: jest.fn().mockResolvedValue(99) } };
+            expect(await pass([old], { machine: asleep, config: config({ regionEu: ``, maxMachines: 100 }), counted })).toMatchObject({
+                dropped: [`old`],
+                built: 1,
+            });
+            noteProviderAtCapacity(`iad`, `no machines`);
+            expect(await pass([old], { machine: asleep, counted })).toMatchObject({ dropped: [], destroyed: [], built: 0 });
+            forgetProviderCapacity();
+        });
+
+        it(`is looked at like any stock: one the provider lost goes at once`, async () => {
+            expect(await pass([old], { machine: () => json({ error: `machine not found` }, 404) })).toMatchObject({ dropped: [`old`], built: 1 });
+        });
+    });
+
+    it(`answers how many machines are still building, which the next pass comes sooner for`, async () => {
+        expect((await pass([])).building).toBe(1);
+        expect((await pass([poolRow({ state: `building` })], { machine: () => json({ id: `m1`, state: `started` }) })).building).toBe(1);
+        expect((await pass([poolRow()], { machine: () => json({ id: `m1`, state: `stopped` }) })).building).toBe(0);
     });
 
     // The registry being unreachable this tick (the stock image resolves to the bare tag) is not a push: a machine pinned

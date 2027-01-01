@@ -408,9 +408,10 @@ const claimPoolMachine = async (
     if (ready.length === 0) {
         return undefined;
     }
-    /* ROWS ON ANY OTHER IMAGE ARE DRIFT, not stock. */
+    /* TODAY'S IMAGE FIRST, then one it superseded, newest first: the pool keeps that one only until its replacement is ready
+     * (hosted-pool.ts), and a machine that starts in seconds a release behind beats minutes of building to order. */
     const stockImage = await resolveHostedImage(config, logger);
-    const candidates = ready.filter((row) => row.image === stockImage);
+    const candidates = [...ready.filter((row) => row.image === stockImage), ...ready.filter((row) => row.image !== stockImage).toReversed()];
     for (const row of candidates) {
         // each iteration races other claimers for one row; parallelism is the bug
         const won = await prisma.hostedPoolMachine.updateMany({ where: { id: row.id, state: `ready` }, data: { state: `claimed` } });

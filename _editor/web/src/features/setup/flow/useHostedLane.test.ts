@@ -84,6 +84,29 @@ describe(`the hosted offer`, () => {
     });
 });
 
+/* 2027-01-01: a new account that turned to another tab one second into its first start came back three minutes later to
+ * "stopped before it was ready", over a sandbox ready for all but the first thirteen seconds: nothing had been read. */
+describe(`the wait's clock`, () => {
+    it(`passes no verdict on a stretch nobody read, and does on the same silence once it was read`, async () => {
+        const { row, hosted } = stage();
+        row.created.value = draft;
+        hosted.machine.value = `hosted`;
+        const began = Date.parse(`2026-09-23T10:00:00Z`);
+        jest.setSystemTime(began);
+        await hosted.provisionHosted();
+        row.readAt.value = began + 1_000;
+
+        jest.setSystemTime(began + 4 * 60_000);
+        row.announced.value = true;
+        row.announced.value = false;
+        await new Promise((resolve) => setTimeout(resolve, 1_100));
+        expect(hosted.hostedWait.value.failure).toBe(undefined);
+
+        row.readAt.value = began + 4 * 60_000;
+        expect(hosted.hostedWait.value.failure).toMatchObject({ action: `reboot` });
+    });
+});
+
 describe(`starting a machine`, () => {
     it(`retains the selected paid tier when handing creation to the platform`, async () => {
         const { platform, sandbox, row, hosted } = stage({ enabled: true, remaining: 1 }, undefined, true, `standard`);

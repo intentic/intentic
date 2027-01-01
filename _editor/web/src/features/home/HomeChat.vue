@@ -6,6 +6,7 @@ import { useT } from "@intentic/ui/i18n";
 import { useSandbox } from "../../client/sandbox/useSandbox";
 import { areaReachable } from "../../client/sandbox/wake/sandboxAway";
 import type { Conversation } from "../../models/conversations/session/conversation";
+import { homeBesideTabs } from "../../models/conversations/tabs/openChats";
 import { askHome, homeConversation, homeConversationFor, homeShownFor, homeTalking, knownHome, workConversationFor } from "../../models/home/homeChat";
 import { registry } from "../../models/fleet/useAgents-registry";
 import ChatPane from "../chat/panel/ChatPane.vue";
@@ -52,6 +53,7 @@ watch(
     { immediate: true },
 );
 onUnmounted(() => {
+    homeBesideTabs.value = undefined;
     homeConversation.value = undefined;
     homeShownFor.value = undefined;
     homeTalking.value = undefined;
@@ -150,13 +152,17 @@ watch(
             homeShownFor.value = undefined;
         }
         // Drawn at once from what is known, and asked again: the page arrives with its text area on it.
-        conversation.value ??= knownHome(id, t(`home.title`));
+        const known = knownHome(id, t(`home.title`));
+        conversation.value ??= known;
+        // Only ever this sandbox's own: an account connected here changes nothing about another one's chat.
+        homeBesideTabs.value = known;
         try {
             const home = await askHome(id);
             if (!current) {
                 return;
             }
             conversation.value = homeConversationFor(id, home, t(`home.title`));
+            homeBesideTabs.value = conversation.value;
         } catch (error) {
             if (current) {
                 failure.value = readFailure(error);

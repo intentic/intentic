@@ -31,6 +31,7 @@ const signInSurface = z.enum([`login`, `dialog`, `invite`, `confirm`, `desktop-a
 const emailCodeStage = z.enum([`send`, `resend`, `verify`, `link`]);
 const invitePlace = z.strictObject({ place: z.enum([`finished`, `menu-note`, `menu`, `phone-note`, `phone-menu`, `palette`]) });
 const tourStep = z.enum([`work`, `agent`, `models`, `land`]);
+const modelConnect = z.strictObject({ provider: token, way: z.enum([`sign-in`, `key`]) });
 const downloadMb = { downloadedMb: num.optional(), downloadTotalMb: num.optional() };
 const slowDownload = z.strictObject({ remainingSeconds: num.nullable(), ...downloadMb });
 
@@ -91,6 +92,14 @@ export const ANALYTICS_EVENTS = {
     }),
     desktop_installer_downloaded: z.strictObject({ platform: token }),
     gpu_capability_blocked: z.strictObject({ hosted: flag }),
+
+    // Connecting something to run agents on: the choice a first chat offers (features/chat/panel/first/FirstPlans.vue), and
+    // every sign-in or API key after it, from the press to how it ended.
+    plan_choice_shown: nothing,
+    plan_choice_taken: z.strictObject({ plan: token }),
+    model_connect_started: modelConnect,
+    model_connected: modelConnect,
+    model_connect_failed: modelConnect.extend({ reason: z.enum([`expired`, `unstarted`, `refused`, `cancelled`]) }),
 
     // Conversations and turns.
     message_sent: z.strictObject({ agent, queued: flag.optional(), scheduled: flag.optional() }),

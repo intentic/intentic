@@ -6480,7 +6480,8 @@
         },
         "firstPlans": {
             "title": "¿Qué plan de IA tienes?",
-            "line": "Tus agentes funcionan con el plan que ya tienes.",
+            "line": "Tus agentes funcionan con él.",
+            "free": "¿Sin plan? Empieza gratis con",
             "other": "Otro plan, una clave de API o un modelo local",
             "plain": {
                 "title": "Elige un plan de IA",
@@ -6832,6 +6833,9 @@
             "addAccount": "Añadir cuenta",
             "addKey": "Añadir clave de API",
             "useKey": "Usar una clave de API",
+            "freeKeyTitle": "Gratis con una clave de API de {key}",
+            "freeKeyLine": "Se crea en el sitio de {vendor}, sin facturación. Tiene un límite diario.",
+            "useFreeKey": "Usar una clave de API gratis",
             "otherLive": "Tu inicio de sesión en {other} sigue pendiente. Conectar {provider} lo sustituye.",
             "showOther": "Mostrar {other}",
             "emptyFullAccess": "Aún no está conectada. La conecta el propietario o alguien con acceso total."
@@ -6869,6 +6873,7 @@
         "apiKey": {
             "title": "Clave de API de {vendor}",
             "cost": "{vendor} cobra por token, aparte de tu plan. Los agentes gastan rápido: pon un límite de gasto.",
+            "free": "Gratis hasta un límite diario mientras no actives la facturación. {vendor} puede leer lo que envía una clave gratuita.",
             "prices": "Precios",
             "createKey": "Crear una clave",
             "field": "Clave de API de {vendor}",
@@ -19178,8 +19183,8 @@
                 "line": "Dale una tarea. Trabaja en su propia copia mientras sigues con lo tuyo."
             },
             "models": {
-                "title": "Conecta tu plan de IA",
-                "line": "Inicia sesión con un plan que ya tengas o añade una clave. Los agentes funcionan con él."
+                "title": "Conecta un plan de IA",
+                "line": "Inicia sesión con un plan que ya tengas o empieza gratis con Devin o Google. Los agentes funcionan con él."
             },
             "land": {
                 "title": "Revisa e integra su trabajo",
@@ -19214,12 +19219,12 @@
                 "line": "Cada agente tiene ahí una tarjeta: qué hace, qué necesita de ti y su trabajo cuando termina. Inicia más en paralelo."
             },
             "modelsRail": {
-                "title": "Conecta tu plan de IA",
-                "line": "Inicia sesión con el plan de Claude, ChatGPT o Gemini que ya pagas, o añade una clave. Los modelos, el entorno y los secretos de este sandbox están aquí."
+                "title": "Conecta un plan de IA",
+                "line": "Inicia sesión con Claude, ChatGPT u otro plan. ¿Sin plan? Devin y Google empiezan gratis. Los modelos, el entorno y los secretos de este sandbox están aquí."
             },
             "modelsHere": {
-                "title": "Usa lo que ya pagas",
-                "line": "Inicia sesión en un proveedor o añade una clave. Los nuevos agentes funcionan con ella."
+                "title": "Conecta un plan de IA",
+                "line": "Inicia sesión en un proveedor o añade una clave. ¿Sin plan? Devin y Google empiezan gratis."
             },
             "landCard": {
                 "title": "Revisa e integra",
@@ -19479,7 +19484,7 @@
         "loginTitle": "Empezar en la nube",
         "loginDetail": "Inicia sesión para seguir configurando tu sandbox en la nube.",
         "firstTask": "Empezar tu primera tarea",
-        "connectPlan": "Conectar tu plan de IA"
+        "connectPlan": "Conectar tu plan de IA, o uno gratis"
     },
     "inbox": {
         "title": "Bandeja",

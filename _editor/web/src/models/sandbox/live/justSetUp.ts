@@ -1,4 +1,6 @@
+import { ref } from "vue";
 import { justSetUpKey, removeStoredValue, storedValue, storeValue } from "../../../app/storage/browserStorage";
+import { settingUp } from "./settingUp";
 
 // A SANDBOX THIS BROWSER HAS ONLY JUST SET UP. /setup opens the workspace when the sandbox has reported in, and the
 // first seconds after that can still be quiet: the browser's list may not carry the address yet, the edge may not route
@@ -12,13 +14,17 @@ import { justSetUpKey, removeStoredValue, storedValue, storeValue } from "../../
 // can take to become reachable through its edge, short enough that a sandbox that never came up stops being excused.
 const JUST_SET_UP_MS = 5 * 60_000;
 
+/** The sandbox whose setup last ended in this window, and when: what the tab marks for a reader who was elsewhere. */
+export const lastSetUp = ref<{ readonly sandbox: string; readonly at: number }>();
+
 /** Records that /setup is opening this sandbox's workspace now. */
 export const markJustSetUp = (sandbox: string, now: number = Date.now()): void => {
     storeValue(justSetUpKey(sandbox), String(now));
+    lastSetUp.value = { sandbox, at: now };
 };
 
 /** Whether /setup opened this sandbox within the last few minutes; a stale or unreadable record is dropped. */
-export const justSetUp = (sandbox: string | undefined, now: number = Date.now()): boolean => {
+const justSetUp = (sandbox: string | undefined, now: number = Date.now()): boolean => {
     if (sandbox === undefined) {
         return false;
     }
@@ -33,3 +39,9 @@ export const justSetUp = (sandbox: string | undefined, now: number = Date.now())
     }
     return true;
 };
+
+/**
+ * Whether this sandbox is still at its first start as this window knows it: a setup here is waiting on it, or has only just
+ * opened it. Its silence is a start on its way, never "Offline" nor a setup left unfinished.
+ */
+export const startingFirst = (sandbox: string | undefined): boolean => sandbox !== undefined && (settingUp(sandbox) || justSetUp(sandbox));

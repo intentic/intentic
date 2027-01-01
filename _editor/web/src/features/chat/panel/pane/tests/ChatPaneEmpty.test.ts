@@ -16,6 +16,9 @@ jest.doMock(`../../../../../client/sandbox/access/useAccess`, () => ({
     useAccess: () => ({ tier: computed(() => tier.value), holds: (right: string) => right === `ownAccounts` && ownAccounts.value }),
 }));
 
+const track = jest.fn();
+jest.doMock(`../../../../../app/analytics`, () => ({ track, replaySessionId: () => undefined, noteTurnCompleted: jest.fn() }));
+
 const { endpointsLoaded } = await import("../../../../../models/providers/providerCatalog");
 const { accountsLoaded, providerAccounts } = await import("../../../../../models/providers/providerAccounts");
 const { buildIdeas, buildPrompt } = await import("../../../../../models/starters/buildIdeas");
@@ -76,6 +79,22 @@ it(`asks which AI plan the reader has, each a press into its own sign-in, once b
     connectClaude();
     await nextTick();
     expect([plans(), plansOffered.value]).toEqual([[], false]);
+});
+
+// The free way was one small word beside one of four plans, and 10 of 19 recorded newcomers left without a press (2026-12-31).
+it(`offers the ways in that cost nothing under a line of their own, and counts the choice shown and taken`, async () => {
+    track.mockClear();
+    const { element } = empty();
+    await nextTick();
+    const free = element.querySelector(`[role="group"][aria-labelledby]`);
+    expect(free?.textContent).toContain(`No plan? Start free with`);
+    const offered = [...(free?.querySelectorAll<HTMLAnchorElement>(`[data-first-plan]`) ?? [])];
+    expect(offered.map((plan) => plan.dataset[`firstPlan`])).toEqual([`devin`, `gemini`]);
+    offered[0]!.click();
+    expect(track.mock.calls).toEqual([
+        [`plan_choice_shown`, {}],
+        [`plan_choice_taken`, { plan: `devin` }],
+    ]);
 });
 
 it(`says what a plan is for to a reader of plain words`, async () => {

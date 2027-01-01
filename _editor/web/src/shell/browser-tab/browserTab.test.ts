@@ -21,6 +21,7 @@ import { effectScope, nextTick, ref } from "vue";
 import { activeSandboxId } from "../../app/storage/activeSandbox";
 import { NO_ATTENTION } from "../../models/agent-status/agentStatus-lanes";
 import { setAgents } from "../../models/fleet/useAgents-registry";
+import { markJustSetUp } from "../../models/sandbox/live/justSetUp";
 import { receiveReaderNote } from "../../workbench/browser-tab/readerHere";
 import { chimeAsks, chimeFinished } from "../../workbench/browser-tab/tabPreferences";
 import { startBrowserTab } from "./browserTab";
@@ -157,4 +158,20 @@ it(`rings for what stands on an older sandbox, and never for a card on its way t
     await says({ ...run, status: `error` });
     await passes(STANDS_MS.asks);
     expect(rung.mock.calls).toEqual([[`asks`]]);
+});
+
+// A first start takes up to minutes, which is when people go to another tab (session replay, 2026-12-28).
+it(`marks the tab when a setup ends while the reader is away, until they are back`, async () => {
+    await says({ status: `idle`, hears: HEARS });
+    const marked = (): boolean => document.title.startsWith(`✓`);
+    await reader(true);
+    markJustSetUp(`sbx-1`);
+    await nextTick();
+    expect(marked()).toBe(false);
+    await reader(false);
+    markJustSetUp(`sbx-1`);
+    await nextTick();
+    expect(marked()).toBe(true);
+    await reader(true);
+    expect(marked()).toBe(false);
 });

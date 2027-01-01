@@ -10,6 +10,7 @@ import { loopDoors, providerLabel } from "@intentic/sandbox-contract/models/agen
 import { type NativeProvider, providerSpec } from "@intentic/sandbox-contract/models/provider-specs";
 import { providerHas } from "@intentic/sandbox-contract/models/providers/provider-traits";
 import type { SignInCatcher } from "@intentic/sandbox-contract/schemas/loopback-catch";
+import { track } from "../../../app/analytics";
 import { reloadOnHotUpdate } from "../../../app/hotReload";
 import { hasSignIn } from "../../providers/access";
 import { active } from "../tabs/useChat-tabs";
@@ -166,6 +167,7 @@ export const connectTranslator = async (target: KeyedProvider, tab?: SignInTab):
     error.value = null;
     signInFailure.value = undefined;
     resetTrip();
+    track(`model_connect_started`, { provider: target, way: `sign-in` });
     // A sign-in started in the sandbox the scope has since left belongs to that sandbox's card, not this one's.
     const current = sandboxScopeGuard();
     try {
@@ -441,6 +443,7 @@ export const startConnect = async (variant?: string, tab?: SignInTab): Promise<v
     signInFailure.value = undefined;
     nativeBefore = before;
     resetTrip();
+    track(`model_connect_started`, { provider: target, way: `sign-in` });
     // Held busy for the whole start so the button doesn't flash back to "Connect" before the flow lands.
     accountBusy.value = target;
     // As for a subscription: a start that lands after a switch is the outgoing sandbox's handshake.
@@ -506,6 +509,9 @@ export const liveSignIn = computed<{ readonly kind: `native` | `routed`; readonl
 
 // Abandons whichever sign-in is in flight, from anywhere that shows one.
 export const cancelSignIn = (): void => {
+    if (liveSignIn.value !== undefined) {
+        track(`model_connect_failed`, { provider: liveSignIn.value.provider, way: `sign-in`, reason: `cancelled` });
+    }
     cancelConnect();
     settleTranslator();
 };

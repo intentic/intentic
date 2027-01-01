@@ -488,18 +488,20 @@ describe(`provisionHosted`, () => {
         expect(pool.delete).not.toHaveBeenCalled();
     });
 
-    /* THE CLAIM MUST NOT CHANGE WHAT THE MACHINE IS HOLDING: it boots the digest already pulled onto it, not the tag, and
-     * stock on a digest the tag no longer names is stepped over for reconcile to destroy. */
-    it(`boots the digest the warm machine holds, and builds cold rather than claim one on a superseded image`, async () => {
-        const calls = stubFetch([noOwnApp, registry, ...warm(settlingMachine(`m7`), `m7`), ...coldBuild()]);
-        expect((await stocked([{ ...poolRow, image: PINNED_IMAGE }]).provision()).warm).toBe(true);
-        const branding = () => calls.filter((entry) => entry.method === `POST` && entry.url.endsWith(`/machines/m7`));
-        expect(branding().map((entry) => (entry.body as { config: { image: string } }).config.image)).toEqual([PINNED_IMAGE]);
+    /* THE CLAIM MUST NOT CHANGE WHAT THE MACHINE IS HOLDING: it boots the digest already pulled onto it, not the tag. So one
+     * the tag no longer names starts as fast, and stands in while today's is built (hosted-pool.ts), behind any on today's. */
+    it(`boots the digest the warm machine holds, today's first and a superseded one rather than building cold`, async () => {
+        const superseded = `ghcr.io/intentic/sandbox@sha256:${`0`.repeat(64)}`;
+        const calls = stubFetch([noOwnApp, registry, ...warm(settlingMachine(`m7`), `m7`), ...warm(settlingMachine(`m8`), `m8`)]);
+        const branded = (machine: string) =>
+            calls.filter((entry) => entry.method === `POST` && entry.url.endsWith(`/machines/${machine}`)).map((entry) => (entry.body as { config: { image: string } }).config.image);
 
-        const superseded = stocked([{ ...poolRow, image: `ghcr.io/intentic/sandbox@sha256:${`0`.repeat(64)}` }]);
-        expect((await superseded.provision()).warm).toBe(false);
-        expect(branding()).toHaveLength(1);
-        expect(superseded.pool.delete).not.toHaveBeenCalled();
+        const both = stocked([{ ...poolRow, image: superseded }, { ...secondRow, image: PINNED_IMAGE }]);
+        expect(await both.provision()).toEqual({ appName: SECOND_APP, region: `iad`, warm: true });
+        expect({ old: branded(`m7`), today: branded(`m8`) }).toEqual({ old: [], today: [PINNED_IMAGE] });
+
+        expect((await stocked([{ ...poolRow, image: superseded }]).provision()).warm).toBe(true);
+        expect(branded(`m7`)).toEqual([superseded]);
     });
 
     // Candidates are tried oldest-first, so the most likely-dead row is tried before any healthy one.

@@ -14,6 +14,7 @@ import { publishRuntimeChange } from "../seams/runtime-feed.js";
 import { isDevBuild } from "../version.js";
 import { connectedCount, subscribePresence } from "../system/presence.js";
 import { type AutoUpdateActivity, type AutoUpdateOffer, createAutoUpdater, holdAutoUpdater } from "../system/updates/auto-update.js";
+import { builtOnHere } from "./built-on-here.js";
 import { breakingNotes } from "../system/updates/release-notes.js";
 import { preparingUpdate, stagedUpdate, updateOutcome, watchUpdateMarkers } from "../system/updates/staged-update.js";
 import { fileUpdatePolicy } from "../system/updates/update-policy.js";
@@ -42,6 +43,10 @@ const rebuildOnItsWay = (services: Services): boolean => {
     return wait !== undefined && wait.live !== true && wait.phase !== "failed";
 };
 
+// A release that takes something away waits for a person only where something was built on it (built-on-here.ts).
+const breaksHere = async (services: Services, version: string | undefined): Promise<boolean> =>
+    breakingNotes(version).length > 0 && (await builtOnHere(services, services.controlTokens));
+
 const offerOf = async (services: Services): Promise<AutoUpdateOffer> => {
     const root = services.config.historyRoot;
     const [staged, preparing, skipped, outcome] = await Promise.all([
@@ -59,7 +64,7 @@ const offerOf = async (services: Services): Promise<AutoUpdateOffer> => {
         latest: latestVersion(),
         skipped,
         givenUp,
-        breaking: breakingNotes(version).length > 0,
+        breaking: await breaksHere(services, version),
         waits: switchesHere(services.config) ? restartWaits() : undefined,
     };
 };
@@ -71,7 +76,7 @@ const hostedOfferOf = async (services: Services): Promise<AutoUpdateOffer> => {
     const version = services.info?.version;
     const skipped = await fileUpdateSkip(services.config.historyRoot).skipped();
     const staged = latest === undefined ? undefined : { version: latest, channel: "stable", at: 0 };
-    return { running: version, staged, preparing: rebuildOnItsWay(services), latest, skipped, givenUp: undefined, breaking: breakingNotes(version).length > 0 };
+    return { running: version, staged, preparing: rebuildOnItsWay(services), latest, skipped, givenUp: undefined, breaking: await breaksHere(services, version) };
 };
 
 // The owner's guardrails ask before this sandbox restarts: every update waits for a person's press.

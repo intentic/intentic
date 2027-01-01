@@ -9,7 +9,7 @@ import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { useGoogleIdentity } from "../../../client/auth/useGoogleIdentity";
 import { ADD_SANDBOX_HOME_PATH } from "../../../models/sandbox/addSandbox";
 import { setUpAgainOnHome } from "../../../models/sandbox/finishOnHome";
-import { justSetUp } from "../../../models/sandbox/live/justSetUp";
+import { startingFirst } from "../../../models/sandbox/live/justSetUp";
 import { restartExpected } from "../../../models/sandbox/live/sandboxRestart";
 import { type ConnectionNotice, connectionNotice, stalledBody } from "./connectionNotice";
 import SandboxRecovery from "./SandboxRecovery.vue";
@@ -68,8 +68,9 @@ const known = computed(() => {
         removedBy: box?.removedBy ?? null,
         // A machine picked its setup up: a missing address is one on its way for a while (connectionNotice.ts).
         claimed: (box?.setupCodeClaimedAt ?? null) !== null,
-        // Its setup opened it moments ago and it has not answered here yet: its quiet is a connection on its way.
-        justSetUp: !connection.value.everOnline && justSetUp(box?.id),
+        // Its setup is still waiting on it, or opened it moments ago, and it has not answered here yet: its quiet is a
+        // connection on its way.
+        justSetUp: !connection.value.everOnline && startingFirst(box?.id),
     };
 });
 

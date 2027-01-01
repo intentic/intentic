@@ -19,8 +19,13 @@ import { hostedShapeFor, volumeOptions } from "./hosted-shape.js";
 // machine's one boot is the daemon's prewarm (`SANDBOX_PREWARM=1`): real image, real entrypoint, no identity, so
 // the image is on the host and the volume holds a converged workspace before it stops. Identity lives in the row only (a connect token
 // minted at build; its digest names the app), and a later claim adopts it. Reconcile: builds to target per region,
-// verifies standing stock still exists on Fly (a row is a claim, not proof), rebuilds drifted images, collects crashed
-// claims, drains everything when off.
+// verifies standing stock still exists on Fly (a row is a claim, not proof), replaces stock on a superseded image, collects
+// crashed claims, drains everything when off.
+//
+// STOCK ON A SUPERSEDED IMAGE STANDS IN UNTIL ITS REPLACEMENT IS READY. (2027-01-01) Every release destroyed the whole
+// stock first and only then began to build, and several releases go out a day, so whoever arrived in those minutes waited
+// 80 to 200 seconds for a machine built to order, where a warm one takes ten. A machine one release old is a better first
+// minute than none: the claim takes one when nothing newer is ready (hosted.ts), and it updates itself like any sandbox.
 
 // The one env var beyond the run contract's own: the daemon's prewarm switch; a clean exit stops the machine.
 const PREWARM_ENV: readonly (readonly [string, string])[] = [[`SANDBOX_PREWARM`, `1`]];
@@ -30,6 +35,9 @@ const BUILD_TIMEOUT_MS = 30 * 60 * 1000;
 // A `claimed` row this old crashed between winning the row and committing the hand-off.
 const CLAIM_TIMEOUT_MS = 15 * 60 * 1000;
 const TICK_MS = 5 * 60 * 1000;
+// How soon a pass follows one that left a machine building: its prewarm ends in a minute or two, and nobody can claim it
+// before a pass has seen that.
+const BUILDING_TICK_MS = 45 * 1000;
 
 // Builds one pool machine: app, volume, then a machine whose boot is the prewarm, stamped `building`. The reconcile
 // flips it `ready` once Fly reports the boot stopped; a failed build deletes the app.
@@ -101,12 +109,17 @@ const refillStock = async (
     prisma: PrismaClient,
     config: Config,
     logger: Logger,
-    live: Map<string, { id: string; appName: string }[]>,
+    { live, standIns }: { readonly live: Map<string, { id: string; appName: string }[]>; readonly standIns: Map<string, { id: string; appName: string }[]> },
     target: number,
     // The digest the pool is being stocked against, resolved once per tick by the caller.
     image: string,
-): Promise<void> => {
-    let headroom = (await hostedCapacity(prisma, config)).headroom;
+): Promise<number> => {
+    const capacity = await hostedCapacity(prisma, config);
+    let { headroom } = capacity;
+    // At our own ceiling a replacement takes the room of the machine it replaces, which then goes first; a provider with
+    // no machine to give would only cost the one that stands.
+    let trades = capacity.reason !== `provider`;
+    let started = 0;
     // Both regions hold their own stock (residency); one knob sizes both, deduped for a single-region setup.
     for (const region of new Set([config.hosted.region, config.hosted.regionEu].filter((entry) => entry !== ``))) {
         const stock = live.get(region) ?? [];
@@ -115,7 +128,18 @@ const refillStock = async (
                 logger.error({ err: error, app: surplus.appName }, `hosted pool: shrinking failed; retried next tick`),
             );
         }
+        const older = [...(standIns.get(region) ?? [])];
         for (let missing = stock.length; missing < target; missing += 1) {
+            const given = headroom <= 0 && trades ? older.shift() : undefined;
+            if (given !== undefined) {
+                headroom += await destroyPoolMachine(prisma, config, given).then(
+                    () => 1,
+                    (error: unknown) => {
+                        logger.error({ err: error, app: given.appName }, `hosted pool: replacing a machine on a superseded image failed`);
+                        return 0;
+                    },
+                );
+            }
             if (headroom <= 0) {
                 logger.warn(
                     { region, want: target, have: stock.length },
@@ -126,7 +150,10 @@ const refillStock = async (
             headroom -= 1;
             // A capacity refusal ends the whole tick: the allowance is the org's, so every region meets the same wall.
             const refusal = await buildPoolMachine(prisma, config, logger, region, image).then(
-                () => undefined,
+                () => {
+                    started += 1;
+                    return undefined;
+                },
                 (error: unknown) => {
                     logger.error({ err: error, region }, `hosted pool: build failed; retried next tick`);
                     return isFlyCapacity(error) ? providerWords(error) : undefined;
@@ -135,9 +162,11 @@ const refillStock = async (
             if (refusal !== undefined) {
                 noteProviderAtCapacity(region, refusal);
                 headroom = 0;
+                trades = false;
             }
         }
     }
+    return started;
 };
 
 // A tag that could not be resolved this tick says nothing about a machine pinned to a digest: tag and digest never
@@ -145,9 +174,11 @@ const refillStock = async (
 const drifted = (held: string, stock: string): boolean =>
     held !== stock && !(digestIn(stock) === undefined && digestIn(held) !== undefined);
 
+const byRegion = <T extends { readonly region: string }>(rows: readonly T[]): Map<string, T[]> => Map.groupBy(rows, (row) => row.region);
+
 // One reconcile pass, sequential and per-row: the pool is small, Fly is rate-limited, and a half-succeeded tick
-// converges on the next one.
-export const reconcileHostedPool = async (prisma: PrismaClient, config: Config, logger: Logger): Promise<void> => {
+// converges on the next one. Answers how many machines it left building.
+export const reconcileHostedPool = async (prisma: PrismaClient, config: Config, logger: Logger): Promise<number> => {
     const all = await prisma.hostedPoolMachine.findMany({ orderBy: { createdAt: `asc` } });
     const now = Date.now();
     // Claimed rows come first: a fresh one is untouched; a stale one is dropped if adopted, destroyed whole if not.
@@ -174,49 +205,83 @@ export const reconcileHostedPool = async (prisma: PrismaClient, config: Config, 
                 logger.error({ err: error, app: row.appName }, `hosted pool: drain failed; retried next tick`),
             );
         }
-        return;
+        return 0;
     }
     /* THE DIGEST THE TAG NAMES RIGHT NOW, which is what makes the drift check below a real one. It used. */
     const stockImage = await resolveHostedImage(config, logger);
-    const live = new Map<string, (typeof rows)[number][]>();
+    const live: typeof all = [];
+    const standIns: typeof all = [];
+    const ready: typeof all = [];
     for (const row of rows) {
-        // A drifted image is worth nothing claimable, for the same reason a wrong rootfs is.
-        if (drifted(row.image, stockImage)) {
+        const superseded = drifted(row.image, stockImage);
+        // One still building on an image nobody is stocked against would only be replaced once it is done.
+        if (superseded && row.state === `building`) {
             await destroyPoolMachine(prisma, config, row).catch((error: unknown) =>
                 logger.error({ err: error, app: row.appName }, `hosted pool: replacing a drifted machine failed`),
             );
             continue;
         }
-        // one small read per standing row, every five minutes
+        // one small read per standing row, every pass
         const health = await poolMachineHealth(config, row);
-        // Checked before the clock: a pulled rootfs is the point, so a late finish banks it rather than paying twice.
-        if (health === `warm`) {
-            if (row.state === `building`) {
-                await prisma.hostedPoolMachine.update({ where: { id: row.id }, data: { state: `ready` } });
-                logger.info({ app: row.appName, region: row.region }, `hosted pool: machine ready`);
-            }
-            live.set(row.region, [...(live.get(row.region) ?? []), row]);
-            continue;
-        }
-        // Only a `building` row can be stuck this way; a `ready` one waits on nothing, so its age says nothing.
-        const stuck = row.state === `building` && now - row.createdAt.getTime() > BUILD_TIMEOUT_MS;
+        // Only a `building` row can be stuck this way; a `ready` one waits on nothing, so its age says nothing. Checked
+        // after the health: a pulled rootfs is the point, so a late finish banks it rather than paying twice.
+        const stuck = health !== `warm` && row.state === `building` && now - row.createdAt.getTime() > BUILD_TIMEOUT_MS;
         if (health === `dead` || stuck) {
             await destroyPoolMachine(prisma, config, row).catch((error: unknown) =>
                 logger.error({ err: error, app: row.appName, state: row.state }, `hosted pool: replacing a machine that is gone failed`),
             );
             continue;
         }
-        live.set(row.region, [...(live.get(row.region) ?? []), row]);
+        if (superseded) {
+            standIns.push(row);
+            continue;
+        }
+        live.push(row);
+        if (health !== `warm`) {
+            continue;
+        }
+        if (row.state === `building`) {
+            await prisma.hostedPoolMachine.update({ where: { id: row.id }, data: { state: `ready` } });
+            logger.info({ app: row.appName, region: row.region }, `hosted pool: machine ready`);
+        }
+        ready.push(row);
     }
-    await refillStock(prisma, config, logger, live, target, stockImage);
+    // A region's stand-ins go once as many machines on today's image are ready as it should hold.
+    const readyIn = byRegion(ready);
+    const standing: typeof all = [];
+    for (const row of standIns) {
+        if ((readyIn.get(row.region)?.length ?? 0) < target) {
+            standing.push(row);
+            continue;
+        }
+        await destroyPoolMachine(prisma, config, row).catch((error: unknown) =>
+            logger.error({ err: error, app: row.appName }, `hosted pool: replacing a drifted machine failed`),
+        );
+    }
+    const started = await refillStock(prisma, config, logger, { live: byRegion(live), standIns: byRegion(standing) }, target, stockImage);
+    return started + live.length - ready.length;
 };
 
 // One locked, error-swallowed reconcile: the interval's tick, and the nudge a claim fires the moment it empties a slot,
 // so its replacement doesn't wait out the rest of the tick first. Fire-and-forget.
+// While a machine is building the next pass comes sooner than the interval's.
+// this process's one follow-up, however many passes asked for it
+let followUp: ReturnType<typeof setTimeout> | undefined;
 export const kickHostedPool = (prisma: PrismaClient, config: Config, logger: Logger): void => {
-    void runExclusive(config, JOB_HOSTED_POOL, () =>
-        reconcileHostedPool(prisma, config, logger).catch((error: unknown) => logger.error({ err: error }, `hosted pool reconcile failed`)),
-    ).catch((error: unknown) => logger.error({ err: error }, `hosted pool lock failed`));
+    void runExclusive(config, JOB_HOSTED_POOL, async () => {
+        try {
+            const building = await reconcileHostedPool(prisma, config, logger);
+            if (building > 0 && followUp === undefined) {
+                followUp = setTimeout(() => {
+                    followUp = undefined;
+                    kickHostedPool(prisma, config, logger);
+                }, BUILDING_TICK_MS);
+                followUp.unref();
+            }
+        } catch (error) {
+            logger.error({ err: error }, `hosted pool reconcile failed`);
+        }
+    }).catch((error: unknown) => logger.error({ err: error }, `hosted pool lock failed`));
 };
 
 // Boot wiring (main.ts): reconciles now and every five minutes, one replica at a time, even with the pool off - that's

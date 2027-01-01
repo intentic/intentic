@@ -6480,7 +6480,8 @@
         },
         "firstPlans": {
             "title": "Który plan AI masz?",
-            "line": "Twoi agenci korzystają z planu, który już masz.",
+            "line": "Twoi agenci z niego korzystają.",
+            "free": "Nie masz planu? Zacznij za darmo z",
             "other": "Inny plan, klucz API albo model lokalny",
             "plain": {
                 "title": "Wybierz plan AI",
@@ -6832,6 +6833,9 @@
             "addAccount": "Dodaj konto",
             "addKey": "Dodaj klucz API",
             "useKey": "Użyj klucza API",
+            "freeKeyTitle": "Za darmo z kluczem API {key}",
+            "freeKeyLine": "Tworzysz go na stronie {vendor}, bez płatności. Ma dzienny limit.",
+            "useFreeKey": "Użyj darmowego klucza API",
             "otherLive": "Logowanie do {other} wciąż czeka. Podłączenie {provider} je zastąpi.",
             "showOther": "Pokaż {other}",
             "emptyFullAccess": "Jeszcze niepodłączone. To podłącza właściciel albo ktoś z pełnym dostępem."
@@ -6869,6 +6873,7 @@
         "apiKey": {
             "title": "Klucz API {vendor}",
             "cost": "Płatne za token u {vendor}, poza subskrypcją. Agenci zużywają dużo: ustaw limit wydatków.",
+            "free": "Za darmo do dziennego limitu, dopóki nie włączysz płatności. {vendor} może czytać to, co wysyła darmowy klucz.",
             "prices": "Cennik",
             "createKey": "Utwórz klucz",
             "field": "Klucz API {vendor}",
@@ -19178,8 +19183,8 @@
                 "line": "Daj mu zadanie. Pracuje na własnej kopii, a Ty robisz swoje."
             },
             "models": {
-                "title": "Podłącz swój plan AI",
-                "line": "Zaloguj się planem, który już masz, albo dodaj klucz. Agenci z niego korzystają."
+                "title": "Podłącz plan AI",
+                "line": "Zaloguj się planem, który już masz, albo zacznij za darmo z Devinem lub Google. Agenci z niego korzystają."
             },
             "land": {
                 "title": "Przejrzyj i scal jego pracę",
@@ -19214,12 +19219,12 @@
                 "line": "Każdy agent ma tam kartę: co robi, czego od Ciebie potrzebuje i jego pracę, gdy skończy. Uruchamiaj kolejne obok siebie."
             },
             "modelsRail": {
-                "title": "Podłącz swój plan AI",
-                "line": "Zaloguj się planem Claude, ChatGPT lub Gemini, za który już płacisz, albo dodaj klucz. Modele, środowisko i sekrety tej piaskownicy są tutaj."
+                "title": "Podłącz plan AI",
+                "line": "Zaloguj się planem Claude, ChatGPT lub innym. Nie masz planu? Devin i Google są na start za darmo. Modele, środowisko i sekrety tej piaskownicy są tutaj."
             },
             "modelsHere": {
-                "title": "Użyj tego, za co już płacisz",
-                "line": "Zaloguj się u dostawcy albo dodaj klucz. Nowi agenci będą z niego korzystać."
+                "title": "Podłącz plan AI",
+                "line": "Zaloguj się u dostawcy albo dodaj klucz. Nie masz planu? Devin i Google są na start za darmo."
             },
             "landCard": {
                 "title": "Przejrzyj i scal",
@@ -19479,7 +19484,7 @@
         "loginTitle": "Zacznij w chmurze",
         "loginDetail": "Zaloguj się, aby kontynuować konfigurację sandboksa w chmurze.",
         "firstTask": "Rozpocznij pierwsze zadanie",
-        "connectPlan": "Podłącz swój plan AI"
+        "connectPlan": "Podłącz swój plan AI albo darmowy"
     },
     "inbox": {
         "title": "Skrzynka",

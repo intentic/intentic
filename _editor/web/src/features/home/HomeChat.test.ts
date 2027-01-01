@@ -49,6 +49,7 @@ jest.doMock(`../../models/sandbox/sandboxScreen`, () => ({ sandboxEntryPath: (id
 
 const { setDaemonRoutes } = await import("../../client/sandbox/useDaemonRoutes");
 const { setDaemonVersion } = await import("../../client/sandbox/daemon/useDaemonVersion");
+const { homeBesideTabs } = await import("../../models/conversations/tabs/openChats");
 const { default: HomeChat } = await import("./HomeChat.vue");
 
 let app: App | undefined;
@@ -123,6 +124,16 @@ it(`says why any other failure happened, and opens the room on a Retry that answ
     expect(el.textContent).toContain(`sign in as a member to open yours`);
     await press(el, `Try again`);
     expect(el.querySelector(`[data-home-room]`)).not.toBeNull();
+});
+
+it(`counts its chat among the open ones while it is on screen, so a model connected there reaches it`, async () => {
+    setDaemonRoutes([`agents.home`]);
+    home.mockResolvedValue({ conversationId: `home-abc`, lands: `itself` });
+    await mount();
+    expect(homeBesideTabs.value).toMatchObject({ conversationId: `home-abc` });
+    app?.unmount();
+    app = undefined;
+    expect(homeBesideTabs.value).toBeUndefined();
 });
 
 it(`opens on the room it already knows, with no wait drawn over it, while it asks again`, async () => {

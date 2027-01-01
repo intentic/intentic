@@ -6480,7 +6480,8 @@
         },
         "firstPlans": {
             "title": "Quel forfait d'IA avez-vous ?",
-            "line": "Vos agents utilisent le forfait que vous avez déjà.",
+            "line": "Vos agents l'utilisent.",
+            "free": "Pas de forfait ? Commencez gratuitement avec",
             "other": "Un autre forfait, une clé API ou un modèle local",
             "plain": {
                 "title": "Choisissez un forfait IA",
@@ -6832,6 +6833,9 @@
             "addAccount": "Ajouter un compte",
             "addKey": "Ajouter une clé API",
             "useKey": "Utiliser une clé API",
+            "freeKeyTitle": "Gratuit avec une clé API {key}",
+            "freeKeyLine": "Créée sur le site de {vendor}, sans facturation. Elle a une limite quotidienne.",
+            "useFreeKey": "Utiliser une clé API gratuite",
             "otherLive": "Votre connexion à {other} est toujours en attente. Connecter {provider} la remplace.",
             "showOther": "Afficher {other}",
             "emptyFullAccess": "Pas encore connecté. Celui-ci est connecté par le propriétaire ou une personne ayant l’accès complet."
@@ -6869,6 +6873,7 @@
         "apiKey": {
             "title": "Clé API {vendor}",
             "cost": "Facturé au token par {vendor}, hors abonnement. Les agents consomment vite : fixez une limite.",
+            "free": "Gratuit jusqu'à une limite quotidienne, tant que vous n'activez pas la facturation. {vendor} peut lire ce qu'envoie une clé gratuite.",
             "prices": "Tarifs",
             "createKey": "Créer une clé",
             "field": "Clé API {vendor}",
@@ -19178,8 +19183,8 @@
                 "line": "Donnez-lui une tâche. Il travaille sur sa propre copie pendant que vous continuez."
             },
             "models": {
-                "title": "Connectez votre forfait d'IA",
-                "line": "Connectez-vous avec un forfait que vous avez déjà ou ajoutez une clé. Les agents l'utilisent."
+                "title": "Connectez un forfait IA",
+                "line": "Connectez-vous avec un forfait que vous avez déjà ou commencez gratuitement avec Devin ou Google. Les agents l'utilisent."
             },
             "land": {
                 "title": "Relisez et intégrez son travail",
@@ -19214,12 +19219,12 @@
                 "line": "Chaque agent y a sa carte : ce qu'il fait, ce dont il a besoin de vous, et son travail une fois fini. Lancez-en d'autres côte à côte."
             },
             "modelsRail": {
-                "title": "Connectez votre forfait d'IA",
-                "line": "Connectez-vous avec l'abonnement Claude, ChatGPT ou Gemini que vous payez déjà, ou ajoutez une clé. Les modèles, l'environnement et les secrets de ce sandbox sont tous ici."
+                "title": "Connectez un forfait IA",
+                "line": "Connectez-vous avec Claude, ChatGPT ou un autre forfait. Pas de forfait ? Devin et Google sont gratuits au départ. Les modèles, l'environnement et les secrets de ce sandbox sont tous ici."
             },
             "modelsHere": {
-                "title": "Utilisez ce que vous payez déjà",
-                "line": "Connectez-vous à un fournisseur ou ajoutez une clé. Les nouveaux agents l'utilisent."
+                "title": "Connectez un forfait IA",
+                "line": "Connectez-vous à un fournisseur ou ajoutez une clé. Pas de forfait ? Devin et Google sont gratuits au départ."
             },
             "landCard": {
                 "title": "Relisez et intégrez",
@@ -19479,7 +19484,7 @@
         "loginTitle": "Démarrer dans le cloud",
         "loginDetail": "Connectez-vous pour continuer la configuration de votre sandbox cloud.",
         "firstTask": "Lancer votre première tâche",
-        "connectPlan": "Connecter votre forfait d'IA"
+        "connectPlan": "Connecter votre forfait d'IA, ou un gratuit"
     },
     "inbox": {
         "title": "Boîte de réception",

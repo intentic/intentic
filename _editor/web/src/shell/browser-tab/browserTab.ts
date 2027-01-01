@@ -22,7 +22,7 @@ import { chimeAsks, chimeFinished, tabStatus } from "../../workbench/browser-tab
 import { freshNews, type NewsItem } from "./fleetNews";
 import { tabMark, tabOffline } from "../../workbench/browser-tab/tabSignal";
 import { useFleetNews } from "./useFleetNews";
-import { justSetUp } from "../../models/sandbox/live/justSetUp";
+import { lastSetUp, startingFirst } from "../../models/sandbox/live/justSetUp";
 import { useSkin } from "../../skins/useSkin";
 import { countPlate } from "../../workbench/browser-tab/tabIcon";
 
@@ -45,8 +45,8 @@ export const startBrowserTab = (): void => {
     const availability = face === undefined ? useSandboxAvailability(undefined, { whileHidden: true }) : undefined;
     const { active, connection } = useSandbox();
     // Answered before, here or anywhere: a sandbox still being set up has never announced, and is not "Offline".
-    // One /setup opened moments ago counts as still being set up until it answers here (justSetUp.ts).
-    const seen = computed(() => connection.value.everOnline || ((active.value?.lastSeenAt ?? null) !== null && !justSetUp(active.value?.id)));
+    // One a setup here waits on, or opened moments ago, counts as still being set up until it answers here (justSetUp.ts).
+    const seen = computed(() => connection.value.everOnline || ((active.value?.lastSeenAt ?? null) !== null && !startingFirst(active.value?.id)));
     // Endings told to a reader who was elsewhere, by their news: over once they are in a window on this sandbox, or once
     // the card says it no more (opened on a phone). A window on another sandbox says nothing of this one's.
     const toldAway = ref<ReadonlySet<string>>(new Set());
@@ -62,7 +62,12 @@ export const startBrowserTab = (): void => {
     );
 
     const news = useFleetNews();
-    const doneAway = computed(() => news.value.some((item) => toldAway.value.has(item.id)));
+    // A setup that ended while the reader was in another tab, which goes on watching for it there (useRegistryWatch.ts).
+    const setUpAway = ref(false);
+    watch(lastSetUp, () => {
+        setUpAway.value = !readerHere.value;
+    });
+    const doneAway = computed(() => setUpAway.value || news.value.some((item) => toldAway.value.has(item.id)));
     // Told to a reader who is away: news their windows had not carried before.
     const ring = (fresh: readonly NewsItem[]): void => {
         if (fresh.length === 0) {
@@ -93,6 +98,7 @@ export const startBrowserTab = (): void => {
         (here) => {
             awaySince = here ? undefined : sandboxNow();
             if (here) {
+                setUpAway.value = false;
                 readerBack();
             }
         },

@@ -33,7 +33,11 @@ jest.doMock(`@intentic/ui`, () => ({
     }),
 }));
 
+const track = jest.fn();
+jest.doMock(`../../../../app/analytics`, () => ({ track }));
+
 afterEach(() => {
+    track.mockClear();
     held.value = [];
     answerState = `active`;
     add.mockClear();
@@ -72,6 +76,30 @@ it(`adds the key as an endpoint at the vendor's own address, and hands the page 
     });
     expect(added).toHaveBeenCalledWith(expect.any(String), `Anthropic`);
     expect(host.querySelector(`input`)?.value, `the key stayed in the field after it landed`).toBe(``);
+});
+
+// Google's key is free until its owner sets up billing, and the form told everybody it was paid per token.
+it(`says a key with a free tier costs nothing, and who may read what it sends`, async () => {
+    const host = await mount(`gemini`);
+    expect(host.textContent).toContain(`Free up to a daily limit until you set up billing. Google may read what a free key sends.`);
+    expect(host.textContent).not.toContain(`Paid per token`);
+});
+
+it(`reports a key asked for, turned down and taken, with nothing of the key in it`, async () => {
+    const host = await mount(`claude`);
+    answerState = `error`;
+    await type(host, `sk-ant-wrong`);
+    press(host, `Add key`);
+    await flush();
+    answerState = `active`;
+    press(host, `Add key`);
+    await flush();
+    const told = { provider: `claude`, way: `key` };
+    expect(track.mock.calls).toEqual([
+        [`model_connect_started`, told],
+        [`model_connect_failed`, { ...told, reason: `refused` }],
+        [`model_connected`, told],
+    ]);
 });
 
 it(`takes back a key the vendor lists no models for, and says so at the field`, async () => {

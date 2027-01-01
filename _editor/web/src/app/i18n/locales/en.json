@@ -6480,7 +6480,8 @@
         },
         "firstPlans": {
             "title": "Which AI plan do you have?",
-            "line": "Your agents run on the plan you already have.",
+            "line": "Your agents run on it.",
+            "free": "No plan? Start free with",
             "other": "Another plan, an API key or a local model",
             "plain": {
                 "title": "Choose an AI plan",
@@ -6832,6 +6833,9 @@
             "addAccount": "Add account",
             "addKey": "Add API key",
             "useKey": "Use an API key",
+            "freeKeyTitle": "Free with a {key} API key",
+            "freeKeyLine": "Made on {vendor}'s site, no billing needed. It has a daily limit.",
+            "useFreeKey": "Use a free API key",
             "otherLive": "Your {other} sign-in is still waiting. Connecting {provider} replaces it.",
             "showOther": "Show {other}",
             "emptyFullAccess": "Not connected yet. The owner or someone with Full access connects this one."
@@ -6869,6 +6873,7 @@
         "apiKey": {
             "title": "{vendor} API key",
             "cost": "Paid per token to {vendor}, apart from any plan. Agents spend fast: set a spending limit.",
+            "free": "Free up to a daily limit until you set up billing. {vendor} may read what a free key sends.",
             "prices": "Prices",
             "createKey": "Create a key",
             "field": "{vendor} API key",
@@ -19178,8 +19183,8 @@
                 "line": "Give it a task. It works on its own copy while you carry on."
             },
             "models": {
-                "title": "Connect your AI plan",
-                "line": "Sign in with a plan you already have, or add a key. Agents run on it."
+                "title": "Connect an AI plan",
+                "line": "Sign in with a plan you have, or start free with Devin or Google. Agents run on it."
             },
             "land": {
                 "title": "Review and apply its work",
@@ -19214,12 +19219,12 @@
                 "line": "Every agent gets a card there: what it's doing, what it needs from you, and its work once it's done. Start more side by side."
             },
             "modelsRail": {
-                "title": "Connect your AI plan",
-                "line": "Sign in with the Claude, ChatGPT or Gemini plan you already pay for, or add a key. This sandbox's models, environment and secrets all live here."
+                "title": "Connect an AI plan",
+                "line": "Sign in with Claude, ChatGPT or another plan. No plan? Devin and Google start free. This sandbox's models, environment and secrets all live here."
             },
             "modelsHere": {
-                "title": "Use what you already pay for",
-                "line": "Sign in to a provider or add a key. New agents run on it."
+                "title": "Connect an AI plan",
+                "line": "Sign in to a provider or add a key. No plan? Devin and Google start free."
             },
             "landCard": {
                 "title": "Review and apply",
@@ -19479,7 +19484,7 @@
         "loginTitle": "Start in the cloud",
         "loginDetail": "Sign in to continue setting up your cloud sandbox.",
         "firstTask": "Start your first task",
-        "connectPlan": "Connect your AI plan"
+        "connectPlan": "Connect your AI plan, or a free one"
     },
     "inbox": {
         "title": "Inbox",

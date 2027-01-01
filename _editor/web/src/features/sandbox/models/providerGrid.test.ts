@@ -1,5 +1,5 @@
 import type { ProviderKey } from "@intentic/sandbox-contract/state/arrival";
-import { arrivalTile, keysFoundFor, keyTile, linkArrival, LOCAL_TILE, MODEL_TILES, tilesPerRow, tileTerms } from "./providerGrid";
+import { arrivalTile, freeKeyBeside, keysFoundFor, keyTile, linkArrival, LOCAL_TILE, MODEL_TILES, tilesPerRow, tileTerms } from "./providerGrid";
 
 /* Sandbox ▸ Models' grid: every way in as a peer, opened onto one panel each. */
 
@@ -39,6 +39,12 @@ test("a link naming a connected provider opens its tile and leaves the sign-in t
     const besideOf = (provider: string) => (provider === `endpoint/anthropic` ? (`claude` as const) : undefined);
     expect(linkArrival(`endpoint/anthropic`, only(), besideOf)).toEqual({ tile: `claude`, signIn: false });
     expect(arrivalTile({ connected: `endpoint/anthropic` }, besideOf)).toBe(`claude`);
+});
+
+// Google's panel lit the sign-in Google suspends accounts for, over a key it gives out for nothing and allows here.
+test("a free key leads only where the sign-in beside it is forbidden and the vendor's key costs nothing", () => {
+    expect(freeKeyBeside(`gemini`)?.label).toBe(`Gemini`);
+    expect([`claude`, `codex`, `devin`, `deepseek`].map(freeKeyBeside)).toEqual([undefined, undefined, undefined, undefined]);
 });
 
 const key = (id: string, overrides: Partial<Pick<ProviderKey, `added` | `applicable` | `provider`>> = {}): ProviderKey => ({

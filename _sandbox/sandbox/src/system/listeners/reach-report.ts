@@ -1,5 +1,5 @@
 import type { Logger } from "pino";
-import { anySignal, createBackoff, Latest, sleep } from "@intentic/base/async";
+import { anySignal, createBackoff, Latest, serialLock, sleep } from "@intentic/base/async";
 import { containerDrift } from "@intentic/sandbox-contract/protocol/container-requirements";
 import { sandboxIdFromToken } from "@intentic/sandbox-contract/tunnel-ids";
 import type { Config } from "../../env.config.js";
@@ -118,29 +118,67 @@ export const createReachReporter = (
     const publicUrl = config.sandbox.publicUrl;
     const expectedId = sandboxIdFromToken(config.connectToken);
 
-    // Best-effort by construction: a platform that can't be reached is the announce's problem to report, not this one's
-    // to duplicate.
-    // retrying is the caller's to state: the converged re-post sends an earlier verdict on purpose.
-    const tell = async (reach: ReachState["state"], detail?: string, retrying?: boolean): Promise<void> => {
-        if (reach === "off") {
-            return;
+    // ONE REPORT AT A TIME, each the state as it stands when its turn comes. (2027-01-01) Two used to be in flight at once:
+    // the boot chain converges in the same second the first probe answers, and the platform keeps whichever report lands
+    // last, so 5 of 33 new cloud sandboxes stood on record as still "checking", or still booting, while they were up, and
+    // their owners were held on the setup page for its whole two-minute ceiling or left.
+    const inTurn = serialLock();
+    // The newest report: asking for another, or a stop, ends an older one still waiting for its turn or for a resend.
+    const newest = new Latest();
+
+    // False when the platform did not take it.
+    const post = async (): Promise<boolean> => {
+        const cpu = (await cgroup()).cpuThrottle;
+        // Read after the wait above and with nothing awaited before the send, so no report carries an older state than the
+        // one sent before it.
+        const { state, detail, retrying } = status;
+        // Without a platform there is nobody to tell, so nothing is owed.
+        if (state === "off" || config.platform.url === "" || config.connectToken === "") {
+            return true;
         }
         const boot = bootSnapshot(bootOf());
-        const cpu = (await cgroup()).cpuThrottle;
         // Sent on every report: this is the only channel that still works when the tunnel itself is broken.
         // Read from the env the container was STARTED with: boot seals the grant out of process.env, and reading what is
         // left reported every sandbox as missing it (sealed-env.ts, 2026-10-07).
         const drift = containerDrift(startedEnv());
         const answer = await reportToPlatform(config, "bootReport", {
-            reach,
+            reach: state,
             ...(detail === undefined ? {} : { detail }),
             ...(retrying === undefined ? {} : { retrying }),
             ...(boot === undefined ? {} : { boot }),
             ...(cpu === undefined ? {} : { cpu }),
             ...(drift.length === 0 ? {} : { drift: drift.map((gap) => ({ ...gap, missing: [...gap.missing] })) }),
         });
-        if ("error" in answer) {
-            logger.debug({ err: answer.error }, "reachability report could not be delivered");
+        if ("status" in answer && answer.status < 300) {
+            return true;
+        }
+        logger.debug("error" in answer ? { err: answer.error } : { status: answer.status }, "reachability report could not be delivered");
+        return false;
+    };
+
+    // Nothing left to send once the signal ends: a newer report says more, or the reporter stopped.
+    const attempt = (signal: AbortSignal): Promise<boolean> => inTurn(async () => signal.aborted || (await post()));
+
+    // A report the platform did not take is sent again, since a proved address goes quiet after its one: lost to a platform
+    // restarting under it, or answered 404 in the moment before a claimed machine's row carries its token, it left the
+    // setup page waiting on a sandbox that was up. Ends with a newer report, and after the same window as the probing.
+    const resend = async (signal: AbortSignal): Promise<void> => {
+        const deadline = Date.now() + REACH_GIVE_UP_MS;
+        const backoff = createBackoff({ floorMs: MIN_BACKOFF_MS, capMs: MAX_BACKOFF_MS });
+        // allow(product-polling): retry backoff until the platform takes the report or the give-up window is spent.
+        while (Date.now() < deadline) {
+            await sleep(backoff.next(), { signal });
+            if (await attempt(signal)) {
+                return;
+            }
+        }
+    };
+
+    // Resolves once this report was tried, or a newer one took its place.
+    const report = async (): Promise<void> => {
+        const signal = newest.next();
+        if (!(await attempt(signal))) {
+            void resend(signal);
         }
     };
 
@@ -157,7 +195,7 @@ export const createReachReporter = (
             }
             unsubscribeBoot?.();
             unsubscribeBoot = undefined;
-            void tell(status.state, status.detail, status.retrying);
+            void report();
         });
     };
 
@@ -165,7 +203,7 @@ export const createReachReporter = (
         const deadline = Date.now() + REACH_GIVE_UP_MS;
         const backoff = createBackoff({ floorMs: MIN_BACKOFF_MS, capMs: MAX_BACKOFF_MS });
         // Says "checking" before the first probe resolves, so the page knows a daemon exists and is testing itself.
-        await tell("checking", undefined, true);
+        await report();
         // allow(product-polling): retry backoff probing the public address until it answers or the give-up window is spent.
         while (!signal.aborted) {
             const verdict = await probeSelf(publicUrl, expectedId, signal);
@@ -175,14 +213,14 @@ export const createReachReporter = (
             if (verdict.ok) {
                 logger.info({ publicUrl }, "sandbox is reachable at its public address");
                 status = { state: "reachable", at: Date.now() };
-                await tell("reachable");
+                await report();
                 return; // Proved: go quiet, like the announce does after its ack.
             }
             const spent = Date.now() >= deadline;
             logger.warn({ publicUrl, detail: verdict.detail }, "sandbox is not reachable at its public address yet");
             status = { state: "unreachable", detail: verdict.detail, retrying: !spent, at: Date.now() };
             // retrying stays true until spent: only the last post promotes a quiet wait into a standing card.
-            await tell("unreachable", verdict.detail, !spent);
+            await report();
             if (spent) {
                 return;
             }
@@ -200,10 +238,10 @@ export const createReachReporter = (
                 logger.warn({ publicUrl, detail }, "sandbox has a public address it cannot serve");
                 status = { state: "unreachable", detail, retrying: false, at: Date.now() };
                 // retrying: false because a posture refusal never enters the probe loop; there's nothing to retry.
-                void tell("unreachable", detail, false);
+                void report();
                 return;
             }
-            status = { state: "checking", at: Date.now() };
+            status = { state: "checking", retrying: true, at: Date.now() };
             probing = true;
             reportWhenConverged();
             void watch(watching.next());
@@ -215,12 +253,13 @@ export const createReachReporter = (
                 return;
             }
             logger.info({ publicUrl }, "the tunnel is up again: probing the public address again");
-            status = { state: "checking", at: Date.now() };
+            status = { state: "checking", retrying: true, at: Date.now() };
             void watch(watching.next());
         },
         stop: () => {
             probing = false;
             watching.abort();
+            newest.abort();
             unsubscribeBoot?.();
             unsubscribeBoot = undefined;
         },
