@@ -1,6 +1,7 @@
 import { listedDevice } from "../../../testing/listedDevice";
 import { AGENT_STALL_AFTER_MS, type Device } from "@intentic/sandbox-contract/schemas/devices";
-import { agentBehind, agentChip, agentHalted, deviceQuiet, deviceReconnecting, machineWarnings, manageBlock } from "./deviceFacts";
+import { isIconName } from "@intentic/ui/icons";
+import { agentBehind, agentChip, agentHalted, deviceQuiet, deviceReconnecting, machineWarnings, manageBlock, osMark } from "./deviceFacts";
 
 // One instant for every judgement below, so a threshold is crossed on purpose. It stands for when the reading landed
 // here (readAt), which every rule about age is measured against.
@@ -13,6 +14,17 @@ const device = (overrides: Partial<Device> = {}): Device =>
         label: `my-pc`,
         ...overrides,
     });
+
+test(`recognises Intentic OS from its release or its display name before falling back to Linux`, () => {
+    const linux = { os: `Linux 6.12`, arch: `x64`, shell: `bash`, home: `/home/ada`, roots: [] };
+    const intenticOs = { name: `intentic-os`, edition: `desktop`, version: `1.0.0`, channel: `stable` };
+    const mark = (facts: NonNullable<Device[`facts`]>) => osMark(device({ platform: `linux`, facts }));
+    const lotus = mark({ ...linux, intenticOs });
+    expect(lotus.icon).toBe(`intentic-os`);
+    expect(isIconName(lotus.icon)).toBe(true);
+    expect(mark({ ...linux, os: `Intentic OS 1.0.0 (kernel 6.12)` })).toEqual(lotus);
+    expect(mark(linux).icon).toBe(`linux`);
+});
 
 // One desktop-sync enrollment: which half the device holds, and when it last checked in.
 const enrolled = (mode: `sync` | `mirror` = `sync`, seenAt?: number): Device[`sync`] => ({

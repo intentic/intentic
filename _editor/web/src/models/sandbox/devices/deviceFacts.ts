@@ -273,5 +273,5 @@ export const osMark = (device: Device): OsMark => {
     const distro = deviceDistro(device);
     // A distro that names no Linux anyone draws is still a Linux, which is the one thing its platform slug cannot
     // say: WSL reports a distro's platform as the Windows side's.
-    return osMarkOf([distro, device.facts?.os], { linux: distro !== undefined, platform: device.platform });
+    return osMarkOf([distro, device.facts?.intenticOs?.name, device.facts?.os], { linux: distro !== undefined, platform: device.platform });
 };

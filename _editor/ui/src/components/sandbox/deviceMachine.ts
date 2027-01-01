@@ -15,6 +15,7 @@ export interface OsMark {
 // Matched against the distro's name and the OS string both, lowercase, first hit wins: the specific distros before
 // the generic Linux, and macOS before anything whose name happens to contain "os".
 const OS_MARKS: readonly (readonly [RegExp, OsMark])[] = [
+    [/\bintentic[ -]os\b/, { icon: `intentic-os`, tint: `#E07B27` }],
     [/\barch/, { icon: `archlinux`, tint: `#1793D1` }],
     [/ubuntu/, { icon: `ubuntu`, tint: `#E95420` }],
     [/debian/, { icon: `debian`, tint: `#A81D33` }],

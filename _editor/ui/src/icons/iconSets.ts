@@ -12,7 +12,7 @@ import type { Glyph } from "./glyph.js";
 export const ICONS = {
     ...CONTROL_GLYPHS,
     ...EDITOR_GLYPHS,
-    // Operating systems by name (`windows`, `apple`, `linux`, `archlinux`, `ubuntu`, `debian`, `fedora`).
+    // Operating systems by name.
     ...OS_GLYPHS,
     "align-left": ACTION_GLYPHS[`align-left`],
     "angle-right": ACTION_GLYPHS[`chevron-right`],
