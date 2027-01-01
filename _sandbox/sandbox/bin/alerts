@@ -25,8 +25,9 @@ The file: { "title": "theo posted on X", "action": "Reply", "minutes": 15, "limi
     "quoted": { "author": { "name": "…" }, "text": "…" }, "counts": { "replies": 7, "likes": 33 } },
   "as": { "name": "…", "handle": "@me", "avatar": "https://…" } }
 
-Choices are the whole words that would be sent, best first (1 to 4). "otherwise" is what happens if nobody answers; the
-card reads it after the time left ("5m left then nothing is sent"), so write it in lower case.
+Choices are the whole words that would be sent, best first, 4 at most. With no choices ("choices": []) the card has an
+empty field, and the person writes the words. "otherwise" is what happens if nobody answers; the card reads it after the
+time left ("5m left then nothing is sent"), so write it in lower case.
 Say who wrote the words whenever somebody did: with an "author" the card is their post or message, faces, pictures and
 quoted post included ("video" media is its still; a picture may be a data: URL). "as" is who the answer goes out as. All
 of source and "as" is optional.

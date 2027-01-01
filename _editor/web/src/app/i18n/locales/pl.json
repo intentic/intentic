@@ -20088,7 +20088,8 @@
             "then": "potem: {what}",
             "unfold": "Rozwiń alert",
             "video": "Załączone wideo",
-            "words": "Co zostanie wysłane"
+            "words": "Co zostanie wysłane",
+            "write": "Napisz samodzielnie"
         },
         "goTo": "Przejdź do alertu",
         "missed": {

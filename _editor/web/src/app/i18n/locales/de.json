@@ -20088,7 +20088,8 @@
             "then": "dann: {what}",
             "unfold": "Alarm ausklappen",
             "video": "Angehängtes Video",
-            "words": "Was gesendet wird"
+            "words": "Was gesendet wird",
+            "write": "Selbst schreiben"
         },
         "goTo": "Zum Alarm springen",
         "missed": {

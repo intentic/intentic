@@ -98,7 +98,7 @@ const reply = async (alert: Alert, said: AlertAnswer): Promise<void> => {
 const sendable = computed(() => text.value.trim() !== `` && (room.value ?? 0) >= 0 && clock.value?.over !== true);
 const send = async (): Promise<void> => {
     if (front.value !== undefined && open.value && sendable.value) {
-        await reply(front.value, { kind: `send`, choice: alertChoice(front.value), text: text.value.trim() });
+        await reply(front.value, { kind: `send`, choice: alertChoice(front.value) || undefined, text: text.value.trim() });
     }
 };
 const skip = async (): Promise<void> => {

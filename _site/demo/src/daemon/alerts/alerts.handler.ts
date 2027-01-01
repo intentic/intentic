@@ -10,6 +10,7 @@ import { chatAlert, type DemoAlert, launchAlert, priceAlert, richAlert } from ".
 //   soon    the same with half a minute, so the clock's end can be looked at
 //   two     a second one behind it, about a thing nobody wrote
 //   rich    a long post with a picture, quoting another
+//   bare    no reply to pick from: an empty field to write in
 //   chat    a customer's message rather than a post
 //   fails   the reply does not go out, so what the card hands back can be looked at
 //   missed  three whose time ran out before the visit, for what a reader who was away finds
@@ -67,7 +68,8 @@ if (script === `missed`) {
 } else if (script !== undefined) {
     setTimeout(() => {
         const at = Date.now() - 70 * SECOND;
-        raise((script === `chat` ? chatAlert : script === `rich` ? richAlert : launchAlert)(at), script === `soon` ? 30 : QUARTER_HOUR);
+        const about = (script === `chat` ? chatAlert : script === `rich` ? richAlert : launchAlert)(at);
+        raise(script === `bare` ? { ...about, choices: [] } : about, script === `soon` ? 30 : QUARTER_HOUR);
         if (script === `two`) {
             raise(priceAlert(at), 20 * 60);
         }

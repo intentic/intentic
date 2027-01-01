@@ -6,7 +6,7 @@ import { shallowReactive, shallowRef } from "vue";
 // loses nothing that was typed.
 
 interface AlertDraft {
-    /** The choice in the box. */
+    /** The choice in the box; empty for an alert that came with none. */
     readonly choice: string;
     /** Words typed over a choice's own, by choice; one untouched has none. */
     readonly words: ReadonlyMap<string, string>;

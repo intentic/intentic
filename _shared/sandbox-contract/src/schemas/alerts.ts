@@ -75,7 +75,7 @@ export const AlertRaiseSchema = z.object({
         .describe("The sandbox sends the answer directly from this account to the post in source.url. The raiser only records the outcome."),
     source: AlertSourceSchema.optional(),
     as: AlertPersonSchema.optional().describe("Who the sent words go out as, drawn beside them; left out, whoever reads the card."),
-    choices: z.array(AlertChoiceSchema).min(1).max(ALERT_CHOICES_MOST).describe("What the person can send, best first, listed in this order throughout. The first is what one press sends."),
+    choices: z.array(AlertChoiceSchema).max(ALERT_CHOICES_MOST).describe("What the person can send, best first, listed in this order throughout. The first is what one press sends. With none, the card has an empty field and they write the words."),
     action: z.string().trim().min(1).max(24).describe("The verb on the button that sends the choice: \"Reply\"."),
     limit: z.number().int().positive().max(CHOICE_TEXT_MOST).optional().describe("The most characters the sent words may have, when their destination has a limit."),
     otherwise: z.string().trim().min(1).max(120).describe("What happens if nobody answers in time, said on the card after the time left, so in lower case: \"the first reply is posted for you\", \"nothing is sent\"."),

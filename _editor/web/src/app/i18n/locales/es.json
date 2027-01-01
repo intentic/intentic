@@ -20088,7 +20088,8 @@
             "then": "después: {what}",
             "unfold": "Desplegar la alerta",
             "video": "Vídeo adjunto",
-            "words": "Lo que se envía"
+            "words": "Lo que se envía",
+            "write": "Escríbelo tú"
         },
         "goTo": "Ir a la alerta",
         "missed": {

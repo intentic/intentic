@@ -1,6 +1,7 @@
 <!-- The words that can go out, as the reply they will be: each keeps its place in the list, the picked one is the field it
      is edited in, and the face it goes out as stands beside it. A press on another opens that one where it stands. The
-     order never changes, since what happens when time runs out may be said of "the first reply". -->
+     order never changes, since what happens when time runs out may be said of "the first reply". An alert that came with
+     no words to pick from has the one field, empty. -->
 <script setup lang="ts">
 import { Avatar, growTextarea, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
@@ -20,8 +21,10 @@ const emit = defineEmits<{ key: [event: KeyboardEvent] }>();
 const text = defineModel<string>({ required: true });
 
 const t = useT();
-const choices = computed(() => alert.choices.map(({ id }) => ({ id, text: alertWords(alert, id) })));
-const picked = computed(() => alert.choices.findIndex(({ id }) => id === alertChoice(alert)));
+const choices = computed(() =>
+    (alert.choices.length === 0 ? [alertChoice(alert)] : alert.choices.map(({ id }) => id)).map((id) => ({ id, text: alertWords(alert, id) })),
+);
+const picked = computed(() => choices.value.findIndex(({ id }) => id === alertChoice(alert)));
 const threaded = computed(() => alert.source?.author !== undefined);
 
 // In a `v-for` both are lists, of the one row that has them.
@@ -100,6 +103,7 @@ const pick = async (choice: string): Promise<void> => {
                 ref="box"
                 v-model="text"
                 rows="1"
+                :placeholder="alert.choices.length === 0 ? t(`alerts.card.write`) : undefined"
                 :aria-label="t(`alerts.card.words`)"
                 :class="ui.input({}, `my-0.5 block max-h-40 w-full resize-none overflow-y-auto`)"
                 @keydown="emit(`key`, $event)"

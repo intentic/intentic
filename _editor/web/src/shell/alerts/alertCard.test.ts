@@ -1,7 +1,7 @@
 import "@intentic/testing/dom";
 import type { Alert } from "@intentic/sandbox-contract/schemas/alerts";
-import { h, nextTick, ref } from "vue";
-import { alertChoice, keepAlertDrafts } from "../../models/alerts/alertDrafts";
+import { computed, h, nextTick, ref } from "vue";
+import { alertChoice, alertWords, keepAlertDrafts, writeAlertWords } from "../../models/alerts/alertDrafts";
 import AlertReplies from "./AlertReplies.vue";
 import { mounting } from "../../testing/mounting";
 
@@ -65,4 +65,20 @@ it(`opens a picked reply where it stands, so "the first reply" is still the firs
     expect(replies(root)).toEqual([`first`, `second`, `[third]`]);
     // The press was a choice to write in, so the caret goes with it.
     expect(document.activeElement).toBe(root.querySelector(`textarea`));
+});
+
+it(`gives an alert with nothing to pick from one empty field, and what is typed there is what goes out`, async () => {
+    const standing = alert({ choices: [] });
+    const text = computed({ get: () => alertWords(standing), set: (words: string) => writeAlertWords(standing, words) });
+    const root = await mount(() =>
+        h(AlertReplies, { alert: standing, face: FACE, modelValue: text.value, "onUpdate:modelValue": (words: string) => (text.value = words) }),
+    );
+    expect(replies(root)).toEqual([`[]`]);
+
+    const box = root.querySelector(`textarea`)!;
+    box.value = `my own words`;
+    box.dispatchEvent(new Event(`input`));
+    await nextTick();
+    expect(replies(root)).toEqual([`[my own words]`]);
+    expect(alertWords(standing)).toBe(`my own words`);
 });

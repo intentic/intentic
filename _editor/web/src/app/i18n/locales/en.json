@@ -20088,7 +20088,8 @@
             "then": "then {what}",
             "unfold": "Open the alert",
             "video": "Attached video",
-            "words": "What gets sent"
+            "words": "What gets sent",
+            "write": "Write it yourself"
         },
         "goTo": "Go to the alert",
         "missed": {

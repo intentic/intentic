@@ -129,6 +129,15 @@ test("only the conversation that raised an alert waits on it or closes it", asyn
     expect(await call(routes.wait, { id, seconds: 0 }, { context: turn("canoe") })).toMatchObject({ state: "open" });
 });
 
+test("an alert may come with no words to pick from: the person writes them", async () => {
+    const { routes } = routesOver();
+    const { id } = await call(routes.raise, { ...RAISE, choices: [] }, { context: turn("canoe") });
+    await call(routes.answer, { id, answer: { kind: "send", text: "only mine" } }, { context: PERSON });
+    const { answer } = await call(routes.wait, { id, seconds: 1 }, { context: turn("canoe") });
+    expect(answer).toMatchObject({ text: "only mine" });
+    expect(answer?.choice).toBeUndefined();
+});
+
 test("a person's answer says who gave it, and a second one hears it was too late", async () => {
     const { routes } = routesOver();
     const { id } = await call(routes.raise, RAISE, { context: turn("canoe") });

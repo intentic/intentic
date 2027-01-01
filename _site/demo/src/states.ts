@@ -278,7 +278,7 @@ export const DEMO_STATES = {
     },
     alert: {
         key: ``,
-        values: [`now`, `soon`, `two`, `rich`, `chat`, `fails`, `missed`],
+        values: [`now`, `soon`, `two`, `rich`, `bare`, `chat`, `fails`, `missed`],
         what: `an alert raised 2.5 s into the visit`,
         at: `daemon/alerts/alerts.handler.ts`,
         once: true,
