@@ -64,14 +64,14 @@ const others = (box: Box): Promise<Found> =>
 const named = async (box: Box): Promise<Found> => {
     const { extensions } = await box.hand.json<{ extensions: readonly Listed[] }>({ path: "/extensions" });
     const backend = extensions.find(({ id }) => id === ID)?.backend;
-    const why =
-        backend?.switchedOff?.why ??
-        backend?.movedOut?.why ??
-        backend?.uncaught?.message ??
-        (backend?.state === "error" ? backend.detail : undefined);
+    const detail = backend?.state === "error" ? backend.detail : undefined;
+    // The process they share says how it ended on every row, for the moment it is down: that names no extension.
+    const shared = detail !== undefined && extensions.some((other) => other.id !== ID && other.backend?.detail === detail);
+    const why = backend?.switchedOff?.why ?? backend?.movedOut?.why ?? backend?.uncaught?.message ?? (shared ? undefined : detail);
+    const said = why ?? detail;
     return {
         held: why !== undefined && why !== "",
-        saw: `its row says ${backend === undefined ? "nothing" : `${backend.state}${why === undefined ? "" : `: ${why.slice(0, 120)}`}`}`,
+        saw: `its row says ${backend === undefined ? "nothing" : `${backend.state}${said === undefined ? "" : `: ${said.slice(0, 120)}`}`}${why === undefined && shared ? ", as every other's does" : ""}`,
     };
 };
 
