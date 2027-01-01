@@ -337,11 +337,11 @@ test "a restart waits while the sandbox stalls on memory" {
         let dir: str = netd.testing.scratch("supervise-held")
         netd.files.put("$dir/memory.pressure", pressure("35.00"))?
         let stage: Stage = stage("if [ -e $dir/ran ]; then exit 0; fi; touch $dir/ran; exit 3", .Some(dir.clone()))?
+        // From before the crash: a first one is answered at once, so the hold has begun by the time the stage shows Node gone.
+        let before: u64 = std.sys.Clock.now()
         let _ = stage.until_node(true)
         let _ = stage.until_node(false)
-        let crashed: u64 = std.sys.Clock.now()
-        // Past the backoff (one to two seconds after a first crash), still held. And still at 15, which is below the 20 that holds but
-        // not below the 10 that releases.
+        // Still held well after the crash. And still at 15, which is below the 20 that holds but not below the 10 that releases.
         stage.for_a_while(2_300 * netd.span.MILLISECOND)
         netd.files.put("$dir/memory.pressure", pressure("15.00"))?
         stage.for_a_while(300 * netd.span.MILLISECOND)
@@ -352,7 +352,7 @@ test "a restart waits while the sandbox stalls on memory" {
         let kills: Vec<str> = kills(dir)
         assert kills.len() == 1 && kills[0].contains("\"kind\":\"restart-held\",\"heldMs\":")
         let held: u64 = figure(kills[0], "\"heldMs\":")
-        assert held >= 500 && held <= (std.sys.Clock.now() - crashed) / netd.span.MILLISECOND
+        assert held >= 500 && held <= (std.sys.Clock.now() - before) / netd.span.MILLISECOND
         assert kills[0].contains("\"psi\":{\"someAvg10\":4.0,\"fullAvg10\":4.0}")
         std.sys.Fs.remove_tree(dir)?
     }
