@@ -106,10 +106,7 @@
     "_sandbox/sandbox/src/automations/automations-slice.testing.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/automations/watch/watch-condition.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/bootstrap/working-now.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/browser/sessions/owner-browser.ts": {
-        "count": 2,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
+    "_sandbox/sandbox/src/browser/sessions/owner-browser.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/browser/tools/accounts-tools.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/browser/tools/browser-router.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/capabilities/broker/broker-slice.testing.ts": "standing when the check arrived (2026-10-16)",
