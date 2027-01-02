@@ -34,7 +34,7 @@ pub fn suspend(until: u64) -> Reply needs { Kernel } {
         if seconds > 0 { put_text(ALARM, "+$seconds")? }
     } catch { std.os.Errno { code } => return Reply.Refused { why: "the clock that wakes it cannot be set: ${errno_text(code)}" } }
     say("power", if seconds > 0 { "going to sleep for $seconds s" } else { "going to sleep" })
-    let _ = Kernel.w6(162, 0, 0, 0, 0, 0, 0) catch { std.os.Errno { .. } => 0i64 }
+    let _ = Kernel.w6(nr_sync(), 0, 0, 0, 0, 0, 0) catch { std.os.Errno { .. } => 0i64 }
     // NVIDIA's newer driver needs nothing from here: it hears of a sleep from the kernel, keeps what is in the card's memory by
     // itself (NVreg_UseKernelSuspendNotifiers, on by default) and has no /proc/driver/nvidia/suspend to write to. The older one
     // is told.
@@ -81,7 +81,7 @@ pub fn alarm_seconds(until: u64, now: u64) -> u64 fails { No } {
 /// Takes the lock on writing a system; it is let go by closing it. One who does not wait fails while another has it.
 pub fn being_written(waits: bool) -> i32 needs { Kernel } fails { std.os.Errno } {
     let fd = open(WRITING, O_WRONLY | O_CREAT | O_CLOEXEC, 0o600)?
-    let _ = Kernel.w6(73, fd.to_u64(), if waits { 2 } else { 6 }, 0, 0, 0, 0) catch { std.os.Errno { code } => { close(fd); fail std.os.Errno { code } } }
+    let _ = Kernel.w6(nr_flock(), fd.to_u64(), if waits { 2 } else { 6 }, 0, 0, 0, 0) catch { std.os.Errno { code } => { close(fd); fail std.os.Errno { code } } }
     fd
 }
 

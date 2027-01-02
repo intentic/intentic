@@ -53,4 +53,4 @@ priv fn follow_no_links(at: str) needs { Kernel } fails { std.os.Errno } {
 }
 
 /// Goes into a view of the files, for good.
-pub fn enter(room: i32) needs { Kernel } fails { std.os.Errno } { let _ = Kernel.w6(308, room.to_u64(), CLONE_NEWNS, 0, 0, 0, 0)? }
+pub fn enter(room: i32) needs { Kernel } fails { std.os.Errno } { let _ = Kernel.w6(nr_setns(), room.to_u64(), CLONE_NEWNS, 0, 0, 0, 0)? }

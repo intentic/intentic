@@ -48,6 +48,6 @@ test "a watch over folders stays with the program that made it" {
         let watch = folder_watch()?
         defer close(watch)
         // F_GETFD, and FD_CLOEXEC in its answer.
-        assert Kernel.w6(72, watch.to_u64(), 1, 0, 0, 0, 0)? & 1 == 1
+        assert Kernel.w6(nr_fcntl(), watch.to_u64(), 1, 0, 0, 0, 0)? & 1 == 1
     }
 }

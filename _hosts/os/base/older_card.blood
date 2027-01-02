@@ -314,7 +314,7 @@ pub fn graphics_driver_service() needs { Kernel } {
         mkdir(OLDER_KEPT, 0o755)?
         let watch = folder_watch()?
         // A file moved there: the owner chose.
-        let _ = Kernel.w2p3(254, watch.to_u64(), z(OLDER_KEPT), 0x80)?
+        let _ = Kernel.w2p3(nr_inotify_add_watch(), watch.to_u64(), z(OLDER_KEPT), 0x80)?
         let ep = epoll()?
         epoll_add(ep, watch, 1)?
         (ep, watch)

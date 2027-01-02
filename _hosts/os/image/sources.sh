@@ -12,6 +12,8 @@ linux=$(basename "$KERNEL_SRC")
 nixpkgs=$(grep -o 'https://github.com/NixOS/nixpkgs/archive/[0-9a-f]*.tar.gz' "$here/../nix/default.nix")
 version=$(sed -n 's/^{"release":{[^}]*"version":"\([^"]*\)".*/\1/p' "$to/release.json")
 [ -n "$version" ] && [ -n "$nixpkgs" ]
+config=base
+if [ "${OS_ARCH:-amd64}" = arm64 ]; then config=arm64; fi
 cp "$KERNEL_SRC.tar.xz" "$to/$linux.tar.xz"
 {
   cat <<T
@@ -21,7 +23,7 @@ Everything of ours, and every script that made this image: https://github.com/in
 in _hosts/os. _hosts/os/build.sh makes the image again.
 
 The kernel: $linux.tar.xz in this release, with the patches in _hosts/os/kernel/patches and the options in
-_hosts/os/kernel/base.config.
+_hosts/os/kernel/$config.config.
 
 The programs: from Nixpkgs, as _hosts/os/nix/default.nix and _hosts/os/nix/desktop.nix name and change them. The source of
 one of them, "sway-unwrapped" say, comes with
@@ -38,6 +40,9 @@ What starts the kernel where Secure Boot is on: Debian's shim, signed by Microso
 names it. Its source is https://snapshot.debian.org/package/shim/, and its licences are in the image:
 /usr/share/licenses/shim/copyright.
 
+T
+  if [ "${OS_ARCH:-amd64}" = amd64 ]; then
+  cat <<T
 NVIDIA's driver: its kernel modules are built from the source _hosts/os/nix/nvidia.nix names, by
 _hosts/os/kernel/build-nvidia.sh, and are under the MIT licence and the GPL. Its libraries and firmware are NVIDIA's, have
 no source, are not changed, and come under NVIDIA's licence, which is in the image: /usr/share/licenses/nvidia/LICENSE.
@@ -60,4 +65,5 @@ The packages of the desktop, with their versions:
 
 T
   sed 's|^/nix/store/[a-z0-9]*-||' "$DESKTOP_PATHS" | LC_ALL=C sort -u | sed 's/^/    /'
+  fi
 } > "$to/SOURCES.txt"

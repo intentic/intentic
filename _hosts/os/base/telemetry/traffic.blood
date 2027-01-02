@@ -29,7 +29,7 @@ pub fn count_traffic() -> Traffic needs { Kernel } {
         t.counts = bpf_map(MAP_LRU_HASH, 8, 16, 2048, 0)?
         t.inside = bpf_map(MAP_RANGES, 8, 4, 1024, 1)?
         for (group, depth) in [("os", [2i64, 3]), ("work", [2, 2])] {
-            let at = open("$GROUPS/$group", O_RDONLY | O_DIRECTORY | O_CLOEXEC, 0)?
+            let at = open("$GROUPS/$group", O_RDONLY | directory_flag() | O_CLOEXEC, 0)?
             for way in [COMING, GOING] {
                 // Never closed: they count for as long as this service lives.
                 let _ = bpf_attach(bpf_program(PROGRAM_CGROUP_PACKET, counter(t.counts, t.inside, way, depth), way)?, at, way)?

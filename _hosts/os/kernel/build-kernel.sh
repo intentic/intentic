@@ -18,10 +18,15 @@ src=$1 out=$2 step=${3:-config}
 here=$(cd "$(dirname "$0")" && pwd)
 jobs=${OS_JOBS:-$(nproc)}
 mkdir -p "$out"
-ours="$here/base.config${OS_TRACE:+ $here/trace.config}"
+case ${OS_ARCH:-amd64} in
+  amd64) arch=x86_64 config=base ;;
+  arm64) arch=arm64 config=arm64 ;;
+  *) echo "unknown OS_ARCH: $OS_ARCH" >&2; exit 2 ;;
+esac
+ours="$here/$config.config${OS_TRACE:+ $here/trace.config}"
 placeholder="quiet intentic.cmdline=not-set-yet"
 export KBUILD_BUILD_TIMESTAMP='2026-01-01' KBUILD_BUILD_USER=intentic KBUILD_BUILD_HOST=intentic
-mk() { nice -n 10 make -C "$src" O="$out" LLVM=1 LLVM_IAS=1 ARCH=x86_64 -j"$jobs" \
+mk() { nice -n 10 make -C "$src" O="$out" LLVM=1 LLVM_IAS=1 ARCH="$arch" -j"$jobs" \
   HOSTCC="${HOSTCC:-clang}" HOSTCFLAGS="${OS_HOSTCFLAGS:-}" HOSTLDFLAGS="${OS_HOSTLDFLAGS:-}" "$@"; }
 
 # The linked kernel with this image's command line in it, and what starts from it.
@@ -42,7 +47,12 @@ with_command_line() {
 
 case $step in
 config)
-  mk -s x86_64_defconfig
+  if [ "$arch" = arm64 ]; then
+    # The arm64 defconfig is for hundreds of boards booted with device trees.
+    : > "$out/.config"
+  else
+    mk -s x86_64_defconfig
+  fi
   # shellcheck disable=SC2086
   (cd "$out" && "$src/scripts/kconfig/merge_config.sh" -m -O "$out" "$out/.config" \
     "$src/kernel/configs/hardening.config" $ours >/dev/null)
@@ -70,11 +80,20 @@ config)
   ;;
 modules)
   rm -f "$out/vmlinux.linked"
-  mk
+  if [ "$arch" = arm64 ]; then mk vmlinuz.efi modules; else mk; fi
   rm -rf "$out/mods"
   mk -s INSTALL_MOD_PATH="$out/mods" INSTALL_MOD_STRIP=1 modules_install
   ;;
 image)
+  if [ "$arch" = arm64 ]; then
+    # Unlike x86 there is no single array to replace. Both the EFI stub and the kernel read CONFIG_CMDLINE.
+    "$src/scripts/config" --file "$out/.config" --set-str CMDLINE "$OS_CMDLINE"
+    mk -s olddefconfig
+    mk -s vmlinuz.efi
+    LC_ALL=C grep -aqF "$OS_CMDLINE" "$out/arch/arm64/boot/Image" || { echo "missing built-in command line" >&2; exit 1; }
+    cp "$out/arch/arm64/boot/vmlinuz.efi" "$out/kernel.efi"
+    exit 0
+  fi
   [ -s "$out/vmlinux.linked" ] || cp "$out/vmlinux" "$out/vmlinux.linked"
   with_command_line
   if LC_ALL=C grep -aqF "$placeholder" "$out/vmlinux"; then

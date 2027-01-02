@@ -71,7 +71,7 @@ pub struct Lock { pub kind: str, pub words: Vec<u8> }
 pub fn random(n: u64) -> Vec<u8> needs { Kernel } {
     let b = zeros(n)
     let got: u64 = 0
-    while got < n { got += (Kernel.m1(318, mut b[got..n], n - got, 0, 0) catch { std.os.Errno { .. } => 0i64 }).to_u64() }
+    while got < n { got += (Kernel.m1(nr_getrandom(), mut b[got..n], n - got, 0, 0) catch { std.os.Errno { .. } => 0i64 }).to_u64() }
     b
 }
 

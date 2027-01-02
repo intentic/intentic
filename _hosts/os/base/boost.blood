@@ -19,7 +19,7 @@ pub fn boost_service() needs { Kernel } {
     let ready: Result<(), std.os.Errno> = try {
         mkdir(BOOST, 0o755)?
         // A file made in it or taken away.
-        let _ = Kernel.w2p3(254, watch.to_u64(), z(BOOST), 0x3c0)?
+        let _ = Kernel.w2p3(nr_inotify_add_watch(), watch.to_u64(), z(BOOST), 0x3c0)?
         epoll_add(ep, watch, TAG_SWITCH)?
         epoll_add(ep, signals, TAG_SIGNAL)?
     }

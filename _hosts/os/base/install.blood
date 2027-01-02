@@ -167,7 +167,7 @@ priv fn settle(disk: str, root: Slice, keys: Keys) needs { Kernel } fails { std.
 
 pub fn new_uuid() -> str needs { Kernel } {
     let b: [u8; 16] = [0; 16]
-    let _ = Kernel.m1(318, mut b, 16, 0, 0) catch { std.os.Errno { .. } => 0i64 }
+    let _ = Kernel.m1(nr_getrandom(), mut b, 16, 0, 0) catch { std.os.Errno { .. } => 0i64 }
     b[6] = (b[6] & 15) | 64
     b[8] = (b[8] & 63) | 128
     uuid_text(b)
@@ -185,6 +185,13 @@ pub fn new_uuid() -> str needs { Kernel } {
     pub olderCard: Option<OlderPart> = .None
     /// [[OLDEST_UPDATED_FROM]] of the system in it. Releases before 2027.1.1 say nothing of it.
     pub updatesFrom: str = ""
+}
+
+/// The base checks after verification, and ic before fetching the image.
+pub fn wrong_processor(offer: Offer) -> Option<str> {
+    if offer.release.arch != os_processor() { return .Some("that release is for ${offer.release.arch} and this machine is ${os_processor()}") }
+    if is_arm64() && offer.olderCard.is_some() { return .Some("an arm64 release cannot have a driver for older NVIDIA cards") }
+    .None
 }
 
 /// Why a PC that runs `here` is not to take this release, which no longer understands what is on its disk, or none.
@@ -209,6 +216,7 @@ pub fn stage(folder: str) -> Option<str> needs { Kernel } {
     if !signed(text.view_of(), sig.view_of()) || !signed_too(text.view_of(), sig_too.view_of()) { return .Some("the release is not signed by Intentic") }
     let offer = std.json.decode<Offer>(text.to_str() ?? "") catch { std.json.Bad { .. } => return .Some("the release cannot be read") }
     let here = release()
+    if wrong_processor(offer) is .Some(why) { return .Some(why) }
     if offer.release.edition != here.edition { return .Some("that is the ${offer.release.edition} edition and this is the ${here.edition} one") }
     if older(offer.release.version, here.version) { return .Some("${offer.release.version} is older than ${here.version}, which runs now") }
     if offer.rootHash == root_hash() { return .Some("${offer.release.version} is already running") }
@@ -275,14 +283,14 @@ priv fn number(s: str) -> u64 { std.num.parse_u64(s) catch { std.Malformed { .. 
 priv fn signed(text: [u8], sig: [u8]) -> bool needs { Kernel } {
     let cert = read_file(SIGNED_BY) catch { std.os.Errno { .. } => return false }
     let c = cert.view_of()
-    let key = Kernel.add_key(248, "asymmetric\0", "\0", c, c.len, 0xfffffffffffffffe) catch { std.os.Errno { .. } => return false }
+    let key = Kernel.add_key(nr_add_key(), "asymmetric\0", "\0", c, c.len, 0xfffffffffffffffe) catch { std.os.Errno { .. } => return false }
     let digest = std.crypto.sha256(text)
     let p: [u8; 48] = [0; 48]
     put32(mut p, 0, key.to_u64())
     put32(mut p, 4, 32)
     put32(mut p, 8, sig.len)
-    let ok = (try Kernel.verify(250, 28, p, "enc=pkcs1 hash=sha256\0", digest, sig)).is_ok()
-    let _ = Kernel.w6(250, 3, key.to_u64(), 0, 0, 0, 0) catch { std.os.Errno { .. } => 0i64 }
+    let ok = (try Kernel.verify(nr_keyctl(), 28, p, "enc=pkcs1 hash=sha256\0", digest, sig)).is_ok()
+    let _ = Kernel.w6(nr_keyctl(), 3, key.to_u64(), 0, 0, 0, 0) catch { std.os.Errno { .. } => 0i64 }
     ok
 }
 

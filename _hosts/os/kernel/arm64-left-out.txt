@@ -1,0 +1,125 @@
+# In addition to left-out.txt. The server image starts from UEFI with ACPI. These are choices against
+# Arch Linux ARM's linux-aarch64 package, checked by compare.py whenever we build a new kernel.
+
+# Processor and firmware
+CMDLINE_FROM_BOOTLOADER the signed kernel must supply the root hash even if the firmware offers other options
+COMPAT no 32-bit programs in this image or its containers
+ARM64_ERRATUM_1418040 applies to AArch32 alone, requires COMPAT
+ARM64_ERRATUM_1742098 applies to AArch32 alone, requires COMPAT
+ARM64_ERRATUM_845719 applies to AArch32 alone, requires COMPAT
+ARMV8_DEPRECATED emulation of instructions from AArch32
+KUSER_HELPERS 32-bit user space
+CP15_BARRIER_EMULATION 32-bit barriers
+SETEND_EMULATION 32-bit byte order
+SWP_EMULATION 32-bit swap instruction
+CRYPTO_SM4_ARM64_* nothing in this image uses SM4
+IOMMU_DEFAULT_DMA_STRICT the same batched invalidation as on x86
+CPU_FREQ_DEFAULT_GOV_PERFORMANCE follow load with schedutil
+drivers/perf/* board and interconnect performance counters beyond the CPU counters used here
+POWERCAP no power budget set by this server
+DEBUG_DEVRES debugging drivers
+drivers/connector/* the base uses taskstats and uevents
+LEGACY_TIOCSTI keep injecting input into a terminal disabled
+drivers/android/* the Android binder is for Android programs
+
+# Boards that have a boot path or a device tree of their own
+ARCH_APPLE Apple Silicon
+ARCH_BCM* Broadcom boards including Raspberry Pi
+ARCH_LAYERSCAPE NXP communications processors
+ARCH_MEDIATEK MediaTek boards
+ARCH_MESON Amlogic boards
+ARCH_MVEBU Marvell Armada boards
+ARCH_MXC NXP i.MX boards
+ARCH_NXP NXP boards
+ARCH_QCOM Qualcomm phones and laptops
+ARCH_ROCKCHIP Rockchip boards
+ARCH_SUNXI Allwinner boards
+ARCH_TEGRA NVIDIA Tegra boards
+ARCH_VEXPRESS Arm development boards
+OF_DYNAMIC no runtime modification of the device tree
+OF_OVERLAY no device tree overlays
+TEGRA_AHB Tegra system bus
+drivers/bus/* board-specific peripheral buses and mobile modems
+drivers/clocksource/* board timers, the server uses the generic timer
+drivers/cpufreq/Kconfig.arm the server uses ACPI CPPC
+CPUFREQ_DT* the server uses ACPI CPPC
+QORIQ_CPUFREQ NXP boards
+ARM_PSCI_CPUIDLE_DOMAIN idle domains defined in device trees
+ARM_SCPI_PROTOCOL board firmware
+RASPBERRYPI_FIRMWARE board firmware
+drivers/firmware/arm_scmi/* power and clocks come through ACPI here
+drivers/firmware/imx/* i.MX board firmware
+drivers/firmware/meson/* Amlogic board firmware
+drivers/firmware/tegra/* Tegra board firmware
+drivers/pmdomain/* device tree power domains
+drivers/pinctrl/* pins on boards
+drivers/platform/arm64/* embedded controllers on Snapdragon laptops
+drivers/platform/raspberrypi/* Raspberry Pi
+drivers/spmi/* power controllers in phones
+drivers/staging/* experimental board drivers, small displays and media
+APPLE_DART Apple IOMMU
+IOMMU_IO_PGTABLE_DART Apple IOMMU
+IOMMU_IO_PGTABLE_ARMV7S MediaTek IOMMU
+MTK_IOMMU MediaTek IOMMU
+ROCKCHIP_IOMMU Rockchip IOMMU
+SUN50I_IOMMU Allwinner IOMMU
+TEGRA_IOMMU_SMMU Tegra IOMMU
+QCOM_IOMMU Qualcomm IOMMU
+AMLOGIC_THERMAL Amlogic boards
+ARMADA_THERMAL Marvell boards
+IMX*THERMAL i.MX boards
+MAX77620_THERMAL Maxim power controller
+ROCKCHIP_THERMAL Rockchip boards
+SUN8I_THERMAL Allwinner boards
+MTK_THERMAL MediaTek boards
+drivers/thermal/qcom/* Qualcomm boards
+drivers/thermal/tegra/* Tegra boards
+
+# Storage, buses and networking
+AHCI_MVEBU Marvell boards
+AHCI_SUNXI Allwinner boards
+PWRSEQ_SD8787 Marvell SDIO wireless power control
+NVME_APPLE Apple storage controller
+PCI_AARDVARK Marvell Armada boards
+PCI_TEGRA Tegra boards
+PCI_LAYERSCAPE NXP boards
+USB_ANNOUNCE_NEW_DEVICES the base already records device changes
+USB_OTG the server is the host
+USB_MTU3* MediaTek dual-role controller
+TYPEC_TPS6598X board-specific USB-C controller
+UCSI_HUAWEI_GAOKUN Snapdragon laptop
+UCSI_LENOVO_YOGA_C630 Snapdragon laptop
+UCSI_PMIC_GLINK Qualcomm phones
+N_GSM serial GSM modems
+SERIAL_NONSTANDARD legacy multiport serial cards
+drivers/tty/serdev/* on-board serial peripherals
+NET_VENDOR_ALLWINNER Allwinner boards
+drivers/net/ethernet/freescale/* NXP communications processors
+MVNETA Marvell Armada
+MVPP2 Marvell Armada
+NET_VENDOR_MEDIATEK MediaTek boards
+FORCEDETH NVIDIA nForce chipset
+8139TOO legacy 100 Mbps PCI
+DWMAC_DWC_QOS_ETH Synopsys controller specified by device tree
+DWMAC_IMX8 i.MX boards
+DWMAC_IPQ806X Qualcomm boards
+DWMAC_MESON Amlogic boards
+DWMAC_QCOM_ETHQOS Qualcomm boards
+DWMAC_ROCKCHIP Rockchip boards
+DWMAC_SUN* Allwinner boards
+QCOM_IPA Qualcomm modem
+MESON_GXL_PHY Amlogic boards
+ROCKCHIP_PHY Rockchip boards
+drivers/net/wireless/* only current Intel PCIe Wi-Fi in this server image, alongside Ethernet
+
+# Local console, with USB keyboards and mice through generic HID. No desktop edition.
+drivers/auxdisplay/* small panels on boards
+drivers/bluetooth/* no Bluetooth desktop service
+drivers/gpu/* console via EFI framebuffer, server display controllers or virtual GPU
+drivers/hid/* vendor-specific input, touch and controllers
+drivers/input/mouse/* laptop touchpads and their extensions
+drivers/input/tablet/* drawing tablets
+drivers/media/* cameras, capture and broadcast receivers
+drivers/soundwire/* laptop audio
+drivers/video/* legacy framebuffers, acceleration and logos
+sound/* no audio service

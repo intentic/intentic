@@ -1,0 +1,53 @@
+# A private test build. The keys are made in test/make-images.sh and never leave the runner.
+name: OS arm64 server tests
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  system:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 360
+    env:
+      OS_WORK: /mnt/os-arm64
+      OS_ARCH: arm64
+      OS_EDITION: server
+      OS_NO_FIRMWARE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Nix and space for the kernel and test disks
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          sudo apt-get update -q && sudo apt-get install -yq nix-bin
+          sudo usermod -aG nix-users "$USER"
+          sudo install -d -o "$USER" "$OS_WORK"
+          if [ -c /dev/kvm ]; then sudo chmod a+rw /dev/kvm; fi
+
+      - name: Build ic
+        run: |
+          bash _tools/scripts/build/build-ic.sh linux-arm64
+          echo "IC=$PWD/_hosts/ic/dist-bin/ic-linux-arm64" >> "$GITHUB_ENV"
+
+      - name: Build the kernel and base
+        run: OS_ONLY=inputs sg nix-users -c "_hosts/os/build.sh $OS_WORK/out"
+
+      - name: Make images with test keys
+        run: |
+          . "$OS_WORK/inputs"
+          _hosts/os/test/make-images.sh "$OS_WORK/images" "one two bad dead"
+
+      - name: Boot the server on QEMU virt
+        run: |
+          . "$OS_WORK/inputs"
+          python3 _hosts/os/test/system.py "$OS_WORK/vm" "$OS_WORK/images" stick disk keys update bad dead closed programs sandbox
+
+      - name: Firmware and kernel logs
+        if: failure()
+        run: |
+          tail -n 100 "$OS_WORK"/kernel.log "$OS_WORK"/vm/*/{console,qemu}.log || true

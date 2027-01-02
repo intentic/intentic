@@ -84,14 +84,14 @@ priv fn fetch_parts(line: str, k: u64, mut turn: u64) needs { Kernel } {
 priv fn fetch(fd: i32, from: u64, to: u64, k: u64, mut turn: u64) needs { Kernel } {
     let at = from
     while at < to {
-        if turn % READERS == k { let _ = Kernel.w6(187, fd.to_u64(), at, if to - at < AT_ONCE { to - at } else { AT_ONCE }, 0, 0, 0) catch { std.os.Errno { .. } => 0i64 } }
+        if turn % READERS == k { let _ = Kernel.w6(nr_readahead(), fd.to_u64(), at, if to - at < AT_ONCE { to - at } else { AT_ONCE }, 0, 0, 0) catch { std.os.Errno { .. } => 0i64 } }
         turn += 1
         at += AT_ONCE
     }
 }
 
 priv fn file_size(fd: i32) -> u64 needs { Kernel } {
-    let end = Kernel.w6(8, fd.to_u64(), 0, 2, 0, 0, 0) catch { std.os.Errno { .. } => 0i64 }
+    let end = Kernel.w6(nr_lseek(), fd.to_u64(), 0, 2, 0, 0, 0) catch { std.os.Errno { .. } => 0i64 }
     end.to_u64()
 }
 
@@ -100,14 +100,14 @@ priv fn file_size(fd: i32) -> u64 needs { Kernel } {
 /// Tells of every file opened on the root, by anybody (fanotify). -1 when the kernel will not.
 priv fn listen_for_opens() -> i32 needs { Kernel } {
     // Without waiting, with no end to what may pile up, and each file handed over closed to programs and its times left alone.
-    let fd = (Kernel.w6(300, 1 | 2 | 16, O_CLOEXEC | 0o1000000, 0, 0, 0, 0) catch { std.os.Errno { code } => { warn("ahead", errno_text(code)); -1i64 } }).to_i32()
+    let fd = (Kernel.w6(nr_fanotify_init(), 1 | 2 | 16, O_CLOEXEC | 0o1000000, 0, 0, 0, 0) catch { std.os.Errno { code } => { warn("ahead", errno_text(code)); -1i64 } }).to_i32()
     if fd >= 0 { listen_on(fd, "/") }
     fd
 }
 
 /// Adds the file system a path is on.
 priv fn listen_on(opens: i32, path: str) needs { Kernel } {
-    let _ = Kernel.w4p5(301, opens.to_u64(), 1 | 0x100, 0x20, AT_FDCWD, z(path)) catch { std.os.Errno { code } => { warn("ahead", errno_text(code)); 0i64 } }
+    let _ = Kernel.w4p5(nr_fanotify_mark(), opens.to_u64(), 1 | 0x100, 0x20, AT_FDCWD, z(path)) catch { std.os.Errno { code } => { warn("ahead", errno_text(code)); 0i64 } }
 }
 
 priv fn take_opens(opens: i32, ours: Vec<i32>, mut seen: Set<str>, mut order: Vec<str>) needs { Kernel } {

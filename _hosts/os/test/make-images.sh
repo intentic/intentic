@@ -5,6 +5,7 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$1"; out=$(cd "$1" && pwd)
+if [ "${OS_ARCH:-amd64}" = arm64 ]; then export OS_EXTRA_CMDLINE=${OS_EXTRA_CMDLINE-console=ttyAMA0 loglevel=6}; fi
 export OS_HARNESS=1 OS_ZSTD_LEVEL=${OS_ZSTD_LEVEL:-1} OS_EXTRA_CMDLINE=${OS_EXTRA_CMDLINE-console=hvc0 loglevel=6}
 [ -f "$out/key.pem" ] || openssl req -x509 -newkey rsa:4096 -nodes -sha256 -days 30 -subj "/CN=test release" -keyout "$out/key.pem" -out "$out/cert.pem" 2> /dev/null
 openssl x509 -in "$out/cert.pem" -outform DER -out "$out/cert.der"
@@ -78,6 +79,11 @@ case $want in *" two "*)
     make two 2099.12.2.0 "$PARTS"
   fi
   channel "$OS_CHANNEL" two
+  mkdir -p "$out/foreign"
+  other=arm64
+  if [ "${OS_ARCH:-amd64}" = arm64 ]; then other=amd64; fi
+  sed "s/\"arch\":\"[^\"]*\"/\"arch\":\"$other\"/" "$out/two/release.json" > "$out/foreign/release.json"
+  sign "$out/foreign"
   # The same release, had its kernel not been signed.
   mkdir -p "$out/unsigned"; ln -f "$out/two/root.img" "$out/unsigned/root.img"
   cp "$out/two/kernel.efi" "$out/two/release.json" "$out/unsigned/"

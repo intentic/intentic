@@ -171,7 +171,7 @@ pub fn displaylink_service() needs { Kernel } {
         let events = uevent_socket()?
         let choice = folder_watch()?
         // A file was moved there or taken away: the owner chose, or the package came.
-        let _ = Kernel.w2p3(254, choice.to_u64(), z(DISPLAYLINK_KEPT), 0x80 | 0x200)?
+        let _ = Kernel.w2p3(nr_inotify_add_watch(), choice.to_u64(), z(DISPLAYLINK_KEPT), 0x80 | 0x200)?
         let signals = signal_fd([SIGTERM])?
         let ep = epoll()?
         epoll_add(ep, events, TAG_EVENT)?
@@ -383,7 +383,7 @@ const DOCKS_SAY: str = "$DISPLAYLINK_OWN/tmp/PmMessagesPort_out"
 /// whether it was told, for [[displaylink_wakes]].
 pub fn displaylink_sleeps() -> bool needs { Kernel } {
     // These files are the program's: no link of its is followed, and none of them is waited for.
-    let says = open(DOCKS_SAY, O_RDONLY | O_NONBLOCK | O_NOFOLLOW, 0) catch { std.os.Errno { .. } => return false }
+    let says = open(DOCKS_SAY, O_RDONLY | O_NONBLOCK | nofollow_flag(), 0) catch { std.os.Errno { .. } => return false }
     defer close(says)
     let buf = zeros(64)
     // What is left from before.
@@ -401,7 +401,7 @@ pub fn displaylink_sleeps() -> bool needs { Kernel } {
 pub fn displaylink_wakes(told: bool) needs { Kernel } { if told { let _ = tell_docks("R\n") } }
 
 priv fn tell_docks(what: str) -> bool needs { Kernel } {
-    let fd = open(DOCKS_HEAR, O_WRONLY | O_NONBLOCK | O_NOFOLLOW, 0) catch { std.os.Errno { .. } => return false }
+    let fd = open(DOCKS_HEAR, O_WRONLY | O_NONBLOCK | nofollow_flag(), 0) catch { std.os.Errno { .. } => return false }
     defer close(fd)
     (try write_all(fd, what)).is_ok()
 }

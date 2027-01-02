@@ -21,7 +21,7 @@ fn standing(slots: [(str, str, str, bool, bool)], waiting: str) -> base.StatusRe
 /// A release of this image's edition.
 fn released(version: str) -> base.Release {
     base.Release {
-        name: "Intentic OS", edition: "desktop", version: version.clone(), channel: "stable",
+        name: "Intentic OS", arch: base.os_processor(), edition: "desktop", version: version.clone(), channel: "stable",
         repository: "https://intentic.dev/os/system",
     }
 }

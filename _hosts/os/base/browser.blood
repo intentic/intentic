@@ -167,7 +167,7 @@ priv fn run_browser(c: i32, app: i32, w: Wanted) -> u64 needs { Kernel } fails {
     let h264: Option<str> = match w.plays { .Some(n) => decoder(lent_by(app, n)?) catch { std.os.Errno { code } => { warn("browser", "no H.264: ${errno_text(code)}"); .None } }, .None => .None }
     give_folder()?
     let argv = around(w, h264)
-    let part = open("/sys/fs/cgroup/os/session/browser", O_RDONLY | O_DIRECTORY, 0)?
+    let part = open("/sys/fs/cgroup/os/session/browser", O_RDONLY | directory_flag(), 0)?
     let f = fork_into(part, CLONE_NEWNS)?
     if f.pid == 0 {
         try {

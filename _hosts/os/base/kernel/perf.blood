@@ -10,7 +10,7 @@ pub struct Sample { pid: i64, thread: i64, group: u64, at: u64, kernel: bool }
 
 /// Opens an event of kind `kind` for one processor, or for every process on it.
 priv fn perf_open(mut attr: [u8], processor: u64) -> i32 needs { Kernel } fails { std.os.Errno } {
-    Kernel.m1w4(298, mut attr, 0xffffffffffffffff, processor, 0xffffffffffffffff, 8)?.to_i32()
+    Kernel.m1w4(nr_perf_event_open(), mut attr, 0xffffffffffffffff, processor, 0xffffffffffffffff, 8)?.to_i32()
 }
 
 /// An event the kernel can be told to report, by its number in `/sys/kernel/tracing`.
@@ -56,7 +56,7 @@ pub fn sample_processors(processors: Vec<u64>, times: u64) -> Sampler needs { Ke
             fd = perf_open(mut a, p) catch { std.os.Errno { .. } => -1 }
         }
         if fd < 0 { continue }
-        let ring = Kernel.w6(9, 0, RING, 3, 1, fd.to_u64(), 0) catch { std.os.Errno { .. } => { close(fd); continue } }
+        let ring = Kernel.w6(nr_mmap(), 0, RING, 3, 1, fd.to_u64(), 0) catch { std.os.Errno { .. } => { close(fd); continue } }
         s.fds.push(fd)
         s.rings.push(ring.to_u64())
     }
@@ -76,7 +76,7 @@ pub fn Sampler.finish(mut s: Sampler) -> Vec<Sample> needs { Kernel } {
         let b = zeros(size)
         if size > 0 { let _ = Kernel.copy_from(mut b, s.rings[i] + 4096, size) }
         take_samples(b, mut out)
-        let _ = (try Kernel.w6(11, s.rings[i], RING, 0, 0, 0, 0)).ok()
+        let _ = (try Kernel.w6(nr_munmap(), s.rings[i], RING, 0, 0, 0, 0)).ok()
         close(s.fds[i])
     }
     s.fds = []

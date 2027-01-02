@@ -27,7 +27,13 @@ for file in kernel stick; do
   sbverify --cert "$t/cert.pem" "$t/$file.efi" > /dev/null
   cp "$t/$file.efi" $file.efi.signed && mv $file.efi.signed $file.efi
 done
-mcopy -o -i "$esp" stick.efi ::/EFI/BOOT/grubx64.efi
+# Follow the image even when it is signed on a different processor.
+case $(sed -n 's/^{"release":{[^}]*"arch":"\([^"]*\)".*/\1/p' release.json) in
+  amd64) efi=x64 ;;
+  arm64) efi=aa64 ;;
+  *) echo "unknown image processor" >&2; exit 1 ;;
+esac
+mcopy -o -i "$esp" stick.efi "::/EFI/BOOT/grub$efi.efi"
 mcopy -o -i "$esp" kernel.efi ::/EFI/intentic/disk.efi
 sum=$(sha256sum kernel.efi | cut -d' ' -f1)
 sed -i "s/\"kernelSha256\":\"[0-9a-f]*\"/\"kernelSha256\":\"$sum\"/" release.json

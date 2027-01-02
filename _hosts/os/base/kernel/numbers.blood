@@ -1,0 +1,96 @@
+/// Linux's system call numbers where the two processors differ (arch/x86/entry/syscalls/syscall_64.tbl
+/// and scripts/syscall.tbl). Calls from 424 on have the same number on both.
+/// Use the *at family on both. The older file calls and epoll_wait never existed on arm64.
+namespace base
+
+pub fn is_arm64() -> bool { std.os.host_cpu() is .Aarch64 }
+
+priv fn linux_nr(x64: i64, arm64: i64) -> i64 { if is_arm64() { arm64 } else { x64 } }
+
+fn nr_accept4() -> i64 { linux_nr(288, 242) }
+fn nr_add_key() -> i64 { linux_nr(248, 217) }
+fn nr_adjtimex() -> i64 { linux_nr(159, 171) }
+fn nr_bind() -> i64 { linux_nr(49, 200) }
+fn nr_bpf() -> i64 { linux_nr(321, 280) }
+fn nr_capset() -> i64 { linux_nr(126, 91) }
+fn nr_chdir() -> i64 { linux_nr(80, 49) }
+fn nr_clock_gettime() -> i64 { linux_nr(228, 113) }
+fn nr_clock_settime() -> i64 { linux_nr(227, 112) }
+fn nr_close() -> i64 { linux_nr(3, 57) }
+fn nr_connect() -> i64 { linux_nr(42, 203) }
+fn nr_dup3() -> i64 { linux_nr(292, 24) }
+fn nr_epoll_create1() -> i64 { linux_nr(291, 20) }
+fn nr_epoll_ctl() -> i64 { linux_nr(233, 21) }
+fn nr_epoll_pwait() -> i64 { linux_nr(281, 22) }
+fn nr_execve() -> i64 { linux_nr(59, 221) }
+fn nr_exit_group() -> i64 { linux_nr(231, 94) }
+fn nr_faccessat() -> i64 { linux_nr(269, 48) }
+fn nr_fallocate() -> i64 { linux_nr(285, 47) }
+fn nr_fanotify_init() -> i64 { linux_nr(300, 262) }
+fn nr_fanotify_mark() -> i64 { linux_nr(301, 263) }
+fn nr_fchmodat() -> i64 { linux_nr(268, 53) }
+fn nr_fchownat() -> i64 { linux_nr(260, 54) }
+fn nr_fcntl() -> i64 { linux_nr(72, 25) }
+fn nr_finit_module() -> i64 { linux_nr(313, 273) }
+fn nr_flock() -> i64 { linux_nr(73, 32) }
+fn nr_fstat() -> i64 { linux_nr(5, 80) }
+fn nr_fsync() -> i64 { linux_nr(74, 82) }
+fn nr_getdents64() -> i64 { linux_nr(217, 61) }
+fn nr_getpeername() -> i64 { linux_nr(52, 205) }
+fn nr_getpid() -> i64 { linux_nr(39, 172) }
+fn nr_getppid() -> i64 { linux_nr(110, 173) }
+fn nr_getrandom() -> i64 { linux_nr(318, 278) }
+fn nr_getsockname() -> i64 { linux_nr(51, 204) }
+fn nr_getsockopt() -> i64 { linux_nr(55, 209) }
+fn nr_inotify_add_watch() -> i64 { linux_nr(254, 27) }
+fn nr_inotify_init1() -> i64 { linux_nr(294, 26) }
+fn nr_ioctl() -> i64 { linux_nr(16, 29) }
+fn nr_ioprio_set() -> i64 { linux_nr(251, 30) }
+fn nr_keyctl() -> i64 { linux_nr(250, 219) }
+fn nr_kill() -> i64 { linux_nr(62, 129) }
+fn nr_listen() -> i64 { linux_nr(50, 201) }
+fn nr_lseek() -> i64 { linux_nr(8, 62) }
+fn nr_memfd_create() -> i64 { linux_nr(319, 279) }
+fn nr_mkdirat() -> i64 { linux_nr(258, 34) }
+fn nr_mknodat() -> i64 { linux_nr(259, 33) }
+fn nr_mmap() -> i64 { linux_nr(9, 222) }
+fn nr_mount() -> i64 { linux_nr(165, 40) }
+fn nr_munmap() -> i64 { linux_nr(11, 215) }
+fn nr_nanosleep() -> i64 { linux_nr(35, 101) }
+fn nr_newfstatat() -> i64 { linux_nr(262, 79) }
+fn nr_openat() -> i64 { linux_nr(257, 56) }
+fn nr_perf_event_open() -> i64 { linux_nr(298, 241) }
+fn nr_pipe2() -> i64 { linux_nr(293, 59) }
+fn nr_pivot_root() -> i64 { linux_nr(155, 41) }
+fn nr_prctl() -> i64 { linux_nr(157, 167) }
+fn nr_pread64() -> i64 { linux_nr(17, 67) }
+fn nr_pwrite64() -> i64 { linux_nr(18, 68) }
+fn nr_read() -> i64 { linux_nr(0, 63) }
+fn nr_readahead() -> i64 { linux_nr(187, 213) }
+fn nr_readlinkat() -> i64 { linux_nr(267, 78) }
+fn nr_reboot() -> i64 { linux_nr(169, 142) }
+fn nr_renameat2() -> i64 { linux_nr(316, 276) }
+fn nr_rt_sigprocmask() -> i64 { linux_nr(14, 135) }
+fn nr_sendto() -> i64 { linux_nr(44, 206) }
+fn nr_setgroups() -> i64 { linux_nr(116, 159) }
+fn nr_setns() -> i64 { linux_nr(308, 268) }
+fn nr_setresgid() -> i64 { linux_nr(119, 149) }
+fn nr_setresuid() -> i64 { linux_nr(117, 147) }
+fn nr_setrlimit() -> i64 { linux_nr(160, 164) }
+fn nr_setsid() -> i64 { linux_nr(112, 157) }
+fn nr_setsockopt() -> i64 { linux_nr(54, 208) }
+fn nr_shutdown() -> i64 { linux_nr(48, 210) }
+fn nr_signalfd4() -> i64 { linux_nr(289, 74) }
+fn nr_socket() -> i64 { linux_nr(41, 198) }
+fn nr_statfs() -> i64 { linux_nr(137, 43) }
+fn nr_swapon() -> i64 { linux_nr(167, 224) }
+fn nr_symlinkat() -> i64 { linux_nr(266, 36) }
+fn nr_sync() -> i64 { linux_nr(162, 81) }
+fn nr_syncfs() -> i64 { linux_nr(306, 267) }
+fn nr_timerfd_create() -> i64 { linux_nr(283, 85) }
+fn nr_timerfd_settime() -> i64 { linux_nr(286, 86) }
+fn nr_umount2() -> i64 { linux_nr(166, 39) }
+fn nr_unlinkat() -> i64 { linux_nr(263, 35) }
+fn nr_unshare() -> i64 { linux_nr(272, 97) }
+fn nr_wait4() -> i64 { linux_nr(61, 260) }
+fn nr_write() -> i64 { linux_nr(1, 64) }

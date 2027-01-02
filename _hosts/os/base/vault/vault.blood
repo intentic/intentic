@@ -31,7 +31,6 @@ const COPIED_WITHIN_MS: u64 = 15_000
 const TYPED_WITHIN_MS: u64 = 300_000
 const TRIES: u64 = 5
 
-const O_NOFOLLOW: u64 = 0o400000
 const ENXIO: i32 = 6
 const SIGPIPE: u64 = 13
 
@@ -228,7 +227,7 @@ priv fn copy_folder(from: str, to: str, top: bool) needs { Kernel } fails { std.
     for name in names_in(from)? {
         if is_left_out(name, top) { continue }
         // Neither a link nor a socket is something it keeps.
-        let a = open("$from/$name", O_RDONLY | O_NOFOLLOW | O_NONBLOCK, 0) catch { std.os.Errno { code } => { if code == ELOOP || code == ENXIO { continue }; fail std.os.Errno { code } } }
+        let a = open("$from/$name", O_RDONLY | nofollow_flag() | O_NONBLOCK, 0) catch { std.os.Errno { code } => { if code == ELOOP || code == ENXIO { continue }; fail std.os.Errno { code } } }
         defer close(a)
         let kind = what_is(a)?.0
         if kind == FOLDER { mkdir("$to/$name", 0o700)?; copy_folder("$from/$name", "$to/$name", false)? }
@@ -324,8 +323,8 @@ const FILE: u64 = 0o100000
 /// What an open file is, the disk it is on, and whose it is.
 priv fn what_is(fd: i32) -> (u64, u64, u64) needs { Kernel } fails { std.os.Errno } {
     let s: [u8; 144] = [0; 144]
-    let _ = Kernel.m2(5, fd.to_u64(), mut s, 0, 0, 0, 0)?
-    (le32(s, 24).to_u64() & 0o170000, le64(s, 0), le32(s, 28).to_u64())
+    let _ = Kernel.m2(nr_fstat(), fd.to_u64(), mut s, 0, 0, 0, 0)?
+    (le32(s, if is_arm64() { 16 } else { 24 }).to_u64() & 0o170000, le64(s, 0), le32(s, if is_arm64() { 24 } else { 28 }).to_u64())
 }
 
 /// The app's folder that it lent, for the browser to use as its own.

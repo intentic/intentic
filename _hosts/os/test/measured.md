@@ -147,6 +147,15 @@ On the way down the disk is closed 3 seconds after the stop begins, 1.1 of them 
 
 [limits.json](limits.json), which every release is held to: what each part takes with nobody at the PC, without the file cache. The part without the desktop leaves out everything of the `session`.
 
+## ARM
+
+The server build for arm64 on 1 January 2027, in QEMU's `virt` machine emulated on an x86-64 PC of 24 threads, so a real one is faster. Nobody has started it on a real ARM machine yet.
+
+- From the firmware to a shell: 4 to 5 seconds. To a running engine: 10.5 by the machine's own clock.
+- An install was usable after 6 seconds, and the stick could come out after 18.
+- `stick`, `disk`, `keys`, `update`, `bad`, `dead`, `closed` and `programs` passed, in 1 to 5 minutes each. So did `sandbox`, with a trusted one and the arm64 image everybody gets, in 21. Kata's microVMs were not tried: an emulated machine has no KVM.
+- The two kernels' `.config` side by side showed what the driver comparison cannot: outside drivers, 87 options of the x86-64 one were missing. The 29 a server needs are in [arm64.config](../kernel/arm64.config) now, among them groups on the network, a second table of routes and the restart of a hung processor. They come from Linux's defaults for a PC, and that file starts from none.
+
 ## Installing
 
 Three installs in a row by the stick alone, on 26 December 2026, were online in 39 to 52 seconds.

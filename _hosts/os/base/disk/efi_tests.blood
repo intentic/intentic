@@ -12,21 +12,32 @@ test "a boot entry reads back as it was written" {
 
 test "an entry a firmware wrote anew in capitals is still ours" {
     let part = "00112233-4455-6677-8899-aabbccddeeff"
-    let ours = write_entry("Intentic OS", 1, 2048, 524288, part, "\\EFI\\intentic\\a\\shimx64.efi")
-    let theirs = write_entry("Intentic OS", 1, 2048, 524288, part, "\\EFI\\INTENTIC\\A\\SHIMX64.EFI")
+    let ours = write_entry("Intentic OS", 1, 2048, 524288, part, start_file(PART_ROOT_A))
+    let theirs = write_entry("Intentic OS", 1, 2048, 524288, part, if is_arm64() { "\\EFI\\INTENTIC\\A\\SHIMAA64.EFI" } else { "\\EFI\\INTENTIC\\A\\SHIMX64.EFI" })
     let .Some(e) = read_entry(7, theirs) else { assert false; return () }
     assert e.partition == part && same_file(e.file, start_file(PART_ROOT_A)) && !same_file(e.file, start_file(PART_ROOT_B))
     assert same_entry(theirs, ours)
-    assert !same_entry(write_entry("Intentic OS", 1, 4096, 524288, part, "\\EFI\\intentic\\a\\shimx64.efi"), ours)
-    assert !same_entry(write_entry("Intentic OS", 1, 2048, 524288, part, "\\EFI\\intentic\\b\\shimx64.efi"), ours)
+    assert !same_entry(write_entry("Intentic OS", 1, 4096, 524288, part, start_file(PART_ROOT_A)), ours)
+    assert !same_entry(write_entry("Intentic OS", 1, 2048, 524288, part, start_file(PART_ROOT_B)), ours)
 }
 
 test "each place is a folder of its own, and only what is under \\EFI\\intentic is taken for ours in the firmware's menu" {
-    let files = [start_file(PART_ROOT_A), start_file(PART_ROOT_B), FOR_RECOVERY, FALLBACK]
+    let files = [start_file(PART_ROOT_A), start_file(PART_ROOT_B), recovery_entry(), boot_fallback()]
     let folders = [folder_of(f) for f in files]
     assert folders == ["$BOOT_AT/EFI/intentic/a", "$BOOT_AT/EFI/intentic/b", "$BOOT_AT/EFI/intentic/recovery", "$BOOT_AT/EFI/BOOT"]
-    assert on_boot(FALLBACK) == "$BOOT_AT/EFI/BOOT/BOOTX64.EFI"
+    assert on_boot(boot_fallback()) == (if is_arm64() { "$BOOT_AT/EFI/BOOT/BOOTAA64.EFI" } else { "$BOOT_AT/EFI/BOOT/BOOTX64.EFI" })
     for f in files[0..3] { assert f.lower().starts_with("\\efi\\intentic\\") }
 }
 
 test "firmware entries are numbered in capital hex" { assert entry_name(0x00af) == "Boot00AF" }
+
+test "an EFI program for another processor does not start here" {
+    let image = zeros(128)
+    put32(mut image, 60, 64)
+    put32(mut image, 64, 0x4550)
+    put16(mut image, 68, 0xaa64)
+    assert kernel_matches(image) == is_arm64()
+    put16(mut image, 68, 0x8664)
+    assert kernel_matches(image) != is_arm64()
+    assert !kernel_matches(image[0..69])
+}

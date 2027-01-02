@@ -61,7 +61,7 @@ priv fn ssh_listen() needs { Kernel } fails { std.os.Errno } {
 
     let watch = folder_watch()?
     // A file is moved into place there.
-    let _ = Kernel.w2p3(254, watch.to_u64(), z(SSH_HOME), 0x80)?
+    let _ = Kernel.w2p3(nr_inotify_add_watch(), watch.to_u64(), z(SSH_HOME), 0x80)?
     let at = socket(AF_INET, SOCK_STREAM | O_NONBLOCK, 0)?
     let yes: [u8; 4] = [1, 0, 0, 0]
     set_option(at, 1, 2, yes)?
@@ -142,7 +142,7 @@ priv fn ssh_serve(mut l: Listener, c: i32, from: Vec<u8>, to: Vec<u8>) needs { K
     let group = "$SSH_GROUP/s$id"
     mkdir_new(group, 0o755)?
     errdefer { let _ = try rmdir(group) }
-    let cg = open(group, O_DIRECTORY | O_RDONLY, 0)?
+    let cg = open(group, directory_flag() | O_RDONLY, 0)?
     defer close(cg)
     let (log, tell) = pipe()?
     defer close(tell)
@@ -279,7 +279,7 @@ priv fn ssh_tell(l: Listener) needs { Kernel } {
 priv fn ssh_log(text: str) needs { Kernel } {
     let _ = try write_all(2, "${utc_text(clock_ns(0) / 1_000_000_000)} $text\n")
     // Where the next line goes: the end of it (lseek).
-    let size = Kernel.w6(8, 2, 0, 1, 0, 0, 0) catch { std.os.Errno { .. } => return () }
+    let size = Kernel.w6(nr_lseek(), 2, 0, 1, 0, 0, 0) catch { std.os.Errno { .. } => return () }
     if size < SSH_LOG_BYTES.to_i64() { return () }
     let path = log_path("ssh")
     let _ = try rename(path, "$path.1")

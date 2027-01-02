@@ -53,15 +53,16 @@ const place = (name) => {
         chmodSync(join(at, "bin", program), 0o755);
     }
     const hub = join(at, "hub");
-    const image = (version, channel = "beta", edition = "desktop") => {
+    const image = (version, channel = "beta", edition = "desktop", arch = "amd64") => {
         const folder = join(at, `image-${version}`);
         mkdirSync(folder, { recursive: true });
-        const files = ["kernel.efi", "stick.efi", "shimx64.efi", "root.img", "nvidia-580.img", "disk.img", "SOURCES.txt", "linux-7.3.10.tar.xz"];
+        const parts = arch === "arm64" ? ["shimaa64.efi"] : ["shimx64.efi", "nvidia-580.img"];
+        const files = ["kernel.efi", "stick.efi", ...parts, "root.img", "disk.img", "SOURCES.txt", "linux-7.3.10.tar.xz"];
         for (const file of files) {
             writeFileSync(join(folder, file), `signed ${file} of ${version}`);
         }
-        const olderCard = { bytes: `signed nvidia-580.img of ${version}`.length };
-        writeFileSync(join(folder, "release.json"), JSON.stringify({ release: { version, channel, edition }, olderCard }));
+        const olderCard = arch === "arm64" ? undefined : { bytes: `signed nvidia-580.img of ${version}`.length };
+        writeFileSync(join(folder, "release.json"), JSON.stringify({ release: { version, channel, edition, arch }, olderCard }));
         return folder;
     };
     const publish = (folder, more = {}) => {
@@ -145,4 +146,20 @@ test("puts nothing up unsigned, with a kernel Secure Boot refuses, older than it
     assert.equal(publish(image("2026.12.27.1000")).code, 0);
     assert.match(publish(image("2026.12.27.959")).said, /beta already has 2026\.12\.27\.1000/u);
     assert.equal(versionOn(hub, "beta"), "2026.12.27.1000");
+});
+
+test("an ARM server release shares neither a tag nor a channel with the desktop and carries no older driver", () => {
+    const { hub, image, publish } = place("arm");
+    assert.equal(publish(image("2027.1.2.3")).code, 0);
+    const arm = image("2027.1.1.4", "beta", "server", "arm64");
+    const result = publish(arm);
+    assert.equal(result.code, 0, result.said);
+    assert.equal(versionOn(hub, "beta"), "2027.1.2.3");
+    assert.equal(versionOn(hub, "arm64-beta"), "2027.1.1.4");
+    const files = readdirSync(join(hub, "os-arm64-2027.1.1.4"));
+    assert.ok(files.includes("shimaa64.efi") && !files.includes("nvidia-580.img") && !files.includes("shimx64.efi"));
+    assert.notEqual(publish(image("2027.1.2.4", "beta", "desktop", "arm64")).code, 0);
+    assert.notEqual(publish(image("2027.1.2.5", "beta", "server", "arm")).code, 0);
+    writeFileSync(join(arm, "nvidia-580.img"), "unwanted");
+    assert.notEqual(publish(arm).code, 0);
 });

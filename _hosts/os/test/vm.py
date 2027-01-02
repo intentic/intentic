@@ -1,5 +1,6 @@
-"""Machines to test the system in: QEMU with UEFI firmware and KVM, driven through a root shell on a virtio port.
+"""Machines to test the system in: QEMU with UEFI firmware, driven through a root shell on a virtio port.
 
+OS_ARCH        amd64 (Q35) or arm64 (virt with ACPI, emulated where KVM cannot run it)
 QEMU, OVMF     the program and the folder with OVMF_CODE.fd and OVMF_VARS.fd
 SWTPM          the program that plays the security chip
 VM_ROOT        when QEMU runs in a root of its own (WRAP starts it there), where that is; paths are given to it from there
@@ -8,7 +9,12 @@ CACHE          what QEMU does with the disks' writes: `none` unless told, and `u
 """
 import json, os, pathlib, re, shlex, socket, subprocess, threading, time
 
-QEMU = os.environ.get("QEMU", "qemu-system-x86_64")
+ARCH = os.environ.get("OS_ARCH", "amd64")
+ARM = ARCH == "arm64"
+EMULATED = ARM and (os.uname().machine != "aarch64" or not os.access("/dev/kvm", os.R_OK | os.W_OK))
+# More time for the test driver alone. Timeouts inside the system still apply.
+PATIENCE = 6 if EMULATED else 1
+QEMU = os.environ.get("QEMU", "qemu-system-aarch64" if ARM else "qemu-system-x86_64")
 OVMF = os.environ.get("OVMF", "/usr/share/OVMF")
 VM_ROOT = os.environ.get("VM_ROOT", "")
 SWTPM = os.environ.get("SWTPM", "swtpm")
@@ -64,7 +70,7 @@ class Port:
 
     def wait(self, pattern, timeout, start=0):
         """The first match after `start`, and when its first byte came."""
-        until = time.time() + timeout
+        until = time.time() + timeout * PATIENCE
         with self.lock:
             while True:
                 m = re.compile(pattern, re.S).search(self.data, start)
@@ -92,17 +98,24 @@ class VM:
         for s in ("console", "harness", "qmp"):
             (self.folder / s).unlink(missing_ok=True)
         f = inside(self.folder)
-        line = [*WRAP, QEMU, "-name", self.folder.name, "-enable-kvm", "-cpu", "host", "-smp", str(cpus), "-m", str(memory)]
+        machine = "virt,acpi=on,gic-version=3" if ARM else "q35"
+        cpu = ["-accel", "tcg", "-cpu", "max"] if EMULATED else ["-enable-kvm", "-cpu", "host"]
+        line = [*WRAP, QEMU, "-name", self.folder.name, *cpu, "-smp", str(cpus), "-m", str(memory)]
         # All its memory at once: left to itself QEMU hands over each piece when the machine first touches it, which no real
         # machine waits for and which took a quarter of a desktop's start.
-        line += ["-object", f"memory-backend-ram,id=ram,size={memory}M,prealloc=on,prealloc-threads={cpus}", "-machine", "q35,memory-backend=ram"]
+        line += ["-object", f"memory-backend-ram,id=ram,size={memory}M,prealloc=on,prealloc-threads={cpus}", "-machine", f"{machine},memory-backend=ram"]
         # The firmware is one that wakes a processor again whose wake-up KVM dropped (../nix/default.nix, `ovmf`). With another,
         # a few starts in a hundred on a busy host stop for good after "BdsDxe: starting", before the kernel runs.
         # KVM drops the timer of a running machine too (2026-12-29, Linux 6.12): it stands still for 20 s, its console then has
         # "rcu_preempt kthread timer wakeup didn't happen", or it takes itself for hung and restarts.
         line += ["-drive", f"if=pflash,format=raw,readonly=on,file={OVMF}/OVMF_CODE.fd", "-drive", f"if=pflash,format=raw,file={f}/vars.fd"]
-        line += [*HIDDEN, "-device", "qemu-xhci,id=xhci", "-serial", "none"]
-        line += ["-device", "virtio-serial-pci", "-chardev", f"socket,id=con,path={f}/console,server=on,wait=off", "-device", "virtconsole,chardev=con"]
+        line += [*HIDDEN, "-device", "qemu-xhci,id=xhci"]
+        line += ["-device", "virtio-serial-pci", "-chardev", f"socket,id=con,path={f}/console,server=on,wait=off"]
+        if ARM:
+            # ArmVirtQemu writes to the PL011. There is no PS/2 keyboard on this machine.
+            line += ["-serial", "chardev:con", "-device", "usb-kbd,bus=xhci.0"]
+        else:
+            line += ["-serial", "none", "-device", "virtconsole,chardev=con"]
         line += ["-chardev", f"socket,id=har,path={f}/harness,server=on,wait=off", "-device", "virtserialport,chardev=har,name=harness"]
         line += ["-qmp", f"unix:{f}/qmp,server=on,wait=off"]
         if network:
@@ -139,7 +152,8 @@ class VM:
                 if time.time() > until or self.chip.poll() is not None:
                     raise RuntimeError("the chip did not start: " + (self.folder / "qemu.log").read_text())
                 time.sleep(0.005)
-            line += ["-chardev", f"socket,id=chip,path={f}/chip/sock", "-tpmdev", "emulator,id=tpm0,chardev=chip", "-device", "tpm-crb,tpmdev=tpm0"]
+            tpm = "tpm-tis-device" if ARM else "tpm-crb"
+            line += ["-chardev", f"socket,id=chip,path={f}/chip/sock", "-tpmdev", "emulator,id=tpm0,chardev=chip", "-device", f"{tpm},tpmdev=tpm0"]
         self.started = time.time()
         self.process = subprocess.Popen([*line, *args], stdout=self.log, stderr=self.log, stdin=subprocess.DEVNULL)
         try:
@@ -196,7 +210,7 @@ class VM:
                 self.run(command, timeout)
                 return time.time() - began
             except RuntimeError:
-                if time.time() - began > timeout:
+                if time.time() - began > timeout * PATIENCE:
                     raise
                 time.sleep(every)
 
@@ -242,8 +256,13 @@ class VM:
 
     def restarted(self, timeout=60):
         """Waits for the next start after the machine was told to restart, and answers how long it took from the firmware."""
+        if ARM:
+            # Release builds of ArmVirtQemu need not print BdsDxe messages.
+            self.mark = len(self.harness.data)
+            self.started = time.time()
+            return self.ready(timeout)
         seen = len(re.findall(rb"BdsDxe: starting", self.console.data))
-        until = time.time() + timeout
+        until = time.time() + timeout * PATIENCE
         while len(re.findall(rb"BdsDxe: starting", self.console.data)) <= seen:
             if time.time() > until or self.process.poll() is not None:
                 raise TimeoutError("the machine did not start again")
@@ -253,7 +272,7 @@ class VM:
 
     def ended(self, timeout=90):
         """Waits for the machine to turn itself off. All it still had to write goes to the host's disk first, which others use too."""
-        return self.process.wait(timeout)
+        return self.process.wait(timeout * PATIENCE)
 
     def stop(self):
         self.process.kill()

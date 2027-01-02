@@ -21,3 +21,14 @@ test "a release is refused by a PC older than what it follows, and by no other" 
     assert cannot_follow(offer.clone(), "2027.3.1.900") is .None && cannot_follow(offer.clone(), "2027.10.1.0") is .None
     assert cannot_follow(offer, "2027.2.28.2300") is .Some(_)
 }
+
+test "only the running processor takes an update, and old releases are x86-64" {
+    let old = r#"{"name":"Intentic OS","edition":"server","version":"1","channel":"stable","repository":"r"}"#
+    let offer = Offer { release: std.json.decode<Release>(old)?, rootHash: "", rootBytes: 0, kernelSha256: "" }
+    assert offer.release.arch == "amd64"
+    assert wrong_processor(offer).is_some() == is_arm64()
+    offer.release.arch = "arm64"
+    assert wrong_processor(offer).is_none() == is_arm64()
+    offer.release.arch = ""
+    assert wrong_processor(offer).is_some()
+}

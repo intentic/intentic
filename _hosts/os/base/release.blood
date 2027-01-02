@@ -14,10 +14,15 @@ pub const OLDEST_UPDATED_FROM: str = "2026.12.31.1319"
     pub version: str
     pub channel: str
     pub repository: str
+    /// compat(os<2027.1.2.0): the images from before the processor was named were all x86-64.
+    pub arch: str = "amd64"
 }
 
+/// Taken from the running program, never from an update or a file on the data disk.
+pub fn os_processor() -> str { if is_arm64() { "arm64" } else { "amd64" } }
+
 pub fn release() -> Release needs { Kernel } {
-    let unknown = Release { name: "Intentic OS", edition: "server", version: "0.0.0", channel: "stable", repository: "" }
+    let unknown = Release { name: "Intentic OS", arch: os_processor(), edition: "server", version: "0.0.0", channel: "stable", repository: "" }
     let Option.Some(text) = read_text("/usr/lib/intentic-os/release.json") else { return unknown }
     std.json.decode<Release>(text) catch { std.json.Bad { .. } => unknown }
 }

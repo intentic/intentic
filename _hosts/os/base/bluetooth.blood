@@ -70,7 +70,7 @@ pub fn bluetooth_service() needs { Kernel } {
     let events = uevent_socket() catch { std.os.Errno { code } => { warn("bluetooth", errno_text(code)); return () } }
     // The switch is a file; whoever turned it says so by making it or taking it away.
     let switch = folder_watch() catch { std.os.Errno { .. } => return () }
-    let _ = Kernel.w2p3(254, switch.to_u64(), z("/var/lib/os"), 0x3c0) catch { std.os.Errno { code } => { warn("bluetooth", errno_text(code)); 0i64 } }
+    let _ = Kernel.w2p3(nr_inotify_add_watch(), switch.to_u64(), z("/var/lib/os"), 0x3c0) catch { std.os.Errno { code } => { warn("bluetooth", errno_text(code)); 0i64 } }
     let signals = signal_fd([SIGTERM]) catch { std.os.Errno { .. } => return () }
     for pair in [(events, TAG_EVENT), (switch, TAG_SWITCH), (signals, TAG_SIGNAL)] {
         epoll_add(ep, pair.0, pair.1) catch { std.os.Errno { .. } => return () }
@@ -141,8 +141,8 @@ pub fn step_down(user: u64, powers: u64) needs { Kernel } fails { std.os.Errno }
     put32(mut head, 0, 0x20080522)
     let sets: [u8; 24] = [0; 24]
     for i in 0..3 { put32(mut sets, i * 4, powers & 0xffffffff); put32(mut sets, 12 + i * 4, powers >> 32) }
-    let _ = Kernel.p1p2(126, head, sets, 0)?
-    for c in 0..64 { if (powers >> c) & 1 == 1 { let _ = Kernel.w6(157, 47, 2, c, 0, 0, 0)? } }
+    let _ = Kernel.p1p2(nr_capset(), head, sets, 0)?
+    for c in 0..64 { if (powers >> c) & 1 == 1 { let _ = Kernel.w6(nr_prctl(), 47, 2, c, 0, 0, 0)? } }
     prctl(38, 1, 0)?
     // It ends with whoever keeps it.
     prctl(1, SIGTERM, 0)?

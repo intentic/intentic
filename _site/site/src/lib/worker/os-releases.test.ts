@@ -24,6 +24,18 @@ test("the files a machine asks for lead to their release", () => {
     }
 });
 
+test("arm64 has its own server feed, with no older NVIDIA driver or stick link", async () => {
+    for (const kind of ["json", "sig", "slh.sig"]) {
+        expect(osFeedTarget(`/os/system/arm64/beta.${kind}`)).toEqual({ url: `${FROM}/os-arm64-beta/release.${kind}`, lasts: false });
+    }
+    for (const file of ["kernel.efi", "root.img"]) {
+        expect(osFeedTarget(`/os/system/arm64/2027.1.1.1405/${file}`)).toEqual({ url: `${FROM}/os-arm64-2027.1.1.1405/${file}`, lasts: true });
+    }
+    expect(osFeedTarget("/os/system/arm64/2027.1.1.1405/nvidia-580.img")).toBeUndefined();
+    expect(osFeedTarget("/os/system/amd64/beta.json")).toBeUndefined();
+    expect(await ask("/os/stick/arm64")).toBeUndefined();
+});
+
 test("a machine is sent on, and what a channel's newest is is never kept", async () => {
     const note = await ask("/os/system/beta.sig");
     expect([note?.status, note?.headers.get("location"), note?.headers.get("cache-control")]).toEqual([

@@ -11,43 +11,63 @@
 #   nvidiaEnv   another: where NVIDIA's driver is
 #
 # `app` is the desktop app's .deb, which only the desktop edition has.
-{ system ? "x86_64-linux", app ? "" }:
+# system is where the tools run. arch is what they build.
+{ system ? builtins.currentSystem, arch ? (if system == "aarch64-linux" then "arm64" else "amd64"), app ? "" }:
+assert builtins.elem system [ "x86_64-linux" "aarch64-linux" ];
+assert arch == "arm64" || (arch == "amd64" && system == "x86_64-linux");
 let
   pkgs = import (fetchTarball {
     url = "https://github.com/NixOS/nixpkgs/archive/08188e72276848880a783b2a36619fe3766f3173.tar.gz";
     sha256 = "05hb68adgdddsb2vdy62pfarwnpq1rxnibb9xc0j46jwbx7rfaj7";
   }) { inherit system; config.allowUnsupportedSystem = true; config.allowUnfree = true; };
   inherit (pkgs) lib;
-  static = pkgs.pkgsStatic;
+  arm = arch == "arm64";
+  cpu = if arm then "aarch64" else "x86_64";
+  efi = if arm then "aa64" else "x64";
+  cross = system != "${cpu}-linux";
+  static = if cross then pkgs.pkgsCross.aarch64-multiplatform.pkgsStatic else pkgs.pkgsStatic;
+  emulator = if cross then pkgs.qemu else pkgs.qemu_kvm;
 
   docker = pkgs.fetchurl {
-    url = "https://download.docker.com/linux/static/stable/x86_64/docker-29.10.2.tgz";
-    sha256 = "6813af07af22b513006ef8c5a06ce9de8e19342274fdd300999ebd11ef5501d9";
+    url = "https://download.docker.com/linux/static/stable/${cpu}/docker-29.10.2.tgz";
+    sha256 = if arm then "99b00c61e432feedd1c723fb95c9d8b639e7d46948d527346764f467611d205f"
+      else "6813af07af22b513006ef8c5a06ce9de8e19342274fdd300999ebd11ef5501d9";
   };
 
   # `ic` builds a sandbox's own environment with the first and runs one kept as a Compose folder with the second.
   buildx = pkgs.fetchurl {
-    url = "https://github.com/docker/buildx/releases/download/v0.38.1/buildx-v0.38.1.linux-amd64";
-    sha256 = "e25d5cd675092bb5d1d03632fdc46cdf3fede7b514dc5f023a105e00d3ce5ad4";
+    url = "https://github.com/docker/buildx/releases/download/v0.38.1/buildx-v0.38.1.linux-${arch}";
+    sha256 = if arm then "3b83b3731916ba433feccaaa689fe5bcdc81c641d92c8e6c2ea865dfa141c97a"
+      else "e25d5cd675092bb5d1d03632fdc46cdf3fede7b514dc5f023a105e00d3ce5ad4";
   };
   compose = pkgs.fetchurl {
-    url = "https://github.com/docker/compose/releases/download/v5.8.1/docker-compose-linux-x86_64";
-    sha256 = "cf2713394ca63900da5d00e0be12045634cea93a504e1ab2f2ae24eed7f2d359";
+    url = "https://github.com/docker/compose/releases/download/v5.8.1/docker-compose-linux-${cpu}";
+    sha256 = if arm then "e169103deb35aa6633a78eca0a2a0658275d573dd689a33c839c71badfa00cce"
+      else "cf2713394ca63900da5d00e0be12045634cea93a504e1ab2f2ae24eed7f2d359";
   };
 
   # What a PC with Secure Boot on starts. It trusts what Microsoft signed and nothing of ours, and Microsoft signs `shim` for
-  # a distribution, which then starts what the PC's owner trusts too: once, on its blue screen (`mmx64.efi`), they confirm our
+  # a distribution, which then starts what the PC's owner trusts too: once, on its blue screen (`mm${efi}.efi`), they confirm our
   # key. This is Debian's, because it has both of Microsoft's signatures, the one new PCs will want (2023) and the one old PCs
   # know (2011). A newer one is only as good as it has both: `sbverify --list`. The third package is for its licences.
   shim = let
-    debian = path: sha256: pkgs.fetchurl { url = "https://snapshot.debian.org/archive/debian/20260701T000000Z/pool/main/s/${path}_amd64.deb"; inherit sha256; };
-    signed = debian "shim-signed/shim-signed_1.51+16.1-2" "993868c31cca3eab054a0c51c124a4a8b3904f49fb002feb4b09cb9415200e74";
-    helpers = debian "shim-helpers-amd64-signed/shim-helpers-amd64-signed_1+16.1+2" "6a6d340710ffc067198af33785d1e04836b2cc0d259ec4b080a06604d333a8cb";
-    built = debian "shim/shim-unsigned_16.1-2" "65ee29801e47cd8dccdc73e4eb785271450862a2141842490f79ae3bd1ba5e4d";
+    debian = path: x64: aa64: pkgs.fetchurl {
+      url = "https://snapshot.debian.org/archive/debian/20260701T000000Z/pool/main/s/${path}_${arch}.deb";
+      sha256 = if arm then aa64 else x64;
+    };
+    signed = debian "shim-signed/shim-signed_1.51+16.1-2"
+      "993868c31cca3eab054a0c51c124a4a8b3904f49fb002feb4b09cb9415200e74"
+      "ad83dab5f01f550344e71dce28ef9d50d02251c96699828c1899c6d284f5cf54";
+    helpers = debian "shim-helpers-${arch}-signed/shim-helpers-${arch}-signed_1+16.1+2"
+      "6a6d340710ffc067198af33785d1e04836b2cc0d259ec4b080a06604d333a8cb"
+      "d1eab420871ff3d5f7cc93836274f6873fd1960db171f6d6231b276f68c1cd1a";
+    built = debian "shim/shim-unsigned_16.1-2"
+      "65ee29801e47cd8dccdc73e4eb785271450862a2141842490f79ae3bd1ba5e4d"
+      "44d4a604bd25263e8bc5dd3d72f47f0ff9a361429614f09fe89748b1a8eb0402";
   in pkgs.runCommand "shim-16.1" { nativeBuildInputs = [ pkgs.binutils-unwrapped pkgs.xz ]; } ''
     for deb in ${signed} ${helpers} ${built}; do ar p $deb data.tar.xz | tar -xJ; done
-    install -D -m 644 usr/lib/shim/shimx64.efi.signed $out/shimx64.efi
-    install -m 644 usr/lib/shim/mmx64.efi.signed $out/mmx64.efi
+    install -D -m 644 usr/lib/shim/shim${efi}.efi.signed $out/shim${efi}.efi
+    install -m 644 usr/lib/shim/mm${efi}.efi.signed $out/mm${efi}.efi
     install -m 644 usr/share/doc/shim-unsigned/copyright $out/copyright
   '';
 
@@ -69,8 +89,9 @@ let
   blood = pkgs.stdenv.mkDerivation {
     name = "blood-0.0.28";
     src = pkgs.fetchurl {
-      url = "https://github.com/anomalyco/blood/releases/download/v0.0.28/blood-0.0.28-linux-x86_64.tar.gz";
-      sha256 = "6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b";
+      url = "https://github.com/anomalyco/blood/releases/download/v0.0.28/blood-0.0.28-linux-${if system == "aarch64-linux" then "arm64" else "x86_64"}.tar.gz";
+      sha256 = if system == "aarch64-linux" then "657610f36a2c0b04148a651f2f1308f58ef304e11f2991a4b7e0ad2207db1bce"
+        else "6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b";
     };
     dontUnpack = true;
     dontStrip = true;
@@ -86,11 +107,11 @@ let
 
   # The C library the base is linked with, laid out as Blood looks for it.
   muslSysroot = pkgs.runCommand "musl-sysroot" { } ''
-    mkdir -p $out/usr/lib/x86_64-linux-musl $out/usr/include
-    cp -L ${lib.getLib static.musl}/lib/* $out/usr/lib/x86_64-linux-musl/
-    ln -s ${lib.getDev static.musl}/include $out/usr/include/x86_64-linux-musl
+    mkdir -p $out/usr/lib/${cpu}-linux-musl $out/usr/include
+    cp -L ${lib.getLib static.musl}/lib/* $out/usr/lib/${cpu}-linux-musl/
+    ln -s ${lib.getDev static.musl}/include $out/usr/include/${cpu}-linux-musl
     # A GCC for static programs only keeps all of it in libgcc.a, and Blood asks for both by name.
-    printf '!<arch>\n' > $out/usr/lib/x86_64-linux-musl/libgcc_eh.a
+    printf '!<arch>\n' > $out/usr/lib/${cpu}-linux-musl/libgcc_eh.a
   '';
 
   # What Blood links with. It names the machine's own GCC for the few objects every static program starts and ends with;
@@ -109,15 +130,16 @@ let
 
   # Virtual machines for sandboxes that are not trusted: Kata's runtime with its own hypervisor in it, a kernel for
   # the guest, and its Ubuntu for one library. Four files of a release of a gigabyte.
-  kata = pkgs.runCommand "kata-4.5.0-microvm" {
+  kata = pkgs.runCommand (if arm then "kata-4.5.0-arm64-microvm" else "kata-4.5.0-microvm") {
     nativeBuildInputs = [ pkgs.curl pkgs.zstd pkgs.gnutar ];
     SSL_CERT_FILE = "${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt";
     outputHashMode = "recursive";
     outputHashAlgo = "sha256";
-    outputHash = "sha256-Qt937d+SMIjYU2ieGtY0SfZXfLyPdZu78TvbxF8UJSo=";
+    outputHash = if arm then "sha256-xZu/kegX+u2rmDt+LVE6PhWOlyJ53rsLrBDZGwrPGxw="
+      else "sha256-Qt937d+SMIjYU2ieGtY0SfZXfLyPdZu78TvbxF8UJSo=";
   } ''
     mkdir -p $out x
-    curl -fsSL https://github.com/kata-containers/kata-containers/releases/download/4.5.0/kata-static-4.5.0-amd64.tar.zst | zstd -dc | tar -x -C x \
+    curl -fsSL https://github.com/kata-containers/kata-containers/releases/download/4.5.0/kata-static-4.5.0-${arch}.tar.zst | zstd -dc | tar -x -C x \
       ./opt/kata/runtime-rs/bin/containerd-shim-kata-v2 \
       ./opt/kata/share/kata-containers/vmlinux-6.18.62-216-dragonball-experimental \
       ./opt/kata/share/kata-containers/kata-ubuntu-resolute.image \
@@ -169,14 +191,14 @@ let
     E
     fsck.erofs --extract=x root.erofs > /dev/null
     mkdir -p $out
-    cp -L x/usr/lib/x86_64-linux-gnu/{ld-linux-x86-64.so.2,libc.so.6,libm.so.6,libdl.so.2,libpthread.so.0,librt.so.1,libutil.so.1,libresolv.so.2,libnss_dns.so.2,libnss_files.so.2,libgcc_s.so.1,libstdc++.so.6} $out/
+    cp -L x/usr/lib/${cpu}-linux-gnu/{${if arm then "ld-linux-aarch64.so.1" else "ld-linux-x86-64.so.2"},libc.so.6,libm.so.6,libdl.so.2,libpthread.so.0,librt.so.1,libutil.so.1,libresolv.so.2,libnss_dns.so.2,libnss_files.so.2,libgcc_s.so.1,libstdc++.so.6} $out/
   '';
 
   tools = with pkgs; [
     llvmPackages_22.clang-unwrapped llvmPackages_22.lld llvmPackages_22.llvm
     flex bison gnumake bc perl python3 kmod cpio zstd xz rsync gawk gnused findutils diffutils patch curl
     erofs-utils util-linux cryptsetup mtools dosfstools gptfdisk sbsigntool openssl.bin
-    qemu_kvm swtpm openssh coreutils bash gnugrep file gnutar gzip which
+    emulator swtpm openssh coreutils bash gnugrep file gnutar gzip which
   ];
   headers = with pkgs; [ openssl elfutils zlib ];
 in
@@ -305,6 +327,19 @@ rec {
     ];
   });
 
+  # Debian builds ArmVirtQemu with TPM support and a writable variable store for BootNext.
+  # The 2026.11 build faults reading the TPM at 0x0c000000 before it starts a kernel. Use Debian stable.
+  aavmf = let
+    package = pkgs.fetchurl {
+      url = "https://snapshot.debian.org/archive/debian/20270101T000000Z/pool/main/e/edk2/qemu-efi-aarch64_2025.02-8+deb13u1_all.deb";
+      sha256 = "a00b2411a79c8aeafd95a7c868ac3cd1aab592f1af9fff965f02d81a625276ed";
+    };
+  in pkgs.runCommand "arm-virt-firmware" { nativeBuildInputs = [ pkgs.binutils-unwrapped pkgs.xz ]; } ''
+    ar p ${package} data.tar.xz | tar -xJ
+    install -D -m 644 usr/share/AAVMF/AAVMF_CODE.secboot.fd $out/OVMF_CODE.fd
+    install -m 644 usr/share/AAVMF/AAVMF_VARS.fd $out/OVMF_VARS.fd
+  '';
+
   # Intel's for the sound on its processors is a collection of its own.
   firmware = "${pkgs.linux-firmware}/lib/firmware:${soundFirmware}";
   soundFirmware = pkgs.runCommand "intentic-os-sound-firmware" { } ''
@@ -324,7 +359,7 @@ rec {
     install -m 644 ${of "amdisp" "632bd1450a8e26ee4996cdec5d956f6a5ddfe29ca3167f6ec74b066a5cdd6bb6"} $out/LICENSE.amdisp
   '');
 
-  microcode = pkgs.runCommand "microcode" { nativeBuildInputs = [ pkgs.cpio ]; } ''
+  microcode = if arm then "" else pkgs.runCommand "microcode" { nativeBuildInputs = [ pkgs.cpio ]; } ''
     mkdir -p $out/amd-ucode
     cpio -i --to-stdout kernel/x86/microcode/GenuineIntel.bin < ${pkgs.microcode-intel}/intel-ucode.img > $out/GenuineIntel.bin
     cp ${pkgs.linux-firmware}/lib/firmware/amd-ucode/microcode_amd*.bin $out/amd-ucode/
@@ -373,7 +408,7 @@ rec {
     export WPA_CLI=${static.wpa_supplicant}/bin/wpa_cli STUCK_ROUTER=${stuckRouter} TEST_PAD=${testPad} TEST_CARD=${testCard} TEST_CALL=${testCall} TEST_DOCK=${displaylink.testing} VIRT_FW_VARS=${pkgs.python3Packages.virt-firmware}/bin/virt-fw-vars
     # How an image made for testing is reached over a network (../test/on-a-pc.sh).
     export DROPBEAR=${static.dropbear}
-    export QEMU=${pkgs.qemu_kvm}/bin/qemu-system-x86_64 OVMF=${ovmf.fd}/FV
+    export QEMU=${emulator}/bin/qemu-system-${cpu} OVMF=${if arm then aavmf else "${ovmf.fd}/FV"}${lib.optionalString arm " OS_ARCH=arm64"}
     export SSL_CERT_FILE=${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt
   '';
 }

@@ -19,7 +19,7 @@ pub fn programs_service() needs { Kernel } {
     }
     let watch = folder_watch() catch { std.os.Errno { .. } => return () }
     // Written whole, moved in, moved out, removed.
-    let _ = Kernel.w2p3(254, watch.to_u64(), z(folder.clone()), 0x3c8) catch { std.os.Errno { code } => { warn("programs", errno_text(code)); 0i64 } }
+    let _ = Kernel.w2p3(nr_inotify_add_watch(), watch.to_u64(), z(folder.clone()), 0x3c8) catch { std.os.Errno { code } => { warn("programs", errno_text(code)); 0i64 } }
     let ep = epoll() catch { std.os.Errno { .. } => return () }
     epoll_add(ep, watch, TAG_FOLDER) catch { std.os.Errno { .. } => return () }
     let list: Vec<Program> = []
@@ -104,7 +104,7 @@ priv fn run_program(ep: i32, mut p: Program) needs { Kernel } {
     // Counted by itself. One named like a file the kernel keeps there is counted with this service.
     let group = group_of(p.file)
     let _ = try mkdir(group, 0o755)
-    let cg = open(group, O_RDONLY | O_DIRECTORY, 0) catch { std.os.Errno { .. } => -1 }
+    let cg = open(group, O_RDONLY | directory_flag(), 0) catch { std.os.Errno { .. } => -1 }
     let f = fork_into(cg, 0) catch { std.os.Errno { .. } => { close(cg); p.not_before = now_ms() + 5000; return () } }
     if f.pid == 0 {
         setsid()

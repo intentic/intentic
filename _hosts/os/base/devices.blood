@@ -242,7 +242,7 @@ priv fn load(mut m: Modules, name: str) needs { Kernel } {
         let file = chain[chain.len() - 1 - i].clone()
         if i + 1 < chain.len() && !m.loaded.insert(module_name(file)) { continue }
         let fd = open("${m.dir}/$file", O_RDONLY, 0) catch { std.os.Errno { .. } => continue }
-        let _ = Kernel.w2p3(313, fd.to_u64(), z(module_options(module_name(file))), 0) catch {
+        let _ = Kernel.w2p3(nr_finit_module(), fd.to_u64(), z(module_options(module_name(file))), 0) catch {
             std.os.Errno { code } => {
                 if code != EEXIST && code != ENODEV && code != EOPNOTSUPP { warn("devices", "${module_name(file)}: ${errno_text(code)}") }
                 0i64
@@ -256,14 +256,14 @@ priv fn load(mut m: Modules, name: str) needs { Kernel } {
 pub fn load_from(file: str, options: str) needs { Kernel } fails { std.os.Errno } {
     let fd = open(file, O_RDONLY, 0)?
     defer close(fd)
-    let _ = Kernel.w2p3(313, fd.to_u64(), z(options), 0) catch { std.os.Errno { code } => { if code != EEXIST { fail std.os.Errno { code } }; 0i64 } }
+    let _ = Kernel.w2p3(nr_finit_module(), fd.to_u64(), z(options), 0) catch { std.os.Errno { code } => { if code != EEXIST { fail std.os.Errno { code } }; 0i64 } }
 }
 
 /// Loads one module whose place is known, without reading the tables. It says nothing: the full search comes later.
 pub fn load_file(file: str) needs { Kernel } {
     let version = read_text("/proc/sys/kernel/osrelease") ?? ""
     let fd = open("/usr/lib/modules/$version/$file", O_RDONLY, 0) catch { std.os.Errno { .. } => return () }
-    let _ = Kernel.w2p3(313, fd.to_u64(), "\0", 0) catch { std.os.Errno { .. } => 0i64 }
+    let _ = Kernel.w2p3(nr_finit_module(), fd.to_u64(), "\0", 0) catch { std.os.Errno { .. } => 0i64 }
     close(fd)
 }
 

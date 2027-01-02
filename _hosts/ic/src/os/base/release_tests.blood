@@ -121,6 +121,11 @@ test "a card's driver is fetched for the system that runs and handed to the base
         assert said(try fetch_driver()) == "this system has no driver to fetch."
         ic.fake.file("${base.OLDER_KNOWN}/part.json", std.json.encode(puts_driver("1.0")))
         ic.os.base.scripted([(.TakeDriver { folder: FOLDER }, .Done)])
+        if base.is_arm64() {
+            assert said(try fetch_driver()) == "this system has no driver to fetch."
+            assert fetched().is_empty()
+            return ()
+        }
         fetch_driver()?
         assert orders() == ["{\"TakeDriver\":{\"folder\":\"$FOLDER\"}}"]
         assert fetched() == ["$FEED/1.0/nvidia-580.img", "$FEED/1.0/nvidia-580.img"]
@@ -136,10 +141,26 @@ test "a new system brings its driver to a PC that uses one and to no other" {
             machine(runs, "")
             ic.os.base.scripted([(.Hardware, .Hardware(base.HardwareReply { lacking: [], graphics: .Some(older_card(next)) }))])
             let _note = puts("stable", runs, .Some(puts_driver("1.1")))
+            if base.is_arm64() {
+                assert said(try stage()).contains("arm64 release cannot have a driver")
+                assert fetched() == ["$FEED/stable.json"]
+                continue
+            }
             stage()?
             assert fetched().contains("$FEED/1.1/nvidia-580.img") == brings
             assert orders().contains("{\"Stage\":{\"folder\":\"$FOLDER\"}}")
         }
+    }
+}
+
+test "an update for another processor stops at its note" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        machine([1, 2, 3], "")
+        let other = offered("1.1", "bb", 3 * BLOCK)
+        other.release.arch = if base.is_arm64() { "amd64" } else { "arm64" }
+        fetch.Http.Stub.on(.Get, "$FEED/stable.json", body(std.json.encode(other)))
+        assert said(try stage()).contains("this machine is ${base.os_processor()}")
+        assert fetched() == ["$FEED/stable.json"] && orders().is_empty()
     }
 }
 

@@ -41,13 +41,13 @@ pub fn clock_service() needs { Kernel } {
 /// Waits that long, and not beyond a sleep of the hardware: the clock it goes by meanwhile is a coarser one.
 priv fn wait_or_wake(ms: u64) needs { Kernel } {
     // A timer on the wall clock that is called off when something sets that, as the kernel does when it wakes up.
-    let timer = Kernel.w6(283, 0, O_CLOEXEC, 0, 0, 0, 0) catch { std.os.Errno { .. } => { sleep_ms(ms); return () } }
+    let timer = Kernel.w6(nr_timerfd_create(), 0, O_CLOEXEC, 0, 0, 0, 0) catch { std.os.Errno { .. } => { sleep_ms(ms); return () } }
     defer close(timer.to_i32())
     let at = clock_ns(0) + ms * 1_000_000
     let when = zeros(32)
     put64(mut when, 16, at / 1_000_000_000)
     put64(mut when, 24, at % 1_000_000_000)
-    let _ = Kernel.m3(286, timer.to_u64(), 3, mut when, 0, 0) catch { std.os.Errno { .. } => { sleep_ms(ms); return () } }
+    let _ = Kernel.m3(nr_timerfd_settime(), timer.to_u64(), 3, mut when, 0, 0) catch { std.os.Errno { .. } => { sleep_ms(ms); return () } }
     let b = zeros(8)
     let _ = read(timer.to_i32(), mut b) catch { std.os.Errno { .. } => 0 }
 }
@@ -63,7 +63,7 @@ priv fn ask_servers() -> (u64, Vec<i64>) needs { Kernel } {
         let fd = socket(if to.len() == 16 { AF_INET } else { AF_INET6 }, SOCK_DGRAM, 0) catch { std.os.Errno { .. } => continue }
         // The number a server has to send back is random, so nobody who cannot see the question can answer it.
         let id = zeros(8)
-        let _ = Kernel.m1(318, mut id, 8, 0, 0) catch { std.os.Errno { .. } => 0i64 }
+        let _ = Kernel.m1(nr_getrandom(), mut id, 8, 0, 0) catch { std.os.Errno { .. } => 0i64 }
         let q = zeros(48)
         q[0] = 0x23
         put_bytes(mut q, 40, id)
@@ -124,7 +124,7 @@ pub fn set_right(offset: i64) -> bool needs { Kernel } {
         let whole = if offset >= 0 { offset / NS } else { (offset - NS + 1) / NS }
         put64(mut t, 72, whole.to_u64())
         put64(mut t, 80, (offset - whole * NS).to_u64())
-        let _ = Kernel.m1(159, mut t, 0, 0, 0) catch { std.os.Errno { code } => { warn("clock", "cannot be set: ${errno_text(code)}"); return false } }
+        let _ = Kernel.m1(nr_adjtimex(), mut t, 0, 0, 0) catch { std.os.Errno { code } => { warn("clock", "cannot be set: ${errno_text(code)}"); return false } }
     }
     let t = zeros(208)
     put32(mut t, 0, 0x203d)
@@ -133,6 +133,6 @@ pub fn set_right(offset: i64) -> bool needs { Kernel } {
     put64(mut t, 32, 10_000)
     put32(mut t, 40, 0x2001)
     put64(mut t, 48, 4)
-    let _ = Kernel.m1(159, mut t, 0, 0, 0) catch { std.os.Errno { code } => { warn("clock", "cannot be kept: ${errno_text(code)}"); return false } }
+    let _ = Kernel.m1(nr_adjtimex(), mut t, 0, 0, 0) catch { std.os.Errno { code } => { warn("clock", "cannot be kept: ${errno_text(code)}"); return false } }
     true
 }

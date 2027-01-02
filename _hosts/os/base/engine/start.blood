@@ -59,7 +59,7 @@ pub fn end_start(folder: str) needs { Kernel } {
 
 /// Has the disk know which names are in a folder. The engine writes its list without that, and could be ahead of them.
 priv fn keep_names(folder: str) needs { Kernel } fails { std.os.Errno } {
-    let fd = open(folder, O_RDONLY | O_DIRECTORY, 0)?
+    let fd = open(folder, O_RDONLY | directory_flag(), 0)?
     defer close(fd)
     fsync(fd)?
 }

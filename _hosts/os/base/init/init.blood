@@ -100,7 +100,7 @@ priv fn start(mut r: Running, room: i32) needs { Kernel, std.sys.Env } {
     let group = "/sys/fs/cgroup/os/${r.service.name}"
     let _ = try mkdir(group, 0o755)
     if r.service.weight != 100 { for w in ["cpu.weight", "io.weight"] { let _ = try_put("$group/$w", "${r.service.weight}") } }
-    let cg = open(split(group, r.service.parts), O_RDONLY | O_DIRECTORY, 0) catch { std.os.Errno { .. } => -1 }
+    let cg = open(split(group, r.service.parts), O_RDONLY | directory_flag(), 0) catch { std.os.Errno { .. } => -1 }
     let f = fork_into(cg, 0) catch {
         std.os.Errno { code } => {
             warn("init", "cannot start ${r.service.name}: ${errno_text(code)}")
@@ -312,7 +312,7 @@ priv fn stop(mut me: Init, how: Stop) needs { Kernel } {
     close_disk(display)
     let _ = took("the disk closed", at)
     let command: u64 = match how { .Off => 0x4321fedc, .Restart => 0x01234567 }
-    let _ = Kernel.w6(169, 0xfee1dead, 672274793, command, 0, 0, 0) catch { std.os.Errno { .. } => 0i64 }
+    let _ = Kernel.w6(nr_reboot(), 0xfee1dead, 672274793, command, 0, 0, 0) catch { std.os.Errno { .. } => 0i64 }
     while true { sleep_ms(1000) }
 }
 

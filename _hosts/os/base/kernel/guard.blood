@@ -38,7 +38,7 @@ const RECORDING_GUARD: str = "intentic_record"
 const NAME_ROOM: i64 = 64
 
 pub fn guard_settings(group: str) needs { Kernel } fails { std.os.Errno } {
-    let at = open(group, O_RDONLY | O_DIRECTORY, 0)?
+    let at = open(group, O_RDONLY | directory_flag(), 0)?
     defer close(at)
     let program = bpf_program(PROGRAM_CGROUP_SETTING, settings_program(OWN_SETTINGS), CGROUP_SETTING)?
     defer close(program)
@@ -46,7 +46,7 @@ pub fn guard_settings(group: str) needs { Kernel } fails { std.os.Errno } {
 }
 
 pub fn guard_devices(group: str) needs { Kernel } fails { std.os.Errno } {
-    let at = open(group, O_RDONLY | O_DIRECTORY, 0)?
+    let at = open(group, O_RDONLY | directory_flag(), 0)?
     defer close(at)
     for (name, code) in [("intentic_disks", disks_program()), (INPUT_GUARD, inputs_program()), (RECORDING_GUARD, recorders_program())] {
         let program = bpf_named_program(PROGRAM_CGROUP_DEVICE, code, CGROUP_DEVICE, name)?

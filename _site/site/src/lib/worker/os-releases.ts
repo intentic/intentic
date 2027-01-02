@@ -6,13 +6,14 @@
 //   /os/system/<channel>.json, .sig, .slh.sig   what the channel's newest release is (_hosts/os/image/feed.sh)
 //   /os/system/<version>/root.img, kernel.efi,   a release's own files, which never change; the last is for PCs with an older
 //                        nvidia-580.img          NVIDIA card alone
+//   /os/system/arm64/...                        a separate server feed. No stick link or NVIDIA part.
 //   /os/stick                                   the newest release as a USB stick's image, for a person
 
 const GITHUB_DOWNLOAD_BASE = "https://github.com/intentic/intentic/releases/download";
 // The better one first: `/os/stick` hands out a beta only while nothing is stable.
 const CHANNELS = ["stable", "beta"] as const;
-const CHANNEL_FILE = /^\/os\/system\/(?<channel>stable|beta)\.(?<kind>json|sig|slh\.sig)$/u;
-const RELEASE_FILE = /^\/os\/system\/(?<version>\d+\.\d+\.\d+\.\d+)\/(?<file>root\.img|kernel\.efi|nvidia-580\.img)$/u;
+const CHANNEL_FILE = /^\/os\/system\/(?<arm>arm64\/)?(?<channel>stable|beta)\.(?<kind>json|sig|slh\.sig)$/u;
+const RELEASE_FILE = /^\/os\/system\/(?<arm>arm64\/)?(?<version>\d+\.\d+\.\d+\.\d+)\/(?<file>root\.img|kernel\.efi|nvidia-580\.img)$/u;
 const VERSION = /^\d+\.\d+\.\d+\.\d+$/u;
 export const STICK_PATH = "/os/stick";
 
@@ -20,10 +21,13 @@ export const STICK_PATH = "/os/stick";
 export function osFeedTarget(pathname: string): { readonly url: string; readonly lasts: boolean } | undefined {
     const note = CHANNEL_FILE.exec(pathname)?.groups;
     if (note !== undefined) {
-        return { url: `${GITHUB_DOWNLOAD_BASE}/os-${note["channel"]}/release.${note["kind"]}`, lasts: false };
+        return { url: `${GITHUB_DOWNLOAD_BASE}/os-${note["arm"] ? "arm64-" : ""}${note["channel"]}/release.${note["kind"]}`, lasts: false };
     }
     const part = RELEASE_FILE.exec(pathname)?.groups;
-    return part === undefined ? undefined : { url: `${GITHUB_DOWNLOAD_BASE}/os-${part["version"]}/${part["file"]}`, lasts: true };
+    if (part === undefined || (part["arm"] && part["file"] === "nvidia-580.img")) {
+        return undefined;
+    }
+    return { url: `${GITHUB_DOWNLOAD_BASE}/os-${part["arm"] ? "arm64-" : ""}${part["version"]}/${part["file"]}`, lasts: true };
 }
 
 export interface OsRelease {

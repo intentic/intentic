@@ -4,6 +4,7 @@
 # Needs Nix, which brings every other tool (nix/default.nix), and about 30 GB in $OS_WORK. The first run compiles the
 # kernel; later ones take a minute.
 #
+# OS_ARCH        amd64 (default) or arm64 (server only). Use a separate OS_WORK for each.
 # OS_WORK        where the kernel is unpacked and built, kept between runs (default: ~/.cache/intentic-os)
 # IC             the static `ic` program (_tools/scripts/build/build-ic.sh linux-x64); without it the image is a machine
 #                that runs containers, knows nothing of sandboxes and takes no newer release
@@ -22,14 +23,41 @@ set -euo pipefail
 # Read whole before any of it runs: it takes minutes, and an edit meanwhile would otherwise be run from the middle.
 {
 here=$(cd "$(dirname "$0")" && pwd)
-work=${OS_WORK:-$HOME/.cache/intentic-os}
+export OS_ARCH=${OS_ARCH:-amd64}
+case $OS_ARCH in
+  amd64) cpu=x86_64 config=base suffix= ;;
+  arm64)
+    [ "${OS_EDITION:-server}" = server ] || { echo "arm64 is for the server build only" >&2; exit 2; }
+    cpu=aarch64 config=arm64 suffix=-arm64
+    export OS_NO_NVIDIA=1
+    ;;
+  *) echo "OS_ARCH must be amd64 or arm64" >&2; exit 2 ;;
+esac
+work=${OS_WORK:-$HOME/.cache/intentic-os$suffix}
 mkdir -p "$work"
 work=$(cd "$work" && pwd)
+if [ -e "$work/kernel.source" ] && [ "$(cat "$work/processor" 2>/dev/null || echo amd64)" != "$OS_ARCH" ]; then
+  echo "use another OS_WORK: $work holds a kernel for another processor" >&2; exit 2
+fi
+echo "$OS_ARCH" > "$work/processor"
 linux=7.3.11
 linux_sha256=8113b22d40f3b971283e134e5c666b3ad7f3874d9c1e9bbc0356ca3ff6cfc65e
 # What Arch Linux chose for the same kernel, which kernel/compare.py holds ours against: the commit of its linux package.
 arch=08dc1469c6a85b57985a67d29f992e839497ffd3
 arch_sha256=8e739a0709bb257d9b6fc5311d314417c80ffb54b493ea9986f27865cfe15a23
+
+if [ "$OS_ARCH" = arm64 ]; then
+  # The last 7.3 configuration in Arch Linux ARM, for comparison with our 7.3.11.
+  arch=8040dbb4eb28f80326b39d1511297ecf08341e51
+  arch_sha256=d20f97a41b535085f9d4e3e408f67c38e4b8cc2d1e3e47111df07cba9208c2ce
+  arch_url=https://raw.githubusercontent.com/archlinuxarm/PKGBUILDs/$arch/core/linux-aarch64/config
+  arch_title="Linux/arm64 7.3.10 "
+  exclusions=arm64-left-out.txt
+else
+  arch_url=https://gitlab.archlinux.org/archlinux/packaging/packages/linux/-/raw/$arch/config.x86_64
+  arch_title="Linux/x86 $linux"
+  exclusions=left-out.txt
+fi
 
 # ---- the desktop app, which is what the desktop edition shows, and what keeps its passwords: OS_APP and OS_KEYRING, or the
 # newest release. It is not named in this folder like the other downloads: that is the app of the day somebody last edited
@@ -59,7 +87,7 @@ fi
 [ -z "${OS_KEYRING:-}" ] || { OS_KEYRING=$(realpath "$OS_KEYRING"); export OS_KEYRING; }
 
 # Both before either is read: the first brings a PATH of its own, without Nix on it.
-nix-build -Q "$here/nix" -A env -o "$work/env" > /dev/null
+nix-build -Q "$here/nix" --argstr arch "$OS_ARCH" -A env -o "$work/env" > /dev/null
 [ -n "${OS_NO_NVIDIA:-}" ] || nix-build -Q "$here/nix" -A nvidiaEnv -o "$work/nvidia-env" > /dev/null
 [ "${OS_EDITION:-}" != desktop ] || nix-build -Q "$here/nix" -A desktopEnv --argstr app "${OS_APP:-}" -o "$work/desktop-env" > /dev/null
 # shellcheck source=/dev/null
@@ -73,7 +101,7 @@ nix-build -Q "$here/nix" -A env -o "$work/env" > /dev/null
 sum() { cat "$@" | sha256sum | cut -c1-32; }
 source=$linux-$(sum "$here"/kernel/patches/* <(grep -o 'nixpkgs/archive/[0-9a-f]*' "$here/nix/default.nix"))
 trace=${OS_TRACE:+-trace}
-want=$source-$(sum "$here/kernel/base.config" ${trace:+"$here/kernel/trace.config"} "$here/kernel/build-kernel.sh" "$here/image/microcode.py")
+want=$source-$(sum "$here/kernel/$config.config" ${trace:+"$here/kernel/trace.config"} "$here/kernel/build-kernel.sh" "$here/image/microcode.py")
 # One beside the other, so that a build of one does not undo the other's.
 export KERNEL_SRC=$work/linux-$linux KERNEL_OUT=$work/kernel$trace
 if [ "$(cat "$work/kernel.source" 2> /dev/null)" != "$source" ]; then
@@ -86,18 +114,22 @@ if [ "$(cat "$work/kernel.source" 2> /dev/null)" != "$source" ]; then
   echo "$source" > "$work/kernel.source"
 fi
 if [ "$(cat "$work/kernel$trace.built" 2> /dev/null)" != "$want" ]; then
-  python3 "$here/image/microcode.py" "$OS_MICROCODE_FROM/GenuineIntel.bin" "$OS_MICROCODE_FROM/amd-ucode" "$work/microcode$trace"
-  # Each kernel's own: files newer than a kernel have make link it again.
-  export OS_MICROCODE=$work/microcode$trace
+  if [ "$OS_ARCH" = amd64 ]; then
+    python3 "$here/image/microcode.py" "$OS_MICROCODE_FROM/GenuineIntel.bin" "$OS_MICROCODE_FROM/amd-ucode" "$work/microcode$trace"
+    # Each kernel's own: files newer than a kernel have make link it again.
+    export OS_MICROCODE=$work/microcode$trace
+  else
+    unset OS_MICROCODE
+  fi
   "$here/kernel/build-kernel.sh" "$KERNEL_SRC" "$KERNEL_OUT" config
   # An option the kernel did not take is one we think we have.
   [ ! -s "$KERNEL_OUT/config.missed" ] || exit 1
   # And a driver a big distribution has is one we have, or one we can say why not.
   theirs=$work/arch-$arch.config
-  [ -f "$theirs" ] || curl -fsSL --retry 3 -o "$theirs" "https://gitlab.archlinux.org/archlinux/packaging/packages/linux/-/raw/$arch/config.x86_64"
+  [ -f "$theirs" ] || curl -fsSL --retry 3 -o "$theirs" "$arch_url"
   echo "$arch_sha256  $theirs" | sha256sum -c - > /dev/null
-  grep -qF "Linux/x86 $linux" "$theirs" || { echo "the Arch package at $arch is not of Linux $linux: take the commit that is (build.sh)" >&2; exit 1; }
-  python3 "$here/kernel/compare.py" "$KERNEL_OUT/.config" "$theirs" "$KERNEL_SRC" "$here/kernel/left-out.txt"
+  grep -qF "$arch_title" "$theirs" || { echo "the Arch package at $arch is not of Linux $linux: take the commit that is (build.sh)" >&2; exit 1; }
+  python3 "$here/kernel/compare.py" "$KERNEL_OUT/.config" "$theirs" "$KERNEL_SRC" "$here/kernel/$exclusions"
   "$here/kernel/build-kernel.sh" "$KERNEL_SRC" "$KERNEL_OUT" modules > "$work/kernel$trace.log" 2>&1 || { tail -30 "$work/kernel$trace.log"; exit 1; }
   echo "$want" > "$work/kernel$trace.built"
   rm -f "$work"/nvidia{,-580}"$trace.built"
@@ -160,7 +192,7 @@ export BASE=$work/base
 rm -rf "$work/base-src" && cp -r "$here/base" "$work/base-src" && rm -rf "$work/base-src/.blood"
 # Its program is a package of its own (base/program), and Blood finds one package from another only in a workspace.
 echo 'Workspace { members: [".", "program"] }' > "$work/base-src/workspace.blood"
-(cd "$work/base-src" && blood --db "$work/blood-store" test && blood --db "$work/blood-store" build base.main --target x86_64-unknown-linux-musl -o "$BASE")
+(cd "$work/base-src" && blood --db "$work/blood-store" test && blood --db "$work/blood-store" build base.main --target "$cpu-unknown-linux-musl" -o "$BASE")
 
 [ -z "${OS_NO_FIRMWARE:-}" ] || OS_FIRMWARE=""
 if [ "${OS_ONLY:-}" = inputs ]; then

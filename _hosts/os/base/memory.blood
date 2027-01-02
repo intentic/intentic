@@ -45,7 +45,7 @@ priv fn compressed_swap() needs { Kernel } fails { std.os.Errno } {
     let wrote: Result<(), std.os.Errno> = try { pwrite_all(fd, swap_header(size / 4096), 0)? }
     close(fd)
     if wrote is .Err(e) { fail e }
-    let _ = Kernel.p1(167, "/dev/zram0\0", 0x8000 | 100, 0, 0)?
+    let _ = Kernel.p1(nr_swapon(), "/dev/zram0\0", 0x8000 | 100, 0, 0)?
 }
 
 /// The first page of a swap device of this many pages, as `mkswap` writes it.

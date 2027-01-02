@@ -89,12 +89,12 @@ pub fn keep_screens() needs { Kernel } {
 
 /// Writes everything out and lets the disk go, so the next start finds it as it was left.
 pub fn close_data() needs { Kernel } {
-    let _ = Kernel.w6(162, 0, 0, 0, 0, 0, 0) catch { std.os.Errno { .. } => 0i64 }
+    let _ = Kernel.w6(nr_sync(), 0, 0, 0, 0, 0, 0) catch { std.os.Errno { .. } => 0i64 }
     lift_older_card()
     for at in [SCREENS, "/var", DATA] {
         let is_away = false
         for _ in 0..20 {
-            let r: Result<(), std.os.Errno> = try { let _ = Kernel.p1(166, z(at), 0, 0, 0)? }
+            let r: Result<(), std.os.Errno> = try { let _ = Kernel.p1(nr_umount2(), z(at), 0, 0, 0)? }
             // Done, or nothing is mounted there.
             if umount_settled(r) || !exists(at) { is_away = true; break }
             sleep_ms(10)

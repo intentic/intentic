@@ -2,7 +2,7 @@
 /// of the kernel is what is written here.
 ///
 /// Blood's `std.sys` covers ordinary files. An init, an installer and a network service need more than
-/// that, and musl wraps few of those calls, so they go by number (x86-64).
+/// that, and musl wraps few of those calls, so they go by number (numbers.blood).
 namespace base
 
 /// One C function, `syscall`, in the shapes the calls below need. `@ptr` passes a buffer's address.
@@ -14,6 +14,8 @@ pub shareable extern service Kernel {
     fn m1w4(nr: i64, ...@ptr mut a: [u8], b: u64, c: u64, d: u64, e: u64) -> i64 fails { std.os.Errno } = "syscall"
     fn m2(nr: i64, ...a: u64, @ptr mut b: [u8], c: u64, d: u64, e: u64, f: u64) -> i64 fails { std.os.Errno } = "syscall"
     fn m3(nr: i64, ...a: u64, b: u64, @ptr mut c: [u8], d: u64, e: u64) -> i64 fails { std.os.Errno } = "syscall"
+    fn p1p3(nr: i64, ...@ptr a: [u8], b: u64, @ptr c: [u8]) -> i64 fails { std.os.Errno } = "syscall"
+    fn p2m3(nr: i64, ...a: u64, @ptr b: [u8], @ptr mut c: [u8], d: u64) -> i64 fails { std.os.Errno } = "syscall"
     fn p1p2(nr: i64, ...@ptr a: [u8], @ptr b: [u8], c: u64) -> i64 fails { std.os.Errno } = "syscall"
     fn p1m2(nr: i64, ...@ptr a: [u8], @ptr mut b: [u8], c: u64) -> i64 fails { std.os.Errno } = "syscall"
     fn w3p4(nr: i64, ...a: u64, b: u64, c: u64, @ptr d: [u8]) -> i64 fails { std.os.Errno } = "syscall"
@@ -64,9 +66,10 @@ pub const O_NOCTTY: u64 = 0o400
 pub const O_TRUNC: u64 = 0o1000
 pub const O_APPEND: u64 = 0o2000
 pub const O_NONBLOCK: u64 = 0o4000
-pub const O_DIRECTORY: u64 = 0o200000
+pub fn directory_flag() -> u64 { if is_arm64() { 1 << 14 } else { 1 << 16 } }
 pub const O_CLOEXEC: u64 = 0o2000000
-pub const O_DIRECT: u64 = 0o40000
+pub fn direct_flag() -> u64 { if is_arm64() { 1 << 16 } else { 1 << 14 } }
+pub fn nofollow_flag() -> u64 { if is_arm64() { 1 << 15 } else { 1 << 17 } }
 pub const O_PATH: u64 = 0o10000000
 
 pub const MS_RDONLY: u64 = 1

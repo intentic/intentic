@@ -18,7 +18,7 @@
 # EVDI_MODULES             with OS_EDITION=desktop, the screens of USB docks for it (../kernel/build-evdi.sh)
 # DISPLAYLINK_PART         with OS_EDITION=desktop, which program of Synaptics' those take (../nix/displaylink.nix)
 # IC                       the `ic` program (left out: a machine that runs containers and knows nothing of sandboxes)
-# OS_EDITION, OS_VERSION, OS_CHANNEL, OS_REPOSITORY
+# OS_ARCH, OS_EDITION, OS_VERSION, OS_CHANNEL, OS_REPOSITORY
 # DESKTOP, DESKTOP_PATHS   with OS_EDITION=desktop, its programs and the list of everything they need (../nix/desktop.nix)
 # OS_KEYRING               with OS_EDITION=desktop, the program that keeps the owner's passwords (../build.sh)
 # OS_SIGN_CERT             the certificate the owner of a PC with Secure Boot confirms once, in either form; the kernels are signed for it
@@ -31,10 +31,20 @@
 #
 # Leaves in <out dir>: root.img (file system and its hash tree), kernel.efi (which holds the root hash), release.json,
 # nvidia-580.img, which a PC with an older NVIDIA card fetches beside them, stick.efi, the same kernel for a stick,
-# shimx64.efi, which starts either on a PC with Secure Boot, and disk.img, a whole disk to write to a stick or start in a
+# shimx64.efi or shimaa64.efi, which starts either on a PC with Secure Boot, and disk.img, a whole disk to write to a stick or start in a
 # virtual machine.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
+export OS_ARCH=${OS_ARCH:-amd64}
+case $OS_ARCH in
+  amd64) efi=x64 repository=https://intentic.dev/os/system ;;
+  arm64)
+    efi=aa64 repository=https://intentic.dev/os/system/arm64
+    [ "${OS_EDITION:-server}" = server ] && [ -z "${NVIDIA:-}${OLDER_NVIDIA_MODULES:-}" ] ||
+      { echo "arm64 needs server inputs without NVIDIA" >&2; exit 2; }
+    ;;
+  *) echo "unknown processor: $OS_ARCH" >&2; exit 2 ;;
+esac
 out=$1
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
@@ -88,7 +98,16 @@ if [ -n "${OS_SIGN_CERT:-}" ]; then
   openssl x509 -in "$OS_SIGN_CERT" -outform DER -out "$start/intentic-key.cer"
   chmod 0644 "$start/intentic-key.cer"
 fi
-cp "$start/shimx64.efi" "$start/mmx64.efi" "$out/"
+cp "$start/shim$efi.efi" "$start/mm$efi.efi" "$out/"
+# Catch a stale IC or a set of inputs from the other build before making an unbootable image.
+python3 - "$OS_ARCH" "$BASE" "$root/usr/bin/busybox" ${IC:+"$IC"} <<'PYTHON'
+import sys
+for path in sys.argv[2:]:
+    with open(path, "rb") as binary:
+        header = binary.read(20)
+    if header[:6] != b"\x7fELF\x02\x01" or int.from_bytes(header[18:20], "little") != {"amd64": 62, "arm64": 183}[sys.argv[1]]:
+        sys.exit(f"{path} is not a Linux binary for {sys.argv[1]}")
+PYTHON
 install -m 0755 "$BASE" "$root/usr/bin/os"
 python3 "$here/languages.py" "$here/../locales" "$CONSOLE_FONTS" "$root/usr/lib/os"
 install -D -m 0644 "$CONSOLE_FONTS/OFL.txt" "$root/usr/share/licenses/terminus/OFL.txt"
@@ -96,7 +115,9 @@ ln -s os "$root/usr/bin/modprobe"
 ln -s os "$root/usr/bin/init"
 [ -z "${IC:-}" ] || install -m 0755 "$IC" "$root/usr/bin/ic"
 # A shell and the usual small tools, for the owner's console and the agent that works here.
-"$root/usr/bin/busybox" --list | while read -r tool; do
+runner=()
+if [ "$OS_ARCH" = arm64 ] && [ "$(uname -m)" = x86_64 ]; then runner=(qemu-aarch64); fi
+"${runner[@]}" "$root/usr/bin/busybox" --list | while read -r tool; do
   [ -e "$root/usr/bin/$tool" ] || [ -L "$root/usr/bin/$tool" ] || ln -s busybox "$root/usr/bin/$tool"
 done
 if [ -n "${OS_HARNESS:-}" ]; then
@@ -139,8 +160,8 @@ ln -s /run/os/resolv.conf "$root/etc/resolv.conf"
 ln -s /run/os/machine-id "$root/etc/machine-id"
 ln -s /var/lib/os/localtime "$root/etc/localtime"
 ln -s /var/lib/intentic-os/etc "$root/etc/intentic"
-release=$(printf '{"name":"Intentic OS","edition":"%s","version":"%s","channel":"%s","repository":"%s"}' \
-  "${OS_EDITION:-server}" "${OS_VERSION:-0.0.0}" "${OS_CHANNEL:-stable}" "${OS_REPOSITORY:-https://intentic.dev/os/system}")
+release=$(printf '{"name":"Intentic OS","edition":"%s","version":"%s","channel":"%s","repository":"%s","arch":"%s"}' \
+  "${OS_EDITION:-server}" "${OS_VERSION:-0.0.0}" "${OS_CHANNEL:-stable}" "${OS_REPOSITORY:-$repository}" "$OS_ARCH")
 echo "$release" > "$root/usr/lib/intentic-os/release.json"
 printf 'NAME="Intentic OS"\nID=intentic\nPRETTY_NAME="Intentic OS %s"\nVERSION_ID=%s\nHOME_URL="https://intentic.dev"\n' \
   "${OS_VERSION:-0.0.0}" "${OS_VERSION:-0.0.0}" > "$root/etc/os-release"
@@ -200,10 +221,10 @@ truncate -s 64M "$out/esp.img"
 mkfs.vfat -F 32 -s 1 -n INTENTIC -i 1e7e4710 --invariant "$out/esp.img" > /dev/null
 export MTOOLS_SKIP_CHECK=1
 mmd -i "$out/esp.img" ::/EFI ::/EFI/BOOT ::/EFI/intentic
-# The firmware starts shim, and shim starts what is called grubx64.efi beside it, whatever it is.
-mcopy -i "$out/esp.img" "$out/shimx64.efi" ::/EFI/BOOT/BOOTX64.EFI
-mcopy -i "$out/esp.img" "$out/mmx64.efi" ::/EFI/BOOT/mmx64.efi
-mcopy -i "$out/esp.img" "$out/stick.efi" ::/EFI/BOOT/grubx64.efi
+# The firmware starts shim, and shim starts the kernel named for GRUB beside it, whatever it is.
+mcopy -i "$out/esp.img" "$out/shim$efi.efi" "::/EFI/BOOT/BOOT${efi^^}.EFI"
+mcopy -i "$out/esp.img" "$out/mm$efi.efi" "::/EFI/BOOT/mm$efi.efi"
+mcopy -i "$out/esp.img" "$out/stick.efi" "::/EFI/BOOT/grub$efi.efi"
 mcopy -i "$out/esp.img" "$out/kernel.efi" ::/EFI/intentic/disk.efi
 [ -z "${OS_SIGN_CERT:-}" ] || mcopy -i "$out/esp.img" "$out/root/usr/lib/os/start/intentic-key.cer" ::/intentic-key.cer
 truncate -s $((1 + 64 + root_mib + 1))M "$out/disk.img"
@@ -212,6 +233,6 @@ sgdisk -a 2048 -n 1:2048:+64M -t 1:c12a7328-f81f-11d2-ba4b-00a0c93ec93b -c 1:int
   -n 2:0:+${root_mib}M -t 2:8b6f5a1e-4d4b-4f3f-9f0a-1d1f1c0e0a01 -c 2:intentic-root-a -u 2:$stick "$out/disk.img" > /dev/null
 dd if="$out/esp.img" of="$out/disk.img" bs=1M seek=1 conv=notrunc status=none
 dd if="$out/root.img" of="$out/disk.img" bs=1M seek=65 conv=notrunc status=none
-rm -rf "$out/esp.img" "$out/root" "$out/mmx64.efi"
+rm -rf "$out/esp.img" "$out/root" "$out/mm$efi.efi"
 [ -z "${OS_SIGN_KEY:-}" ] || "$here/sign.sh" "$out" "$OS_SIGN_KEY" "$OS_SIGN_CERT"
 echo "root $((blocks * 4096 / 1048576)) MiB, kernel $(($(stat -c %s "$out/kernel.efi") / 1048576)) MiB, hash $hash"

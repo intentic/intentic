@@ -2,17 +2,17 @@
 namespace base
 
 pub fn open(path: str, flags: u64, mode: u64) -> i32 needs { Kernel } fails { std.os.Errno } {
-    Kernel.p2(257, AT_FDCWD, z(path), flags | O_CLOEXEC, mode, 0, 0)?.to_i32()
+    Kernel.p2(nr_openat(), AT_FDCWD, z(path), flags | O_CLOEXEC, mode, 0, 0)?.to_i32()
 }
 
 pub fn close(fd: i32) needs { Kernel } {
-    if fd >= 0 { let _ = (try Kernel.w6(3, fd.to_u64(), 0, 0, 0, 0, 0)).ok() }
+    if fd >= 0 { let _ = (try Kernel.w6(nr_close(), fd.to_u64(), 0, 0, 0, 0, 0)).ok() }
 }
 
 /// One read; 0 is the end of the file.
 pub fn read(fd: i32, mut buf: [u8]) -> u64 needs { Kernel } fails { std.os.Errno } {
     loop {
-        let n = Kernel.m2(0, fd.to_u64(), mut buf, buf.len, 0, 0, 0) catch {
+        let n = Kernel.m2(nr_read(), fd.to_u64(), mut buf, buf.len, 0, 0, 0) catch {
             std.os.Errno { code } => { if code == EINTR { continue() }; fail std.os.Errno { code } }
         }
         break n.to_u64()
@@ -20,7 +20,7 @@ pub fn read(fd: i32, mut buf: [u8]) -> u64 needs { Kernel } fails { std.os.Errno
 }
 
 pub fn pread(fd: i32, mut buf: [u8], at: u64) -> u64 needs { Kernel } fails { std.os.Errno } {
-    Kernel.m2(17, fd.to_u64(), mut buf, buf.len, at, 0, 0)?.to_u64()
+    Kernel.m2(nr_pread64(), fd.to_u64(), mut buf, buf.len, at, 0, 0)?.to_u64()
 }
 
 /// Fills `buf` from `at` or fails with EIO: a short device or file is as unusable as a broken one.
@@ -35,7 +35,7 @@ pub fn pread_all(fd: i32, mut buf: [u8], at: u64) needs { Kernel } fails { std.o
 }
 
 pub fn write(fd: i32, buf: [u8]) -> u64 needs { Kernel } fails { std.os.Errno } {
-    Kernel.p2(1, fd.to_u64(), buf, buf.len, 0, 0, 0)?.to_u64()
+    Kernel.p2(nr_write(), fd.to_u64(), buf, buf.len, 0, 0, 0)?.to_u64()
 }
 
 pub fn write_all(fd: i32, buf: [u8]) needs { Kernel } fails { std.os.Errno } {
@@ -46,32 +46,32 @@ pub fn write_all(fd: i32, buf: [u8]) needs { Kernel } fails { std.os.Errno } {
 pub fn pwrite_all(fd: i32, buf: [u8], at: u64) needs { Kernel } fails { std.os.Errno } {
     let done: u64 = 0
     while done < buf.len {
-        done += Kernel.p2(18, fd.to_u64(), buf[done..buf.len], buf.len - done, at + done, 0, 0)?.to_u64()
+        done += Kernel.p2(nr_pwrite64(), fd.to_u64(), buf[done..buf.len], buf.len - done, at + done, 0, 0)?.to_u64()
     }
 }
 
-pub fn fsync(fd: i32) needs { Kernel } fails { std.os.Errno } { let _ = Kernel.w6(74, fd.to_u64(), 0, 0, 0, 0, 0)? }
+pub fn fsync(fd: i32) needs { Kernel } fails { std.os.Errno } { let _ = Kernel.w6(nr_fsync(), fd.to_u64(), 0, 0, 0, 0, 0)? }
 /// Everything on the disk that `path` is on, names too. An error is also one of what was written there before.
 pub fn sync_disk_of(path: str) needs { Kernel } fails { std.os.Errno } {
     let fd = open(path, O_RDONLY, 0)?
     defer close(fd)
-    let _ = Kernel.w6(306, fd.to_u64(), 0, 0, 0, 0, 0)?
+    let _ = Kernel.w6(nr_syncfs(), fd.to_u64(), 0, 0, 0, 0, 0)?
 }
 /// The names in a folder of ours, and every name that changed before on that disk: XFS writes them down in the order they came.
 /// Unlike the one above it waits for nothing that others write, which can be minutes' worth.
 pub fn sync_names_in(folder: str) needs { Kernel } fails { std.os.Errno } {
-    let fd = open(folder, O_RDONLY | O_DIRECTORY, 0)?
+    let fd = open(folder, O_RDONLY | directory_flag(), 0)?
     defer close(fd)
     fsync(fd)?
 }
 
 /// Gives an open file so many bytes of the disk without writing them.
-pub fn hold(fd: i32, bytes: u64) needs { Kernel } fails { std.os.Errno } { let _ = Kernel.w6(285, fd.to_u64(), 0, 0, bytes, 0, 0)? }
+pub fn hold(fd: i32, bytes: u64) needs { Kernel } fails { std.os.Errno } { let _ = Kernel.w6(nr_fallocate(), fd.to_u64(), 0, 0, bytes, 0, 0)? }
 
 /// The bytes there are on the file system at `path`, and how many of them are free.
 pub fn room_on(path: str) -> (u64, u64) needs { Kernel } fails { std.os.Errno } {
     let b = zeros(120)
-    let _ = Kernel.p1m2(137, z(path), mut b, 0)?
+    let _ = Kernel.p1m2(nr_statfs(), z(path), mut b, 0)?
     let block = le64(b, 8)
     (le64(b, 16) * block, le64(b, 32) * block)
 }
@@ -121,37 +121,37 @@ pub fn save_file(path: str, bytes: [u8], mode: u64) needs { Kernel } fails { std
     rename(next, path)?
 }
 
-pub fn rename(from: str, to: str) needs { Kernel } fails { std.os.Errno } { let _ = Kernel.p1p2(82, z(from), z(to), 0)? }
+pub fn rename(from: str, to: str) needs { Kernel } fails { std.os.Errno } { let _ = Kernel.p2p4(nr_renameat2(), AT_FDCWD, z(from), AT_FDCWD, z(to), 0)? }
 /// The same, and never over a file that has the name already.
-pub fn rename_to_new(from: str, to: str) needs { Kernel } fails { std.os.Errno } { let _ = Kernel.p2p4(316, AT_FDCWD, z(from), AT_FDCWD, z(to), 1)? }
-pub fn unlink(path: str) needs { Kernel } fails { std.os.Errno } { let _ = Kernel.p1(87, z(path), 0, 0, 0)? }
-pub fn rmdir(path: str) needs { Kernel } fails { std.os.Errno } { let _ = Kernel.p1(84, z(path), 0, 0, 0)? }
-pub fn symlink(to: str, path: str) needs { Kernel } fails { std.os.Errno } { let _ = Kernel.p1p2(88, z(to), z(path), 0)? }
-pub fn chmod(path: str, mode: u64) needs { Kernel } fails { std.os.Errno } { let _ = Kernel.p1(90, z(path), mode, 0, 0)? }
-pub fn chown(path: str, uid: u64, gid: u64) needs { Kernel } fails { std.os.Errno } { let _ = Kernel.p1(92, z(path), uid, gid, 0)? }
+pub fn rename_to_new(from: str, to: str) needs { Kernel } fails { std.os.Errno } { let _ = Kernel.p2p4(nr_renameat2(), AT_FDCWD, z(from), AT_FDCWD, z(to), 1)? }
+pub fn unlink(path: str) needs { Kernel } fails { std.os.Errno } { let _ = Kernel.p2(nr_unlinkat(), AT_FDCWD, z(path), 0, 0, 0, 0)? }
+pub fn rmdir(path: str) needs { Kernel } fails { std.os.Errno } { let _ = Kernel.p2(nr_unlinkat(), AT_FDCWD, z(path), 0x200, 0, 0, 0)? }
+pub fn symlink(to: str, path: str) needs { Kernel } fails { std.os.Errno } { let _ = Kernel.p1p3(nr_symlinkat(), z(to), AT_FDCWD, z(path))? }
+pub fn chmod(path: str, mode: u64) needs { Kernel } fails { std.os.Errno } { let _ = Kernel.p2(nr_fchmodat(), AT_FDCWD, z(path), mode, 0, 0, 0)? }
+pub fn chown(path: str, uid: u64, gid: u64) needs { Kernel } fails { std.os.Errno } { let _ = Kernel.p2(nr_fchownat(), AT_FDCWD, z(path), uid, gid, 0, 0)? }
 /// A device file, `mode` with the bit that says of which kind.
 pub fn make_device(path: str, mode: u64, major: u64, minor: u64) needs { Kernel } fails { std.os.Errno } {
-    let _ = Kernel.p1(133, z(path), mode, minor & 0xff | (major & 0xfff) << 8 | (minor >> 8) << 20, 0)?
+    let _ = Kernel.p2(nr_mknodat(), AT_FDCWD, z(path), mode, minor & 0xff | (major & 0xfff) << 8 | (minor >> 8) << 20, 0, 0)?
 }
 /// The number a file has on its disk, and the disk's; none for a file that is not there.
 pub fn file_id(path: str) -> Option<(u64, u64)> needs { Kernel } {
     let s: [u8; 144] = [0; 144]
-    let _ = Kernel.p1m2(4, z(path), mut s, 0) catch { std.os.Errno { .. } => return .None }
+    let _ = Kernel.p2m3(nr_newfstatat(), AT_FDCWD, z(path), mut s, 0) catch { std.os.Errno { .. } => return .None }
     .Some((le64(s, 8), le64(s, 0)))
 }
 pub fn exists(path: str) -> bool needs { Kernel } {
-    Kernel.p1(21, z(path), 0, 0, 0) catch { std.os.Errno { .. } => return false }
+    Kernel.p2(nr_faccessat(), AT_FDCWD, z(path), 0, 0, 0, 0) catch { std.os.Errno { .. } => return false }
     true
 }
 
 /// The same for whatever is only right when the answer is: an error where there is no telling.
 pub fn is_there(path: str) -> bool needs { Kernel } fails { std.os.Errno } {
-    let _ = Kernel.p1(21, z(path), 0, 0, 0) catch { std.os.Errno { code } => { if code != ENOENT { fail std.os.Errno { code } }; return false } }
+    let _ = Kernel.p2(nr_faccessat(), AT_FDCWD, z(path), 0, 0, 0, 0) catch { std.os.Errno { code } => { if code != ENOENT { fail std.os.Errno { code } }; return false } }
     true
 }
 
 /// Makes one directory that is not there yet.
-pub fn mkdir_new(path: str, mode: u64) needs { Kernel } fails { std.os.Errno } { let _ = Kernel.p1(83, z(path), mode, 0, 0)? }
+pub fn mkdir_new(path: str, mode: u64) needs { Kernel } fails { std.os.Errno } { let _ = Kernel.p2(nr_mkdirat(), AT_FDCWD, z(path), mode, 0, 0, 0)? }
 
 /// Makes one directory; one that is there already is fine.
 pub fn mkdir(path: str, mode: u64) needs { Kernel } fails { std.os.Errno } {
@@ -182,11 +182,11 @@ pub fn names_in(path: str) -> Vec<str> needs { Kernel } fails { std.os.Errno } {
 /// `None` for a name that is no text.
 priv fn all_in(path: str) -> Vec<Option<str>> needs { Kernel } fails { std.os.Errno } {
     let names: Vec<Option<str>> = []
-    let fd = open(path, O_RDONLY | O_DIRECTORY, 0)?
+    let fd = open(path, O_RDONLY | directory_flag(), 0)?
     defer close(fd)
     let buf = zeros(32768)
     loop {
-        let n = Kernel.m2(217, fd.to_u64(), mut buf, 32768, 0, 0, 0)?
+        let n = Kernel.m2(nr_getdents64(), fd.to_u64(), mut buf, 32768, 0, 0, 0)?
         if n <= 0 { break }
         let at: u64 = 0
         while at < n.to_u64() {
@@ -204,7 +204,7 @@ priv fn all_in(path: str) -> Vec<Option<str>> needs { Kernel } fails { std.os.Er
 
 pub fn read_link(path: str) -> Option<str> needs { Kernel } {
     let buf: [u8; 1024] = [0; 1024]
-    let n = Kernel.p1m2(89, z(path), mut buf, 1024) catch { std.os.Errno { .. } => return .None }
+    let n = Kernel.p2m3(nr_readlinkat(), AT_FDCWD, z(path), mut buf, 1024) catch { std.os.Errno { .. } => return .None }
     let s = std.text.from_utf8_slice(buf[0..n.to_u64()]) catch { std.Malformed { .. } => return .None }
     .Some(s)
 }

@@ -91,6 +91,7 @@ priv fn newest(from: ic.os.base.feed.Feed, channel: str) -> Newest needs { fetch
     let offer = try { std.json.decode_bytes<base.Offer>(text)? } catch {
         e => fail ic.Fail { said: "${from.url}/$channel.json is not a release: ${e.format()}" },
     }
+    if base.wrong_processor(offer) is .Some(why) { fail ic.Fail { said: "$why." } }
     Newest { offer, text }
 }
 
@@ -171,6 +172,7 @@ pub fn graphics() -> Option<base.GraphicsReply> needs { ic.os.base.System, std.s
 
 /// What the running system says of the driver for such a card.
 priv fn driver_part() -> Option<base.OlderPart> needs { std.sys.Env, std.sys.Fs } {
+    if base.is_arm64() { return .None }
     let text = ic.files.text(ic.os.Paths.here().at("${base.OLDER_KNOWN}/part.json"))?
     (try std.json.decode<base.OlderPart>(text)).ok()
 }

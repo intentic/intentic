@@ -10,7 +10,7 @@ import base64, concurrent.futures, functools, gzip, http.server, json, os, pathl
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import older_card, person, printers
 from door import CODE, KEY, ORGANISATION_KEY, Door
-from vm import VM, WRAP, blank, copied, inside
+from vm import ARCH, ARM, VM, WRAP, blank, copied, inside
 
 CRYPTSETUP = os.environ.get("CRYPTSETUP", "cryptsetup")
 
@@ -67,7 +67,11 @@ def test_stick():
     disk = blank(folder / "disk.img", 24)
     with VM(folder, [("~stick", images / "one" / "disk.img", "usb"), ("main", disk, "nvme")]) as vm:
         note("stick to a shell", vm.ready())
-        assert vm.os("status")["Status"]["installed"] is False
+        assert status(vm)["installed"] is False
+        assert status(vm)["release"]["arch"] == ARCH
+        if ARM:
+            assert vm.run("uname -m") == "aarch64"
+            vm.run("test -d /sys/firmware/efi && test -f /sys/firmware/acpi/tables/TPM2 && ! test -d /usr/lib/os/nvidia-580")
         assert "verity" in vm.run("cat /proc/mounts /sys/block/dm-0/dm/uuid /sys/block/dm-0/dm/name; ls /sys/block/dm-0/slaves; dmesg | grep -i verity || true")
         vm.until("grep -q '\"online\":true' /run/os/network.json", 15)
         note("address", say(vm, ".* is [0-9.]+/"))
@@ -665,7 +669,11 @@ def test_sandbox():
         # Not trusted, it has a machine and a kernel of its own. Trusted, it runs on this one's.
         vm.run("mkdir -p /var/lib/intentic-os/etc; echo '{\"isolation\": \"vm\"}' > /var/lib/intentic-os/etc/os.json; chown -R intentic /var/lib/intentic-os/etc")
         ours = vm.run("uname -r")
-        for kind, runtime in (("microvm", "kata"), ("trusted", "runc")):
+        runtimes = [("microvm", "kata"), ("trusted", "runc")]
+        if ARM and vm.run("test -c /dev/kvm && echo yes || true") != "yes":
+            print("    No nested KVM. Starting the trusted sandbox alone.", flush=True)
+            runtimes = [("trusted", "runc")]
+        for kind, runtime in runtimes:
             began = time.time()
             if kind == "trusted":
                 print("    " + vm.run(owner("ic os trust box") + " 2>&1"))
@@ -1944,7 +1952,7 @@ def test_welcome():
 def test_programs():
     """The machine's agent, as it is released, runs here; and what the owner puts among the programs that start does."""
     folder = work / "stick"
-    agent = "https://github.com/intentic/intentic/releases/latest/download/intentic-machine-linux-amd64.gz"
+    agent = f"https://github.com/intentic/intentic/releases/latest/download/intentic-machine-linux-{ARCH}.gz"
     with VM(folder, [("main", folder / "disk.img", "nvme")]) as vm:
         started(vm)
         vm.until("grep -q '\"online\":true' /run/os/network.json", 15)
@@ -4910,6 +4918,11 @@ def test_update():
     with VM(folder, [("main", folder / "disk.img", "nvme")]) as vm:
         started(vm)
         old = version(vm)
+        vm.until("grep -q '\"online\":true' /run/os/network.json", 15)
+        # Both signatures are valid. The processor alone disqualifies this release.
+        vm.run(f"mkdir -p /var/tmp/foreign; cd /var/tmp/foreign; for f in release.json release.sig release.slh.sig; do wget -q {served()}/foreign/$f || exit 1; done")
+        said = vm.os("stage", "/var/tmp/foreign", check=False)
+        assert f"this machine is {ARCH}" in said["Refused"]["why"], said
         fetch(vm, "two")
         for what, break_it in {
             "a changed note": "sed -i 's/server/desktop/' release.json",
@@ -4947,15 +4960,17 @@ def test_update():
         off(vm)
 
 
-OURS = "cd /sys/firmware/efi/efivars; for f in Boot0*; do tr -d '\\0' < $f | grep -qi 'EFI.intentic.[ab].shimx64.efi' && echo $f; done; true"
+SHIM = "shimaa64" if ARM else "shimx64"
+OURS = f"cd /sys/firmware/efi/efivars; for f in Boot0*; do tr -d '\\0' < $f | grep -qi 'EFI.intentic.[ab].{SHIM}.efi' && echo $f; done; true"
 
 
 def capitals(vm):
     """What the firmware of some PCs does to every entry at a start: the file's name is in capitals from then on."""
+    # FilePath header, the UTF-16 file name including its NUL, and the end node.
+    size = 4 + 2 * (len(f"\\EFI\\intentic\\a\\{SHIM}.efi") + 1) + 4
     for entry in vm.run(OURS).split():
-        # The name comes last: four bytes, 28 letters of two bytes each, and four more that end the entry.
-        vm.run(f"cd /sys/firmware/efi/efivars; n=$(($(wc -c < {entry}) - 64)); cat {entry} > /tmp/e; (head -c $n /tmp/e; tail -c +$((n + 1)) /tmp/e | tr a-z A-Z) > /tmp/E; "
-               f"chattr -i {entry}; dd if=/tmp/E of={entry} bs=4096; tr -d '\\0' < {entry} | grep -q 'INTENTIC.[AB].SHIMX64.EFI'")
+        vm.run(f"cd /sys/firmware/efi/efivars; n=$(($(wc -c < {entry}) - {size})); cat {entry} > /tmp/e; (head -c $n /tmp/e; tail -c +$((n + 1)) /tmp/e | tr a-z A-Z) > /tmp/E; "
+               f"chattr -i {entry}; dd if=/tmp/E of={entry} bs=4096; tr -d '\\0' < {entry} | grep -q 'INTENTIC.[AB].{SHIM.upper()}.EFI'")
 
 
 def failing(name, patience):
@@ -5338,6 +5353,7 @@ tests = {k[5:]: v for k, v in list(globals().items()) if k.startswith("test_")}
 failed = []
 for name in sys.argv[3:] or tests:
     print(name, "-", tests[name].__doc__.strip(), flush=True)
+    began = time.monotonic()
     try:
         tests[name]()
         print("  ok", flush=True)
@@ -5351,5 +5367,6 @@ for name in sys.argv[3:] or tests:
         # The next machine in that folder writes over what this one said.
         for log in work.glob("*/*.log"):
             shutil.copy(log, work / f"failed-{name}-{log.parent.name}-{log.name}")
+    note(f"total {name}", time.monotonic() - began)
 (work / "numbers.json").write_text(json.dumps(numbers, indent=2))
 sys.exit(f"failed: {', '.join(failed)}" if failed else 0)
