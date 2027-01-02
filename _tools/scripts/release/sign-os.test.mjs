@@ -32,7 +32,7 @@ const certificate = (at, name) => {
     assert.equal(made.status, 0, made.stderr);
 };
 
-const place = (name) => {
+const place = (name, arch = "amd64") => {
     const at = join(root, name);
     for (const folder of ["bin", "disk", "keys", "os-image"]) {
         mkdirSync(join(at, folder), { recursive: true });
@@ -45,7 +45,7 @@ const place = (name) => {
     writeFileSync(join(at, "disk", "intentic-key.cer"), readFileSync(join(at, "keys", "ours.bin")));
     writeFileSync(join(at, "os-image", "kernel.efi"), "kernel");
     writeFileSync(join(at, "os-image", "stick.efi"), "stick");
-    writeFileSync(join(at, "os-image", "release.json"), JSON.stringify({ release: { kernelSha256: "0".repeat(64) } }));
+    writeFileSync(join(at, "os-image", "release.json"), JSON.stringify({ release: { name: "Intentic OS", arch }, kernelSha256: "0".repeat(64) }));
     const sign = (...args) => {
         const env = { ...process.env, PATH: `${join(at, "bin")}:${process.env["PATH"]}`, DISK: join(at, "disk") };
         const ran = spawnSync("bash", [script, ...args], { encoding: "utf8", cwd: at, env });
@@ -61,7 +61,7 @@ test("signs with a key and a certificate named from where the caller stands", ()
     assert.equal(read("os-image", "kernel.efi"), "signed kernel");
     assert.equal(read("disk", "EFI_intentic_disk.efi"), "signed kernel");
     assert.equal(read("disk", "EFI_BOOT_grubx64.efi"), "signed stick");
-    assert.equal(JSON.parse(read("os-image", "release.json")).release.kernelSha256, createHash("sha256").update("signed kernel").digest("hex"));
+    assert.equal(JSON.parse(read("os-image", "release.json")).kernelSha256, createHash("sha256").update("signed kernel").digest("hex"));
 });
 
 test("signs with both named in full, and a second time changes nothing", () => {
@@ -80,4 +80,14 @@ test("signs nothing for an image that carries another certificate", () => {
     assert.equal(ran.code, 1, ran.said);
     assert.match(ran.said, /made for another certificate/u);
     assert.equal(read("os-image", "kernel.efi"), "kernel");
+});
+
+test("puts an arm64 image's menu where that processor's firmware looks, and signs for no processor it does not know", () => {
+    const arm = place("arm", "arm64");
+    const ran = arm.sign("os-image", "keys/ours.key", "keys/ours.bin");
+    assert.equal(ran.code, 0, ran.said);
+    assert.equal(arm.read("disk", "EFI_BOOT_grubaa64.efi"), "signed stick");
+    const unknown = place("unknown", "riscv64").sign("os-image", "keys/ours.key", "keys/ours.bin");
+    assert.equal(unknown.code, 1, unknown.said);
+    assert.match(unknown.said, /unknown image processor/u);
 });

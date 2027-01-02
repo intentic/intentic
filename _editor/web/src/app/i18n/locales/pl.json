@@ -771,6 +771,7 @@
             "via": "przez {title}",
             "viaTitle": "Uruchomiony przez",
             "startedCount": "Uruchomione agenty: {count}",
+            "matching": "Pasujące agenty",
             "matchingCount": "Pasujące agenty: {count}",
             "workingCount": "Nadal pracują: {running} z {total}",
             "runsOf": "Wcześniejsze przebiegi „{automation}”",

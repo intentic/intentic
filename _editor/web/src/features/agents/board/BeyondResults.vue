@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, fillClock, nextStep, ResizeSeam, useDevice } from "@intentic/ui";
+import { Button, fillClock, Fold, FoldMark, nextStep, ResizeSeam, ui, useDevice } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { computed, nextTick, ref, useTemplateRef, watch } from "vue";
@@ -300,123 +300,121 @@ const BAR = `flex h-8 w-full shrink-0 items-center gap-2 px-4 text-left text-2xs
                     </h3>
                     <ul class="flex min-w-0 flex-col gap-0.5">
                         <template v-for="row in day.rows" :key="row.key">
-                            <li
-                                v-if="row.kind === `agent`"
-                                :class="[ROW, row.ringed ? 'ui-row-select-on' : '', row.busy ? 'opacity-60' : '']"
-                                @contextmenu.prevent="(event) => emit(`menu`, row.agent, event)"
-                                @pointerenter="live = row.key"
-                                @focusin="live = row.key"
-                            >
-                                <span class="flex h-6 shrink-0 items-center">
-                                    <Icon
-                                        :name="row.standing.icon"
-                                        v-tooltip.top="row.standing.label"
-                                        :aria-label="row.standing.label"
-                                        role="img"
-                                        class="relative text-sm"
-                                        :class="row.standing.class"
-                                    />
-                                </span>
-                                <div class="flex min-w-0 flex-1 flex-col">
-                                    <div class="flex h-6 min-w-0 items-center gap-2">
-                                        <button
-                                            type="button"
-                                            v-tooltip.top.overflow="row.title"
-                                            :class="[PRESS, row.foundKind === `kin` ? `text-muted` : ``]"
-                                            @click="(event) => emit(`open`, row.agent, event)"
-                                            @dblclick="emit(`changes`, row.agent)"
-                                        >
-                                            <!-- The status glyph keeps its own colour and shape: the title alone takes the pick's ink. -->
-                                            <span data-select-title><MarkedText :text="row.title" :needle="needle" :match-case="matchCase" /></span>
-                                        </button>
-                                        <span class="relative ml-auto flex shrink-0 items-center gap-2 empty:hidden">
-                                            <button
-                                                v-if="row.children.length > 0"
-                                                type="button"
-                                                :aria-expanded="row.expanded"
-                                                :aria-label="t(`agents.childRows.matchingCount`, { count: row.children.length })"
-                                                v-tooltip.top="t(`agents.childRows.matchingCount`, { count: row.children.length })"
-                                                class="inline-flex shrink-0 items-center gap-0.5 rounded px-1 py-0.5 text-2xs font-medium tabular-nums transition-colors hover:bg-overlay"
-                                                :class="row.foundKind === `kin` ? `text-muted` : `text-subtle`"
-                                                data-beyond-children
-                                                @click.stop="toggleChildren(row.agent.id)"
-                                            >
-                                                <Icon name="subagents" class="shrink-0 text-2xs" />{{ row.children.length }}<Icon :name="row.expanded ? `chevron-down` : `chevron-right`" class="shrink-0 text-2xs" />
-                                            </button>
-                                            <OwnerMark
-                                                v-if="row.owner !== undefined"
-                                                :mark="row.owner"
-                                                class="shrink-0 text-2xs text-subtle"
-                                            />
-                                        </span>
-                                    </div>
-                                    <MatchEvidence
-                                        :id-match="row.idMatch"
-                                        :snippet="row.snippet"
-                                        :needle="needle"
-                                        :match-case="matchCase"
-                                        :lines="1"
-                                        class="pb-0.5"
-                                    />
-                                </div>
-                                <!-- Repeated down every row, so quiet, and only under the pointer where there is one. -->
-                                <span class="relative flex size-6 shrink-0 items-center justify-center">
-                                    <Button
-                                        v-if="pressable(row.key)"
-                                        tier="quiet"
-                                        size="small"
-                                        :disabled="row.busy"
-                                        :aria-label="restoreLabel"
-                                        v-tooltip.top="restoreLabel"
-                                        class="absolute"
-                                        @click.stop="emit(`restore`, row.agent)"
-                                    >
-                                        <template #icon><Icon name="undo" /></template>
-                                    </Button>
-                                </span>
-                            </li>
-                            <li v-if="row.kind === `agent` && row.expanded && row.childRows.length > 0" class="min-w-0">
-                                <ul class="flex min-w-0 flex-col gap-0.5 pl-6" data-beyond-child-list>
-                                    <li
-                                        v-for="child in row.childRows"
-                                        :key="child.key"
-                                        :class="[ROW, child.ringed ? 'ui-row-select-on' : '']"
-                                        @contextmenu.prevent="(event) => emit(`menu`, child.agent, event)"
+                            <li v-if="row.kind === `agent`" class="min-w-0">
+                                <Fold v-slot="{ open: unrolled, press }" :open="row.expanded" body="flex min-w-0 flex-col gap-0.5" @update:open="toggleChildren(row.agent.id)">
+                                    <div
+                                        :class="[ROW, row.ringed ? 'ui-row-select-on' : '', row.busy ? 'opacity-60' : '']"
+                                        @contextmenu.prevent="(event) => emit(`menu`, row.agent, event)"
+                                        @pointerenter="live = row.key"
+                                        @focusin="live = row.key"
                                     >
                                         <span class="flex h-6 shrink-0 items-center">
                                             <Icon
-                                                :name="child.standing.icon"
-                                                v-tooltip.top="child.standing.label"
-                                                :aria-label="child.standing.label"
+                                                :name="row.standing.icon"
+                                                v-tooltip.top="row.standing.label"
+                                                :aria-label="row.standing.label"
                                                 role="img"
                                                 class="relative text-sm"
-                                                :class="child.standing.class"
+                                                :class="row.standing.class"
                                             />
                                         </span>
                                         <div class="flex min-w-0 flex-1 flex-col">
                                             <div class="flex h-6 min-w-0 items-center gap-2">
                                                 <button
                                                     type="button"
-                                                    v-tooltip.top.overflow="child.title"
-                                                    :class="PRESS"
-                                                    @click="(event) => emit(`open`, child.agent, event)"
-                                                    @dblclick="emit(`changes`, child.agent)"
+                                                    v-tooltip.top.overflow="row.title"
+                                                    :class="[PRESS, row.foundKind === `kin` ? `text-muted` : ``]"
+                                                    @click="(event) => emit(`open`, row.agent, event)"
+                                                    @dblclick="emit(`changes`, row.agent)"
                                                 >
-                                                    <span data-select-title><MarkedText :text="child.title" :needle="needle" :match-case="matchCase" /></span>
+                                                    <!-- The status glyph keeps its own colour and shape: the title alone takes the pick's ink. -->
+                                                    <span data-select-title><MarkedText :text="row.title" :needle="needle" :match-case="matchCase" /></span>
                                                 </button>
+                                                <span class="relative ml-auto flex shrink-0 items-center gap-2 empty:hidden">
+                                                    <button
+                                                        v-if="row.children.length > 0"
+                                                        v-bind="press"
+                                                        v-tooltip.top="t(`agents.childRows.matching`)"
+                                                        :class="ui.textButton({ tone: row.foundKind === `kin` ? `quiet` : `subtle`, size: `xs` }, `tabular-nums`)"
+                                                        data-beyond-children
+                                                    >
+                                                        <span class="sr-only">{{ t(`agents.childRows.matching`) }}</span>
+                                                        <Icon name="subagents" class="text-2xs" />{{ row.children.length }}<FoldMark :open="unrolled" class="text-2xs" />
+                                                    </button>
+                                                    <OwnerMark
+                                                        v-if="row.owner !== undefined"
+                                                        :mark="row.owner"
+                                                        class="shrink-0 text-2xs text-subtle"
+                                                    />
+                                                </span>
                                             </div>
                                             <MatchEvidence
-                                                :id-match="child.idMatch"
-                                                :snippet="child.snippet"
+                                                :id-match="row.idMatch"
+                                                :snippet="row.snippet"
                                                 :needle="needle"
                                                 :match-case="matchCase"
                                                 :lines="1"
                                                 class="pb-0.5"
                                             />
                                         </div>
-                                        <span class="size-6 shrink-0" aria-hidden="true"></span>
-                                    </li>
-                                </ul>
+                                        <!-- Repeated down every row, so quiet, and only under the pointer where there is one. -->
+                                        <span class="relative flex size-6 shrink-0 items-center justify-center">
+                                            <Button
+                                                v-if="pressable(row.key)"
+                                                tier="quiet"
+                                                size="small"
+                                                :disabled="row.busy"
+                                                :aria-label="restoreLabel"
+                                                v-tooltip.top="restoreLabel"
+                                                class="absolute"
+                                                @click.stop="emit(`restore`, row.agent)"
+                                            >
+                                                <template #icon><Icon name="undo" /></template>
+                                            </Button>
+                                        </span>
+                                    </div>
+                                    <ul v-if="row.childRows.length > 0" class="flex min-w-0 flex-col gap-0.5 pl-6" data-beyond-child-list data-fold-rows>
+                                        <li
+                                            v-for="child in row.childRows"
+                                            :key="child.key"
+                                            :class="[ROW, child.ringed ? 'ui-row-select-on' : '']"
+                                            @contextmenu.prevent="(event) => emit(`menu`, child.agent, event)"
+                                        >
+                                            <span class="flex h-6 shrink-0 items-center">
+                                                <Icon
+                                                    :name="child.standing.icon"
+                                                    v-tooltip.top="child.standing.label"
+                                                    :aria-label="child.standing.label"
+                                                    role="img"
+                                                    class="relative text-sm"
+                                                    :class="child.standing.class"
+                                                />
+                                            </span>
+                                            <div class="flex min-w-0 flex-1 flex-col">
+                                                <div class="flex h-6 min-w-0 items-center gap-2">
+                                                    <button
+                                                        type="button"
+                                                        v-tooltip.top.overflow="child.title"
+                                                        :class="PRESS"
+                                                        @click="(event) => emit(`open`, child.agent, event)"
+                                                        @dblclick="emit(`changes`, child.agent)"
+                                                    >
+                                                        <span data-select-title><MarkedText :text="child.title" :needle="needle" :match-case="matchCase" /></span>
+                                                    </button>
+                                                </div>
+                                                <MatchEvidence
+                                                    :id-match="child.idMatch"
+                                                    :snippet="child.snippet"
+                                                    :needle="needle"
+                                                    :match-case="matchCase"
+                                                    :lines="1"
+                                                    class="pb-0.5"
+                                                />
+                                            </div>
+                                            <span class="size-6 shrink-0" aria-hidden="true"></span>
+                                        </li>
+                                    </ul>
+                                </Fold>
                             </li>
                             <!-- Conversations no agent entry owns: no card to draw, so they open as tabs, the act the History menu performs. -->
                             <li v-else :class="ROW">
