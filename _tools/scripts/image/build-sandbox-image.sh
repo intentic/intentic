@@ -12,6 +12,8 @@ cd "$(repo_root)"
 tag="${1:-intentic-sandbox:dev}"
 # Exported here, so build-netd.sh and the image build below read the same config.
 docker_config_without_missing_helpers
+# Host checkouts exclude node_modules from sync, so a dependency added in a sandbox leaves the host install behind pnpm-lock.yaml.
+pnpm install --frozen-lockfile --prefer-offline
 bash _tools/scripts/image/prepare-image-trees.sh
 node _tools/scripts/image/compose-image-dockerfile.mjs standard >.image-out/Dockerfile.standard
 

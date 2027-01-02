@@ -25,6 +25,10 @@ case "$1" in
 esac
 `;
 
+const PNPM = `#!/usr/bin/env bash
+echo "pnpm $*" >> "$STUB_LOG"
+`;
+
 let root;
 let log;
 
@@ -38,10 +42,11 @@ beforeEach(() => {
     writeFileSync(join(root, "pnpm-workspace.yaml"), "");
     cpSync(join(SCRIPTS, "lib"), join(root, "_tools/scripts/lib"), { recursive: true });
     cpSync(join(SCRIPTS, "image/build-sandbox-image.sh"), join(image, "build-sandbox-image.sh"));
-    writeFileSync(join(image, "prepare-image-trees.sh"), "");
+    writeFileSync(join(image, "prepare-image-trees.sh"), `echo "prepare-image-trees" >> "$STUB_LOG"\n`);
     writeFileSync(join(image, "compose-image-dockerfile.mjs"), "");
     writeFileSync(join(image, "release-parts.mjs"), `process.stdout.write('{"program":"p1"}');\n`);
     writeFileSync(join(root, "bin/docker"), DOCKER, { mode: 0o755 });
+    writeFileSync(join(root, "bin/pnpm"), PNPM, { mode: 0o755 });
     writeFileSync(log, "");
 });
 
@@ -71,6 +76,8 @@ for (const [store, driver, named] of [
 ]) {
     test(`on ${store} the tools stage is exported under a name, then tagged by its id`, () => {
         const calls = build(driver);
+        assert.equal(calls.indexOf("pnpm install --frozen-lockfile --prefer-offline"), 0, calls.join("\n"));
+        assert.ok(calls.indexOf("pnpm install --frozen-lockfile --prefer-offline") < calls.indexOf("prepare-image-trees"));
         const [tools, image] = calls.filter((line) => line.startsWith("docker build "));
         assert.ok(tools.includes("--target tools"), tools);
         assert.ok(tools.includes(named), tools);
