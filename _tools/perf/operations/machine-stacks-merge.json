@@ -1,0 +1,12 @@
+{
+    "what": "Group and merge 200 Docker Compose projects across 1,000 containers",
+    "metric": "row.project property reads in mergeStacks",
+    "max": 1000,
+    "covers": [
+        "_devices/machine/src/device/tools/stacks/engine-rows.ts#engineProjects",
+        "_devices/machine/src/device/tools/stacks/stacks.ts#stateOf",
+        "_devices/machine/src/device/tools/stacks/stacks.ts#healthOf",
+        "_devices/machine/src/device/tools/stacks/stacks.ts#mergeStacks"
+    ],
+    "test": "_devices/machine/src/device/tools/stacks/stacks.perf.test.ts"
+}

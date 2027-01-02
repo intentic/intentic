@@ -1,0 +1,17 @@
+{
+    "what": "Check 2,500 Linux fence paths and 1,500 Windows protectedAt checks including ADS/trailing-dot spellings and opened sub-roots",
+    "metric": "path.relative calls",
+    "max": 0,
+    "covers": [
+        "_devices/machine/src/device/policy.ts#fenceOf",
+        "_devices/machine/src/device/protected-places.ts#asWindowsOpens",
+        "_devices/machine/src/device/protected-places.ts#needsWindowsOpenRewrite",
+        "_devices/machine/src/device/protected-places.ts#isCleanAbsolute",
+        "_devices/machine/src/device/protected-places.ts#normalizePlatformPath",
+        "_devices/machine/src/device/protected-places.ts#normalizedInside",
+        "_devices/machine/src/device/protected-places.ts#createProtectedMatcher",
+        "_devices/machine/src/device/protected-places.ts#normalizedPlacesOf",
+        "_devices/machine/src/device/protected-places.ts#protectedAt"
+    ],
+    "test": "_devices/machine/src/device/protected-fence.perf.integration.test.ts"
+}

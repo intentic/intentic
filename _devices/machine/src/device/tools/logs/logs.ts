@@ -81,10 +81,7 @@ const listDeviceLogs = async (icDir: string): Promise<DeviceLog[]> => {
             return info === undefined ? undefined : { name: `ic/${file}`, path, kind: "ic" as const, ...info };
         }),
     );
-    return [
-        ...own.filter((log) => log !== undefined),
-        ...ic.filter((log) => log !== undefined).toSorted((a, b) => b.mtimeMs - a.mtimeMs),
-    ];
+    return [...own.filter((log) => log !== undefined), ...ic.filter((log) => log !== undefined).toSorted((a, b) => b.mtimeMs - a.mtimeMs)];
 };
 
 const sizeText = (bytes: number): string =>
@@ -139,13 +136,23 @@ interface LogFilter {
     readonly failedOnly?: boolean | undefined;
 }
 
-// One line of audit.jsonl as far as a filter reads it (audit.ts writes {at, tool, ok, detail}).
-const AuditLineSchema = z.object({ tool: z.string(), ok: z.boolean() }).loose();
+const AuditLineSchema = z.object({ tool: z.string(), ok: z.boolean() });
 
 // Whether an audit line passes the audit filters; a line that is not the audit's JSON passes only an unfiltered read.
 const auditPasses = (line: string, { tool, failedOnly }: LogFilter): boolean => {
     if (tool === undefined && failedOnly !== true) {
         return true;
+    }
+    // Reject non-objects and non-matching lines before parsing: JSON boolean `false` cannot be escaped, and an unescaped
+    // JSON string matching `tool` must contain it verbatim.
+    if (!line.includes("{")) {
+        return false;
+    }
+    if (failedOnly === true && !line.includes("false")) {
+        return false;
+    }
+    if (tool !== undefined && !line.includes(tool) && !line.includes("\\")) {
+        return false;
     }
     // A torn line (a crash mid-write) is not a call, and a filtered read is about calls.
     const entry = parseJsonWith(line, AuditLineSchema);
@@ -162,7 +169,23 @@ export const filterLines = (all: readonly string[], kind: DeviceLogKind, filter:
             throw new Error(`grep is not a usable pattern: ${errorMessage(error)}`, { cause: error });
         }
     }
-    return all.filter((line) => (pattern === undefined || pattern.test(line)) && (kind !== "audit" || auditPasses(line, filter))).slice(-filter.lines);
+    const auditFilter = kind === "audit" && (filter.tool !== undefined || filter.failedOnly === true);
+    if (pattern === undefined && !auditFilter) {
+        return all.slice(-filter.lines);
+    }
+    if (filter.lines <= 0) {
+        return all
+            .filter((line) => (pattern === undefined || pattern.test(line)) && (!auditFilter || auditPasses(line, filter)))
+            .slice(-filter.lines);
+    }
+    const matched: string[] = [];
+    for (let i = all.length - 1; i >= 0 && matched.length < filter.lines; i -= 1) {
+        const line = all[i]!;
+        if ((pattern === undefined || pattern.test(line)) && (!auditFilter || auditPasses(line, filter))) {
+            matched.push(line);
+        }
+    }
+    return matched.toReversed();
 };
 
 const filterText = (filter: LogFilter): string =>

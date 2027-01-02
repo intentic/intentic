@@ -2,15 +2,447 @@
     "_type": "https://in-toto.io/Statement/v1",
     "subject": [
         {
+            "name": "src/device/config.ts#readDeviceConfig",
+            "digest": {
+                "tokenSha256": "69ad567c7b92704151d07c3c8892a2565908ed28f6705aec2b1f3efd83ccd2b8"
+            }
+        },
+        {
+            "name": "src/device/policy.ts#fenceOf",
+            "digest": {
+                "tokenSha256": "16d69eb538ce82b38858230c063ca35123bfc4c38964467c7f5b3c7c300642c8"
+            }
+        },
+        {
+            "name": "src/device/policy.ts#resolvePlaces",
+            "digest": {
+                "tokenSha256": "18915ecb622c07db8c659ef81ad72f8b7bccf1fcc3e7b0eda30652b0dd266cee"
+            }
+        },
+        {
+            "name": "src/device/protected-places.ts#asWindowsOpens",
+            "digest": {
+                "tokenSha256": "3a1acbe9a3c556cedefffa5d05eda1d9418bd0c8ea6f7de71e2fa011893ccbd2"
+            }
+        },
+        {
+            "name": "src/device/protected-places.ts#createProtectedMatcher",
+            "digest": {
+                "tokenSha256": "243e2c869722c17c1e8657efc07e322cfc3ffd884082e8f07cf43f77ffbbef30"
+            }
+        },
+        {
+            "name": "src/device/protected-places.ts#isCleanAbsolute",
+            "digest": {
+                "tokenSha256": "a0232d8ad3f64f815a6c050be9f97a6ce668fec8403a0dbcf5dace24679c8c6f"
+            }
+        },
+        {
+            "name": "src/device/protected-places.ts#needsWindowsOpenRewrite",
+            "digest": {
+                "tokenSha256": "106081acd32d249f1c9a5e42e284c4831777cbd2149ce8573af755c3b9c25e80"
+            }
+        },
+        {
+            "name": "src/device/protected-places.ts#normalizedInside",
+            "digest": {
+                "tokenSha256": "ae4c8f14ed27452bb2a0ecca60a4929650c0edad9195ad7328fdcda395e3e4a9"
+            }
+        },
+        {
+            "name": "src/device/protected-places.ts#normalizedPlacesOf",
+            "digest": {
+                "tokenSha256": "f8703067942f60cc33cba4c68c4fda96a89f7aee30dfe1c510a473de46af4c64"
+            }
+        },
+        {
+            "name": "src/device/protected-places.ts#normalizePlatformPath",
+            "digest": {
+                "tokenSha256": "2d2178598041172a782ff79aac547cc8b27a811a6ee9f862dd14cc751a4ee57e"
+            }
+        },
+        {
+            "name": "src/device/protected-places.ts#protectedAt",
+            "digest": {
+                "tokenSha256": "bc96ca686bc804b0dd13dfad271d6a5ca36d555dcf52ced792639181ca258410"
+            }
+        },
+        {
+            "name": "src/device/tools/android-parse.ts#boundsOf",
+            "digest": {
+                "tokenSha256": "900e8f28092e3e177af5c7ab160a1adadc9a72518c270fd376ca0e137acb69c5"
+            }
+        },
+        {
+            "name": "src/device/tools/android-parse.ts#isAttrNameChar",
+            "digest": {
+                "tokenSha256": "af7bc43b1562c4efef0310dbcc8f77549c91c44658c4ad7848ec79d5839ed030"
+            }
+        },
+        {
+            "name": "src/device/tools/android-parse.ts#isEditable",
+            "digest": {
+                "tokenSha256": "82e4e08fdb048f245730c45c9a58ce1477afe00368ff37b27c966ca9aae12a7d"
+            }
+        },
+        {
+            "name": "src/device/tools/android-parse.ts#isWordChar",
+            "digest": {
+                "tokenSha256": "f57c81b9ad29c0658ecb4cb5ba44985cc25330cddb71b9451b36a4df09a4bc87"
+            }
+        },
+        {
+            "name": "src/device/tools/android-parse.ts#isXmlSpace",
+            "digest": {
+                "tokenSha256": "f7582666ab88987015548f870cf0e8335a24503d37e76b42f34c2f4f13413496"
+            }
+        },
+        {
+            "name": "src/device/tools/android-parse.ts#ownLabel",
+            "digest": {
+                "tokenSha256": "72e05d21d7f7fdb86978572630d8490c00bb41b663cd6d18285c44e10e3ea88f"
+            }
+        },
+        {
+            "name": "src/device/tools/android-parse.ts#parseSignedInt",
+            "digest": {
+                "tokenSha256": "eb695673c03696fb85e7a88e701563880690418dd5e05e36a62dc7cdfa86b0f6"
+            }
+        },
+        {
+            "name": "src/device/tools/android-parse.ts#parseUiDump",
+            "digest": {
+                "tokenSha256": "23a3928ea03e2bd178c3c907cebe56f04dae7a65e8198e3afa2b3237a09cf004"
+            }
+        },
+        {
+            "name": "src/device/tools/android-parse.ts#parseWmSize",
+            "digest": {
+                "tokenSha256": "f0c53c4c70e41f53b053da80e03c118a5d5aef2347cebc9eda7b838b6e52c3a0"
+            }
+        },
+        {
+            "name": "src/device/tools/android-parse.ts#phoneElements",
+            "digest": {
+                "tokenSha256": "db9991730c49c31ce5a18e122178e3ab86c3a1175ad93962433cb0b11d390b5b"
+            }
+        },
+        {
+            "name": "src/device/tools/android-parse.ts#unescapeXml",
+            "digest": {
+                "tokenSha256": "ef755f5c668e12d3506da6d5bb8b540d12cb7fb48d3d26f2a696271488c15717"
+            }
+        },
+        {
+            "name": "src/device/tools/browse/find-files.ts#findFiles",
+            "digest": {
+                "tokenSha256": "3096a2b31dc61a806107de054c4c337e363ce1c10311c615fa7e7204a03220ac"
+            }
+        },
+        {
+            "name": "src/device/tools/browse/find-files.ts#folded",
+            "digest": {
+                "tokenSha256": "0eff64cd15a7a2c780e28a789e87136b4a27758ef83cc130be04b233ccbee67d"
+            }
+        },
+        {
+            "name": "src/device/tools/browse/find-files.ts#isAscii",
+            "digest": {
+                "tokenSha256": "3339c9ee5e0f35d4c70c743b8ae149de07f069c92719a4f9d1dd4916ac4a7204"
+            }
+        },
+        {
+            "name": "src/device/tools/browse/find-files.ts#nameMatch",
+            "digest": {
+                "tokenSha256": "674e6a5dab1de6b6e741e6e1319431ff18ff59e3606ae270b757f9e58a5a8446"
+            }
+        },
+        {
+            "name": "src/device/tools/browse/places.ts#placesIn",
+            "digest": {
+                "tokenSha256": "ee7230d878f539fd2633eb700d30f100ca1ff5fe24fa79449b42fe949674eabd"
+            }
+        },
+        {
+            "name": "src/device/tools/browse/places.ts#xdgFolder",
+            "digest": {
+                "tokenSha256": "290a8d1b8c52477cd98dd6e831d213dd815f8f00b45b91098cd8507d12ae8cdf"
+            }
+        },
+        {
+            "name": "src/device/tools/files.ts#countNewlines",
+            "digest": {
+                "tokenSha256": "d5fdea86c0ffe78e7b9d8bfc8a815cefbf2f0e58dfe768bbc55b700e153ef7a4"
+            }
+        },
+        {
+            "name": "src/device/tools/files.ts#current",
+            "digest": {
+                "tokenSha256": "46a6b42140a9014e18315f8dbf7f3f5134e77970d01ea525379968926680c9a5"
+            }
+        },
+        {
+            "name": "src/device/tools/files.ts#decode",
+            "digest": {
+                "tokenSha256": "aefd083b96d174ace8582d3a25ced3c47c1432fd23ade4bbb946b18f66632194"
+            }
+        },
+        {
+            "name": "src/device/tools/files.ts#editTextFile",
+            "digest": {
+                "tokenSha256": "9a4dfb0cd2200f5903510fb7a2aba04cac683c38435f8fb9336b3758510dcf01"
+            }
+        },
+        {
+            "name": "src/device/tools/files.ts#lineCountOf",
+            "digest": {
+                "tokenSha256": "f59fd97cc1fb283b8639c3a52b7e93f74d791b4488a8e00b88dcea267878a0b6"
+            }
+        },
+        {
+            "name": "src/device/tools/files.ts#loadFromStat",
+            "digest": {
+                "tokenSha256": "a4e02fa206838fb9b518df504461d6a7c453abeca606ad183696501ea60d695e"
+            }
+        },
+        {
+            "name": "src/device/tools/files.ts#readTextFile",
+            "digest": {
+                "tokenSha256": "fa81017efdde91c9e1541423183f660dd207e070a3a466178048e94003a00bd3"
+            }
+        },
+        {
+            "name": "src/device/tools/files.ts#statIfExists",
+            "digest": {
+                "tokenSha256": "dc453055fd7dc1fb41a3d1fe14b3ab79f60680b2d4dd08076bd2733f32ab7c99"
+            }
+        },
+        {
+            "name": "src/device/tools/files.ts#wholeRead",
+            "digest": {
+                "tokenSha256": "b42c7f719390c6fba319b09bf6f77dcb145705b7130a1ca5ff6d2ac09b2818a9"
+            }
+        },
+        {
+            "name": "src/device/tools/files.ts#writeTextFile",
+            "digest": {
+                "tokenSha256": "a74877f4f38ce7aa92b71eddcbf9da81aadd38dcc183c691634882ba6ca76a45"
+            }
+        },
+        {
+            "name": "src/device/tools/logs/logs.ts#auditPasses",
+            "digest": {
+                "tokenSha256": "27ea2db341f944884bc267be3e63939d221f2cb3a9a3ed55b13fa9ac4e4553f3"
+            }
+        },
+        {
+            "name": "src/device/tools/logs/logs.ts#filterLines",
+            "digest": {
+                "tokenSha256": "f611e5152974733e52e104da85b2bd033a263a33116efb817b3d21e43c6d33eb"
+            }
+        },
+        {
+            "name": "src/device/tools/native-apps/app-reading.ts#createRunningMatcher",
+            "digest": {
+                "tokenSha256": "60d19b1f6b505bf9fc56c21270100a29df8be3a9dec0700354b7b23a5219d9e7"
+            }
+        },
+        {
+            "name": "src/device/tools/native-apps/app-reading.ts#onPath",
+            "digest": {
+                "tokenSha256": "be7c4b2dacaf6a1a8bdc810466702e1fe1054acf2205cb8f91ce085739249801"
+            }
+        },
+        {
+            "name": "src/device/tools/native-apps/linux-apps.ts#createIconReader",
+            "digest": {
+                "tokenSha256": "69217fa8f9137b39f68fa1c2afc14c914aaa51fb5db9c125722e2ff411b5d965"
+            }
+        },
+        {
+            "name": "src/device/tools/native-apps/linux-apps.ts#iconSearchDirs",
+            "digest": {
+                "tokenSha256": "11b84cefd10da2e488934d8b897f13d58844a91411eddea6730f12980f36a8eb"
+            }
+        },
+        {
+            "name": "src/device/tools/native-apps/linux-apps.ts#readDesktopEntries",
+            "digest": {
+                "tokenSha256": "eafa8ee7d91a7352757a964942b60236cb8aaa998fe601d7da399f6be0631495"
+            }
+        },
+        {
+            "name": "src/device/tools/native-apps/linux-apps.ts#readIconFile",
+            "digest": {
+                "tokenSha256": "c9a9b481d878436cec0743aae1d82182d79b0741c7933db767944e175bf244ef"
+            }
+        },
+        {
+            "name": "src/device/tools/native-apps/linux-apps.ts#readLinuxApps",
+            "digest": {
+                "tokenSha256": "bde6dbcf5b7636e3921cc9a9ab2d93501b9e68ee0839786accfc1e149e812493"
+            }
+        },
+        {
+            "name": "src/device/tools/native-apps/native-apps.ts#createNativeApps",
+            "digest": {
+                "tokenSha256": "97cefdb7be512ffab6642a0345bd4c2746dbfebdf5940c4e1ebcdd9f418c7f8f"
+            }
+        },
+        {
+            "name": "src/device/tools/native-apps/windows-apps.ts#appShortcuts",
+            "digest": {
+                "tokenSha256": "2b27b3025574c0adb110e1394a085afb48eba7d086221123b7f2d974f60f71ca"
+            }
+        },
+        {
+            "name": "src/device/tools/native-apps/windows-apps.ts#entryOfIndexed",
+            "digest": {
+                "tokenSha256": "a175a2dd621fe1a78f3789e21083d120ac8f45d01a718e0d4609e622cb140f5f"
+            }
+        },
+        {
+            "name": "src/device/tools/native-apps/windows-apps.ts#indexEntries",
+            "digest": {
+                "tokenSha256": "da17e370f3d3fe2b27d804c3200ae7b492f87248ad3546383f8c850fe130f725"
+            }
+        },
+        {
+            "name": "src/device/tools/native-apps/windows-apps.ts#indexWinget",
+            "digest": {
+                "tokenSha256": "2e5643d827e8fcfa5a4fc276b175c6de2fc3e71c8f30083dbd7979770a14d906"
+            }
+        },
+        {
+            "name": "src/device/tools/native-apps/windows-apps.ts#windowsAppsOf",
+            "digest": {
+                "tokenSha256": "99ba4da01f49783032679923129329c3f92e525976b77c38972b0c2977a47f5c"
+            }
+        },
+        {
+            "name": "src/device/tools/native-apps/windows-apps.ts#wingetIdOfIndexed",
+            "digest": {
+                "tokenSha256": "7eaf88b271fbc1996f8506a5685e673911ab7be9c19d85c7634fb0c6d6c185bb"
+            }
+        },
+        {
+            "name": "src/device/tools/stacks/engine-rows.ts#engineProjects",
+            "digest": {
+                "tokenSha256": "183faffd0ee0ffe0a81e000638aef7e453949470b02efcc16c4d226461e4e994"
+            }
+        },
+        {
+            "name": "src/device/tools/stacks/stacks.ts#healthOf",
+            "digest": {
+                "tokenSha256": "79aff7c24204be8d18adc9482cb5534a21f8440fa23183bb55c9fc4980369f7b"
+            }
+        },
+        {
+            "name": "src/device/tools/stacks/stacks.ts#mergeStacks",
+            "digest": {
+                "tokenSha256": "517b7c71e0e1f62c952de97314431b8afee7c6d5e6c2722978357ebbb03c7cb2"
+            }
+        },
+        {
+            "name": "src/device/tools/stacks/stacks.ts#stateOf",
+            "digest": {
+                "tokenSha256": "9d99a2e8c15f13524636454d73afae4fcb57f96469e104957f48315345bdc304"
+            }
+        },
+        {
             "name": "src/engine-env.ts#readActiveEngine",
             "digest": {
                 "tokenSha256": "1d8fbaac3b0c88524a143786645c0a214d345db9cb2579924ab90cc347963937"
             }
         },
         {
+            "name": "src/environments/machine.ts#readMachineConfig",
+            "digest": {
+                "tokenSha256": "09daf4445d105119ac040d7519b1717fb753417d28918900624efb743fc56fce"
+            }
+        },
+        {
+            "name": "src/sync/config.ts#readState",
+            "digest": {
+                "tokenSha256": "74040eb176f12f0057a2d0ca7a021067a08cffb303301c060c897c3ff0a845e7"
+            }
+        },
+        {
+            "name": "src/sync/ignores/residue.ts#ignoreMatcher",
+            "digest": {
+                "tokenSha256": "c4d9aa3a4a5f0be968ed265daed8da788648933e89bb8dd055e20bb93c759c34"
+            }
+        },
+        {
+            "name": "src/sync/ignores/residue.ts#isSafeRelativePath",
+            "digest": {
+                "tokenSha256": "552b39133aea3fde68a9506aad001d838db36bdb49800fed9f28e3db580b0bf4"
+            }
+        },
+        {
+            "name": "src/sync/project/project-files.ts#classify",
+            "digest": {
+                "tokenSha256": "a7ed63ba26501882fab7b0813b2656c761f8675143843d12854a60f5068ef273"
+            }
+        },
+        {
+            "name": "src/sync/project/project-files.ts#hasDrivePrefix",
+            "digest": {
+                "tokenSha256": "2e196b0221e00f8df1b70338ae51799a025e1ea792e78a5cd2b9d7cb58e25429"
+            }
+        },
+        {
+            "name": "src/sync/project/project-files.ts#ignoreMatcher",
+            "digest": {
+                "tokenSha256": "0f9c1c3b78f44ae8983a9ca58b33dcfad6a25923719db265e51332e84b8fee1f"
+            }
+        },
+        {
+            "name": "src/sync/project/project-files.ts#isPortablePath",
+            "digest": {
+                "tokenSha256": "7d768c64751a371525b31cc834842a627ec5b31f863bd17c170fcda05c6995bb"
+            }
+        },
+        {
+            "name": "src/sync/project/project-files.ts#isPortableSegment",
+            "digest": {
+                "tokenSha256": "b829f519c1b4ea38961c69b86a1ba16e8221533c659485e1d7a95f2f71c6e43c"
+            }
+        },
+        {
+            "name": "src/sync/project/project-files.ts#isSha256Hex",
+            "digest": {
+                "tokenSha256": "0ee988bdfdd73cab4817e0a5030a40eb090bc75fee0cd8fdba27849552b0f995"
+            }
+        },
+        {
+            "name": "src/sync/project/project-files.ts#parseListing",
+            "digest": {
+                "tokenSha256": "107fde4a198b7a5ec7868ea992a0f0c1862f2f1b53c4173fe8177a23c3787f0a"
+            }
+        },
+        {
             "name": "src/sync/project/project-files.ts#selectChanges",
             "digest": {
                 "tokenSha256": "895c87fd9eaffa3a1050e57d7c4a7966a63f4bb8fecc1235428c64dfadcc16d7"
+            }
+        },
+        {
+            "name": "src/sync/project/project-local.ts#parseListingRecord",
+            "digest": {
+                "tokenSha256": "e6bfb0f01f68ba02ef5dddae7d5c0b2cd3d1cf23eb1f3ca1b02e0cc53f548377"
+            }
+        },
+        {
+            "name": "src/sync/project/project-local.ts#readListingRecord",
+            "digest": {
+                "tokenSha256": "dcf6e035d50214d99dd8d663a2e08b8d7b3037ebe5a4dcac210b32714108f6e5"
+            }
+        },
+        {
+            "name": "src/sync/project/project-local.ts#walkLocal",
+            "digest": {
+                "tokenSha256": "848daf49dc0e456dae40c2484631cd843686b52b2b6b4312fae4a12c5c1c9292"
             }
         }
     ],
@@ -25,6 +457,162 @@
                     },
                     "relies": [
                         {
+                            "name": "_devices/machine/src/config-poll.perf.integration.test.ts",
+                            "digest": {
+                                "sha256": "8cce56c5bb65db4cb474e163b792e1d2dc2ec0a41a0da82a3c12b865bfb0bd83"
+                            }
+                        },
+                        {
+                            "name": "_devices/machine/src/device/config.ts#cachedDeviceConfig",
+                            "digest": {
+                                "tokenSha256": "664e17e89ddeb2bee3464107dc643cc010319c44a959726893e092d4bfd20b34"
+                            }
+                        },
+                        {
+                            "name": "_devices/machine/src/device/policy-places.perf.integration.test.ts",
+                            "digest": {
+                                "sha256": "b1f58eaee770e2525d3ca781f8731eaf9bc8f95051d91b08308e66c4a1045d52"
+                            }
+                        },
+                        {
+                            "name": "_devices/machine/src/device/protected-fence.perf.integration.test.ts",
+                            "digest": {
+                                "sha256": "a3515a437ab8ac7935bf277277d0c331230f102c9e0d82b707859c574a6bf7e6"
+                            }
+                        },
+                        {
+                            "name": "_devices/machine/src/device/protected-places.ts#countSeps",
+                            "digest": {
+                                "tokenSha256": "04c9985c6c2a2a1e550d43b099d0a60f43dd073aaff51ed28fe8733d2f7cf748"
+                            }
+                        },
+                        {
+                            "name": "_devices/machine/src/device/protected-places.ts#normalizedCache",
+                            "digest": {
+                                "tokenSha256": "bb6d05a93820b6e4e116ed4d83b0ed7c1fbef550582d5033e958cdf8b03d2afa"
+                            }
+                        },
+                        {
+                            "name": "_devices/machine/src/device/tools/android-parse.perf.test.ts",
+                            "digest": {
+                                "sha256": "81670531d97c3c787a566eeca48858bdad8af18aed938c0f4e17aebd3e673b75"
+                            }
+                        },
+                        {
+                            "name": "_devices/machine/src/device/tools/android-parse.ts#CONTENT_WORDS_MAX",
+                            "digest": {
+                                "tokenSha256": "187bd01395dacf3fcdc082cc828c2d41e7bd04267b0e3e946faa5b37921703f1"
+                            }
+                        },
+                        {
+                            "name": "_devices/machine/src/device/tools/android-parse.ts#EMPTY_RECT",
+                            "digest": {
+                                "tokenSha256": "6ff7bf69785a60d65197d696100536854028234b7554a9a67889906d42562b5c"
+                            }
+                        },
+                        {
+                            "name": "_devices/machine/src/device/tools/android-parse.ts#HIERARCHY_ROTATION",
+                            "digest": {
+                                "tokenSha256": "be34611b07ecdf15e69c388988d6c2cec09d18af2469dbcf16e3b1941f95bf57"
+                            }
+                        },
+                        {
+                            "name": "_devices/machine/src/device/tools/android-parse.ts#OVERRIDE_SIZE",
+                            "digest": {
+                                "tokenSha256": "66765702321b8f161f4002ee086fd02e75f0df5c3e0dae8486cfa64cd6d58d3e"
+                            }
+                        },
+                        {
+                            "name": "_devices/machine/src/device/tools/android-parse.ts#PHYSICAL_SIZE",
+                            "digest": {
+                                "tokenSha256": "020b24bd6198847d98833cab00c0ec60759ed6a5666814b42487198073d58166"
+                            }
+                        },
+                        {
+                            "name": "_devices/machine/src/device/tools/browse/browse.perf.integration.test.ts",
+                            "digest": {
+                                "sha256": "109f5d5590fc7251792f146645443e22b70d6531793fdb12d340bbda9233ac58"
+                            }
+                        },
+                        {
+                            "name": "_devices/machine/src/device/tools/browse/places.ts#usualFolders",
+                            "digest": {
+                                "tokenSha256": "de555a425fb67e6f8988c478bedce24eb84e870bad98df0205b9a0586403cfa1"
+                            }
+                        },
+                        {
+                            "name": "_devices/machine/src/device/tools/browse/places.ts#XDG_PATTERNS",
+                            "digest": {
+                                "tokenSha256": "eebe7ab48528663aa5f23701a1de3cf88ffb22dfb988c0845cbd66020fd2756f"
+                            }
+                        },
+                        {
+                            "name": "_devices/machine/src/device/tools/files.perf.integration.test.ts",
+                            "digest": {
+                                "sha256": "546fc1b6e727ba1c22a58827c44750b723668f09252fb0a2f1566571b19d6677"
+                            }
+                        },
+                        {
+                            "name": "_devices/machine/src/device/tools/files.ts#load",
+                            "digest": {
+                                "tokenSha256": "624c835008a743be9d99c2962df63833b892c76693173ddb8a59f7b2591bc835"
+                            }
+                        },
+                        {
+                            "name": "_devices/machine/src/device/tools/logs/logs.perf.test.ts",
+                            "digest": {
+                                "sha256": "2923095b0f973c74f77c7684646f7ee91ce8126eea0d1d0c295edbfcecc0f516"
+                            }
+                        },
+                        {
+                            "name": "_devices/machine/src/device/tools/logs/logs.ts#AuditLineSchema",
+                            "digest": {
+                                "tokenSha256": "331c3b4cafb5bad21e425f72fec97ef4f8bb7afa5b816820ae61b0856f5d64b0"
+                            }
+                        },
+                        {
+                            "name": "_devices/machine/src/device/tools/native-apps/linux-apps.perf.integration.test.ts",
+                            "digest": {
+                                "sha256": "b984142517143a42a642c7c243516e058f20ae9ef24f5b87d593afd7bdbb05e7"
+                            }
+                        },
+                        {
+                            "name": "_devices/machine/src/device/tools/native-apps/linux-apps.ts#flatpakOfIndexed",
+                            "digest": {
+                                "tokenSha256": "bc2d46bb93855e6ffc1ae14f7529ba392b2de26d6b4fc14b6876178c948d1ecb"
+                            }
+                        },
+                        {
+                            "name": "_devices/machine/src/device/tools/native-apps/running-apps.perf.integration.test.ts",
+                            "digest": {
+                                "sha256": "fc6fc78db174179463c8ac4e3c52dd1b69145ae97e54c568ee21f93d8d2a1c21"
+                            }
+                        },
+                        {
+                            "name": "_devices/machine/src/device/tools/native-apps/windows-apps.perf.test.ts",
+                            "digest": {
+                                "sha256": "060d2838aa95348ba3c67a5916b94e8adbc9ce0dda782ef29d93a986830a3ee3"
+                            }
+                        },
+                        {
+                            "name": "_devices/machine/src/device/tools/native-apps/windows-apps.ts#isAppShortcut",
+                            "digest": {
+                                "tokenSha256": "7979db4d51a3313294d6a8c9544be45006a90b65d5adaee99dcbb3366b58bbd8"
+                            }
+                        },
+                        {
+                            "name": "_devices/machine/src/device/tools/stacks/stacks.perf.test.ts",
+                            "digest": {
+                                "sha256": "60bdcfcd5b6b5feaeece17175f822ed4c6e322856dec56e2cf7d4b8170e32a71"
+                            }
+                        },
+                        {
+                            "name": "_devices/machine/src/device/tools/stacks/stacks.ts#STACK_CONTAINER_STATES",
+                            "digest": {
+                                "tokenSha256": "deba8bc44008b8f8a1e6da2d3bbb4aa7bff7dbb8873f0bbd53bfd116dc992320"
+                            }
+                        },
+                        {
                             "name": "_devices/machine/src/engine-env.perf.integration.test.ts",
                             "digest": {
                                 "sha256": "7749ba06ba29e230c841189101c10ada88bad10453ec57ac970cb0b7f1fae68d"
@@ -37,9 +625,51 @@
                             }
                         },
                         {
+                            "name": "_devices/machine/src/environments/machine.ts#cachedMachineConfig",
+                            "digest": {
+                                "tokenSha256": "1eff48ad19e328a60bab51bbc296b379ab40454047350ab864ffe215e40318a5"
+                            }
+                        },
+                        {
+                            "name": "_devices/machine/src/sync/config.ts#cachedSyncState",
+                            "digest": {
+                                "tokenSha256": "126fb0c52b156ca2c128fab3d5f0f2a982a940665a0e445343196a8e5644af20"
+                            }
+                        },
+                        {
+                            "name": "_devices/machine/src/sync/project/project-local.ts#isCachedTuple",
+                            "digest": {
+                                "tokenSha256": "05c0d07629dd6d46f487b831901215e32ade184775838ea9358fc6a44feed9f2"
+                            }
+                        },
+                        {
+                            "name": "_devices/machine/src/sync/project/project-local.ts#isJsonString",
+                            "digest": {
+                                "tokenSha256": "d63c97924be0ca7fa0e9f87ad097dd27a0c555144de100cae9cf212b25c31545"
+                            }
+                        },
+                        {
+                            "name": "_devices/machine/src/sync/tests/listing-record.perf.integration.test.ts",
+                            "digest": {
+                                "sha256": "c7306f8f7cded3880c865ed9133bab46ff85c20d4c48b9cea6a7acfdf90305ca"
+                            }
+                        },
+                        {
+                            "name": "_devices/machine/src/sync/tests/project-listing.perf.test.ts",
+                            "digest": {
+                                "sha256": "d2a75b35a48bfaf5777596233e1112d91a0a1abff372f27713ec5647dac713dd"
+                            }
+                        },
+                        {
                             "name": "_devices/machine/src/sync/tests/selection.perf.test.ts",
                             "digest": {
                                 "sha256": "2d5095df02b6a7f13fa2b8c19839c7b3e27f51c2d0b4b19ca5598b1bed77d6ab"
+                            }
+                        },
+                        {
+                            "name": "_tools/base/src/text/escape.ts#isRecord",
+                            "digest": {
+                                "tokenSha256": "62d5f41301ac5e29c352ef228b8318c3418eba57ed0c99648b2dfb035f24b63b"
                             }
                         },
                         {
@@ -49,9 +679,75 @@
                             }
                         },
                         {
+                            "name": "_tools/perf/operations/machine-android-ui.json",
+                            "digest": {
+                                "sha256": "cc4bc6c71ea798a84eab039782f006ce51538bb9d19f366b2f408d783e89fc1c"
+                            }
+                        },
+                        {
+                            "name": "_tools/perf/operations/machine-audit-logs.json",
+                            "digest": {
+                                "sha256": "43f258040cb561321b00055319b873556bb55aef959351831501164b2029cb26"
+                            }
+                        },
+                        {
+                            "name": "_tools/perf/operations/machine-config-poll.json",
+                            "digest": {
+                                "sha256": "2fb0ca30d7d2f4591256b76d8a617fe34abbe998ea6ba6eef1325483a8009342"
+                            }
+                        },
+                        {
                             "name": "_tools/perf/operations/machine-engine.json",
                             "digest": {
                                 "sha256": "20a5c8817a600c4bd3ce7b180b2f8e3a15e406741437e1342bf27d2a88940ed3"
+                            }
+                        },
+                        {
+                            "name": "_tools/perf/operations/machine-file-decode.json",
+                            "digest": {
+                                "sha256": "290f275b9f99bed1264d8275b6a20c7aea6928156c4d9fb325847f42865f1ee7"
+                            }
+                        },
+                        {
+                            "name": "_tools/perf/operations/machine-file-search.json",
+                            "digest": {
+                                "sha256": "206fe2bdf7bd2d8a71df7a75ffd254ec80e9c66fea74fa8d2cc8b4edf62ece25"
+                            }
+                        },
+                        {
+                            "name": "_tools/perf/operations/machine-linux-apps.json",
+                            "digest": {
+                                "sha256": "726f42acbbd4db4a59e9050ce99e1e05a0fada80e9c46bc8a7853810cdfc6b2a"
+                            }
+                        },
+                        {
+                            "name": "_tools/perf/operations/machine-listing-record.json",
+                            "digest": {
+                                "sha256": "4768ad4b718b55fc06033f2e8f99614a28f9ca5c9fc496e06e9c2d79c80aeab0"
+                            }
+                        },
+                        {
+                            "name": "_tools/perf/operations/machine-policy-places.json",
+                            "digest": {
+                                "sha256": "5a9fc59d6a611e5dab8daca5026c1cea70641a68620af64c7bfdd22ef1aa5bee"
+                            }
+                        },
+                        {
+                            "name": "_tools/perf/operations/machine-project-listing.json",
+                            "digest": {
+                                "sha256": "274d3a0c33745842d728ba42c895291b98501ee2c9e6cc75121cad2adcf1ce2e"
+                            }
+                        },
+                        {
+                            "name": "_tools/perf/operations/machine-protected-fence.json",
+                            "digest": {
+                                "sha256": "dd8d3a71152240cd9a26e781cda6914d7e153b00a0df3a8b87fb3c6ae7c0823d"
+                            }
+                        },
+                        {
+                            "name": "_tools/perf/operations/machine-running-apps.json",
+                            "digest": {
+                                "sha256": "f5f758ff327d02539617b61bfe47b1f902d9705e1a2bf520a82ecae0638014f9"
                             }
                         },
                         {
@@ -59,17 +755,29 @@
                             "digest": {
                                 "sha256": "3984634272b481dee4e3e3da3b8a271a176cc9a98a6d2b9f862b610f656a2172"
                             }
+                        },
+                        {
+                            "name": "_tools/perf/operations/machine-stacks-merge.json",
+                            "digest": {
+                                "sha256": "9ec5f3981308b83e870da0ff000431daf2b1761c50f7517b15d094ad8bc37ae3"
+                            }
+                        },
+                        {
+                            "name": "_tools/perf/operations/machine-windows-apps.json",
+                            "digest": {
+                                "sha256": "4eae2e8cbb92a1aa140b560bf04b09921bccf898a532224634997a2ae97a7d06"
+                            }
                         }
                     ]
                 },
                 "evidence": {
                     "name": "speed.md",
                     "digest": {
-                        "sha256": "cf0a2fb88f3ea1a3fc0531277c8075645e3595eddc71a71256fe09e67347e887"
+                        "sha256": "edf78f4e97f0d7e24559a69693511faaa24dc3adbb57dd854d28fdfaf23f785b"
                     },
                     "mediaType": "text/markdown",
                     "annotations": {
-                        "by": "Codex",
+                        "by": "Gemini 4 Neon",
                         "at": "2027-01-02"
                     }
                 }

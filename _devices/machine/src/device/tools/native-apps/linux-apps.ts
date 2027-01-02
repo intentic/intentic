@@ -84,6 +84,16 @@ const currentDesktops = (env: NodeJS.ProcessEnv): string[] => (env["XDG_CURRENT_
 export const readDesktopEntries = async (places: LinuxPlaces): Promise<DesktopEntryRead[]> => {
     const desktops = currentDesktops(places.env);
     const decided = new Map<string, DesktopEntryRead | undefined>();
+    const onPathCache = new Map<string, Promise<boolean>>();
+    const checkOnPath = (program: string): Promise<boolean> => {
+        const hit = onPathCache.get(program);
+        if (hit !== undefined) {
+            return hit;
+        }
+        const pending = onPath(program, places.env).then((found) => found !== undefined);
+        onPathCache.set(program, pending);
+        return pending;
+    };
     for (const dir of dataDirs(places)) {
         // in order: an earlier folder's file of an id decides it
         for (const { id, file } of await entryFiles(join(dir, "applications"))) {
@@ -96,12 +106,14 @@ export const readDesktopEntries = async (places: LinuxPlaces): Promise<DesktopEn
                 continue;
             }
             const tryExec = tryExecOf(text);
-            const installed = tryExec === undefined || (await onPath(tryExec, places.env)) !== undefined;
+            const installed = tryExec === undefined || (await checkOnPath(tryExec));
             const read = readDesktopEntry(text, { id, file }, () => installed, desktops);
             decided.set(id, read.shown ? { ...read.entry, file, dir } : undefined);
         }
     }
-    return [...decided.values()].filter((entry) => entry !== undefined).toSorted((one, other) => one.name.localeCompare(other.name) || one.id.localeCompare(other.id));
+    return [...decided.values()]
+        .filter((entry) => entry !== undefined)
+        .toSorted((one, other) => one.name.localeCompare(other.name) || one.id.localeCompare(other.id));
 };
 
 /* ICONS: the theme's own (hicolor, which every app installs into) at a size a dock draws, else the legacy pixmaps, else
@@ -109,35 +121,87 @@ export const readDesktopEntries = async (places: LinuxPlaces): Promise<DesktopEn
 
 const ICON_SIZES = ["48x48", "64x64", "32x32", "96x96", "128x128", "256x256", "scalable"];
 
-const iconCandidates = (icon: string, dirs: readonly string[], home: string): string[] => {
-    if (icon.startsWith("/")) {
-        return [icon];
-    }
+const iconSearchDirs = (dirs: readonly string[], home: string): string[] => {
     const themes = [join(home, ".icons"), ...dirs.map((dir) => join(dir, "icons"))];
     return [
-        ...ICON_SIZES.flatMap((size) => themes.flatMap((theme) => [join(theme, "hicolor", size, "apps", `${icon}.png`), join(theme, "hicolor", size, "apps", `${icon}.svg`)])),
-        ...dirs.flatMap((dir) => [join(dir, "pixmaps", `${icon}.png`), join(dir, "pixmaps", `${icon}.svg`)]),
-        `/usr/share/pixmaps/${icon}.png`,
-        `/usr/share/pixmaps/${icon}.svg`,
+        ...new Set([
+            ...ICON_SIZES.flatMap((size) => themes.map((theme) => join(theme, "hicolor", size, "apps"))),
+            ...dirs.map((dir) => join(dir, "pixmaps")),
+            "/usr/share/pixmaps",
+        ]),
     ];
 };
 
-const readIcon = async (icon: string | null, places: LinuxPlaces): Promise<string | undefined> => {
-    if (icon === null) {
-        return undefined;
-    }
-    for (const path of iconCandidates(icon, dataDirs(places), places.home)) {
-        const type = path.endsWith(".png") ? "png" : path.endsWith(".svg") ? "svg" : undefined;
-        // in order: the first size found is the one drawn
-        // an icon file that is not there is the next size looked for
-        const found = type === undefined ? undefined : await stat(path).catch(() => undefined);
-        if (type !== undefined && found?.isFile() === true && found.size < 32_000) {
-            // an icon that cannot be read is an app drawn with its letter
-            const bytes = await readFile(path).catch(() => undefined);
-            return bytes === undefined ? undefined : iconUrl(bytes, type);
-        }
+const readIconFile = async (path: string, type: "png" | "svg"): Promise<string | undefined> => {
+    // an icon file that is not there is the next size looked for
+    const found = await stat(path).catch(() => undefined);
+    if (found?.isFile() === true && found.size < 32_000) {
+        // an icon that cannot be read is an app drawn with its letter
+        const bytes = await readFile(path).catch(() => undefined);
+        return bytes === undefined ? undefined : iconUrl(bytes, type);
     }
     return undefined;
+};
+
+// Indexes each candidate icon directory via readdir once per readLinuxApps pass so missing theme sizes and icons cost
+// zero per-app stat syscalls while preserving the exact hicolor size and pixmaps search order.
+const createIconReader = (places: LinuxPlaces): ((icon: string | null) => Promise<string | undefined>) => {
+    const dirs = iconSearchDirs(dataDirs(places), places.home);
+    const dirEntries = new Map<string, Promise<ReadonlySet<string> | undefined>>();
+    const filesIn = (dir: string): Promise<ReadonlySet<string> | undefined> => {
+        const hit = dirEntries.get(dir);
+        if (hit !== undefined) {
+            return hit;
+        }
+        const pending = readdir(dir).then(
+            (names) => new Set(names),
+            () => undefined,
+        );
+        dirEntries.set(dir, pending);
+        return pending;
+    };
+    return async (icon: string | null): Promise<string | undefined> => {
+        if (icon === null) {
+            return undefined;
+        }
+        if (icon.startsWith("/")) {
+            const type = icon.endsWith(".png") ? "png" : icon.endsWith(".svg") ? "svg" : undefined;
+            return type === undefined ? undefined : await readIconFile(icon, type);
+        }
+        const hasSlash = icon.includes("/");
+        const pngName = `${icon}.png`;
+        const svgName = `${icon}.svg`;
+        for (const dir of dirs) {
+            if (!hasSlash) {
+                const names = await filesIn(dir);
+                if (names === undefined) {
+                    continue;
+                }
+                if (names.has(pngName)) {
+                    const url = await readIconFile(join(dir, pngName), "png");
+                    if (url !== undefined) {
+                        return url;
+                    }
+                }
+                if (names.has(svgName)) {
+                    const url = await readIconFile(join(dir, svgName), "svg");
+                    if (url !== undefined) {
+                        return url;
+                    }
+                }
+            } else {
+                const png = await readIconFile(join(dir, pngName), "png");
+                if (png !== undefined) {
+                    return png;
+                }
+                const svg = await readIconFile(join(dir, svgName), "svg");
+                if (svg !== undefined) {
+                    return svg;
+                }
+            }
+        }
+        return undefined;
+    };
 };
 
 /* PACKAGES */
@@ -186,8 +250,19 @@ export const parseDpkgVersions = (text: string): Map<string, string> =>
 
 // The Flatpak app an exported entry belongs to: the installed app whose id prefixes the entry's (an app may export
 // several), or the entry's own id.
-const flatpakOf = (entryId: string, apps: readonly FlatpakApp[]): FlatpakApp | undefined =>
-    apps.filter((app) => entryId === app.id || entryId.startsWith(`${app.id}.`)).toSorted((one, other) => other.id.length - one.id.length)[0];
+const flatpakOfIndexed = (entryId: string, byId: ReadonlyMap<string, FlatpakApp>): FlatpakApp | undefined => {
+    const exact = byId.get(entryId);
+    if (exact !== undefined) {
+        return exact;
+    }
+    for (let dot = entryId.lastIndexOf("."); dot > 0; dot = entryId.lastIndexOf(".", dot - 1)) {
+        const hit = byId.get(entryId.slice(0, dot));
+        if (hit !== undefined) {
+            return hit;
+        }
+    }
+    return undefined;
+};
 
 // Every shown entry as an installed app: its package and version where Flatpak or dpkg says, and its icon.
 export const readLinuxApps = async (places: LinuxPlaces = machinePlaces()): Promise<PlatformApp[]> => {
@@ -197,15 +272,30 @@ export const readLinuxApps = async (places: LinuxPlaces = machinePlaces()): Prom
         isInside(userExports, entry.dir) ? "user" : isInside(SYSTEM_FLATPAK, entry.dir) ? "system" : undefined;
     const packaged = entries.filter((entry) => flatpakEntry(entry) === undefined && entry.file.startsWith("/usr/"));
     const [flatpaks, owners] = await Promise.all([
-        entries.some((entry) => flatpakEntry(entry) !== undefined) ? output("flatpak", ["list", "--app", "--columns=application,version,installation"]).then(parseFlatpakList) : [],
-        packaged.length === 0 ? new Map<string, string>() : output("dpkg-query", ["-S", ...packaged.map((entry) => entry.file)]).then(parseDpkgOwners),
+        entries.some((entry) => flatpakEntry(entry) !== undefined)
+            ? output("flatpak", ["list", "--app", "--columns=application,version,installation"]).then(parseFlatpakList)
+            : [],
+        packaged.length === 0
+            ? new Map<string, string>()
+            : output("dpkg-query", ["-S", ...packaged.map((entry) => entry.file)]).then(parseDpkgOwners),
     ]);
+    const flatpaksById = new Map<string, FlatpakApp>();
+    for (const app of flatpaks) {
+        if (!flatpaksById.has(app.id)) {
+            flatpaksById.set(app.id, app);
+        }
+    }
+    const readIcon = createIconReader(places);
     const debs = [...new Set(owners.values())];
-    const versions = debs.length === 0 ? new Map<string, string>() : parseDpkgVersions(await output("dpkg-query", ["-W", "-f", "${Package}\t${Version}\n", ...debs]));
+    const versions =
+        debs.length === 0
+            ? new Map<string, string>()
+            : parseDpkgVersions(await output("dpkg-query", ["-W", "-f", "${Package}\t${Version}\n", ...debs]));
     return await Promise.all(
         entries.map(async (entry): Promise<PlatformApp> => {
             const scope = flatpakEntry(entry);
-            const flatpak = scope === undefined ? undefined : (flatpakOf(entry.id, flatpaks) ?? { id: entry.id, version: "", installation: scope });
+            const flatpak =
+                scope === undefined ? undefined : (flatpakOfIndexed(entry.id, flatpaksById) ?? { id: entry.id, version: "", installation: scope });
             const deb = owners.get(entry.file);
             const program = programOf(entry.argv);
             const running: RunningMatch = {
@@ -218,8 +308,9 @@ export const readLinuxApps = async (places: LinuxPlaces = machinePlaces()): Prom
                 id: appIdFrom(entry.id, "desktop"),
                 name: entry.name,
                 version: flatpak?.version || (deb === undefined ? undefined : versions.get(deb)),
-                icon: await readIcon(entry.icon, places),
-                package: flatpak !== undefined ? { manager: "flatpak", id: flatpak.id } : deb === undefined ? undefined : { manager: "debian", id: deb },
+                icon: await readIcon(entry.icon),
+                package:
+                    flatpak !== undefined ? { manager: "flatpak", id: flatpak.id } : deb === undefined ? undefined : { manager: "debian", id: deb },
                 scope: scope ?? (deb === undefined ? undefined : "system"),
                 launch,
                 running,

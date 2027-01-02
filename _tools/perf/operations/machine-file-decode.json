@@ -1,0 +1,18 @@
+{
+    "what": "Read, edit and overwrite 15,000-line LF and CRLF files through readTextFile, editTextFile and writeTextFile",
+    "metric": "target fs/promises.stat calls plus newline String.prototype.split calls",
+    "max": 5,
+    "covers": [
+        "_devices/machine/src/device/tools/files.ts#countNewlines",
+        "_devices/machine/src/device/tools/files.ts#decode",
+        "_devices/machine/src/device/tools/files.ts#lineCountOf",
+        "_devices/machine/src/device/tools/files.ts#loadFromStat",
+        "_devices/machine/src/device/tools/files.ts#wholeRead",
+        "_devices/machine/src/device/tools/files.ts#readTextFile",
+        "_devices/machine/src/device/tools/files.ts#current",
+        "_devices/machine/src/device/tools/files.ts#statIfExists",
+        "_devices/machine/src/device/tools/files.ts#writeTextFile",
+        "_devices/machine/src/device/tools/files.ts#editTextFile"
+    ],
+    "test": "_devices/machine/src/device/tools/files.perf.integration.test.ts"
+}

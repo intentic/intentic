@@ -1,0 +1,14 @@
+{
+    "what": "Match 300 Windows Start menu shortcuts against 500 Uninstall registry entries and 400 winget rows",
+    "metric": "entry and winget row property reads",
+    "max": 3000,
+    "covers": [
+        "_devices/machine/src/device/tools/native-apps/windows-apps.ts#indexEntries",
+        "_devices/machine/src/device/tools/native-apps/windows-apps.ts#entryOfIndexed",
+        "_devices/machine/src/device/tools/native-apps/windows-apps.ts#indexWinget",
+        "_devices/machine/src/device/tools/native-apps/windows-apps.ts#wingetIdOfIndexed",
+        "_devices/machine/src/device/tools/native-apps/windows-apps.ts#appShortcuts",
+        "_devices/machine/src/device/tools/native-apps/windows-apps.ts#windowsAppsOf"
+    ],
+    "test": "_devices/machine/src/device/tools/native-apps/windows-apps.perf.test.ts"
+}

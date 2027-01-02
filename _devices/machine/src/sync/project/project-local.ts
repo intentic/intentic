@@ -4,10 +4,10 @@ import { lstat, mkdir, open, readdir, readFile, rm, rmdir, stat } from "node:fs/
 import { basename, dirname, join } from "node:path";
 import { mapPool } from "@intentic/base/async";
 import { errnoCode, undefinedIfMissing } from "@intentic/base/errors";
+import { isRecord } from "@intentic/base/escape";
 import { renameOver, writeFileAtomic } from "@intentic/base/fs";
-import { parseJsonWith } from "@intentic/base/json";
-import { z } from "zod";
-import { type FileStamp, isPortablePath, type Listed } from "./project-files.js";
+import { type JsonValue, parseJsonOr } from "@intentic/base/json";
+import { type FileStamp, isPortablePath, isPortableSegment, type Listed } from "./project-files.js";
 
 // THIS DEVICE'S SIDE of a copy-first project: its listing, the record that keeps listing it cheap, and the only writes
 // `bring-back` and `restore` make into the owner's folder, each of which refuses to follow a link out of it.
@@ -19,7 +19,9 @@ const WALK_CONCURRENCY = 8;
 // sha256 for the listings; sha1 only to compare with Mutagen's own digests (project-remote.ts ReportedConflict).
 export const hashFile = async (path: string, algorithm: "sha256" | "sha1" = "sha256", knownSize?: number): Promise<string> => {
     if (knownSize !== undefined && knownSize <= SMALL_HASH_BYTES) {
-        return createHash(algorithm).update(await readFile(path)).digest("hex");
+        return createHash(algorithm)
+            .update(await readFile(path))
+            .digest("hex");
     }
     const digest = createHash(algorithm);
     for await (const chunk of createReadStream(path)) {
@@ -63,16 +65,6 @@ export interface CachedHash {
     readonly hash: string;
 }
 
-// What a pairing's listings leave behind, under the agent's own state dir: every hash read (the cache), and each path's
-// content when the two copies were last seen equal (project-files.ts `classify`). Tied to the two folders it was taken
-// of; a record of others is started over.
-const RecordSchema = z.object({
-    localDir: z.string(),
-    remoteDir: z.string(),
-    files: z.record(z.string(), z.tuple([z.number(), z.number(), z.number(), z.string()])),
-    agreed: z.record(z.string(), z.string()),
-});
-
 export interface ListingRecord {
     readonly files: ReadonlyMap<string, CachedHash>;
     readonly agreed: ReadonlyMap<string, string>;
@@ -81,19 +73,63 @@ export interface ListingRecord {
 // Named for the pairing's key (config.ts `pairingKey`), the sandbox id for every pairing but a folder attached to one.
 export const listingRecordPath = (stateDir: string, key: string): string => join(stateDir, "hashes", `${encodeURIComponent(key)}.json`);
 
+const isJsonString = (value: JsonValue | undefined): value is string => typeof value === "string";
+
+const isCachedTuple = (value: JsonValue | undefined): value is readonly [number, number, number, string] =>
+    Array.isArray(value) &&
+    value.length === 4 &&
+    typeof value[0] === "number" &&
+    Number.isFinite(value[0]) &&
+    typeof value[1] === "number" &&
+    Number.isFinite(value[1]) &&
+    typeof value[2] === "number" &&
+    Number.isFinite(value[2]) &&
+    typeof value[3] === "string";
+
+// Structurally validates and populates the hash and agreement Maps in one pass without per-entry Zod or Object.entries allocations.
+const parseListingRecord = (raw: string, localDir: string, remoteDir: string): ListingRecord => {
+    const empty: ListingRecord = { files: new Map(), agreed: new Map() };
+    const parsed = parseJsonOr(raw, undefined);
+    if (!isRecord(parsed) || parsed["localDir"] !== localDir || parsed["remoteDir"] !== remoteDir) {
+        return empty;
+    }
+    const rawFiles = parsed["files"];
+    const rawAgreed = parsed["agreed"];
+    if (!isRecord(rawFiles) || !isRecord(rawAgreed)) {
+        return empty;
+    }
+    const files = new Map<string, CachedHash>();
+    for (const file in rawFiles) {
+        if (!Object.hasOwn(rawFiles, file)) {
+            continue;
+        }
+        const tuple = rawFiles[file];
+        if (!isCachedTuple(tuple)) {
+            return empty;
+        }
+        const [size, mtimeMs, ctimeMs, hash] = tuple;
+        files.set(file, { size, mtimeMs, ctimeMs, hash });
+    }
+    const agreed = new Map<string, string>();
+    for (const file in rawAgreed) {
+        if (!Object.hasOwn(rawAgreed, file)) {
+            continue;
+        }
+        const hash = rawAgreed[file];
+        if (!isJsonString(hash)) {
+            return empty;
+        }
+        agreed.set(file, hash);
+    }
+    return { files, agreed };
+};
+
 // A record that is missing, unreadable or of other folders is an empty one: it only ever saves work and sharpens what
 // counts as the sandbox's change, and without it every difference is offered, which is the safe way round.
 export const readListingRecord = async (path: string, localDir: string, remoteDir: string): Promise<ListingRecord> => {
     const raw = await readFile(path, "utf8").catch(undefinedIfMissing);
-    const parsed = raw === undefined ? undefined : parseRecord(raw);
-    if (parsed === undefined || parsed.localDir !== localDir || parsed.remoteDir !== remoteDir) {
-        return { files: new Map(), agreed: new Map() };
-    }
-    const files = Object.entries(parsed.files).map(([file, [size, mtimeMs, ctimeMs, hash]]) => [file, { size, mtimeMs, ctimeMs, hash }] as const);
-    return { files: new Map(files), agreed: new Map(Object.entries(parsed.agreed)) };
+    return raw === undefined ? { files: new Map(), agreed: new Map() } : parseListingRecord(raw, localDir, remoteDir);
 };
-
-const parseRecord = (raw: string): z.infer<typeof RecordSchema> | undefined => parseJsonWith(raw, RecordSchema);
 
 export const writeListingRecord = async (path: string, localDir: string, remoteDir: string, record: ListingRecord): Promise<void> => {
     const files = Object.fromEntries([...record.files].map(([file, held]) => [file, [held.size, held.mtimeMs, held.ctimeMs, held.hash]]));
@@ -162,8 +198,11 @@ export const walkLocal = async (walk: LocalWalk): Promise<LocalListing> => {
         const dirs: string[] = [];
         const files: { readonly path: string; readonly isFile: boolean }[] = [];
         for (const entry of entries) {
+            if (!isPortableSegment(entry.name, relative === "")) {
+                continue;
+            }
             const path = relative === "" ? entry.name : `${relative}/${entry.name}`;
-            if (!isPortablePath(path) || walk.ignored(path)) {
+            if (walk.ignored(path)) {
                 continue;
             }
             if (entry.isDirectory()) {

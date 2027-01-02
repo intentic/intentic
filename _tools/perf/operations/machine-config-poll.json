@@ -1,0 +1,11 @@
+{
+    "what": "Poll device.json, sync.json and machine.json 720 times (one hour of 5s resident ticks), then atomically replace and remove them",
+    "metric": "fs/promises.readFile calls in 720 polls",
+    "max": 3,
+    "covers": [
+        "_devices/machine/src/device/config.ts#readDeviceConfig",
+        "_devices/machine/src/sync/config.ts#readState",
+        "_devices/machine/src/environments/machine.ts#readMachineConfig"
+    ],
+    "test": "_devices/machine/src/config-poll.perf.integration.test.ts"
+}

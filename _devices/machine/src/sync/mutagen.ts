@@ -256,7 +256,9 @@ const recoverDaemon = async (mutagen: string, stderr: string): Promise<boolean> 
         daemonStartedAt = now;
         recovering = startMutagenDaemon(mutagen)
             .then((started) => {
-                daemonLog?.(`the Mutagen daemon was not running; ${started ? "started it again" : "could not start it, and will try again shortly"}.`);
+                daemonLog?.(
+                    `the Mutagen daemon was not running; ${started ? "started it again" : "could not start it, and will try again shortly"}.`,
+                );
                 return started;
             })
             .finally(() => {
@@ -804,7 +806,10 @@ export const existingSyncSessions = async (mutagen: string, names: readonly stri
         }
         const held = new Set(
             all
-                .filter((session) => session.name !== undefined && session.name.startsWith(SESSION_PREFIX) && ownershipOf(session.labels, owner) !== "theirs")
+                .filter(
+                    (session) =>
+                        session.name !== undefined && session.name.startsWith(SESSION_PREFIX) && ownershipOf(session.labels, owner) !== "theirs",
+                )
                 .map((session) => session.name!),
         );
         return names.filter((name) => held.has(name));
@@ -969,16 +974,14 @@ const adoptBeforeFirstSession = async (
         try {
             await adoptFolder({
                 localDir: pairing.localDir,
-                sandbox: sandboxCopy(
-                    realProjectRunner,
-                    projectShell(pairingEndpoint(pairing), mutagenSshPath()),
-                    pairingRemoteDir(pairing),
-                ),
+                sandbox: sandboxCopy(realProjectRunner, projectShell(pairingEndpoint(pairing), mutagenSshPath()), pairingRemoteDir(pairing)),
                 ignores: ignoresFor(pairing, repoPatterns),
                 log: (line) => log(`${key}: ${line}`),
             });
         } catch (error) {
-            log(`${key}: ${pairing.localDir} could not be compared with the sandbox's copy (${errorMessage(error)}), so its file sync waits rather than start over two copies that disagree. Retrying later.`);
+            log(
+                `${key}: ${pairing.localDir} could not be compared with the sandbox's copy (${errorMessage(error)}), so its file sync waits rather than start over two copies that disagree. Retrying later.`,
+            );
             return false;
         }
     }
@@ -996,7 +999,13 @@ export const surplusSessions = (sessions: readonly LiveSession[]): string[] =>
 // One synchronizer per name before anything else is decided. After a terminate the list is read again rather than assumed: if
 // it did not take, the duplicates are still there, and convergePlan replaces them all from a settled state as
 // it did before. Undefined when Mutagen did not answer.
-const retireSurplus = async (mutagen: string, name: string, sessions: LiveSession[], log: Log, listing?: PassListing): Promise<LiveSession[] | undefined> => {
+const retireSurplus = async (
+    mutagen: string,
+    name: string,
+    sessions: LiveSession[],
+    log: Log,
+    listing?: PassListing,
+): Promise<LiveSession[] | undefined> => {
     const surplus = surplusSessions(sessions);
     if (surplus.length === 0) {
         return sessions;
@@ -1251,7 +1260,13 @@ export const healDerivedConflicts = async (
     if (held === undefined || held === "unanswered" || held.conflicts.length === 0) {
         return idle;
     }
-    const outcome = await clearConflictResidue({ root: pairing.localDir, conflicts: held.conflicts, ignores: held.ignores, log, clones: bridgeClones(pairing) });
+    const outcome = await clearConflictResidue({
+        root: pairing.localDir,
+        conflicts: held.conflicts,
+        ignores: held.ignores,
+        log,
+        clones: bridgeClones(pairing),
+    });
     if (outcome.removed.length > 0) {
         listing?.invalidate();
         await flushSession(mutagen, sessionName(pairingKey(pairing)));
@@ -1259,13 +1274,13 @@ export const healDerivedConflicts = async (
     return outcome;
 };
 
-// Format LiveSession[] into the LIST_TEMPLATE lines that parseOrphanSyncNames / terminateTargetsIn read, so an orphan
+// Format LiveSession[] into the LIST_TEMPLATE tokens that parseOrphanSyncNames / terminateTargetsIn read, so an orphan
 // sweep can reuse a pass's already-fetched sync listing with zero extra Mutagen spawns.
 const formatListedLines = (sessions: readonly LiveSession[]): string =>
     sessions
         .filter((session) => session.name !== undefined)
-        .map((session) => `${session.name}\t${session.identifier ?? ""}\t${session.labels?.[OWNER_LABEL] ?? ""}`)
-        .join("\n");
+        .map((session) => `${session.name}@${session.labels?.[OWNER_LABEL] ?? ""}@${session.identifier ?? ""}`)
+        .join(" ");
 
 // Sweeps file-sync and forward sessions no pairing claims any more, so an unpaired sandbox stops being dialled
 // and releases its ports, and a state copy nobody asked for ends (wantedSessionNames). Must never fire merely because
@@ -1304,7 +1319,9 @@ export const retireOrphanSessions = async (
             timeoutMs: MUTAGEN_CALL_TIMEOUT_MS,
         });
         if (copies > 0) {
-            log(`stopped copying the own state of ${plural(copies, "sandbox")}, which nobody has turned on there; what was copied before stays in its folder.`);
+            log(
+                `stopped copying the own state of ${plural(copies, "sandbox")}, which nobody has turned on there; what was copied before stays in its folder.`,
+            );
         }
         if (sessions.length > copies) {
             log(`retired ${plural(sessions.length - copies, "file-sync session")} belonging to sandboxes this machine no longer pairs.`);

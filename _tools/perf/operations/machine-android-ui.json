@@ -1,0 +1,19 @@
+{
+    "what": "Parse an 822-node nested uiautomator XML dump, extract visible/queried elements, and parse 50 wm size outputs",
+    "metric": "matchAll/replace calls plus node.text reads",
+    "max": 1076,
+    "covers": [
+        "_devices/machine/src/device/tools/android-parse.ts#parseWmSize",
+        "_devices/machine/src/device/tools/android-parse.ts#unescapeXml",
+        "_devices/machine/src/device/tools/android-parse.ts#parseSignedInt",
+        "_devices/machine/src/device/tools/android-parse.ts#boundsOf",
+        "_devices/machine/src/device/tools/android-parse.ts#isXmlSpace",
+        "_devices/machine/src/device/tools/android-parse.ts#isWordChar",
+        "_devices/machine/src/device/tools/android-parse.ts#isAttrNameChar",
+        "_devices/machine/src/device/tools/android-parse.ts#parseUiDump",
+        "_devices/machine/src/device/tools/android-parse.ts#isEditable",
+        "_devices/machine/src/device/tools/android-parse.ts#ownLabel",
+        "_devices/machine/src/device/tools/android-parse.ts#phoneElements"
+    ],
+    "test": "_devices/machine/src/device/tools/android-parse.perf.test.ts"
+}

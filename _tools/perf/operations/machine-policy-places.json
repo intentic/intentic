@@ -1,0 +1,7 @@
+{
+    "what": "Resolve all 52 protected places on a home folder with symlinked ~/.ssh and absent cross-OS subtrees",
+    "metric": "fs/promises.realpath calls",
+    "max": 33,
+    "covers": ["_devices/machine/src/device/policy.ts#resolvePlaces"],
+    "test": "_devices/machine/src/device/policy-places.perf.integration.test.ts"
+}

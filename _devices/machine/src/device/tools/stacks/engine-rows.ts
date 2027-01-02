@@ -20,7 +20,12 @@ const joined = (ip: string, port: string): string => (isIPv6(ip) ? `[${ip}]:${po
 
 const byPort = (a: EnginePort, b: EnginePort): number => {
     const [ipA, ipB] = [a.IP ?? "", b.IP ?? ""];
-    return a.PrivatePort - b.PrivatePort || (ipA < ipB ? -1 : Number(ipA > ipB)) || (a.PublicPort ?? 0) - (b.PublicPort ?? 0) || (a.Type < b.Type ? -1 : Number(a.Type > b.Type));
+    return (
+        a.PrivatePort - b.PrivatePort ||
+        (ipA < ipB ? -1 : Number(ipA > ipB)) ||
+        (a.PublicPort ?? 0) - (b.PublicPort ?? 0) ||
+        (a.Type < b.Type ? -1 : Number(a.Type > b.Type))
+    );
 };
 
 /** docker's `Ports` column (its formatter's DisplayablePorts): ports that follow one another on one address are one range,
@@ -76,9 +81,15 @@ export const engineRows = (containers: readonly EngineContainer[]): ContainerRow
 export const engineProjects = (containers: readonly EngineContainer[], summary: (states: readonly string[]) => string): ComposeProject[] => {
     const projects = new Map<string, EngineContainer[]>();
     for (const container of containers) {
-        const name = container.Labels?.[LABELS.project] ?? "";
-        if (name !== "" && container.Labels?.[LABELS.configHash] !== undefined) {
-            projects.set(name, [...(projects.get(name) ?? []), container]);
+        const labels = container.Labels;
+        const name = labels?.[LABELS.project] ?? "";
+        if (name !== "" && labels?.[LABELS.configHash] !== undefined) {
+            const own = projects.get(name);
+            if (own === undefined) {
+                projects.set(name, [container]);
+            } else {
+                own.push(container);
+            }
         }
     }
     return [...projects].map(([name, own]) => {
@@ -87,7 +98,9 @@ export const engineProjects = (containers: readonly EngineContainer[], summary: 
             name,
             status: summary(own.map((container) => container.State)),
             // compose's word where one of them does not say
-            configFiles: files.includes(undefined) ? ["N/A"] : [...new Set(files.flatMap((each) => (each ?? "").split(",")))].filter((file) => file !== ""),
+            configFiles: files.includes(undefined)
+                ? ["N/A"]
+                : [...new Set(files.flatMap((each) => (each ?? "").split(",")))].filter((file) => file !== ""),
         };
     });
 };

@@ -1,0 +1,7 @@
+{
+    "what": "Filter a 10,000-line audit.jsonl tail for unfiltered, failedOnly, tool+failedOnly (including unicode-escaped JSON and torn lines), and grep queries",
+    "metric": "JSON.parse calls",
+    "max": 67,
+    "covers": ["_devices/machine/src/device/tools/logs/logs.ts#auditPasses", "_devices/machine/src/device/tools/logs/logs.ts#filterLines"],
+    "test": "_devices/machine/src/device/tools/logs/logs.perf.test.ts"
+}

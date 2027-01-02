@@ -46,20 +46,55 @@ export const ignoreMatcher = (patterns: readonly string[]): ((path: string) => b
         }
     }
     return (path: string): boolean => {
-        const segments = path.split("/");
-        return segments.some((segment) => anywhere.has(segment)) || (segments.length === 1 && atRoot.has(segments[0] ?? ""));
+        const firstSlash = path.indexOf("/");
+        if (firstSlash === -1) {
+            return anywhere.has(path) || atRoot.has(path);
+        }
+        let start = 0;
+        for (;;) {
+            const slash = path.indexOf("/", start);
+            const segment = slash === -1 ? path.slice(start) : path.slice(start, slash);
+            if (anywhere.has(segment)) {
+                return true;
+            }
+            if (slash === -1) {
+                return false;
+            }
+            start = slash + 1;
+        }
     };
 };
 
 // A path this module will join onto the sync root and delete: relative, forward-slashed, no traversal, no backslash
 // (which `split("/")` would carry a whole second segment past), no NUL. Mutagen spells its conflict roots exactly this
 // way, so anything else is a path this agent does not recognise and leaves standing.
-export const isSafeRelativePath = (path: string): boolean =>
-    path !== "" &&
-    !path.startsWith("/") &&
-    !path.includes("\\") &&
-    !path.includes("\0") &&
-    path.split("/").every((segment) => segment !== "" && segment !== "." && segment !== "..");
+export const isSafeRelativePath = (path: string): boolean => {
+    const len = path.length;
+    if (len === 0 || path.charCodeAt(0) === 47) {
+        return false;
+    }
+    let segStart = 0;
+    for (let i = 0; i <= len; i += 1) {
+        const code = i === len ? 47 : path.charCodeAt(i);
+        if (code === 92 || code === 0) {
+            return false;
+        }
+        if (code === 47) {
+            const segLen = i - segStart;
+            if (segLen === 0) {
+                return false;
+            }
+            if (segLen === 1 && path.charCodeAt(segStart) === 46) {
+                return false;
+            }
+            if (segLen === 2 && path.charCodeAt(segStart) === 46 && path.charCodeAt(segStart + 1) === 46) {
+                return false;
+            }
+            segStart = i + 1;
+        }
+    }
+    return true;
+};
 
 // Stricter, for the one place a path reaches a REMOTE shell: ssh joins its arguments into a command string the far side
 // re-parses, so only paths that survive that unchanged are ever asked about. A folder with a space in its name is left
@@ -112,7 +147,11 @@ const ABSENT_SCRIPT = `d=$1; shift; for p in "$@"; do [ -e "$d/$p" ] || printf "
 const ABSENT_PROBE = `'${ABSENT_SCRIPT}'`;
 
 // The probe's command line for the way the pairing reaches its sandbox (endpoint.ts).
-export const absentProbeArgv = (remote: SandboxEndpoint, remoteDir: string, askable: readonly string[]): { readonly command: string; readonly args: readonly string[] } =>
+export const absentProbeArgv = (
+    remote: SandboxEndpoint,
+    remoteDir: string,
+    askable: readonly string[],
+): { readonly command: string; readonly args: readonly string[] } =>
     remote.kind === "ssh"
         ? { command: "ssh", args: ["-o", "BatchMode=yes", remote.alias, "sh", "-c", ABSENT_PROBE, "_", remoteDir, ...askable] }
         : { command: "docker", args: ["exec", remote.container, "sh", "-c", ABSENT_SCRIPT, "_", remoteDir, ...askable] };
@@ -300,7 +339,9 @@ const retireDeletedRepo = async (
                 `  ${repo}: the sandbox deleted it, and the git bridge's clone here was all that held that deletion back on this device; it held nothing the sandbox did not have, so its history went to ${where} and file sync can remove the rest`,
             );
         } catch (error) {
-            log(`  ${repo}: the sandbox deleted it, but the git bridge's clone here could not be moved out of the way (${errorMessage(error)}); left as it is`);
+            log(
+                `  ${repo}: the sandbox deleted it, but the git bridge's clone here could not be moved out of the way (${errorMessage(error)}); left as it is`,
+            );
             return gone;
         }
     }

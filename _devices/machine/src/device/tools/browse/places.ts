@@ -20,18 +20,18 @@ const ENGLISH: readonly (readonly [Usual, string])[] = [
     ["videos", process.platform === "darwin" ? "Movies" : "Videos"],
 ];
 
-const XDG: Readonly<Record<Usual, string>> = {
-    desktop: "XDG_DESKTOP_DIR",
-    documents: "XDG_DOCUMENTS_DIR",
-    downloads: "XDG_DOWNLOAD_DIR",
-    pictures: "XDG_PICTURES_DIR",
-    music: "XDG_MUSIC_DIR",
-    videos: "XDG_VIDEOS_DIR",
-};
+const XDG_PATTERNS = {
+    desktop: /^\s*XDG_DESKTOP_DIR="(.*)"\s*$/m,
+    documents: /^\s*XDG_DOCUMENTS_DIR="(.*)"\s*$/m,
+    downloads: /^\s*XDG_DOWNLOAD_DIR="(.*)"\s*$/m,
+    pictures: /^\s*XDG_PICTURES_DIR="(.*)"\s*$/m,
+    music: /^\s*XDG_MUSIC_DIR="(.*)"\s*$/m,
+    videos: /^\s*XDG_VIDEOS_DIR="(.*)"\s*$/m,
+} as const satisfies Readonly<Record<Usual, RegExp>>;
 
 /** The folder a user-dirs.dirs names for `key` (`XDG_DESKTOP_DIR="$HOME/Pulpit"`); none where it is unset or is the home folder itself. */
-const xdgFolder = (text: string, key: string, home: string): string | undefined => {
-    const value = new RegExp(`^\\s*${key}="(.*)"\\s*$`, "m")
+const xdgFolder = (text: string, kind: Usual, home: string): string | undefined => {
+    const value = XDG_PATTERNS[kind]
         .exec(text)?.[1]
         ?.replace(/^\$HOME(?=\/|$)/, home)
         .replace(/\/+$/, "");
@@ -42,7 +42,7 @@ const usualFolders = async (home: string): Promise<readonly (readonly [Usual, st
     const xdg = process.platform === "linux" ? await readFile(join(home, ".config", "user-dirs.dirs"), "utf8").catch(undefinedIfMissing) : undefined;
     const oneDrive = process.platform === "win32" ? process.env["OneDrive"] : undefined;
     return ENGLISH.flatMap(([kind, name]) => {
-        const named = xdg === undefined ? undefined : xdgFolder(xdg, XDG[kind], home);
+        const named = xdg === undefined ? undefined : xdgFolder(xdg, kind, home);
         return [named, oneDrive === undefined ? undefined : join(oneDrive, name), join(home, name)].flatMap((path) =>
             path === undefined ? [] : [[kind, path] as const],
         );
@@ -62,10 +62,15 @@ export const placesIn = async (fence: Fence): Promise<ComputerPlace[]> => {
     const realHome = await realPathOf(home);
     // Each usual folder as it really is, the first of its kind that is there.
     const usual = new Map<string, Usual>();
+    const seenKinds = new Set<Usual>();
     for (const [kind, path] of await usualFolders(home)) {
+        if (seenKinds.has(kind)) {
+            continue;
+        }
         const real = await realPathOf(path);
-        if (![...usual.values()].includes(kind) && !usual.has(real) && (await isFolder(real))) {
+        if (!usual.has(real) && (await isFolder(real))) {
             usual.set(real, kind);
+            seenKinds.add(kind);
         }
     }
     const roots: ComputerPlace[] = [];
@@ -74,6 +79,7 @@ export const placesIn = async (fence: Fence): Promise<ComputerPlace[]> => {
             roots.push({ kind: path === realHome ? "home" : (usual.get(path) ?? "folder"), name: folderName(path), path });
         }
     }
-    const inside = [...usual].filter(([path]) => fence.allows(path) && !roots.some((root) => root.path === path));
+    const rootPaths = new Set(roots.map((root) => root.path));
+    const inside = [...usual].filter(([path]) => fence.allows(path) && !rootPaths.has(path));
     return [...roots, ...inside.map(([path, kind]) => ({ kind, name: folderName(path), path }))];
 };

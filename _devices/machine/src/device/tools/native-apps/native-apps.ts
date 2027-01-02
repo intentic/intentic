@@ -9,7 +9,7 @@ import type {
 import type { AppOs } from "@intentic/sandbox-contract/schemas/native-apps";
 import { cachedAsync } from "@intentic/base/held";
 import type { CancelAnswer } from "@intentic/base/job-queue";
-import { deviceAppOf, isRunning, NOTHING_RUNNING, onPath, type PlatformApp, type RunningPrograms } from "./app-reading.js";
+import { createRunningMatcher, deviceAppOf, NOTHING_RUNNING, onPath, type PlatformApp, type RunningPrograms } from "./app-reading.js";
 import { type AppJobs, createAppJobs } from "./app-jobs.js";
 import { type AppLedger, fileLedger, type Remembered } from "./app-ledger.js";
 import { launchLinuxApp, readLinuxApps, readLinuxRunning } from "./linux-apps.js";
@@ -129,7 +129,8 @@ const macPlatform = (): AppsPlatform => {
             return brewPath === undefined ? [] : ["brew"];
         },
         installPlan: async (_manager, pkg) => brewInstall(pkg, await brewOrRefuse()),
-        removePlan: (app, here) => (app.package?.manager === "brew" && here.includes("brew") && brewPath !== undefined ? brewRemove(app.package.id, brewPath) : undefined),
+        removePlan: (app, here) =>
+            app.package?.manager === "brew" && here.includes("brew") && brewPath !== undefined ? brewRemove(app.package.id, brewPath) : undefined,
     };
 };
 
@@ -260,10 +261,11 @@ export const createNativeApps = (deps: NativeAppsDeps): NativeApps => {
                 platform.managers(),
                 ledger.read(),
             ]);
+            const runningNow = createRunningMatcher(running);
             const said = apps.map((app) => {
                 const kept = remembered.get(app.id);
                 const known = knownApp(app, kept);
-                const one = deviceAppOf(known, isRunning(app.running, running), platform.removePlan(known, managers) !== undefined);
+                const one = deviceAppOf(known, runningNow(app.running), platform.removePlan(known, managers) !== undefined);
                 if (kept?.listing !== undefined) {
                     one.listing = kept.listing;
                 }

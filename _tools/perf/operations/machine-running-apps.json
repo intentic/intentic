@@ -1,0 +1,11 @@
+{
+    "what": "Match 300 apps with under directories against 400 running process paths and probe PATH with duplicate directories",
+    "metric": "running.paths iterations plus fs/promises.access calls",
+    "max": 422,
+    "covers": [
+        "_devices/machine/src/device/tools/native-apps/app-reading.ts#createRunningMatcher",
+        "_devices/machine/src/device/tools/native-apps/app-reading.ts#onPath",
+        "_devices/machine/src/device/tools/native-apps/native-apps.ts#createNativeApps"
+    ],
+    "test": "_devices/machine/src/device/tools/native-apps/running-apps.perf.integration.test.ts"
+}

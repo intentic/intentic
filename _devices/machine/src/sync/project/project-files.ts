@@ -64,7 +64,9 @@ const ignoreExpression = (pattern: string): string => {
     }
     const bare = pattern.replace(/^\//, "");
     if (!PATTERN.test(pattern) || bare === "" || bare.includes("**")) {
-        throw new Error(`the ignore pattern ${JSON.stringify(pattern)} is not one this agent can match exactly, so it will not compare the folder with the sandbox's copy`);
+        throw new Error(
+            `the ignore pattern ${JSON.stringify(pattern)} is not one this agent can match exactly, so it will not compare the folder with the sandbox's copy`,
+        );
     }
     const name = bare.split("*").map(escapeRegExp).join("[^/]*");
     return `${pattern.startsWith("/") ? "^" : "(?:^|/)"}${name}(?:/|$)`;
@@ -74,38 +76,138 @@ const ignoreExpression = (pattern: string): string => {
 export const ignoreExpressions = (patterns: readonly string[]): string[] => [...patterns, MUTAGEN_TEMPORARY].map(ignoreExpression);
 
 export const ignoreMatcher = (patterns: readonly string[]): ((path: string) => boolean) => {
-    const expressions = ignoreExpressions(patterns);
-    const combined = new RegExp(expressions.map((source) => `(?:${source})`).join("|"));
-    return (path) => combined.test(path);
+    const all = [...patterns, MUTAGEN_TEMPORARY];
+    const anywhereNames = new Set<string>();
+    const rootNames = new Set<string>();
+    const complexExpressions: string[] = [];
+    for (const pattern of all) {
+        // Always validate through ignoreExpression so unsupported patterns throw the exact same refusal.
+        const expression = ignoreExpression(pattern);
+        const rooted = pattern.startsWith("/");
+        const bare = rooted ? pattern.slice(1) : pattern;
+        if (!bare.includes("/") && !bare.includes("*")) {
+            if (rooted) {
+                rootNames.add(bare);
+            } else {
+                anywhereNames.add(bare);
+            }
+        } else {
+            complexExpressions.push(expression);
+        }
+    }
+    const complex = complexExpressions.length === 0 ? undefined : new RegExp(complexExpressions.map((source) => `(?:${source})`).join("|"));
+    return (path) => {
+        if (anywhereNames.size > 0 || rootNames.size > 0) {
+            let start = 0;
+            for (;;) {
+                const slash = path.indexOf("/", start);
+                const segment = slash === -1 ? path.slice(start) : path.slice(start, slash);
+                if (anywhereNames.has(segment) || (start === 0 && rootNames.has(segment))) {
+                    return true;
+                }
+                if (slash === -1) {
+                    break;
+                }
+                start = slash + 1;
+            }
+        }
+        return complex !== undefined && complex.test(path);
+    };
+};
+
+const hasDrivePrefix = (path: string): boolean => {
+    if (path.length < 2 || path.charCodeAt(1) !== 58) {
+        return false;
+    }
+    const c = path.charCodeAt(0);
+    return (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
 };
 
 // A path either side may carry: relative, forward-slashed, no empty, `.` or `..` segment, no backslash (a name that holds
 // one on Linux has no spelling on Windows, nor in this format). Anything else is left out of both listings. On Windows,
 // also no name Windows cannot hold: such a path is refused before anything is made for it. (2026-10-06) base's
 // `windowsHolds` keeps the rule and what NTFS was measured doing with such names.
-export const isPortablePath = (path: string, platform: NodeJS.Platform = process.platform): boolean =>
-    isSafeRelativePath(path) && !/^[a-z]:/i.test(path) && (platform !== "win32" || path.split("/").every(windowsHolds));
+export const isPortablePath = (path: string, platform: NodeJS.Platform = process.platform): boolean => {
+    if (!isSafeRelativePath(path) || hasDrivePrefix(path)) {
+        return false;
+    }
+    if (platform !== "win32") {
+        return true;
+    }
+    let start = 0;
+    for (;;) {
+        const slash = path.indexOf("/", start);
+        const segment = slash === -1 ? path.slice(start) : path.slice(start, slash);
+        if (!windowsHolds(segment)) {
+            return false;
+        }
+        if (slash === -1) {
+            return true;
+        }
+        start = slash + 1;
+    }
+};
 
-const HASH = /^[0-9a-f]{64}$/;
+/** Checks one directory entry name (whose parent prefix was already validated portable) without re-scanning ancestors. */
+export const isPortableSegment = (name: string, atRoot: boolean, platform: NodeJS.Platform = process.platform): boolean => {
+    if (name === "" || name === "." || name === ".." || name.includes("/") || name.includes("\\") || name.includes("\0")) {
+        return false;
+    }
+    if (atRoot && hasDrivePrefix(name)) {
+        return false;
+    }
+    return platform !== "win32" || windowsHolds(name);
+};
+
+const isSha256Hex = (value: string): boolean => {
+    if (value.length !== 64) {
+        return false;
+    }
+    for (let i = 0; i < 64; i += 1) {
+        const c = value.charCodeAt(i);
+        if (!((c >= 48 && c <= 57) || (c >= 97 && c <= 102))) {
+            return false;
+        }
+    }
+    return true;
+};
 
 // The sandbox's listing as its walk prints it (project-remote.ts): `path NUL size NUL sha256 NUL` per entry, `-` for
 // both numbers of an entry that is not a regular file. NUL is the one byte no file name holds, so names with spaces,
 // quotes and newlines come through whole. A listing that stops mid-entry was cut short and is refused whole.
 export const parseListing = (raw: string, platform: NodeJS.Platform = process.platform): Map<string, Listed> => {
-    const fields = raw.split("\0");
-    if (fields.pop() !== "" || fields.length % 3 !== 0) {
+    const listing = new Map<string, Listed>();
+    const len = raw.length;
+    if (len === 0) {
+        return listing;
+    }
+    if (raw.charCodeAt(len - 1) !== 0) {
         throw new Error("the sandbox's file listing ended early");
     }
-    const listing = new Map<string, Listed>();
-    for (let at = 0; at < fields.length; at += 3) {
-        const path = fields[at] ?? "";
-        const size = fields[at + 1] ?? "";
-        const hash = fields[at + 2] ?? "";
+    let pos = 0;
+    while (pos < len) {
+        const nul1 = raw.indexOf("\0", pos);
+        const nul2 = nul1 === -1 ? -1 : raw.indexOf("\0", nul1 + 1);
+        const nul3 = nul2 === -1 ? -1 : raw.indexOf("\0", nul2 + 1);
+        if (nul1 === -1 || nul2 === -1 || nul3 === -1) {
+            throw new Error("the sandbox's file listing ended early");
+        }
+        const path = raw.slice(pos, nul1);
+        const size = raw.slice(nul1 + 1, nul2);
+        const hash = raw.slice(nul2 + 1, nul3);
+        pos = nul3 + 1;
         if (!isPortablePath(path, platform)) {
             continue;
         }
-        const bytes = Number(size);
-        const entry: Listed | undefined = size === "-" && hash === "-" ? "other" : Number.isSafeInteger(bytes) && bytes >= 0 && HASH.test(hash) ? { size: bytes, hash } : undefined;
+        let entry: Listed | undefined;
+        if (size === "-" && hash === "-") {
+            entry = "other";
+        } else {
+            const bytes = Number(size);
+            if (Number.isSafeInteger(bytes) && bytes >= 0 && isSha256Hex(hash)) {
+                entry = { size: bytes, hash };
+            }
+        }
         if (entry === undefined || listing.has(path)) {
             throw new Error(`the sandbox's file listing is not one this agent wrote (at ${JSON.stringify(path)})`);
         }
@@ -129,7 +231,8 @@ export interface Evidence {
 // The words bring-back skips a held path with.
 export const HELD_NOT_RUNNING = "the sync was not running, so whether this folder's copy changed too cannot be told; it is left as it is";
 export const HELD_CHANGED_HERE = "it changed here too since the two copies last agreed; this folder's copy is left as it is";
-export const HELD_UNKNOWN = "no listing has seen the two copies agree on it, so whether it changed here too is not known; this folder's copy is left as it is";
+export const HELD_UNKNOWN =
+    "no listing has seen the two copies agree on it, so whether it changed here too is not known; this folder's copy is left as it is";
 
 // NEVER OVER A NEWER EDIT. A path both copies hold differently is written over here only when this device's copy is
 // still what the two last agreed on, so what the sandbox holds is a change made to it: Mutagen's own record says so for
@@ -153,7 +256,13 @@ const heldBecause = (path: string, here: FileStamp, agreed: string | undefined, 
 // equal, so a difference the sandbox did not move away from (an edit here still on its way) is not offered at all. A
 // file this device alone holds is offered as deleted only when the sandbox had exactly this device's copy of it, and
 // one only the sandbox holds is always safe to add: nothing here is written over.
-const changeOf = (path: string, here: FileStamp | undefined, there: FileStamp | undefined, agreed: string | undefined, evidence: Evidence): ProjectChange | undefined => {
+const changeOf = (
+    path: string,
+    here: FileStamp | undefined,
+    there: FileStamp | undefined,
+    agreed: string | undefined,
+    evidence: Evidence,
+): ProjectChange | undefined => {
     if (there === undefined) {
         return agreed !== undefined && here?.hash === agreed ? { path, kind: "deleted" } : undefined;
     }
@@ -177,7 +286,17 @@ export interface Classified {
 export const classify = (local: Listing, remote: Listing, agreed: ReadonlyMap<string, string>, evidence: Evidence): Classified => {
     const changes: ProjectChange[] = [];
     const next = new Map<string, string>();
-    for (const path of [...new Set([...local.keys(), ...remote.keys()])].toSorted()) {
+    const paths: string[] = [];
+    for (const path of local.keys()) {
+        paths.push(path);
+    }
+    for (const path of remote.keys()) {
+        if (!local.has(path)) {
+            paths.push(path);
+        }
+    }
+    paths.sort();
+    for (const path of paths) {
         const here = local.get(path);
         const there = remote.get(path);
         if (here === "other" || there === "other") {

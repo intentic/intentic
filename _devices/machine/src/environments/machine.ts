@@ -1,7 +1,8 @@
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { existsSync, type BigIntStats } from "node:fs";
+import { readFile, stat } from "node:fs/promises";
 import { posix } from "node:path";
+import { errnoCode } from "@intentic/base/errors";
 import { execBounded, runBounded } from "@intentic/base/process";
 import { STATE_DIR } from "@intentic/constants";
 import { writeSecretFile } from "@intentic/local-agent";
@@ -50,20 +51,65 @@ export interface MachineConfig {
 // on. A machine.json from before, where absence meant on, reads as off. Pure.
 export const dailyBackupsOn = (config: MachineConfig): boolean => config.sandboxBackups === true;
 
+interface CachedMachineConfig {
+    readonly dev: bigint;
+    readonly ino: bigint;
+    readonly size: bigint;
+    readonly mtimeNs: bigint;
+    readonly ctimeNs: bigint;
+    readonly config: MachineConfig;
+}
+
+let cachedMachineConfig: CachedMachineConfig | undefined;
+
 // A missing file is a machine that has never been configured; one that will not parse is a fault and propagates.
 export const readMachineConfig = async (): Promise<MachineConfig> => {
-    const raw = await readFile(machineConfigPath, "utf8").catch((error: NodeJS.ErrnoException) => {
-        if (error.code === "ENOENT") {
-            return undefined;
+    let info: BigIntStats;
+    try {
+        info = await stat(machineConfigPath, { bigint: true });
+    } catch (error) {
+        cachedMachineConfig = undefined;
+        if (errnoCode(error) === "ENOENT") {
+            return {};
         }
         throw error;
-    });
-    return raw === undefined ? {} : (JSON.parse(raw) as MachineConfig);
+    }
+    if (
+        cachedMachineConfig !== undefined &&
+        cachedMachineConfig.dev === info.dev &&
+        cachedMachineConfig.ino === info.ino &&
+        cachedMachineConfig.size === info.size &&
+        cachedMachineConfig.mtimeNs === info.mtimeNs &&
+        cachedMachineConfig.ctimeNs === info.ctimeNs
+    ) {
+        return cachedMachineConfig.config;
+    }
+    let raw: string;
+    try {
+        raw = await readFile(machineConfigPath, "utf8");
+    } catch (error) {
+        cachedMachineConfig = undefined;
+        if (errnoCode(error) === "ENOENT") {
+            return {};
+        }
+        throw error;
+    }
+    let config: MachineConfig;
+    try {
+        // SAFETY: `machine.json` is written by `updateMachineConfig` as serialized `MachineConfig` JSON.
+        config = JSON.parse(raw) as MachineConfig;
+    } catch (error) {
+        cachedMachineConfig = undefined;
+        throw error;
+    }
+    cachedMachineConfig = { dev: info.dev, ino: info.ino, size: info.size, mtimeNs: info.mtimeNs, ctimeNs: info.ctimeNs, config };
+    return config;
 };
 
 export const updateMachineConfig = async (mutate: (config: MachineConfig) => MachineConfig): Promise<MachineConfig> => {
     const next = mutate(await readMachineConfig());
     await writeSecretFile(machineConfigPath, baseDir, JSON.stringify(next, undefined, 2));
+    cachedMachineConfig = undefined;
     return next;
 };
 
@@ -99,10 +145,15 @@ export const profileFromBase64 = (stdout: string): string | undefined => {
 const POWERSHELL_EXE = ["powershell.exe", "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"];
 const CMD_EXE = ["cmd.exe", "/mnt/c/Windows/System32/cmd.exe"];
 const PROFILE_BASE64 = "[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($env:USERPROFILE))";
-const PROFILE_ASKS: readonly { readonly command: string; readonly args: readonly string[]; readonly read: (stdout: string) => string | undefined }[] = [
-    ...POWERSHELL_EXE.map((command) => ({ command, args: ["-NoProfile", "-NonInteractive", "-Command", PROFILE_BASE64], read: profileFromBase64 })),
-    ...CMD_EXE.map((command) => ({ command, args: ["/c", "echo %USERPROFILE%"], read: (stdout: string) => stdout.trim() })),
-];
+const PROFILE_ASKS: readonly { readonly command: string; readonly args: readonly string[]; readonly read: (stdout: string) => string | undefined }[] =
+    [
+        ...POWERSHELL_EXE.map((command) => ({
+            command,
+            args: ["-NoProfile", "-NonInteractive", "-Command", PROFILE_BASE64],
+            read: profileFromBase64,
+        })),
+        ...CMD_EXE.map((command) => ({ command, args: ["/c", "echo %USERPROFILE%"], read: (stdout: string) => stdout.trim() })),
+    ];
 
 const windowsProfile = async (): Promise<string | undefined> => {
     for (const { command, args, read } of PROFILE_ASKS) {
@@ -156,8 +207,13 @@ export const runOnWindows = async (agent: string, args: readonly string[]): Prom
 // exit code. Blocking, and in this process's own group, so the person's Ctrl-C reaches it; with the terminal as its
 // output nothing it leaves behind can hold a pipe open.
 export const handToWindows = (agent: string, args: readonly string[]): number =>
-    spawnSync(agent, [...args], { cwd: interopCwd(), env: crossEnv({}, "w"), stdio: "inherit", windowsHide: true, timeout: WINDOWS_HANDOFF_TIMEOUT_MS })
-        .status ?? 1;
+    spawnSync(agent, [...args], {
+        cwd: interopCwd(),
+        env: crossEnv({}, "w"),
+        stdio: "inherit",
+        windowsHide: true,
+        timeout: WINDOWS_HANDOFF_TIMEOUT_MS,
+    }).status ?? 1;
 
 const attachArgs = (distro: string): readonly string[] => ["environment", "attach", distro];
 
@@ -169,7 +225,9 @@ export const attachToWindows = async (log: (message: string) => void): Promise<b
     }
     const attached = await runOnWindows(agent, attachArgs(distro));
     if (attached.status !== 0) {
-        log(`The Windows side's agent would not take this distro over (${attached.output.split("\n")[0] ?? "no reason given"}); this distro starts its own.`);
+        log(
+            `The Windows side's agent would not take this distro over (${attached.output.split("\n")[0] ?? "no reason given"}); this distro starts its own.`,
+        );
         return false;
     }
     return true;

@@ -1,0 +1,16 @@
+{
+    "what": "Parse a 5,000-file remote listing, test PROJECT_IGNORES and IGNORES matchers, and classify 5,000 local vs remote files",
+    "metric": "String.prototype.split plus RegExp.prototype.test calls",
+    "max": 3000,
+    "covers": [
+        "_devices/machine/src/sync/ignores/residue.ts#ignoreMatcher",
+        "_devices/machine/src/sync/ignores/residue.ts#isSafeRelativePath",
+        "_devices/machine/src/sync/project/project-files.ts#ignoreMatcher",
+        "_devices/machine/src/sync/project/project-files.ts#hasDrivePrefix",
+        "_devices/machine/src/sync/project/project-files.ts#isPortablePath",
+        "_devices/machine/src/sync/project/project-files.ts#isSha256Hex",
+        "_devices/machine/src/sync/project/project-files.ts#parseListing",
+        "_devices/machine/src/sync/project/project-files.ts#classify"
+    ],
+    "test": "_devices/machine/src/sync/tests/project-listing.perf.test.ts"
+}

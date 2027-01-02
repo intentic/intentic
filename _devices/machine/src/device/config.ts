@@ -1,6 +1,7 @@
-import { readFile, rename } from "node:fs/promises";
+import type { BigIntStats } from "node:fs";
+import { readFile, rename, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { undefinedIfMissing } from "@intentic/base/errors";
+import { errnoCode, undefinedIfMissing } from "@intentic/base/errors";
 import { queueOnFile, writeFileAtomic } from "@intentic/base/fs";
 import { parseJsonOr } from "@intentic/base/json";
 import { writeSecretFile } from "@intentic/local-agent";
@@ -93,30 +94,76 @@ export interface DeviceConfigFile {
     readonly links: readonly HostLink[];
 }
 
+interface CachedDeviceConfig {
+    readonly dev: bigint;
+    readonly ino: bigint;
+    readonly size: bigint;
+    readonly mtimeNs: bigint;
+    readonly ctimeNs: bigint;
+    readonly config: DeviceConfigFile;
+}
+
+// Stat-cached across the resident agent's 5-second ticks; file identity and change time catch atomic replacements
+// keeping identical size and mtime, and any read or parse error clears the cache so the next tick retries.
+let cachedDeviceConfig: CachedDeviceConfig | undefined;
+
 // The config as written. A missing file is an EMPTY link list, not an error: "nothing has ever been connected here" is
 // a real answer every caller has a use for. A file that EXISTS and won't parse is a genuine fault and propagates, the
 // same rule the sync half's readState keeps — because the two callers that read "no links" act on it destructively:
 // the agent retires its own login entry (resident.ts) and every writer below rebuilds the file from what it read.
 export const readDeviceConfig = async (): Promise<DeviceConfigFile> => {
-    const raw = await readFile(configPath, "utf8").catch((error: NodeJS.ErrnoException) => {
-        if (error.code === "ENOENT") {
-            return undefined;
+    let info: BigIntStats;
+    try {
+        info = await stat(configPath, { bigint: true });
+    } catch (error) {
+        cachedDeviceConfig = undefined;
+        if (errnoCode(error) === "ENOENT") {
+            return { links: [] };
         }
         throw error;
-    });
-    if (raw === undefined) {
-        return { links: [] };
     }
-    const parsed = JSON.parse(raw) as Partial<DeviceConfigFile> | null;
+    if (
+        cachedDeviceConfig !== undefined &&
+        cachedDeviceConfig.dev === info.dev &&
+        cachedDeviceConfig.ino === info.ino &&
+        cachedDeviceConfig.size === info.size &&
+        cachedDeviceConfig.mtimeNs === info.mtimeNs &&
+        cachedDeviceConfig.ctimeNs === info.ctimeNs
+    ) {
+        return cachedDeviceConfig.config;
+    }
+    let raw: string;
+    try {
+        raw = await readFile(configPath, "utf8");
+    } catch (error) {
+        cachedDeviceConfig = undefined;
+        if (errnoCode(error) === "ENOENT") {
+            return { links: [] };
+        }
+        throw error;
+    }
+    let parsed: Partial<DeviceConfigFile> | null;
+    try {
+        // SAFETY: `device.json` is written by `writeDeviceConfig`; the `Array.isArray(parsed?.links)` check below rejects malformed payloads as SyntaxError.
+        parsed = JSON.parse(raw) as Partial<DeviceConfigFile> | null;
+    } catch (error) {
+        cachedDeviceConfig = undefined;
+        throw error;
+    }
     // Parsed JSON of another shape is as unreadable as bytes that do not parse, so it takes the same SyntaxError path.
     if (!Array.isArray(parsed?.links)) {
+        cachedDeviceConfig = undefined;
         throw new SyntaxError(`${configPath} has no "links" list`);
     }
-    return { ...parsed, links: parsed.links };
+    const config: DeviceConfigFile = { ...parsed, links: parsed.links };
+    cachedDeviceConfig = { dev: info.dev, ino: info.ino, size: info.size, mtimeNs: info.mtimeNs, ctimeNs: info.ctimeNs, config };
+    return config;
 };
 
-export const writeDeviceConfig = async (config: DeviceConfigFile): Promise<void> =>
+export const writeDeviceConfig = async (config: DeviceConfigFile): Promise<void> => {
     await writeSecretFile(configPath, baseDir, JSON.stringify(config, undefined, 2));
+    cachedDeviceConfig = undefined;
+};
 
 const readForUpdate = async (recover: boolean): Promise<DeviceConfigFile> => {
     try {
@@ -164,13 +211,18 @@ export const upsertLink = async (link: HostLink): Promise<readonly HostLink[]> =
 
 // The link a redeemed pairing made. The cached grant starts at nothing; the sandbox pushes real scopes within a second of
 // connecting. Added to the list, not written over it, or connecting a second sandbox silently disconnects the first.
-export const addLink = async (sandboxUrl: string, { id, token }: { readonly id: string; readonly token: string }, pairToken: string): Promise<readonly HostLink[]> =>
-    await upsertLink({ sandboxUrl, id, token, scopes: deviceScopesOn(), pairedWith: sha256Hex(pairToken) });
+export const addLink = async (
+    sandboxUrl: string,
+    { id, token }: { readonly id: string; readonly token: string },
+    pairToken: string,
+): Promise<readonly HostLink[]> => await upsertLink({ sandboxUrl, id, token, scopes: deviceScopesOn(), pairedWith: sha256Hex(pairToken) });
 
 // The link this very pairing already made here, if it did. A file that cannot be read holds none: adding a link sets it aside.
 export const linkMadeBy = async (sandboxUrl: string, pairToken: string): Promise<HostLink | undefined> =>
     // said by the write that follows, which is what a reader of this goes on to
-    (await readLinks().catch((): readonly HostLink[] => [])).find((link) => link.sandboxUrl === sandboxUrl && link.pairedWith === sha256Hex(pairToken));
+    (await readLinks().catch((): readonly HostLink[] => [])).find(
+        (link) => link.sandboxUrl === sandboxUrl && link.pairedWith === sha256Hex(pairToken),
+    );
 
 // Forget one sandbox, or all of them. Returns what was actually dropped so the caller can say so by name.
 export const removeLinks = async (sandboxUrl?: string): Promise<readonly HostLink[]> => {

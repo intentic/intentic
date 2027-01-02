@@ -1,4 +1,5 @@
-import { readFile } from "node:fs/promises";
+import type { BigIntStats } from "node:fs";
+import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { WORKSPACE_ROOT } from "@intentic/constants";
 import { undefinedIfMissing } from "@intentic/base/errors";
@@ -311,9 +312,63 @@ const parseState = (raw: string | undefined): SyncState => {
     return { pairings: (kept as (Pairing & Markers)[]).map(fromMarkers) };
 };
 
+interface CachedSyncState {
+    readonly dev: bigint;
+    readonly ino: bigint;
+    readonly size: bigint;
+    readonly mtimeNs: bigint;
+    readonly ctimeNs: bigint;
+    readonly state: SyncState;
+}
+
+// Stat-cached across the resident agent and sync watcher's 5-second ticks; file identity and change time catch atomic
+// replacements keeping identical size and mtime, and any error evicts the entry.
+let cachedSyncState: CachedSyncState | undefined;
+
 // The state as written. A missing file is an EMPTY pairing list, not an error: every caller has a real answer
 // for "nothing has ever been paired here". A file that EXISTS and won't parse is a genuine fault and propagates.
-export const readState = async (): Promise<SyncState> => parseState(await readFile(configPath, "utf8").catch(undefinedIfMissing));
+export const readState = async (): Promise<SyncState> => {
+    let info: BigIntStats | undefined;
+    try {
+        info = await stat(configPath, { bigint: true });
+    } catch (error) {
+        cachedSyncState = undefined;
+        info = undefinedIfMissing(error);
+    }
+    if (info === undefined) {
+        return { pairings: [] };
+    }
+    if (
+        cachedSyncState !== undefined &&
+        cachedSyncState.dev === info.dev &&
+        cachedSyncState.ino === info.ino &&
+        cachedSyncState.size === info.size &&
+        cachedSyncState.mtimeNs === info.mtimeNs &&
+        cachedSyncState.ctimeNs === info.ctimeNs
+    ) {
+        return cachedSyncState.state;
+    }
+    let raw: string | undefined;
+    try {
+        raw = await readFile(configPath, "utf8").catch(undefinedIfMissing);
+    } catch (error) {
+        cachedSyncState = undefined;
+        throw error;
+    }
+    if (raw === undefined) {
+        cachedSyncState = undefined;
+        return { pairings: [] };
+    }
+    let state: SyncState;
+    try {
+        state = parseState(raw);
+    } catch (error) {
+        cachedSyncState = undefined;
+        throw error;
+    }
+    cachedSyncState = { dev: info.dev, ino: info.ino, size: info.size, mtimeNs: info.mtimeNs, ctimeNs: info.ctimeNs, state };
+    return state;
+};
 
 /* (2026-10-21) FOLDERS NO LONGER ATTACH TO ONE SANDBOX PER COMPUTER. Each folder gets a sandbox of its own, so the two
    kinds of pairing that design wrote are retired wherever a file still holds them: the folderless "projects host"
@@ -434,6 +489,7 @@ export const updateState = async (mutate: (state: SyncState) => SyncState): Prom
             return;
         }
         await writeSecretFile(configPath, baseDir, serialized);
+        cachedSyncState = undefined;
     });
     // the caller below awaits `run` and gets its error; the queue only needs to move on.
     writing = run.catch(() => undefined);
@@ -476,17 +532,23 @@ const setPortChoice = async (key: string, list: "ignoredPorts" | "includedPorts"
         const without = (ports: readonly number[]): number[] => ports.filter((held_port) => held_port !== port);
         next[list] = on ? [...without(next[list]), port].toSorted((a, b) => a - b) : without(next[list]);
         next[other] = on ? without(next[other]) : next[other];
-        return Object.assign({ ...rest }, next.ignoredPorts.length > 0 ? { ignoredPorts: next.ignoredPorts } : undefined, next.includedPorts.length > 0 ? { includedPorts: next.includedPorts } : undefined);
+        return Object.assign(
+            { ...rest },
+            next.ignoredPorts.length > 0 ? { ignoredPorts: next.ignoredPorts } : undefined,
+            next.includedPorts.length > 0 ? { includedPorts: next.includedPorts } : undefined,
+        );
     });
 
 // One port this device is not to take, the per-port form of the switch above. Machine-side because the conflict is
 // the device's: a number is contended on THIS localhost and free on the next one, so the same sandbox mirrors it
 // everywhere else.
-export const setPortIgnored = async (key: string, port: number, ignored: boolean): Promise<void> => await setPortChoice(key, "ignoredPorts", port, ignored);
+export const setPortIgnored = async (key: string, port: number, ignored: boolean): Promise<void> =>
+    await setPortChoice(key, "ignoredPorts", port, ignored);
 
 // One port an agent's own job holds, mirrored here all the same: the opposite answer to the default (mirror.ts
 // mirrorsByDefault).
-export const setPortIncluded = async (key: string, port: number, included: boolean): Promise<void> => await setPortChoice(key, "includedPorts", port, included);
+export const setPortIncluded = async (key: string, port: number, included: boolean): Promise<void> =>
+    await setPortChoice(key, "includedPorts", port, included);
 
 // Clearing derived residue, off. Local and durable for the same reason mirroring's switch is: it decides what this
 // agent may delete on THIS device, so it has to hold through a restart and while the sandbox is unreachable.
@@ -506,8 +568,7 @@ export const setSwapSince = async (key: string, since: number | undefined): Prom
     await updatePairing(key, (held) => ({ ...held, swapSince: since }));
 
 // The folder compared and made to agree with the sandbox's copy (adopt.ts): nothing left to do before its first session.
-export const clearAdoptFolder = async (key: string): Promise<void> =>
-    await updatePairing(key, (held) => ({ ...held, adoptFolder: undefined }));
+export const clearAdoptFolder = async (key: string): Promise<void> => await updatePairing(key, (held) => ({ ...held, adoptFolder: undefined }));
 
 // The drive under a pairing's folder short of room, with its reading; undefined says it has room again (low-disk.ts).
 export const setLowDisk = async (key: string, reading: LowDiskReading | undefined): Promise<void> =>

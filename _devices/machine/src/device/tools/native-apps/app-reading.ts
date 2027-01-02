@@ -53,15 +53,65 @@ export const NOTHING_RUNNING: RunningPrograms = { paths: new Set(), names: new S
 // Windows and macOS file systems ignore case, so a path is compared lowercased there.
 const folded = (text: string, platform: NodeJS.Platform): string => (platform === "linux" ? text : text.toLowerCase());
 
+const hasPathUnder = (paths: ReadonlySet<string>, under: string): boolean => {
+    for (const path of paths) {
+        if (path.startsWith(under)) {
+            return true;
+        }
+    }
+    return false;
+};
+
 export const isRunning = (match: RunningMatch, running: RunningPrograms, platform: NodeJS.Platform = process.platform): boolean => {
     if (match.flatpak !== undefined && running.flatpaks.has(match.flatpak)) {
         return true;
     }
-    if (match.paths.some((path) => running.paths.has(folded(path, platform))) || match.names.some((name) => running.names.has(folded(name, platform)))) {
+    if (
+        match.paths.some((path) => running.paths.has(folded(path, platform))) ||
+        match.names.some((name) => running.names.has(folded(name, platform)))
+    ) {
         return true;
     }
     const under = match.under === undefined ? undefined : folded(match.under, platform);
-    return under !== undefined && [...running.paths].some((path) => path.startsWith(under));
+    return under !== undefined && hasPathUnder(running.paths, under);
+};
+
+// Precomputes every directory prefix of `running.paths` once so matching hundreds of apps with `under` directories
+// (Windows app folders and macOS .app bundles) is O(1) per app instead of scanning every running process path per app.
+export const createRunningMatcher = (running: RunningPrograms, platform: NodeJS.Platform = process.platform): ((match: RunningMatch) => boolean) => {
+    let dirPrefixes: Set<string> | undefined;
+    const dirsOf = (): Set<string> => {
+        if (dirPrefixes !== undefined) {
+            return dirPrefixes;
+        }
+        dirPrefixes = new Set<string>();
+        for (const path of running.paths) {
+            for (let i = 0; i < path.length; i += 1) {
+                const c = path.charCodeAt(i);
+                if (c === 47 || c === 92) {
+                    dirPrefixes.add(path.slice(0, i + 1));
+                }
+            }
+        }
+        return dirPrefixes;
+    };
+    return (match) => {
+        if (match.flatpak !== undefined && running.flatpaks.has(match.flatpak)) {
+            return true;
+        }
+        if (
+            match.paths.some((path) => running.paths.has(folded(path, platform))) ||
+            match.names.some((name) => running.names.has(folded(name, platform)))
+        ) {
+            return true;
+        }
+        if (match.under === undefined) {
+            return false;
+        }
+        const under = folded(match.under, platform);
+        const last = under.charCodeAt(under.length - 1);
+        return last === 47 || last === 92 ? dirsOf().has(under) : hasPathUnder(running.paths, under);
+    };
 };
 
 // An app's id from what names it on this computer: kept as it is where it already reads as an id (a desktop file id, a
@@ -107,7 +157,7 @@ export const onPath = async (program: string, env: NodeJS.ProcessEnv = process.e
     if (isAbsolute(program)) {
         return (await executable(program)) ? program : undefined;
     }
-    const dirs = (env["PATH"] ?? env["Path"] ?? "").split(delimiter).filter((dir) => dir !== "");
+    const dirs = [...new Set((env["PATH"] ?? env["Path"] ?? "").split(delimiter).filter((dir) => dir !== ""))];
     const names = process.platform === "win32" && !/\.[a-z]+$/i.test(program) ? [`${program}.exe`, `${program}.cmd`, program] : [program];
     for (const dir of dirs) {
         for (const name of names) {

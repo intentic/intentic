@@ -1,5 +1,6 @@
 import { isUtf8 } from "node:buffer";
 import { createHash } from "node:crypto";
+import type { Stats } from "node:fs";
 import { lstat, mkdir, readdir, readFile, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { writeFileAtomic } from "@intentic/base/fs";
@@ -37,6 +38,14 @@ interface TextFile {
 
 const revisionOf = (bytes: Buffer): string => createHash("sha256").update(bytes).digest("hex").slice(0, 16);
 
+const countNewlines = (text: string): number => {
+    let count = 0;
+    for (let at = text.indexOf("\n"); at !== -1; at = text.indexOf("\n", at + 1)) {
+        count += 1;
+    }
+    return count;
+};
+
 // Git's own test for binary: a NUL in the first 8000 bytes, which no text has except UTF-16, behind its BOM.
 const decode = (bytes: Buffer, path: string): TextFile => {
     const utf16 = bytes.subarray(0, 2).equals(UTF16LE_BOM);
@@ -49,7 +58,7 @@ const decode = (bytes: Buffer, path: string): TextFile => {
     const raw = body.toString(utf16 ? "utf16le" : "utf8");
     const text = raw.replaceAll("\r\n", "\n");
     const crlfs = raw.length - text.length;
-    return { text, encoding, crlf: crlfs > text.split("\n").length - 1 - crlfs, revision: revisionOf(bytes) };
+    return { text, encoding, crlf: crlfs > 0 && crlfs > countNewlines(text) - crlfs, revision: revisionOf(bytes) };
 };
 
 // The bytes `text` becomes in `file`'s encoding and line endings; a new file (`file` undefined) is the text as sent.
@@ -90,15 +99,15 @@ const noteOf = (file: TextFile, position: string): string =>
         .join(" ");
 
 // Lines as a reader counts them: a final newline ends the last line rather than starting another.
+const lineCountOf = (text: string): number => (text === "" ? 0 : countNewlines(text) + (text.endsWith("\n") ? 0 : 1));
 const linesOf = (text: string): string[] => (text === "" ? [] : (text.endsWith("\n") ? text.slice(0, -1) : text).split("\n"));
 
 const megabytes = (bytes: number): string => `${(bytes / 1_000_000).toFixed(1)} MB`;
 
 const linesText = (count: number): string => (count === 1 ? "1 line" : `${count} lines`);
 
-// A regular file's bytes and permission bits; a directory, a device or a pipe (which never ends) is refused.
-const load = async (target: string, path: string): Promise<{ readonly bytes: Buffer; readonly mode: number }> => {
-    const info = await stat(target);
+// A regular file's bytes and permission bits from a stat already taken; a directory, a device or a pipe is refused.
+const loadFromStat = async (target: string, path: string, info: Stats): Promise<{ readonly bytes: Buffer; readonly mode: number }> => {
     if (info.isDirectory()) {
         throw new Error(`"${path}" is a directory: use list_dir for it.`);
     }
@@ -111,17 +120,21 @@ const load = async (target: string, path: string): Promise<{ readonly bytes: Buf
     return { bytes: await readFile(target), mode: info.mode & 0o7777 };
 };
 
+// A regular file's bytes and permission bits; a directory, a device or a pipe (which never ends) is refused.
+const load = async (target: string, path: string): Promise<{ readonly bytes: Buffer; readonly mode: number }> =>
+    await loadFromStat(target, path, await stat(target));
+
 export interface FileRead {
     readonly text: string;
     // The revision and the range, and whether more of the file remains, for the model to read beside the text.
     readonly note: string;
 }
 
-const wholeRead = (file: TextFile, lines: readonly string[], path: string): FileRead => {
+const wholeRead = (file: TextFile, lineCount: number, path: string): FileRead => {
     if (file.text.length > MAX_READ_CHARS) {
-        throw new Error(`"${path}" is ${linesText(lines.length)}, more than one read answers with: read it in parts with offset and limit.`);
+        throw new Error(`"${path}" is ${linesText(lineCount)}, more than one read answers with: read it in parts with offset and limit.`);
     }
-    return { text: file.text, note: noteOf(file, lines.length === 0 ? "The file is empty." : `All ${linesText(lines.length)}.`) };
+    return { text: file.text, note: noteOf(file, lineCount === 0 ? "The file is empty." : `All ${linesText(lineCount)}.`) };
 };
 
 // From line `offset` (counting from 1), at most `limit` lines and no more than fit one answer, saying what remains.
@@ -156,15 +169,19 @@ export const readTextFile = async (
 ): Promise<FileRead> => {
     const target = await assertPath(path, scopes, "read");
     const file = decode((await load(target, path)).bytes, path);
+    if (range.offset === undefined && range.limit === undefined) {
+        return wholeRead(file, lineCountOf(file.text), path);
+    }
+    if (file.text === "") {
+        return wholeRead(file, 0, path);
+    }
     const lines = linesOf(file.text);
-    return (range.offset === undefined && range.limit === undefined) || lines.length === 0
-        ? wholeRead(file, lines, path)
-        : rangeRead(file, lines, range.offset ?? 1, range.limit, path);
+    return rangeRead(file, lines, range.offset ?? 1, range.limit, path);
 };
 
 // The file as it stands, refused unless it is the revision the caller read and text these tools write back as it was.
-const current = async (target: string, path: string, revision: string): Promise<{ readonly file: TextFile; readonly mode: number }> => {
-    const { bytes, mode } = await load(target, path);
+const current = async (target: string, path: string, revision: string, info?: Stats): Promise<{ readonly file: TextFile; readonly mode: number }> => {
+    const { bytes, mode } = info === undefined ? await load(target, path) : await loadFromStat(target, path, info);
     const file = decode(bytes, path);
     if (file.revision !== revision) {
         throw new Error(
@@ -172,7 +189,9 @@ const current = async (target: string, path: string, revision: string): Promise<
         );
     }
     if (file.encoding === undefined) {
-        throw new Error(`"${path}" is not UTF-8 or UTF-16 text, so writing it back would corrupt every character that did not decode. Change it with a command instead.`);
+        throw new Error(
+            `"${path}" is not UTF-8 or UTF-16 text, so writing it back would corrupt every character that did not decode. Change it with a command instead.`,
+        );
     }
     if ((mode & 0o200) === 0) {
         throw new Error(`"${path}" is read-only, and these tools leave it that way.`);
@@ -180,16 +199,19 @@ const current = async (target: string, path: string, revision: string): Promise<
     return { file, mode };
 };
 
-const exists = async (target: string): Promise<boolean> => (await stat(target).catch(undefinedIfMissing)) !== undefined;
+const statIfExists = async (target: string): Promise<Stats | undefined> => await stat(target).catch(undefinedIfMissing);
 
 export const writeTextFile = async (path: string, content: string, revision: string | undefined, scopes: DeviceScopes): Promise<string> => {
     assertScope(scopes, "write");
     const target = await assertPath(path, scopes, "write");
-    if (await exists(target)) {
+    const info = await statIfExists(target);
+    if (info !== undefined) {
         if (revision === undefined) {
-            throw new Error(`"${path}" already exists. Read it first: replacing a file takes the revision read_file answered with, and creating one takes none.`);
+            throw new Error(
+                `"${path}" already exists. Read it first: replacing a file takes the revision read_file answered with, and creating one takes none.`,
+            );
         }
-        const { file, mode } = await current(target, path, revision);
+        const { file, mode } = await current(target, path, revision, info);
         const bytes = encode(content, file);
         // Whole, and carrying the file's own mode exactly.
         await writeFileAtomic(target, bytes, mode);
@@ -199,7 +221,9 @@ export const writeTextFile = async (path: string, content: string, revision: str
         return `Overwrote ${target} (${content.length} characters${kept}). Revision ${revisionOf(bytes)}.`;
     }
     if (revision !== undefined) {
-        throw new Error(`"${path}" no longer exists: it was moved or deleted after you read it. Call write_file without a revision to create it again.`);
+        throw new Error(
+            `"${path}" no longer exists: it was moved or deleted after you read it. Call write_file without a revision to create it again.`,
+        );
     }
     await mkdir(dirname(target), { recursive: true });
     const bytes = encode(content, undefined);
@@ -216,10 +240,11 @@ export const editTextFile = async (
 ): Promise<string> => {
     assertScope(scopes, "write");
     const target = await assertPath(path, scopes, "edit");
-    if (!(await exists(target))) {
+    const info = await statIfExists(target);
+    if (info === undefined) {
         throw new Error(`"${path}" does not exist: create it with write_file.`);
     }
-    const { file, mode } = await current(target, path, edit.revision);
+    const { file, mode } = await current(target, path, edit.revision, info);
     const before = edit.oldString.replaceAll("\r\n", "\n");
     const after = edit.newString.replaceAll("\r\n", "\n");
     if (before === after) {

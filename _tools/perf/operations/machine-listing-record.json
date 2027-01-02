@@ -1,0 +1,12 @@
+{
+    "what": "Read a 10,000-entry listing hash cache (plus corrupt/mismatched records) and walk a 400-file local project tree",
+    "metric": "Object.entries, Object.keys, Array.prototype.map and String.prototype.split calls",
+    "max": 0,
+    "covers": [
+        "_devices/machine/src/sync/project/project-files.ts#isPortableSegment",
+        "_devices/machine/src/sync/project/project-local.ts#parseListingRecord",
+        "_devices/machine/src/sync/project/project-local.ts#readListingRecord",
+        "_devices/machine/src/sync/project/project-local.ts#walkLocal"
+    ],
+    "test": "_devices/machine/src/sync/tests/listing-record.perf.integration.test.ts"
+}

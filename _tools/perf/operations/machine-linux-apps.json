@@ -1,0 +1,13 @@
+{
+    "what": "Discover 100 Linux desktop entries with shared TryExec and 40 theme icons across multiple XDG_DATA_DIRS",
+    "metric": "fs/promises.stat plus fs/promises.access calls",
+    "max": 49,
+    "covers": [
+        "_devices/machine/src/device/tools/native-apps/linux-apps.ts#readDesktopEntries",
+        "_devices/machine/src/device/tools/native-apps/linux-apps.ts#iconSearchDirs",
+        "_devices/machine/src/device/tools/native-apps/linux-apps.ts#readIconFile",
+        "_devices/machine/src/device/tools/native-apps/linux-apps.ts#createIconReader",
+        "_devices/machine/src/device/tools/native-apps/linux-apps.ts#readLinuxApps"
+    ],
+    "test": "_devices/machine/src/device/tools/native-apps/linux-apps.perf.integration.test.ts"
+}

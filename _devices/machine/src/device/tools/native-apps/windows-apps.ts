@@ -60,7 +60,12 @@ const EntrySchema = z.object({
     quiet: z.string().catch(""),
 });
 // A list PowerShell may write as null when it holds nothing.
-const listOf = <T extends z.ZodType>(schema: T) => z.array(schema).nullable().catch([]).transform((list) => list ?? []);
+const listOf = <T extends z.ZodType>(schema: T) =>
+    z
+        .array(schema)
+        .nullable()
+        .catch([])
+        .transform((list) => list ?? []);
 const WindowsListingSchema = z.object({ shortcuts: listOf(ShortcutSchema), entries: listOf(EntrySchema), windows: z.string().catch("C:\\Windows") });
 export type WindowsListing = z.infer<typeof WindowsListingSchema>;
 type Shortcut = z.infer<typeof ShortcutSchema>;
@@ -84,7 +89,8 @@ const barePath = (value: string): string =>
         .replace(/[\\/]+$/, "");
 
 // A folder many apps share (Program Files, a profile, its AppData), which says nothing of which app is in it.
-const SHARED_FOLDER = /^[a-z]:(?:\\(?:program files(?: \(x86\))?|programdata|users(?:\\[^\\]+(?:\\appdata(?:\\(?:local|roaming)(?:\\programs)?)?)?)?))?$/;
+const SHARED_FOLDER =
+    /^[a-z]:(?:\\(?:program files(?: \(x86\))?|programdata|users(?:\\[^\\]+(?:\\appdata(?:\\(?:local|roaming)(?:\\programs)?)?)?)?))?$/;
 const ownFolder = (folder: string): boolean => folder.length > 3 && !SHARED_FOLDER.test(lower(folder));
 
 // The program an uninstall command runs, when it is not msiexec (whose folder says nothing of the app). Unquoted, a path
@@ -94,21 +100,58 @@ const uninstallerDir = (command: string): string | undefined => {
     return program === undefined || /msiexec/i.test(program) ? undefined : win32.dirname(program);
 };
 
+interface EntryIndex {
+    readonly byIcon: ReadonlyMap<string, Entry>;
+    readonly byFolder: ReadonlyMap<string, Entry>;
+    readonly byName: ReadonlyMap<string, Entry>;
+}
+
+const indexEntries = (entries: readonly Entry[]): EntryIndex => {
+    const byIcon = new Map<string, Entry>();
+    const byFolder = new Map<string, Entry>();
+    const byName = new Map<string, Entry>();
+    for (const entry of entries) {
+        const icon = lower(barePath(entry.icon));
+        if (icon !== "" && !byIcon.has(icon)) {
+            byIcon.set(icon, entry);
+        }
+        const location = barePath(entry.location);
+        if (ownFolder(location)) {
+            const key = lower(location);
+            if (!byFolder.has(key)) {
+                byFolder.set(key, entry);
+            }
+        }
+        const uninstDir = uninstallerDir(entry.uninstall);
+        if (uninstDir !== undefined && ownFolder(uninstDir)) {
+            const key = lower(uninstDir);
+            if (!byFolder.has(key)) {
+                byFolder.set(key, entry);
+            }
+        }
+        const name = lower(entry.name);
+        if (!byName.has(name)) {
+            byName.set(name, entry);
+        }
+    }
+    return { byIcon, byFolder, byName };
+};
+
 // The Uninstall entry a shortcut belongs to: the one whose icon is that very program; else the one whose folder holds it,
 // the most specific first, a folder many apps share claiming none; else the one named as the shortcut is.
-const entryOf = (shortcut: Pick<Shortcut, "name" | "target">, entries: readonly Entry[]): Entry | undefined => {
+const entryOfIndexed = (shortcut: Pick<Shortcut, "name" | "target">, index: EntryIndex): Entry | undefined => {
     const program = lower(shortcut.target);
-    const iconed = entries.find((entry) => lower(barePath(entry.icon)) === program);
+    const iconed = index.byIcon.get(program);
     if (iconed !== undefined) {
         return iconed;
     }
-    const folders = entries.flatMap((entry) =>
-        [barePath(entry.location), uninstallerDir(entry.uninstall) ?? ""]
-            .filter((folder) => ownFolder(folder) && program.startsWith(`${lower(folder)}\\`))
-            .map((folder) => ({ entry, depth: folder.length })),
-    );
-    const deepest = folders.toSorted((one, other) => other.depth - one.depth)[0];
-    return deepest?.entry ?? entries.find((entry) => lower(entry.name) === lower(shortcut.name));
+    for (let slash = program.lastIndexOf("\\"); slash > 2; slash = program.lastIndexOf("\\", slash - 1)) {
+        const folderHit = index.byFolder.get(program.slice(0, slash));
+        if (folderHit !== undefined) {
+            return folderHit;
+        }
+    }
+    return index.byName.get(lower(shortcut.name));
 };
 
 // What a Start menu folder holds besides the app itself: its uninstaller, its manual, its website.
@@ -116,29 +159,61 @@ const NOT_THE_APP = /\b(?:uninstall|uninstaller|deinstall\w*|odinstaluj|readme|r
 const UNINSTALLER = /^(?:unins\d*|uninst\w*|uninstall\w*)\.exe$/i;
 
 // Whether a shortcut is an app: a program outside Windows' own folder that is not an uninstaller, a manual or a link.
-const isAppShortcut = (shortcut: Shortcut, windowsDir: string): boolean =>
+const isAppShortcut = (shortcut: Shortcut, windowsPrefix: string): boolean =>
     lower(shortcut.target).endsWith(".exe") &&
-    !lower(shortcut.target).startsWith(`${lower(windowsDir.replace(/[\\/]+$/, ""))}\\`) &&
+    !lower(shortcut.target).startsWith(windowsPrefix) &&
     !NOT_THE_APP.test(shortcut.name) &&
     !UNINSTALLER.test(win32.basename(shortcut.target));
 
+interface WingetIndex {
+    readonly exact: ReadonlyMap<string, string>;
+    readonly truncated: readonly { readonly prefix: string; readonly id: string }[];
+}
+
+const indexWinget = (rows: readonly WingetRow[]): WingetIndex => {
+    const exact = new Map<string, string>();
+    const truncated: { readonly prefix: string; readonly id: string }[] = [];
+    for (const row of rows) {
+        const name = row.name;
+        if (!exact.has(name)) {
+            exact.set(name, row.id);
+        }
+        if (name.endsWith("…") && name.length > 4) {
+            truncated.push({ prefix: name.slice(0, -1).trimEnd(), id: row.id });
+        }
+    }
+    return { exact, truncated };
+};
+
 // winget's name for an Uninstall entry, matched as winget shows it: whole, or cut short with "…".
-const wingetIdOf = (name: string, rows: readonly WingetRow[]): string | undefined =>
-    rows.find((row) => row.name === name)?.id ??
-    rows.find((row) => row.name.endsWith("…") && row.name.length > 4 && name.startsWith(row.name.slice(0, -1).trimEnd()))?.id;
+const wingetIdOfIndexed = (name: string, index: WingetIndex): string | undefined => {
+    const direct = index.exact.get(name);
+    if (direct !== undefined) {
+        return direct;
+    }
+    for (const row of index.truncated) {
+        if (name.startsWith(row.prefix)) {
+            return row.id;
+        }
+    }
+    return undefined;
+};
 
 // The app shortcuts, one per program and its arguments (a copy in the other Start menu is the same app), and none with
 // arguments for a program that also has a shortcut without (ONLYOFFICE's "New document", Python's "Module Docs"), in
 // name order.
 const appShortcuts = (listing: WindowsListing): Shortcut[] => {
-    const shortcuts = listing.shortcuts.filter((shortcut) => isAppShortcut(shortcut, listing.windows));
+    const windowsPrefix = `${lower(listing.windows.replace(/[\\/]+$/, ""))}\\`;
+    const shortcuts = listing.shortcuts.filter((shortcut) => isAppShortcut(shortcut, windowsPrefix));
     const plain = new Set(shortcuts.filter((shortcut) => shortcut.args.trim() === "").map((shortcut) => lower(shortcut.target)));
     const seen = new Set<string>();
     return shortcuts
         .toSorted((one, other) => one.name.localeCompare(other.name))
         .filter((shortcut) => {
-            const key = lower(`${shortcut.target}|${shortcut.args.trim()}`);
-            const kept = !seen.has(key) && (shortcut.args.trim() === "" || !plain.has(lower(shortcut.target)));
+            const trimmedArgs = shortcut.args.trim();
+            const targetLower = lower(shortcut.target);
+            const key = `${targetLower}|${lower(trimmedArgs)}`;
+            const kept = !seen.has(key) && (trimmedArgs === "" || !plain.has(targetLower));
             seen.add(key);
             return kept;
         });
@@ -154,7 +229,9 @@ const runningOf = (target: string): RunningMatch => {
 // Every app shortcut as an installed app, with its Uninstall entry's version and uninstaller and winget's id for that
 // entry. Pure.
 export const windowsAppsOf = (listing: WindowsListing, rows: readonly WingetRow[], icons: ReadonlyMap<string, string>): PlatformApp[] => {
-    const shortcuts = appShortcuts(listing).map((shortcut) => ({ shortcut, entry: entryOf(shortcut, listing.entries) }));
+    const entryIndex = indexEntries(listing.entries);
+    const wingetIndex = indexWinget(rows);
+    const shortcuts = appShortcuts(listing).map((shortcut) => ({ shortcut, entry: entryOfIndexed(shortcut, entryIndex) }));
     const sharing = new Map<Entry, number>();
     for (const { entry } of shortcuts) {
         if (entry !== undefined) {
@@ -162,7 +239,7 @@ export const windowsAppsOf = (listing: WindowsListing, rows: readonly WingetRow[
         }
     }
     return shortcuts.map(({ shortcut, entry }): PlatformApp => {
-        const winget = entry === undefined ? undefined : wingetIdOf(entry.name, rows);
+        const winget = entry === undefined ? undefined : wingetIdOfIndexed(entry.name, wingetIndex);
         const quiet = entry?.quiet.trim() ?? "";
         const loud = entry?.uninstall.trim() ?? "";
         return {
@@ -197,7 +274,10 @@ const readIcons = async (programs: readonly string[]): Promise<Map<string, strin
     const missing = [...new Set(programs.map(lower))].filter((program) => !iconCache.has(program));
     if (missing.length > 0) {
         try {
-            const read = z.record(z.string(), z.string()).catch({}).parse(JSON.parse((await powershell(iconsScript(missing), 60_000)).trim() || "{}"));
+            const read = z
+                .record(z.string(), z.string())
+                .catch({})
+                .parse(JSON.parse((await powershell(iconsScript(missing), 60_000)).trim() || "{}"));
             for (const program of missing) {
                 const base64 = read[program];
                 const url = base64 === undefined ? undefined : `data:image/png;base64,${base64}`;
@@ -207,10 +287,12 @@ const readIcons = async (programs: readonly string[]): Promise<Map<string, strin
             // no icons this time (a script scanner, a locked-down PowerShell); asked again next read
         }
     }
-    return new Map(programs.map(lower).flatMap((program) => {
-        const url = iconCache.get(program);
-        return url === undefined ? [] : [[program, url] as const];
-    }));
+    return new Map(
+        programs.map(lower).flatMap((program) => {
+            const url = iconCache.get(program);
+            return url === undefined ? [] : [[program, url] as const];
+        }),
+    );
 };
 
 // `winget list`, read by the columns its separator line sets under its header: whatever language the header is in,
@@ -244,16 +326,19 @@ export const forgetWingetList = (): void => wingetRows.clear();
 
 const readWingetRows = async (): Promise<WingetRow[]> =>
     await wingetRows.get("", async () => {
-        const result = await runBounded("winget.exe", ["list", "--source", "winget", "--accept-source-agreements", "--disable-interactivity"], { timeoutMs: 60_000 });
+        const result = await runBounded("winget.exe", ["list", "--source", "winget", "--accept-source-agreements", "--disable-interactivity"], {
+            timeoutMs: 60_000,
+        });
         return result.spawnError === undefined ? parseWingetList(result.stdout.text) : [];
     });
 
 export const readWindowsApps = async (): Promise<PlatformApp[]> => {
     const listing = WindowsListingSchema.parse(JSON.parse((await powershell(WINDOWS_APPS_SCRIPT, 60_000)).trim()));
+    const windowsPrefix = `${lower(listing.windows.replace(/[\\/]+$/, ""))}\\`;
     const [rows, icons] = await Promise.all([
         // without winget's list the apps are listed with no winget id
         readWingetRows().catch((): WingetRow[] => []),
-        readIcons(listing.shortcuts.filter((shortcut) => isAppShortcut(shortcut, listing.windows)).map((shortcut) => shortcut.target)),
+        readIcons(listing.shortcuts.filter((shortcut) => isAppShortcut(shortcut, windowsPrefix)).map((shortcut) => shortcut.target)),
     ]);
     return windowsAppsOf(listing, rows, icons);
 };

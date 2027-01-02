@@ -148,14 +148,14 @@ export interface ScreenSize {
     readonly height: number;
 }
 
+const OVERRIDE_SIZE = /Override size:\s*(\d+)x(\d+)/;
+const PHYSICAL_SIZE = /Physical size:\s*(\d+)x(\d+)/;
+
 // `wm size`: the physical size, and an override when one is set, which is what the screen actually draws at. Both in
 // the phone's natural orientation.
 export const parseWmSize = (output: string): ScreenSize | undefined => {
-    const read = (label: string): ScreenSize | undefined => {
-        const match = new RegExp(`${label} size:\\s*(\\d+)x(\\d+)`).exec(output);
-        return match === null ? undefined : { width: Number(match[1]), height: Number(match[2]) };
-    };
-    return read("Override") ?? read("Physical");
+    const match = OVERRIDE_SIZE.exec(output) ?? PHYSICAL_SIZE.exec(output);
+    return match === null ? undefined : { width: Number(match[1]), height: Number(match[2]) };
 };
 
 // The natural size turned to the rotation the screen is in: a quarter turn swaps the sides.
@@ -258,8 +258,11 @@ const ENTITIES = new Map([
     ["apos", "'"],
 ]);
 
-const unescapeXml = (text: string): string =>
-    text.replace(/&(#x[0-9a-fA-F]+|#\d+|amp|lt|gt|quot|apos);/g, (whole, entity: string) => {
+const unescapeXml = (text: string): string => {
+    if (!text.includes("&")) {
+        return text;
+    }
+    return text.replace(/&(#x[0-9a-fA-F]+|#\d+|amp|lt|gt|quot|apos);/g, (whole, entity: string) => {
         if (entity.startsWith("#x")) {
             return String.fromCodePoint(Number.parseInt(entity.slice(2), 16));
         }
@@ -268,19 +271,65 @@ const unescapeXml = (text: string): string =>
         }
         return ENTITIES.get(entity) ?? whole;
     });
+};
 
-const attributesOf = (source: string): Map<string, string> =>
-    new Map([...source.matchAll(/([\w:.-]+)\s*=\s*"([^"]*)"/g)].map((match) => [match[1] ?? "", unescapeXml(match[2] ?? "")]));
+const parseSignedInt = (text: string, start: number, end: number): number => {
+    if (start >= end) {
+        return Number.NaN;
+    }
+    let i = start;
+    let neg = false;
+    if (text.charCodeAt(i) === 45) {
+        neg = true;
+        i += 1;
+        if (i >= end) {
+            return Number.NaN;
+        }
+    }
+    let value = 0;
+    for (; i < end; i += 1) {
+        const digit = text.charCodeAt(i) - 48;
+        if (digit < 0 || digit > 9) {
+            return Number.NaN;
+        }
+        value = value * 10 + digit;
+    }
+    return neg ? (value === 0 ? 0 : -value) : value;
+};
+
+const EMPTY_RECT: Rect = { x: 0, y: 0, width: 0, height: 0 };
 
 const boundsOf = (value: string | undefined): Rect => {
-    const match = /^\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]$/.exec(value ?? "");
-    if (match === null) {
-        return { x: 0, y: 0, width: 0, height: 0 };
+    if (value === undefined || value.length < 9 || value.charCodeAt(0) !== 91 || value.charCodeAt(value.length - 1) !== 93) {
+        return EMPTY_RECT;
     }
-    // SAFETY: the pattern has exactly four groups, and a match fills every one of them.
-    const [left, top, right, bottom] = match.slice(1).map(Number) as [number, number, number, number];
+    const comma1 = value.indexOf(",", 1);
+    if (comma1 === -1) {
+        return EMPTY_RECT;
+    }
+    const mid = value.indexOf("][", comma1 + 1);
+    if (mid === -1) {
+        return EMPTY_RECT;
+    }
+    const comma2 = value.indexOf(",", mid + 2);
+    if (comma2 === -1) {
+        return EMPTY_RECT;
+    }
+    const left = parseSignedInt(value, 1, comma1);
+    const top = parseSignedInt(value, comma1 + 1, mid);
+    const right = parseSignedInt(value, mid + 2, comma2);
+    const bottom = parseSignedInt(value, comma2 + 1, value.length - 1);
+    if (Number.isNaN(left) || Number.isNaN(top) || Number.isNaN(right) || Number.isNaN(bottom)) {
+        return EMPTY_RECT;
+    }
     return { x: left, y: top, width: Math.max(0, right - left), height: Math.max(0, bottom - top) };
 };
+
+const isXmlSpace = (code: number): boolean => code === 32 || code === 9 || code === 10 || code === 13 || code === 12 || code === 11;
+
+const isWordChar = (code: number): boolean => (code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 95;
+
+const isAttrNameChar = (code: number): boolean => isWordChar(code) || code === 58 || code === 46 || code === 45;
 
 // The first line uiautomator printed that is not XML: what it says when it could not read the screen.
 const complaintOf = (output: string): string =>
@@ -288,6 +337,8 @@ const complaintOf = (output: string): string =>
         .split(/\r?\n/)
         .map((line) => line.trim())
         .find((line) => line !== "" && !line.startsWith("<")) ?? "it printed nothing";
+
+const HIERARCHY_ROTATION = /<hierarchy\b[^>]*\brotation="(\d)"/;
 
 // A dump's XML, read with nothing but the patterns of the one serializer that writes it: double-quoted attributes on
 // `node` elements nested inside one `hierarchy`. Whatever is printed around it ("UI hierchary dumped to: /dev/tty")
@@ -299,36 +350,193 @@ export const parseUiDump = (output: string): AndroidHierarchy => {
         throw new AndroidError(`uiautomator could not read the phone's screen (${complaintOf(output)}).`);
     }
     const xml = output.slice(start, end === -1 ? undefined : end + "</hierarchy>".length);
-    const rotation = Number(/<hierarchy\b[^>]*\brotation="(\d)"/.exec(xml)?.[1] ?? 0);
+    const rotation = Number(HIERARCHY_ROTATION.exec(xml)?.[1] ?? 0);
     const nodes: AndroidNode[] = [];
     const open: number[] = [];
-    for (const tag of xml.matchAll(/<(\/?)node\b((?:\s+[\w:.-]+\s*=\s*"[^"]*")*)\s*(\/?)>/g)) {
-        if (tag[1] === "/") {
+    const len = xml.length;
+    let cursor = 0;
+
+    while (cursor < len) {
+        const lt = xml.indexOf("<", cursor);
+        if (lt === -1) {
+            break;
+        }
+        let i = lt + 1;
+        let closing = false;
+        if (i < len && xml.charCodeAt(i) === 47) {
+            closing = true;
+            i += 1;
+        }
+        // Match `node\b`.
+        if (
+            i + 4 > len ||
+            xml.charCodeAt(i) !== 110 ||
+            xml.charCodeAt(i + 1) !== 111 ||
+            xml.charCodeAt(i + 2) !== 100 ||
+            xml.charCodeAt(i + 3) !== 101 ||
+            (i + 4 < len && isWordChar(xml.charCodeAt(i + 4)))
+        ) {
+            cursor = lt + 1;
+            continue;
+        }
+        i += 4;
+
+        let text = "";
+        let desc = "";
+        let resourceId = "";
+        let className = "";
+        let packageName = "";
+        let clickable = false;
+        let longClickable = false;
+        let focusable = false;
+        let focused = false;
+        let scrollable = false;
+        let checkable = false;
+        let checked = false;
+        let enabled = true;
+        let selected = false;
+        let password = false;
+        let boundsRaw: string | undefined;
+        let selfClosing = false;
+        let valid = false;
+
+        for (;;) {
+            const wsStart = i;
+            while (i < len && isXmlSpace(xml.charCodeAt(i))) {
+                i += 1;
+            }
+            if (i >= len) {
+                break;
+            }
+            const ch = xml.charCodeAt(i);
+            if (ch === 62) {
+                valid = true;
+                i += 1;
+                break;
+            }
+            if (ch === 47 && i + 1 < len && xml.charCodeAt(i + 1) === 62) {
+                selfClosing = true;
+                valid = true;
+                i += 2;
+                break;
+            }
+            // Attributes must be preceded by at least one whitespace character (`(?:\s+[\w:.-]+\s*=\s*"[^"]*")*`).
+            if (i === wsStart) {
+                break;
+            }
+            const nameStart = i;
+            while (i < len && isAttrNameChar(xml.charCodeAt(i))) {
+                i += 1;
+            }
+            if (i === nameStart) {
+                break;
+            }
+            const nameEnd = i;
+            while (i < len && isXmlSpace(xml.charCodeAt(i))) {
+                i += 1;
+            }
+            if (i >= len || xml.charCodeAt(i) !== 61) {
+                break;
+            }
+            i += 1;
+            while (i < len && isXmlSpace(xml.charCodeAt(i))) {
+                i += 1;
+            }
+            if (i >= len || xml.charCodeAt(i) !== 34) {
+                break;
+            }
+            const valStart = i + 1;
+            const valEnd = xml.indexOf('"', valStart);
+            if (valEnd === -1) {
+                break;
+            }
+            i = valEnd + 1;
+
+            if (!closing) {
+                const name = xml.slice(nameStart, nameEnd);
+                const rawVal = xml.slice(valStart, valEnd);
+                switch (name) {
+                    case "text":
+                        text = unescapeXml(rawVal);
+                        break;
+                    case "content-desc":
+                        desc = unescapeXml(rawVal);
+                        break;
+                    case "resource-id":
+                        resourceId = unescapeXml(rawVal);
+                        break;
+                    case "class":
+                        className = unescapeXml(rawVal);
+                        break;
+                    case "package":
+                        packageName = unescapeXml(rawVal);
+                        break;
+                    case "clickable":
+                        clickable = (rawVal.includes("&") ? unescapeXml(rawVal) : rawVal) === "true";
+                        break;
+                    case "long-clickable":
+                        longClickable = (rawVal.includes("&") ? unescapeXml(rawVal) : rawVal) === "true";
+                        break;
+                    case "focusable":
+                        focusable = (rawVal.includes("&") ? unescapeXml(rawVal) : rawVal) === "true";
+                        break;
+                    case "focused":
+                        focused = (rawVal.includes("&") ? unescapeXml(rawVal) : rawVal) === "true";
+                        break;
+                    case "scrollable":
+                        scrollable = (rawVal.includes("&") ? unescapeXml(rawVal) : rawVal) === "true";
+                        break;
+                    case "checkable":
+                        checkable = (rawVal.includes("&") ? unescapeXml(rawVal) : rawVal) === "true";
+                        break;
+                    case "checked":
+                        checked = (rawVal.includes("&") ? unescapeXml(rawVal) : rawVal) === "true";
+                        break;
+                    case "enabled":
+                        enabled = (rawVal.includes("&") ? unescapeXml(rawVal) : rawVal) !== "false";
+                        break;
+                    case "selected":
+                        selected = (rawVal.includes("&") ? unescapeXml(rawVal) : rawVal) === "true";
+                        break;
+                    case "password":
+                        password = (rawVal.includes("&") ? unescapeXml(rawVal) : rawVal) === "true";
+                        break;
+                    case "bounds":
+                        boundsRaw = unescapeXml(rawVal);
+                        break;
+                }
+            }
+        }
+
+        if (!valid) {
+            cursor = lt + 1;
+            continue;
+        }
+        cursor = i;
+        if (closing) {
             open.pop();
             continue;
         }
-        const attributes = attributesOf(tag[2] ?? "");
-        const flag = (name: string): boolean => attributes.get(name) === "true";
         nodes.push({
             parent: open.at(-1),
-            text: attributes.get("text") ?? "",
-            desc: attributes.get("content-desc") ?? "",
-            resourceId: attributes.get("resource-id") ?? "",
-            className: attributes.get("class") ?? "",
-            packageName: attributes.get("package") ?? "",
-            clickable: flag("clickable"),
-            longClickable: flag("long-clickable"),
-            focusable: flag("focusable"),
-            focused: flag("focused"),
-            scrollable: flag("scrollable"),
-            checkable: flag("checkable"),
-            checked: flag("checked"),
-            enabled: attributes.get("enabled") !== "false",
-            selected: flag("selected"),
-            password: flag("password"),
-            bounds: boundsOf(attributes.get("bounds")),
+            text,
+            desc,
+            resourceId,
+            className,
+            packageName,
+            clickable,
+            longClickable,
+            focusable,
+            focused,
+            scrollable,
+            checkable,
+            checked,
+            enabled,
+            selected,
+            password,
+            bounds: boundsOf(boundsRaw),
         });
-        if (tag[3] !== "/") {
+        if (!selfClosing) {
             open.push(nodes.length - 1);
         }
     }
@@ -347,11 +555,11 @@ export interface PhoneElement {
     readonly center: Point;
 }
 
-const isEditable = (node: AndroidNode): boolean => /EditText|AutoCompleteTextView/.test(node.className);
+const isEditable = (node: AndroidNode): boolean => node.className.includes("EditText") || node.className.includes("AutoCompleteTextView");
 
 const operable = (node: AndroidNode): boolean => node.clickable || node.longClickable || node.scrollable || node.checkable || isEditable(node);
 
-const ownLabel = (node: AndroidNode): string => (node.text !== "" ? node.text : node.desc);
+const ownLabel = (node: AndroidNode): string => node.text || node.desc;
 
 // A control a person presses as one thing (a list row, a card) is called by the words inside it; a scrolling container
 // is not, or the first lines of the list would be folded into its name and left off the listing.
@@ -373,59 +581,106 @@ interface PhoneListing {
     readonly total: number;
 }
 
+const CONTENT_WORDS_MAX = 3;
+
 export const phoneElements = (hierarchy: AndroidHierarchy, query: string | undefined): PhoneListing => {
     const { nodes } = hierarchy;
+    const len = nodes.length;
     const visible = (node: AndroidNode): boolean => node.bounds.width > 0 && node.bounds.height > 0;
-    const children = new Map<number, number[]>();
-    nodes.forEach((node, index) => {
-        if (node.parent !== undefined) {
-            const siblings = children.get(node.parent) ?? [];
-            siblings.push(index);
-            children.set(node.parent, siblings);
+    const children: (number[] | undefined)[] = Array.from({ length: len });
+    for (let index = 0; index < len; index += 1) {
+        const parent = nodes[index]!.parent;
+        if (parent !== undefined) {
+            const siblings = children[parent];
+            if (siblings === undefined) {
+                children[parent] = [index];
+            } else {
+                siblings.push(index);
+            }
         }
-    });
-    const wordsInside = (index: number): number[] =>
-        (children.get(index) ?? []).flatMap((child) => {
+    }
+    const collectWordsInside = (index: number, outIndices: number[], outWords: string[]): void => {
+        const kids = children[index];
+        if (kids === undefined) {
+            return;
+        }
+        for (let i = 0; i < kids.length && outIndices.length < CONTENT_WORDS_MAX; i += 1) {
+            const child = kids[i]!;
             const node = nodes[child];
-            return node === undefined || !visible(node) ? [] : ownLabel(node) === "" ? wordsInside(child) : [child];
-        });
-    const covered = new Set<number>();
-    const labels = new Map<number, { readonly label: string; readonly fromContents: boolean }>();
-    nodes.forEach((node, index) => {
-        if (ownLabel(node) !== "") {
-            labels.set(index, { label: ownLabel(node), fromContents: false });
+            if (node === undefined || !visible(node)) {
+                continue;
+            }
+            const word = ownLabel(node);
+            if (word === "") {
+                collectWordsInside(child, outIndices, outWords);
+            } else {
+                outIndices.push(child);
+                outWords.push(word);
+            }
+        }
+    };
+    const covered = new Uint8Array(len);
+    const labelText: (string | undefined)[] = Array.from({ length: len });
+    const labelFromContents = new Uint8Array(len);
+    const insideIndices: number[] = [];
+    const insideWords: string[] = [];
+    for (let index = 0; index < len; index += 1) {
+        const node = nodes[index]!;
+        const own = ownLabel(node);
+        if (own !== "") {
+            labelText[index] = own;
         } else if (namedByContents(node)) {
-            const inside = wordsInside(index)
-                .slice(0, 3)
-                .flatMap((child) => {
-                    const word = nodes[child];
-                    return word === undefined ? [] : [{ child, label: ownLabel(word) }];
-                });
-            inside.forEach(({ child }) => covered.add(child));
-            labels.set(index, { label: inside.map(({ label }) => label).join(" · "), fromContents: inside.length > 0 });
+            insideIndices.length = 0;
+            insideWords.length = 0;
+            collectWordsInside(index, insideIndices, insideWords);
+            if (insideIndices.length > 0) {
+                let joined = "";
+                for (let j = 0; j < insideIndices.length; j += 1) {
+                    covered[insideIndices[j]!] = 1;
+                    const word = insideWords[j]!;
+                    joined = j === 0 ? word : `${joined} · ${word}`;
+                }
+                labelText[index] = joined;
+                labelFromContents[index] = 1;
+            } else {
+                labelText[index] = "";
+            }
         }
-    });
+    }
     const wanted = query?.trim().toLowerCase() ?? "";
-    const chosen = nodes.flatMap((node, index) => {
+    const elements: PhoneElement[] = [];
+    let total = 0;
+    for (let index = 0; index < len; index += 1) {
+        const node = nodes[index]!;
         if (!visible(node)) {
-            return [];
+            continue;
         }
+        const label = labelText[index] ?? "";
+        const hasOwn = label !== "" && labelFromContents[index] === 0;
         const keep =
             wanted === ""
                 ? // An icon with no words is still listed when it has an id to tell it by.
-                  (operable(node) && ((labels.get(index)?.label ?? "") !== "" || node.resourceId !== "" || isEditable(node) || node.scrollable)) ||
-                  (ownLabel(node) !== "" && !covered.has(index))
-                : [node.text, node.desc, node.resourceId, node.className].some((field) => field.toLowerCase().includes(wanted));
-        return keep ? [index] : [];
-    });
-    const elements = chosen.slice(0, MAX_SHOWN).flatMap((index, position) => {
-        const node = nodes[index];
-        const label = labels.get(index) ?? { label: "", fromContents: false };
-        return node === undefined
-            ? []
-            : [{ ref: `e${position + 1}`, node, label: label.label, labelFromContents: label.fromContents, center: centre(node.bounds) }];
-    });
-    return { elements, total: chosen.length };
+                  (operable(node) && (label !== "" || node.resourceId !== "" || isEditable(node) || node.scrollable)) ||
+                  (hasOwn && covered[index] === 0)
+                : node.text.toLowerCase().includes(wanted) ||
+                  node.desc.toLowerCase().includes(wanted) ||
+                  node.resourceId.toLowerCase().includes(wanted) ||
+                  node.className.toLowerCase().includes(wanted);
+        if (!keep) {
+            continue;
+        }
+        total += 1;
+        if (elements.length < MAX_SHOWN) {
+            elements.push({
+                ref: `e${elements.length + 1}`,
+                node,
+                label,
+                labelFromContents: labelFromContents[index] === 1,
+                center: centre(node.bounds),
+            });
+        }
+    }
+    return { elements, total };
 };
 
 const quoted = (text: string): string => JSON.stringify(text.length > 80 ? `${text.slice(0, 80)}…` : text);

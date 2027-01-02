@@ -1,9 +1,18 @@
 import { lstat, realpath } from "node:fs/promises";
-import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isInside } from "@intentic/base/contained";
+import { errnoCode } from "@intentic/base/errors";
 import { agentHome, homeDir } from "@intentic/local-agent";
 import type { DeviceScopes } from "@intentic/sandbox-contract/schemas/capabilities";
-import { type ProtectedPlace, protectedAt, protectedPlaces, protectedWithin } from "./protected-places.js";
+import {
+    createProtectedMatcher,
+    normalizedInside,
+    normalizePlatformPath,
+    type ProtectedPlace,
+    protectedAt,
+    protectedPlaces,
+    protectedWithin,
+} from "./protected-places.js";
 
 // The enforcement point: every switch is checked here, on the machine, against the grant this agent holds. The owner
 // sets the switches through the sandbox, which pushes the grant on every connect (`setScopes`, router.ts), so a sandbox
@@ -56,11 +65,54 @@ export const realPathOf = async (path: string): Promise<string> => {
 };
 
 // Each protected place where it is named and where it really is: a ~/.ssh that is a link to another disk protects the
-// folder it leads to as well (protected-places.ts).
+// folder it leads to as well (protected-places.ts). Resolves shared prefixes once top-down so absent platform subtrees
+// (~/AppData, ~/Library, ~/.var, ~/snap on other OSes) fail once at their top directory instead of walking up per leaf.
 const resolvePlaces = async (home: string): Promise<ProtectedPlace[]> => {
     const named = protectedPlaces(home);
+    const homeAbs = resolve(home);
+    const memo = new Map<string, Promise<{ readonly exists: boolean; readonly real: string }>>();
+    const lookup = (target: string, parentReal?: string): Promise<{ readonly exists: boolean; readonly real: string }> => {
+        const hit = memo.get(target);
+        if (hit !== undefined) {
+            return hit;
+        }
+        const pending = (async (): Promise<{ readonly exists: boolean; readonly real: string }> => {
+            try {
+                return { exists: true, real: await realpath(target) };
+            } catch (error) {
+                const code = errnoCode(error);
+                const parent = dirname(target);
+                if ((code !== "ENOENT" && code !== "ENOTDIR") || parent === target) {
+                    throw error;
+                }
+                if (parentReal !== undefined) {
+                    return { exists: false, real: join(parentReal, basename(target)) };
+                }
+                const above = await lookup(parent);
+                return { exists: false, real: join(above.real, basename(target)) };
+            }
+        })();
+        memo.set(target, pending);
+        return pending;
+    };
+    const resolveOne = async (target: string): Promise<string> => {
+        const abs = resolve(target);
+        const rel = relative(homeAbs, abs);
+        if (rel === "" || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
+            return (await lookup(abs)).real;
+        }
+        let cur = await lookup(homeAbs);
+        for (const part of rel.split(sep)) {
+            if (!cur.exists) {
+                cur = { exists: false, real: join(cur.real, part) };
+            } else {
+                cur = await lookup(join(cur.real, part), cur.real);
+            }
+        }
+        return cur.real;
+    };
     // a place that cannot be resolved (unreadable) is still protected where it is named
-    const real = await Promise.all(named.map(async (place) => ({ ...place, path: await realPathOf(place.path).catch(() => place.path) })));
+    const real = await Promise.all(named.map(async (place) => ({ ...place, path: await resolveOne(place.path).catch(() => place.path) })));
     return [...named, ...real.filter((place, index) => place.path !== named[index]?.path)];
 };
 
@@ -108,7 +160,31 @@ export const fenceOf = async (scopes: DeviceScopes): Promise<Fence> => {
         Promise.all(agentOpened.map(realPathOf)),
     ]);
     const opened = [...written, ...roots, ...agentOpened, ...agentResolved];
-    return { roots, allows: (real) => withinRoots(real, roots) && protectedAt(real, protectedNow, opened) === undefined };
+    const platform = process.platform;
+    const sepCode = platform === "win32" ? 92 : 47;
+    // Match roots with the exact same platform rules `withinRoots` (`isInside` without case-folding on darwin or Windows ADS stripping) uses.
+    const rootNorm = (path: string): string => (platform === "win32" ? resolve(path).toLowerCase() : resolve(path));
+    const normRoots = roots.map(rootNorm);
+    // Keep only protected places that can overlap an allowed root; a narrowed card like ~/projects has zero.
+    const overlapRoots = roots.map((root) => normalizePlatformPath(root, platform));
+    const relevantPlaces = protectedNow.filter((place) => {
+        const normPlace = normalizePlatformPath(place.path, platform);
+        return overlapRoots.some((root) => normalizedInside(root, normPlace, sepCode) || normalizedInside(normPlace, root, sepCode));
+    });
+    const protectedMatch = createProtectedMatcher(relevantPlaces, opened, platform);
+    const inAllowedRoots = (real: string): boolean => {
+        if (normRoots.length === 0) {
+            return false;
+        }
+        const norm = rootNorm(real);
+        for (const root of normRoots) {
+            if (normalizedInside(root, norm, sepCode)) {
+                return true;
+            }
+        }
+        return false;
+    };
+    return { roots, allows: (real) => inAllowedRoots(real) && protectedMatch(real) === undefined };
 };
 
 // Throws unless `path`, links resolved, is inside the roots and outside every protected place none of them opens, and
@@ -153,7 +229,15 @@ export const assertHoldsNoProtected = async (real: string, path: string, scopes:
     const listed = protectedWithin(real, await placesNow(), await rootForms(rootsOf(scopes)));
     // Only what is there: every platform's names are listed, and ~/Library/Keychains on Linux protects nothing.
     // a place that cannot be looked at is taken to be there
-    const there = await Promise.all(listed.map(async (place) => await lstat(place.path).then(() => true, (error: NodeJS.ErrnoException) => error.code !== "ENOENT" && error.code !== "ENOTDIR")));
+    const there = await Promise.all(
+        listed.map(
+            async (place) =>
+                await lstat(place.path).then(
+                    () => true,
+                    (error: NodeJS.ErrnoException) => error.code !== "ENOENT" && error.code !== "ENOTDIR",
+                ),
+        ),
+    );
     const held = listed.filter((_place, index) => there[index] === true);
     const [first] = held;
     if (first === undefined) {

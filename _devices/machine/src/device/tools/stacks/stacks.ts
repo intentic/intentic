@@ -191,21 +191,20 @@ export const parseContainers = (stdout: string): ContainerRow[] =>
         .filter((row) => row.project !== "");
 
 // Docker's own state words; one a newer engine says that the contract does not know is `unknown`, not a failed listing.
-const stateOf = (state: string): StackContainerState => {
-    const known = StackContainerStateSchema.safeParse(state.toLowerCase());
-    return known.success ? known.data : "unknown";
-};
+const STACK_CONTAINER_STATES: ReadonlyMap<string, StackContainerState> = new Map(StackContainerStateSchema.options.map((value) => [value, value]));
+const stateOf = (state: string): StackContainerState => STACK_CONTAINER_STATES.get(state.toLowerCase()) ?? "unknown";
 
-export const labelledFiles = (rows: readonly ContainerRow[]): string[] =>
-    splitFiles(rows.find((row) => row.configFiles !== "")?.configFiles ?? "");
+export const labelledFiles = (rows: readonly ContainerRow[]): string[] => splitFiles(rows.find((row) => row.configFiles !== "")?.configFiles ?? "");
 
 // The healthcheck's verdict as Docker's status prose carries it: "Up 3 hours (healthy)", "Up 5 seconds (health: starting)".
-const HEALTH: readonly (readonly [RegExp, NonNullable<StackService["health"]>])[] = [
-    [/\(healthy\)/, "healthy"],
-    [/\(unhealthy\)/, "unhealthy"],
-    [/\(health: starting\)/, "starting"],
-];
-export const healthOf = (status: string): StackService["health"] => HEALTH.find(([said]) => said.test(status))?.[1];
+export const healthOf = (status: string): StackService["health"] =>
+    status.includes("(healthy)")
+        ? "healthy"
+        : status.includes("(unhealthy)")
+          ? "unhealthy"
+          : status.includes("(health: starting)")
+            ? "starting"
+            : undefined;
 
 // `.Names` lists a container's legacy link aliases after its own name.
 export const containerName = (row: ContainerRow): string => row.container.split(",")[0] ?? row.container;
@@ -213,7 +212,14 @@ export const containerName = (row: ContainerRow): string => row.container.split(
 const serviceOf = (row: ContainerRow): StackService => {
     const health = healthOf(row.status);
     const container = containerName(row);
-    const service: StackService = { service: row.service === "" ? container : row.service, container, image: row.image, state: stateOf(row.state), status: row.status, ...row.details };
+    const service: StackService = {
+        service: row.service === "" ? container : row.service,
+        container,
+        image: row.image,
+        state: stateOf(row.state),
+        status: row.status,
+        ...row.details,
+    };
     if (row.ports !== "") {
         service.ports = row.ports.split(", ");
     }
@@ -243,7 +249,13 @@ const insideRoot = (root: string, workingDir: string, platform: NodeJS.Platform)
     return rel !== undefined && rel !== "";
 };
 
-const stackOf = (root: string, name: string, listed: ComposeProject | undefined, rows: readonly ContainerRow[], platform: NodeJS.Platform): DeviceStack => {
+const stackOf = (
+    root: string,
+    name: string,
+    listed: ComposeProject | undefined,
+    rows: readonly ContainerRow[],
+    platform: NodeJS.Platform,
+): DeviceStack => {
     const workingDir = rows.find((row) => row.workingDir !== "")?.workingDir;
     const stack: DeviceStack = {
         name,
@@ -267,20 +279,28 @@ export const mergeStacks = (
     containers: readonly ContainerRow[],
     platform: NodeJS.Platform = process.platform,
 ): DeviceStacks => {
-    const listed = new Map(projects.map((project) => [project.name, project]));
-    const stacks = [...new Set([...listed.keys(), ...containers.map((row) => row.project)])]
+    const listed = new Map<string, ComposeProject>();
+    const names = new Set<string>();
+    for (const project of projects) {
+        listed.set(project.name, project);
+        names.add(project.name);
+    }
+    const byProject = new Map<string, ContainerRow[]>();
+    for (const row of containers) {
+        const project = row.project;
+        names.add(project);
+        const bucket = byProject.get(project);
+        if (bucket === undefined) {
+            byProject.set(project, [row]);
+        } else {
+            bucket.push(row);
+        }
+    }
+    const stacks = [...names]
         // A name compose itself would not make cannot be named back to it through these tools' arguments.
         .filter((name) => StackNameSchema.safeParse(name).success)
         .toSorted((a, b) => a.localeCompare(b))
-        .map((name) =>
-            stackOf(
-                root,
-                name,
-                listed.get(name),
-                containers.filter((row) => row.project === name),
-                platform,
-            ),
-        );
+        .map((name) => stackOf(root, name, listed.get(name), byProject.get(name) ?? [], platform));
     return { root, stacks };
 };
 
@@ -318,7 +338,10 @@ const readProjects = async (docker: Docker) => {
     if (told !== undefined) {
         return { projects: engineProjects(told, combinedStatus), rows: engineRows(told) };
     }
-    const [ls, ps] = await Promise.all([docker(COMPOSE_LS_ARGS, { timeoutMs: READ_TIMEOUT_MS }), docker(CONTAINERS_ARGS, { timeoutMs: READ_TIMEOUT_MS })]);
+    const [ls, ps] = await Promise.all([
+        docker(COMPOSE_LS_ARGS, { timeoutMs: READ_TIMEOUT_MS }),
+        docker(CONTAINERS_ARGS, { timeoutMs: READ_TIMEOUT_MS }),
+    ]);
     const projects = parseComposeLs(answered("docker compose ls", ls, READ_TIMEOUT_MS));
     return { projects, rows: parseContainers(answered("docker ps", ps, READ_TIMEOUT_MS)) };
 };
@@ -435,7 +458,13 @@ export interface StepRun {
 
 // The steps of one op, sharing one deadline, stopped at the first that fails with everything printed so far, `earlier`
 // (what ran before them: a deploy's hook) first. `what` names a failed step in the refusal.
-export const runSteps = async (steps: readonly (readonly string[])[], run: StepRun, docker: Docker, what: (step: readonly string[]) => string, earlier: readonly string[] = []): Promise<string> => {
+export const runSteps = async (
+    steps: readonly (readonly string[])[],
+    run: StepRun,
+    docker: Docker,
+    what: (step: readonly string[]) => string,
+    earlier: readonly string[] = [],
+): Promise<string> => {
     const printed = [...earlier];
     for (const args of steps) {
         const timeoutMs = Math.max(run.deadline - run.now(), 1_000);
@@ -452,12 +481,20 @@ export const runSteps = async (steps: readonly (readonly string[])[], run: StepR
     return clipped(printed.slice(earlier.length).join("\n"));
 };
 
-export const stackAction = async (name: string, op: StackOp, scopes: DeviceScopes, caller: string, docker: Docker = machineDocker): Promise<string> => {
+export const stackAction = async (
+    name: string,
+    op: StackOp,
+    scopes: DeviceScopes,
+    caller: string,
+    docker: Docker = machineDocker,
+): Promise<string> => {
     assertScope(scopes, "shell");
     return await inStackTurn(name, async () => {
         const { stack } = await findStack(name, caller, docker);
         if (stack.sandbox) {
-            throw new Error(`"${name}" belongs to an Intentic sandbox on this device: the Devices view drives sandboxes (manage_sandbox), not stack_action.`);
+            throw new Error(
+                `"${name}" belongs to an Intentic sandbox on this device: the Devices view drives sandboxes (manage_sandbox), not stack_action.`,
+            );
         }
         const files = await filesOnDisk(stack.configFiles);
         if (files === undefined && NEEDS_FILES.has(op)) {
@@ -469,7 +506,12 @@ export const stackAction = async (name: string, op: StackOp, scopes: DeviceScope
                 `${which}, so \`${op}\` cannot run on it: start, stop and restart still work on its containers as they are. Deploy it again, or bring it up from its own folder.`,
             );
         }
-        const run = { cwd: await existingDir(stack.workingDir), env: await stackEnv(stack), deadline: Date.now() + STACK_OP_TIMEOUT_MS, now: Date.now };
+        const run = {
+            cwd: await existingDir(stack.workingDir),
+            env: await stackEnv(stack),
+            deadline: Date.now() + STACK_OP_TIMEOUT_MS,
+            now: Date.now,
+        };
         return await runSteps(stackOpArgs(name, op, files ?? []), run, docker, () => `docker compose ${op} for ${name}`).finally(stacksChanged);
     });
 };
@@ -478,7 +520,13 @@ export const stackAction = async (name: string, op: StackOp, scopes: DeviceScope
 const lastOf = (text: string): string =>
     text.length <= MAX_OUTPUT_CHARS ? text : `… [${text.length - MAX_OUTPUT_CHARS} characters cut] …\n${text.slice(-MAX_OUTPUT_CHARS)}`;
 
-export const stackLogs = async (name: string, tail: number | undefined, scopes: DeviceScopes, caller: string, docker: Docker = machineDocker): Promise<string> => {
+export const stackLogs = async (
+    name: string,
+    tail: number | undefined,
+    scopes: DeviceScopes,
+    caller: string,
+    docker: Docker = machineDocker,
+): Promise<string> => {
     assertScope(scopes, "shell");
     const { stack } = await findStack(name, caller, docker);
     const files = (await filesOnDisk(stack.configFiles)) ?? [];

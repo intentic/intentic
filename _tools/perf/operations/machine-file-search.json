@@ -1,0 +1,14 @@
+{
+    "what": "Search 2,010 mixed ASCII/accented files across 20 folders (including a blank query) and resolve 6 XDG user places",
+    "metric": "String.prototype.normalize calls plus placesIn realpath calls",
+    "max": 27,
+    "covers": [
+        "_devices/machine/src/device/tools/browse/find-files.ts#isAscii",
+        "_devices/machine/src/device/tools/browse/find-files.ts#folded",
+        "_devices/machine/src/device/tools/browse/find-files.ts#nameMatch",
+        "_devices/machine/src/device/tools/browse/find-files.ts#findFiles",
+        "_devices/machine/src/device/tools/browse/places.ts#xdgFolder",
+        "_devices/machine/src/device/tools/browse/places.ts#placesIn"
+    ],
+    "test": "_devices/machine/src/device/tools/browse/browse.perf.integration.test.ts"
+}

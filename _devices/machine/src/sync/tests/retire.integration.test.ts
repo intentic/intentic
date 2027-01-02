@@ -13,7 +13,7 @@ process.env["USERPROFILE"] = process.env["HOME"];
 const home = process.env["HOME"];
 const { agentHome } = await import("@intentic/local-agent");
 const { noteStateCopy, readState, upsertPairing } = await import("../config.js");
-const { retireOrphanSessions } = await import("../mutagen.js");
+const { passListing, retireOrphanSessions } = await import("../mutagen.js");
 const { retireSandbox, sandboxesNamed } = await import("../retire.js");
 const { checkContainers, checkKeptHere, sandboxAnswered, sandboxSaidGone } = await import("../gone-watch.js");
 const { distroAnswer, forgetSandbox, forgotInWords } = await import("../forget-command.js");
@@ -188,6 +188,16 @@ describe("the orphan sweep", () => {
         expect(said).toEqual([expect.stringContaining("what was copied before stays in its folder")]);
         expect(await readFile(copied, "utf8")).toBe("{}");
     });
+
+    it("reusing a pass syncListing preserves owner labels and terminates by identifier", async () => {
+        const mutagen = await fakeMutagen({ forward: "" });
+        const listing = passListing(() => [
+            { name: "intentic-orphan-ours", identifier: "sync_ours", labels: { "intentic-owner": "m-ours" }, alpha: {}, beta: {}, ignore: {} },
+            { name: "intentic-orphan-theirs", identifier: "sync_theirs", labels: { "intentic-owner": "m-other" }, alpha: {}, beta: {}, ignore: {} },
+        ]);
+        await retireOrphanSessions(mutagen.path, [], () => undefined, "m-ours", { syncListing: listing, forwardListing: async () => "" });
+        expect(await mutagen.terminated()).toEqual(["sync_ours"]);
+    });
 });
 
 describe("sync forget", () => {
@@ -311,7 +321,10 @@ describe("a sandbox said to be gone", () => {
     // for ever. Its answer outweighs this machine's ic.
     it("is not gone on this machine's word while the sandbox still answers at its address", async () => {
         const { said, fate } = await seams();
-        await checkKeptHere(fate, (await readState()).pairings, new Set([KEPT]), SILENT, async () => ({ listed: ["sandbox-0738cd6b5027"], trashed: [] }));
+        await checkKeptHere(fate, (await readState()).pairings, new Set([KEPT]), SILENT, async () => ({
+            listed: ["sandbox-0738cd6b5027"],
+            trashed: [],
+        }));
         expect((await readState()).pairings.find((pairing) => pairing.sandboxId === KEPT)?.icSlug).toBe("sandbox-0738cd6b5027");
 
         const empty = async () => ({ listed: [], trashed: [] });

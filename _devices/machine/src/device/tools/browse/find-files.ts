@@ -35,8 +35,18 @@ const NOT_FILES: ReadonlySet<string> = new Set(process.platform === "linux" ? ["
 // A folder that says itself it holds what a program can make again: the cache directory standard's mark, a Python venv's.
 const REMADE: ReadonlySet<string> = new Set(["CACHEDIR.TAG", "pyvenv.cfg"]);
 
+const isAscii = (text: string): boolean => {
+    for (let i = 0; i < text.length; i += 1) {
+        if (text.charCodeAt(i) >= 128) {
+            return false;
+        }
+    }
+    return true;
+};
+
 /** A name or a query as they are compared: without case, accents or the ways one letter can be written. */
-const folded = (text: string): string => text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replaceAll("ł", "l").replaceAll("ß", "ss");
+const folded = (text: string): string =>
+    isAscii(text) ? text.toLowerCase() : text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replaceAll("ł", "l").replaceAll("ß", "ss");
 
 interface NameQuery {
     readonly words: readonly string[];
@@ -52,8 +62,11 @@ const nameQuery = (query: string): NameQuery => {
 
 /** How well a name answers, 0 where a word is missing: the whole name, how it starts, each word where a word starts, anywhere. */
 const nameMatch = (name: string, { words, phrase }: NameQuery): number => {
+    if (words.length === 0) {
+        return 0;
+    }
     const text = folded(name);
-    if (words.length === 0 || !words.every((word) => text.includes(word))) {
+    if (!words.every((word) => text.includes(word))) {
         return 0;
     }
     if (text === phrase || text.replace(/\.[^.]+$/, "") === phrase) {
@@ -94,11 +107,15 @@ export const findFiles = async (
     { ms = FIND_MS, hits = FIND_HITS_MAX, matched = MATCHED_MAX, signal }: FindLimits = {},
 ): Promise<FoundFiles> => {
     const asked = nameQuery(query);
+    if (asked.words.length === 0) {
+        return { hits: [] };
+    }
     const fence = await fenceOf(scopes);
     const starts = (await placesIn(fence)).map((place) => place.path);
     const startsSet = new Set(starts);
     const found: Ranked[] = [];
     let over = false;
+    const isWindows = process.platform === "win32";
 
     const visit = async (folder: string, next: string[]): Promise<void> => {
         if (over) {
@@ -109,23 +126,31 @@ export const findFiles = async (
         if (!startsSet.has(folder) && listed.some((entry) => REMADE.has(entry.name))) {
             return;
         }
+        let folderPlace: string | undefined;
         for (const entry of listed) {
-            const path = join(folder, entry.name);
-            const isFolder = entry.isDirectory() || (entry.isSymbolicLink() && (await isCloudFolder(path)));
-            if (isFolder && !walks(path, entry.name, fence)) {
-                continue;
-            }
-            // One of the starts is walked as itself.
-            if (isFolder && !startsSet.has(path)) {
-                next.push(path);
+            let path: string | undefined;
+            const pathOf = (): string => (path ??= join(folder, entry.name));
+            const isFolder = entry.isDirectory() || (isWindows && entry.isSymbolicLink() && (await isCloudFolder(pathOf())));
+            if (isFolder) {
+                if (isHiddenName(entry.name, false) || PASSED_BY.has(entry.name.toLowerCase()) || !walks(pathOf(), entry.name, fence)) {
+                    continue;
+                }
+                // One of the starts is walked as itself.
+                if (!startsSet.has(pathOf())) {
+                    next.push(pathOf());
+                }
             }
             const rank = nameMatch(entry.name, asked);
-            const hit = rank === 0 ? undefined : await entryAt(path, fence);
+            if (rank === 0) {
+                continue;
+            }
+            const hit = await entryAt(pathOf(), fence);
             if (over) {
                 return;
             }
             if (hit !== undefined && hit.closed !== true && hit.kind !== "other") {
-                found.push({ ...hit, folder: placeUnder(folder, fence), folderPath: folder, rank });
+                folderPlace ??= placeUnder(folder, fence);
+                found.push({ ...hit, folder: folderPlace, folderPath: folder, rank });
                 over = found.length >= matched;
             }
         }
