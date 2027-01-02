@@ -1,0 +1,23 @@
+{
+    "what": "Render 200 live spinner frames with 2 KiB mixed ASCII/CJK/emoji/ANSI details, 100 100-word wraps, 200 truncations/cleans/widths and 50 settled, row and stop blocks",
+    "metric": "RegExp constructions, String.prototype.replace, String.prototype.split and String.prototype[Symbol.iterator] calls",
+    "max": 0,
+    "covers": [
+        "_devices/local-agent/src/layout.ts#charWidth",
+        "_devices/local-agent/src/layout.ts#escapeEnd",
+        "_devices/local-agent/src/layout.ts#displayWidth",
+        "_devices/local-agent/src/layout.ts#clean",
+        "_devices/local-agent/src/layout.ts#truncateWithWidth",
+        "_devices/local-agent/src/layout.ts#truncateLiveDetail",
+        "_devices/local-agent/src/layout.ts#truncate",
+        "_devices/local-agent/src/layout.ts#splitLines",
+        "_devices/local-agent/src/layout.ts#isWhitespace",
+        "_devices/local-agent/src/layout.ts#inlineEscapeEnd",
+        "_devices/local-agent/src/layout.ts#wrap",
+        "_devices/local-agent/src/layout.ts#settledLine",
+        "_devices/local-agent/src/layout.ts#liveLine",
+        "_devices/local-agent/src/layout.ts#rowLines",
+        "_devices/local-agent/src/layout.ts#stopLines"
+    ],
+    "test": "_devices/local-agent/src/layout-text.perf.test.ts"
+}

@@ -126,4 +126,15 @@ describe("the shared terminal layout", () => {
             }
         }
     });
+
+    it("preserves escapes around the cut point and narrow detail boundaries in liveLine", () => {
+        expect(truncate("\u001b[2mhello\u001b[31m world\u001b[0m", 6)).toBe("\u001b[2mhello\u001b[31m…\u001b[0m");
+        expect(truncate("\u001b[31ma\u001b[0m", 1)).toBe("\u001b[31ma\u001b[0m");
+        expect(truncate("\u001b[31mab\u001b[0m", 1)).toBe("");
+        expect(truncate("😀😀", 2)).toBe("…");
+        const pen = { colour: false, glyphs: UNICODE, width: 27 };
+        // Room left for detail after label is exactly 6 ("  ·  " + 1 char): multi-char detail must show "  ·  …".
+        expect(liveLine(pen, "⠋", undefined, "1234567890", "ab", "1.0s")).toBe("  ⠋  1234567890  ·  … 1.0s");
+        expect(liveLine(pen, "⠋", undefined, "1234567890", "a", "1.0s")).toBe("  ⠋  1234567890  ·  a 1.0s");
+    });
 });

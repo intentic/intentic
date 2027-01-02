@@ -45,8 +45,10 @@ const adoptUserRuntimeDir = (): void => {
     }
 };
 
-/** Whether this user has a systemd manager `systemctl --user` can reach, its runtime directory adopted first. */
-export const systemdUserAvailable = (): boolean => {
+/** Whether systemd booted this machine (`/run/systemd/system`, what `sd_booted()` checks). */
+export const systemdBooted = (): boolean => existsSync(SYSTEMD_BOOTED_MARKER);
+
+const userManagerRunning = (): boolean => {
     adoptUserRuntimeDir();
     const result = runBoundedSync("systemctl", ["--user", "is-system-running"], { timeoutMs: SYSTEMCTL_TIMEOUT_MS, output: "pipe" });
     if (result.spawnError !== undefined) {
@@ -57,6 +59,9 @@ export const systemdUserAvailable = (): boolean => {
     return SYSTEMD_LIVE_STATES.has(result.stdout.text.trim());
 };
 
+/** Whether this user has a systemd manager `systemctl --user` can reach, its runtime directory adopted first. */
+export const systemdUserAvailable = (): boolean => systemdBooted() && userManagerRunning();
+
 /**
  * A user manager for this user, started where none runs: on a machine systemd booted, lingering is turned on (and the
  * agent's marker written, linger.ts) and the manager it brings is waited for. False where systemd did not boot the
@@ -64,15 +69,15 @@ export const systemdUserAvailable = (): boolean => {
  * back to the entry it wrote before.
  */
 export const ensureUserManager = async (spec: Pick<AutostartSpec, "logPath">): Promise<boolean> => {
-    if (systemdUserAvailable()) {
-        return true;
-    }
-    if (!existsSync(SYSTEMD_BOOTED_MARKER)) {
+    if (!systemdBooted()) {
         return false;
+    }
+    if (userManagerRunning()) {
+        return true;
     }
     await enableLinger(spec);
     if (lingerOn() !== true) {
         return false;
     }
-    return await pollUntil(systemdUserAvailable, { intervalMs: MANAGER_POLL_MS, timeoutMs: MANAGER_START_MS });
+    return await pollUntil(userManagerRunning, { intervalMs: MANAGER_POLL_MS, timeoutMs: MANAGER_START_MS });
 };

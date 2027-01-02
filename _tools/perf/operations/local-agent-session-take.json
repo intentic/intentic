@@ -1,0 +1,7 @@
+{
+    "what": "Call takeSessionDisplay 50 times on a Linux host without /run/systemd/system, then verify display adoption when systemd is booted",
+    "metric": "child_process.spawnSync subprocess spawns without systemd",
+    "max": 0,
+    "covers": ["_devices/local-agent/src/session-display.ts#takeSessionDisplay"],
+    "test": "_devices/local-agent/src/session-take.perf.integration.test.ts"
+}

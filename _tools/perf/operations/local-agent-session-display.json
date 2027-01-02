@@ -1,0 +1,10 @@
+{
+    "what": "Parse a 150-variable systemctl --user show-environment listing 500 times with sessionDisplayIn",
+    "metric": "String.prototype.split and String.prototype.slice calls",
+    "max": 2500,
+    "covers": [
+        "_devices/local-agent/src/session-display.ts#sessionDisplayIn",
+        "_devices/local-agent/src/session-display.ts#matchDisplayKey"
+    ],
+    "test": "_devices/local-agent/src/session-display.perf.test.ts"
+}

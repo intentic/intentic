@@ -42,9 +42,10 @@ export const lingerArgs = (verb: "enable-linger" | "disable-linger", user: strin
 
 /** Turns lingering on, and records it as the agent's doing only when it was off until now. Best-effort, as before. */
 export const enableLinger = async (spec: Pick<AutostartSpec, "logPath">): Promise<void> => {
-    const before = lingerOn();
-    runBoundedSync("loginctl", lingerArgs("enable-linger", userName()), { timeoutMs: LOGINCTL_TIMEOUT_MS, output: "ignore" });
-    if (before === false && lingerOn() === true) {
+    const user = userName();
+    const before = lingerOn(user);
+    runBoundedSync("loginctl", lingerArgs("enable-linger", user), { timeoutMs: LOGINCTL_TIMEOUT_MS, output: "ignore" });
+    if (before === false && lingerOn(user) === true) {
         const marker = lingerMarkerPath(spec);
         await mkdir(dirname(marker), { recursive: true, mode: 0o700 });
         await writeFile(marker, `${new Date().toISOString()}\n`, { mode: 0o600 });

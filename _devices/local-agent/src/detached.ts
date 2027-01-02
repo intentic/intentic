@@ -1,10 +1,11 @@
 import { spawn } from "node:child_process";
-import { closeSync, openSync } from "node:fs";
+import { closeSync, openSync, type BigIntStats } from "node:fs";
 import { mkdir, rename, rm, stat } from "node:fs/promises";
 import { uptime } from "node:os";
 import { basename, dirname } from "node:path";
 import { setTimeout } from "node:timers/promises";
 import { within } from "@intentic/base/async";
+import { undefinedIfMissing } from "@intentic/base/errors";
 import { parseJsonOr } from "@intentic/base/json";
 import { readTextIfExists } from "@intentic/base/fs";
 import { isRecord } from "@intentic/base/escape";
@@ -25,13 +26,43 @@ export const isProcessAlive = (pid: number): boolean => {
     }
 };
 
+const BOOT_ID_PATH = "/proc/sys/kernel/random/boot_id";
+
+// On Linux/WSL, `/proc/sys/kernel/random/boot_id` is fixed for the kernel's entire boot, so once read it never changes
+// for the lifetime of this process; on other platforms it never exists.
+let cachedLinuxBootToken: string | null | undefined;
+let pendingLinuxBootToken: Promise<string | null> | undefined;
+
+const readLinuxBootToken = async (): Promise<string | null> => {
+    if (pendingLinuxBootToken !== undefined) {
+        return await pendingLinuxBootToken;
+    }
+    const read = (async (): Promise<string | null> => {
+        try {
+            const raw = await readTextIfExists(BOOT_ID_PATH);
+            const bootId = (raw ?? "").trim();
+            cachedLinuxBootToken = bootId === "" ? null : `id:${bootId}`;
+            return cachedLinuxBootToken;
+        } finally {
+            pendingLinuxBootToken = undefined;
+        }
+    })();
+    pendingLinuxBootToken = read;
+    return await read;
+};
+
 // Records which boot wrote the pidfile: probing a pid alone can't tell today's agent from an unrelated process that
 // reused its number after reboot. A record from another boot is stale by construction and its pid is never probed.
 const bootToken = async (): Promise<string> => {
-    // Linux/WSL: a fresh UUID per boot, exact and immune to clock changes (e.g. a resynced WSL clock).
-    const bootId = ((await readTextIfExists("/proc/sys/kernel/random/boot_id")) ?? "").trim();
+    if (process.platform === "linux") {
+        // Linux/WSL: a fresh UUID per boot, exact and immune to clock changes (e.g. a resynced WSL clock).
+        const token = cachedLinuxBootToken !== undefined ? cachedLinuxBootToken : await readLinuxBootToken();
+        if (token !== null) {
+            return token;
+        }
+    }
     // Elsewhere: boot start time via uptime(), which counts through sleep so a resumed laptop is the same boot.
-    return bootId === "" ? `at:${Math.round(Date.now() - uptime() * 1000)}` : `id:${bootId}`;
+    return `at:${Math.round(Date.now() - uptime() * 1000)}`;
 };
 
 // Tolerance for `at:` stamps only (anchored to Date.now, which can step); a false mismatch risks a duplicate agent.
@@ -75,9 +106,71 @@ const parsePidFile = (raw: string): PidFile | undefined => {
     return { pid, boot, ...(build === undefined ? {} : { build }), ...(supervisor === undefined ? {} : { supervisor }) };
 };
 
+interface CachedPidFile {
+    readonly dev: bigint;
+    readonly ino: bigint;
+    readonly size: bigint;
+    readonly mtimeNs: bigint;
+    readonly ctimeNs: bigint;
+    readonly file: PidFile | undefined;
+}
+
+const MAX_PID_CACHE = 64;
+const pidFileCache = new Map<string, CachedPidFile>();
+
+// A replacement can keep the old size and modification time. Check file identity and change time too, and evict on any
+// failure so a transient read error is retried on the next poll.
+const readCachedPidFile = async (pidPath: string): Promise<PidFile | undefined> => {
+    let info: BigIntStats | undefined;
+    try {
+        info = await stat(pidPath, { bigint: true });
+    } catch (error) {
+        pidFileCache.delete(pidPath);
+        info = undefinedIfMissing(error);
+    }
+    if (info === undefined) {
+        return undefined;
+    }
+    const cached = pidFileCache.get(pidPath);
+    if (
+        cached !== undefined &&
+        cached.dev === info.dev &&
+        cached.ino === info.ino &&
+        cached.size === info.size &&
+        cached.mtimeNs === info.mtimeNs &&
+        cached.ctimeNs === info.ctimeNs
+    ) {
+        return cached.file;
+    }
+    let raw: string | undefined;
+    try {
+        raw = await readTextIfExists(pidPath);
+    } catch (error) {
+        pidFileCache.delete(pidPath);
+        throw error;
+    }
+    if (raw === undefined) {
+        pidFileCache.delete(pidPath);
+        return undefined;
+    }
+    const file = parsePidFile(raw);
+    if (pidFileCache.size >= MAX_PID_CACHE && !pidFileCache.has(pidPath)) {
+        pidFileCache.clear();
+    }
+    pidFileCache.set(pidPath, {
+        dev: info.dev,
+        ino: info.ino,
+        size: info.size,
+        mtimeNs: info.mtimeNs,
+        ctimeNs: info.ctimeNs,
+        file,
+    });
+    return file;
+};
+
 // Undefined covers every record with nothing to reach (no file, torn, another boot, an exited pid): callers treat them alike.
 export const livePidRecord = async (pidPath: string): Promise<PidRecord | undefined> => {
-    const file = parsePidFile((await readTextIfExists(pidPath)) ?? "");
+    const file = await readCachedPidFile(pidPath);
     if (file === undefined || !sameBoot(file.boot, await bootToken()) || !isProcessAlive(file.pid)) {
         return undefined;
     }
@@ -121,6 +214,7 @@ export const releasePidFile = async (pidPath: string, pid: number): Promise<bool
         return false;
     }
     await rm(pidPath, { force: true });
+    pidFileCache.delete(pidPath);
     return true;
 };
 

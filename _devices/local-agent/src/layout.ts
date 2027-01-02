@@ -97,74 +97,252 @@ export const charWidth = (point: number): number => {
     if (point < 0x300) {
         return 1;
     }
-    return inTable(ZERO, point) ? 0 : inTable(WIDE, point) ? 2 : 1;
+    if ((point >= 0x4e00 && point <= 0xa4c6) || (point >= 0xac00 && point <= 0xd7a3)) {
+        return 2;
+    }
+    if (point < 0x1100) {
+        return inTable(ZERO, point) ? 0 : 1;
+    }
+    if (point <= 0x309a || (point >= 0xfe00 && point <= 0xfeff) || (point >= 0xe0001 && point <= 0xe01ef)) {
+        if (inTable(ZERO, point)) {
+            return 0;
+        }
+    }
+    return point <= 0x3fffd && inTable(WIDE, point) ? 2 : 1;
 };
 
-/** A CSI escape (colour, cursor): drawn as nothing, and never cut in half. The same grammar as ui.blood's `escape_at`. */
-const ESCAPE = /\u001b\[[0-?]*[ -/]*[@-~]/gu;
+/** End index (exclusive) of a CSI escape (`\u001b\[[0-?]*[ -/]*[@-~]`) starting at `start`, or -1. The same grammar as ui.blood's `escape_at`. */
+const escapeEnd = (text: string, start: number): number => {
+    const len = text.length;
+    if (start + 2 >= len || text.charCodeAt(start) !== 0x1b || text.charCodeAt(start + 1) !== 0x5b) {
+        return -1;
+    }
+    let i = start + 2;
+    while (i < len) {
+        const c = text.charCodeAt(i);
+        if (c < 0x30 || c > 0x3f) {
+            break;
+        }
+        i += 1;
+    }
+    while (i < len) {
+        const c = text.charCodeAt(i);
+        if (c < 0x20 || c > 0x2f) {
+            break;
+        }
+        i += 1;
+    }
+    if (i < len) {
+        const c = text.charCodeAt(i);
+        if (c >= 0x40 && c <= 0x7e) {
+            return i + 1;
+        }
+    }
+    return -1;
+};
 
 /** Cells `text` takes on a terminal, escapes included as nothing. */
 export const displayWidth = (text: string): number => {
+    const len = text.length;
     let cells = 0;
-    for (const part of text.replace(ESCAPE, "")) {
-        cells += charWidth(part.codePointAt(0)!);
+    let i = 0;
+    while (i < len) {
+        const code = text.charCodeAt(i);
+        if (code >= 0x20 && code < 0x7f) {
+            cells += 1;
+            i += 1;
+            continue;
+        }
+        if (code === 0x1b) {
+            const end = escapeEnd(text, i);
+            i = end !== -1 ? end : i + 1;
+            continue;
+        }
+        if (code < 0xa0) {
+            i += 1;
+            continue;
+        }
+        if (code < 0x300) {
+            cells += 1;
+            i += 1;
+            continue;
+        }
+        if (code >= 0xd800 && code <= 0xdbff && i + 1 < len) {
+            const low = text.charCodeAt(i + 1);
+            if (low >= 0xdc00 && low <= 0xdfff) {
+                cells += charWidth(((code - 0xd800) << 10) + (low - 0xdc00) + 0x10000);
+                i += 2;
+                continue;
+            }
+        }
+        cells += charWidth(code);
+        i += 1;
     }
     return cells;
 };
 
 const length = displayWidth;
 
-/** `text` followed by spaces up to `column` cells (padEnd counts UTF-16 units, which misaligns anything astral). */
-const padTo = (text: string, column: number): string => `${text}${" ".repeat(Math.max(0, column - length(text)))}`;
+/** `text` (whose display width is already known as `width`) followed by spaces up to `column` cells. */
+const padBy = (text: string, width: number, column: number): string => (width >= column ? text : `${text}${" ".repeat(column - width)}`);
 
 /** Text as one line: every control character (a newline, a tab, a carriage return) becomes a space; an escape stays. */
-export const clean = (text: string): string => text.replace(new RegExp(`${ESCAPE.source}|[\\u0000-\\u001f\\u007f-\\u009f]`, "gu"), (found) => (found.length > 1 ? found : " "));
+export const clean = (text: string): string => {
+    const len = text.length;
+    let out = "";
+    let last = 0;
+    let i = 0;
+    while (i < len) {
+        const code = text.charCodeAt(i);
+        if (code >= 0x20 && (code < 0x7f || code >= 0xa0)) {
+            i += 1;
+            continue;
+        }
+        if (code === 0x1b) {
+            const end = escapeEnd(text, i);
+            if (end !== -1) {
+                i = end;
+                continue;
+            }
+        }
+        out += `${text.slice(last, i)} `;
+        i += 1;
+        last = i;
+    }
+    return last === 0 ? text : `${out}${text.slice(last)}`;
+};
+
+interface MeasuredText {
+    readonly text: string;
+    readonly width: number;
+}
+
+/** Single-pass clip to `limit` cells, returning both the kept text and its cell width so callers need not re-measure it. */
+const truncateWithWidth = (text: string, limit: number, cleanControls = false): MeasuredText => {
+    if (limit < 0) {
+        return { text: "", width: 0 };
+    }
+    const len = text.length;
+    const keepLimit = limit - 1;
+    let cells = 0;
+    let cut = false;
+    let cutIndex = 0;
+    let keptWidth = 0;
+    let dirty = false;
+    let trailingEscapes = "";
+    let i = 0;
+    while (i < len) {
+        const code = text.charCodeAt(i);
+        if (code === 0x1b) {
+            const end = escapeEnd(text, i);
+            if (end !== -1) {
+                if (cut) {
+                    trailingEscapes += text.slice(i, end);
+                } else {
+                    cutIndex = end;
+                }
+                i = end;
+                continue;
+            }
+        }
+        let cost: number;
+        let step = 1;
+        if (code >= 0x20 && code < 0x7f) {
+            cost = 1;
+        } else if (code < 0xa0) {
+            if (cleanControls) {
+                dirty = true;
+                cost = 1;
+            } else {
+                cost = 0;
+            }
+        } else if (code < 0x300) {
+            cost = 1;
+        } else if (code >= 0xd800 && code <= 0xdbff && i + 1 < len) {
+            const low = text.charCodeAt(i + 1);
+            if (low >= 0xdc00 && low <= 0xdfff) {
+                cost = charWidth(((code - 0xd800) << 10) + (low - 0xdc00) + 0x10000);
+                step = 2;
+            } else {
+                cost = charWidth(code);
+            }
+        } else {
+            cost = charWidth(code);
+        }
+        if (!cut) {
+            if (cells + cost <= keepLimit) {
+                cells += cost;
+                keptWidth = cells;
+                cutIndex = i + step;
+            } else {
+                cut = true;
+                cells += cost;
+            }
+        } else {
+            cells += cost;
+        }
+        i += step;
+        if (cells > limit) {
+            if (limit <= 1) {
+                return { text: "", width: 0 };
+            }
+            let next = text.indexOf("\u001b[", i);
+            while (next !== -1) {
+                const end = escapeEnd(text, next);
+                if (end !== -1) {
+                    trailingEscapes += text.slice(next, end);
+                    next = text.indexOf("\u001b[", end);
+                } else {
+                    next = text.indexOf("\u001b[", next + 2);
+                }
+            }
+            const prefix = text.slice(0, cutIndex);
+            return { text: `${dirty ? clean(prefix) : prefix}…${trailingEscapes}`, width: keptWidth + 1 };
+        }
+    }
+    return { text: dirty ? clean(text) : text, width: cells };
+};
+
+const LIVE_DETAIL_PREFIX = "  ·  ";
+const LIVE_DETAIL_PREFIX_WIDTH = 5;
+
+/** Clean and clip `"  ·  " + detail` to `limit` cells without scanning or copying the full `detail` string past `limit`. */
+const truncateLiveDetail = (detail: string, limit: number): MeasuredText => {
+    if (limit <= 1) {
+        return { text: "", width: 0 };
+    }
+    if (limit <= LIVE_DETAIL_PREFIX_WIDTH + 1) {
+        return truncateWithWidth(`${LIVE_DETAIL_PREFIX}${detail}`, limit, true);
+    }
+    const inner = truncateWithWidth(detail, limit - LIVE_DETAIL_PREFIX_WIDTH, true);
+    return { text: `${LIVE_DETAIL_PREFIX}${inner.text}`, width: LIVE_DETAIL_PREFIX_WIDTH + inner.width };
+};
 
 /**
  * Clips to `limit` cells, marking the cut; used only on the repainted line, which must not wrap. Never cuts inside an
  * escape or a character, and keeps the escapes past the cut, so a colour reset still lands.
  */
-export const truncate = (text: string, limit: number): string => {
-    if (length(text) <= limit) {
-        return text;
-    }
-    if (limit <= 1) {
-        return "";
-    }
-    let kept = "";
-    let cells = 0;
-    let cut = false;
-    const escapes: string[] = [];
-    for (const [at, piece] of text.split(new RegExp(`(${ESCAPE.source})`, "u")).entries()) {
-        if (at % 2 === 1) {
-            if (cut) {
-                escapes.push(piece);
-            } else {
-                kept += piece;
-            }
-            continue;
-        }
-        for (const part of piece) {
-            const cost = charWidth(part.codePointAt(0)!);
-            if (cut || cells + cost > limit - 1) {
-                cut = true;
-                break;
-            }
-            kept += part;
-            cells += cost;
-        }
-    }
-    return `${kept}…${escapes.join("")}`;
-};
+export const truncate = (text: string, limit: number): string => truncateWithWidth(text, limit).text;
 
 /** Lines as Rust's `str::lines` reads them: a `\r` before a `\n` is part of the break, and a trailing break adds no line. */
 const splitLines = (text: string): string[] => {
-    if (text === "") {
+    const len = text.length;
+    if (len === 0) {
         return [];
     }
-    const parts = text.split("\n");
-    const lines = parts.map((line, at) => (at < parts.length - 1 ? line.replace(/\r$/u, "") : line));
-    return text.endsWith("\n") ? lines.slice(0, -1) : lines;
+    const lines: string[] = [];
+    let start = 0;
+    while (start < len) {
+        const nl = text.indexOf("\n", start);
+        if (nl === -1) {
+            lines.push(text.slice(start));
+            break;
+        }
+        const end = nl > start && text.charCodeAt(nl - 1) === 0x0d ? nl - 1 : nl;
+        lines.push(text.slice(start, end));
+        start = nl + 1;
+    }
+    return lines;
 };
 
 export const paint = (pen: Pen, text: string, code: string): string => (pen.colour && text !== "" ? `${code}${text}${RESET}` : text);
@@ -196,21 +374,109 @@ const plainWord = (tone: Tone): string => {
     }
 };
 
+/** Exact Unicode `/\s/u` membership for BMP code units (Unicode has no astral whitespace). */
+const isWhitespace = (code: number): boolean =>
+    code === 0x20 ||
+    (code >= 0x09 && code <= 0x0d) ||
+    (code >= 0xa0 &&
+        (code === 0xa0 ||
+            code === 0x1680 ||
+            (code >= 0x2000 && code <= 0x200a) ||
+            code === 0x2028 ||
+            code === 0x2029 ||
+            code === 0x202f ||
+            code === 0x205f ||
+            code === 0x3000 ||
+            code === 0xfeff));
+
+/** End index of a CSI escape starting at `start` that contains no whitespace (so whitespace-splitting keeps it whole), or -1. */
+const inlineEscapeEnd = (text: string, start: number): number => {
+    const end = escapeEnd(text, start);
+    if (end === -1) {
+        return -1;
+    }
+    for (let j = start + 2; j < end; j += 1) {
+        if (isWhitespace(text.charCodeAt(j))) {
+            return -1;
+        }
+    }
+    return end;
+};
+
 /** Wraps text to at most `width`; a word longer than the line overflows rather than breaking a URL or a name. */
 export const wrap = (text: string, width: number): string[] => {
     if (width < 20) {
         return [text];
     }
     const lines: string[] = [];
+    const len = text.length;
     let current = "";
-    for (const word of text.split(/\s+/u).filter((part) => part !== "")) {
+    let currentWidth = 0;
+    let currentHasEscape = false;
+    let i = 0;
+    while (i < len) {
+        while (i < len && isWhitespace(text.charCodeAt(i))) {
+            i += 1;
+        }
+        if (i >= len) {
+            break;
+        }
+        const start = i;
+        let wordWidth = 0;
+        let wordHasEscape = false;
+        while (i < len) {
+            const code = text.charCodeAt(i);
+            if (isWhitespace(code)) {
+                break;
+            }
+            if (code >= 0x20 && code < 0x7f) {
+                wordWidth += 1;
+                i += 1;
+                continue;
+            }
+            if (code === 0x1b) {
+                wordHasEscape = true;
+                const end = inlineEscapeEnd(text, i);
+                i = end !== -1 ? end : i + 1;
+                continue;
+            }
+            if (code < 0xa0) {
+                i += 1;
+                continue;
+            }
+            if (code < 0x300) {
+                wordWidth += 1;
+                i += 1;
+                continue;
+            }
+            if (code >= 0xd800 && code <= 0xdbff && i + 1 < len) {
+                const low = text.charCodeAt(i + 1);
+                if (low >= 0xdc00 && low <= 0xdfff) {
+                    wordWidth += charWidth(((code - 0xd800) << 10) + (low - 0xdc00) + 0x10000);
+                    i += 2;
+                    continue;
+                }
+            }
+            wordWidth += charWidth(code);
+            i += 1;
+        }
+        const word = text.slice(start, i);
         if (current === "") {
             current = word;
-        } else if (length(current) + 1 + length(word) <= width) {
+            currentWidth = wordWidth;
+            currentHasEscape = wordHasEscape;
+            continue;
+        }
+        const lhsWidth = currentHasEscape ? length(current) : currentWidth;
+        if (lhsWidth + 1 + wordWidth <= width) {
             current = `${current} ${word}`;
+            currentHasEscape = currentHasEscape || wordHasEscape;
+            currentWidth = currentHasEscape ? length(current) : lhsWidth + 1 + wordWidth;
         } else {
             lines.push(current);
             current = word;
+            currentWidth = wordWidth;
+            currentHasEscape = wordHasEscape;
         }
     }
     if (current !== "") {
@@ -246,9 +512,9 @@ export const planSummary = (steps: number, seconds: number): string => {
 
 /** A step or an action that has finished, with how long it took on the right. `ordinal` is set for a flow's numbered steps. */
 export const settledLine = (pen: Pen, tone: Tone, ordinal: number | undefined, label: string, took: string): string => {
-    const number = ordinal === undefined ? "" : `${String(ordinal).padStart(2)}  `;
-    const left = 5 + length(number) + length(label);
-    const shown = ordinal === undefined ? "" : `${paint(pen, String(ordinal).padStart(2), DIM)}  `;
+    const padded = ordinal === undefined ? undefined : String(ordinal).padStart(2);
+    const left = 5 + (padded === undefined ? 0 : padded.length + 2) + length(label);
+    const shown = padded === undefined ? "" : `${paint(pen, padded, DIM)}  `;
     return `  ${glyph(pen, tone)}  ${shown}${label}${gap(pen, left, length(took))}${paint(pen, took, DIM)}`;
 };
 
@@ -259,16 +525,18 @@ export const settledLine = (pen: Pen, tone: Tone, ordinal: number | undefined, l
  * then the label, and the time is dropped when not even that fits.
  */
 export const liveLine = (pen: Pen, spinner: string, ordinal: number | undefined, label: string, detail: string, took: string): string => {
-    const number = ordinal === undefined ? "" : `${String(ordinal).padStart(2)}  `;
+    const padded = ordinal === undefined ? undefined : String(ordinal).padStart(2);
     const budget = pen.width - 1;
-    const lead = 4 + length(spinner) + length(number);
-    const right = lead + length(took) + 1 > budget ? "" : clean(took);
-    const room = Math.max(0, budget - lead - (right === "" ? 0 : length(right) + 1));
-    const shownLabel = truncate(clean(label), room);
-    const middle = detail === "" ? "" : truncate(`  ·  ${clean(detail)}`, room - length(shownLabel));
-    const shownNumber = ordinal === undefined ? "" : `${paint(pen, String(ordinal).padStart(2), DIM)}  `;
-    const head = `  ${paint(pen, spinner, CYAN)}  ${shownNumber}${shownLabel}${paint(pen, middle, DIM)}`;
-    return right === "" ? head : `${head}${" ".repeat(room - length(shownLabel) - length(middle))} ${paint(pen, right, DIM)}`;
+    const lead = 4 + length(spinner) + (padded === undefined ? 0 : padded.length + 2);
+    const tookWidth = length(took);
+    const right = lead + tookWidth + 1 > budget ? "" : clean(took);
+    const rightWidth = right === "" ? 0 : right === took ? tookWidth : length(right);
+    const room = Math.max(0, budget - lead - (right === "" ? 0 : rightWidth + 1));
+    const shownLabel = truncateWithWidth(label, room, true);
+    const middle = detail === "" ? { text: "", width: 0 } : truncateLiveDetail(detail, room - shownLabel.width);
+    const shownNumber = padded === undefined ? "" : `${paint(pen, padded, DIM)}  `;
+    const head = `  ${paint(pen, spinner, CYAN)}  ${shownNumber}${shownLabel.text}${paint(pen, middle.text, DIM)}`;
+    return right === "" ? head : `${head}${" ".repeat(room - shownLabel.width - middle.width)} ${paint(pen, right, DIM)}`;
 };
 
 /** The end of a flow: one bold verdict and the run's whole duration. */
@@ -279,19 +547,37 @@ export const verdictLines = (pen: Pen, tone: Tone, verdict: string, took: string
 
 /** The commands a reader will want later: labels dim and aligned, the command itself in body colour so it reads as copyable. */
 export const footnoteLines = (pen: Pen, footnotes: readonly Footnote[]): string[] => {
-    const column = Math.max(0, ...footnotes.map(([what]) => length(what)));
-    return footnotes.map(([what, command], at) => {
-        const heading = (at === 0 ? "later" : "").padEnd(6);
-        return `     ${paint(pen, `${heading} ${padTo(what, column)}`, DIM)}   ${command}`;
-    });
+    const count = footnotes.length;
+    const whats: string[] = [];
+    const widths: number[] = [];
+    let column = 0;
+    for (let i = 0; i < count; i += 1) {
+        const what = footnotes[i]![0];
+        const width = length(what);
+        whats.push(what);
+        widths.push(width);
+        if (width > column) {
+            column = width;
+        }
+    }
+    const out: string[] = [];
+    for (let i = 0; i < count; i += 1) {
+        const heading = i === 0 ? "later " : "      ";
+        out.push(`     ${paint(pen, `${heading} ${padBy(whats[i]!, widths[i]!, column)}`, DIM)}   ${footnotes[i]![1]}`);
+    }
+    return out;
 };
 
 /** A verdict under the running step (a check, a requirement); dim, indented under the step. */
 export const rowLines = (pen: Pen, tone: Tone, name: string, note = ""): string[] => {
     const body = note === "" ? name : `${name} — ${note}`;
-    return wrap(body, pen.width - 10).map((part, at) =>
-        at === 0 ? `        ${glyph(pen, tone)} ${paint(pen, part, DIM)}` : `          ${paint(pen, part, DIM)}`,
-    );
+    const wrapped = wrap(body, pen.width - 10);
+    const out: string[] = [];
+    for (let i = 0; i < wrapped.length; i += 1) {
+        const part = wrapped[i]!;
+        out.push(i === 0 ? `        ${glyph(pen, tone)} ${paint(pen, part, DIM)}` : `          ${paint(pen, part, DIM)}`);
+    }
+    return out;
 };
 
 /** The same verdict for a log: the aligned word column `ic` has always written. */
@@ -299,11 +585,27 @@ export const plainRowLine = (tone: Tone, name: string, note = ""): string => `  
 
 /** A report's rows: glyph, name in one aligned column, and a dim note. */
 export const itemLines = (pen: Pen, items: readonly Item[]): string[] => {
-    const column = Math.max(0, ...items.map((item) => length(item.name)));
-    return items.map((item) => {
+    const count = items.length;
+    const names: string[] = [];
+    const widths: number[] = [];
+    let column = 0;
+    for (let i = 0; i < count; i += 1) {
+        const name = items[i]!.name;
+        const width = length(name);
+        names.push(name);
+        widths.push(width);
+        if (width > column) {
+            column = width;
+        }
+    }
+    const out: string[] = [];
+    for (let i = 0; i < count; i += 1) {
+        const item = items[i]!;
         const meta = item.meta ?? "";
-        return meta === "" ? `  ${glyph(pen, item.tone)}  ${item.name}` : `  ${glyph(pen, item.tone)}  ${padTo(item.name, column)}   ${paint(pen, meta, DIM)}`;
-    });
+        const name = names[i]!;
+        out.push(meta === "" ? `  ${glyph(pen, item.tone)}  ${name}` : `  ${glyph(pen, item.tone)}  ${padBy(name, widths[i]!, column)}   ${paint(pen, meta, DIM)}`);
+    }
+    return out;
 };
 
 export const plainItemLines = (items: readonly Item[]): string[] => items.map((item) => plainRowLine(item.tone, item.name, item.meta ?? ""));
@@ -315,8 +617,24 @@ export const plainSectionLines = (title: string): string[] => ["", `${title}:`];
 
 /** Facts as key and value, keys dim in one column. */
 export const fieldLines = (pen: Pen, fields: readonly Footnote[]): string[] => {
-    const column = Math.max(0, ...fields.map(([key]) => length(key)));
-    return fields.map(([key, value]) => `     ${paint(pen, padTo(key, column), DIM)}   ${value}`);
+    const count = fields.length;
+    const keys: string[] = [];
+    const widths: number[] = [];
+    let column = 0;
+    for (let i = 0; i < count; i += 1) {
+        const key = fields[i]![0];
+        const width = length(key);
+        keys.push(key);
+        widths.push(width);
+        if (width > column) {
+            column = width;
+        }
+    }
+    const out: string[] = [];
+    for (let i = 0; i < count; i += 1) {
+        out.push(`     ${paint(pen, padBy(keys[i]!, widths[i]!, column), DIM)}   ${fields[i]![1]}`);
+    }
+    return out;
 };
 
 export const plainFieldLines = (fields: readonly Footnote[]): string[] => fields.map(([key, value]) => `${key}: ${value}`);
@@ -348,28 +666,34 @@ export const explain = (headline: string, problem?: string, fix?: string): strin
 /** The stop block: a red headline, then any `problem:`/`fix:` pairs with their labels dim and their values in one column. */
 export const stopLines = (pen: Pen, message: string): string[] => {
     const [first = "", ...rest] = splitLines(message);
-    const lines = ["", ...wrap(first, pen.width - 6).map((part, at) => `${at === 0 ? `  ${glyph(pen, "fail")}  ` : "     "}${paint(pen, part, RED)}`)];
+    const headParts = wrap(first, pen.width - 6);
+    const lines = [""];
+    for (let i = 0; i < headParts.length; i += 1) {
+        lines.push(`${i === 0 ? `  ${glyph(pen, "fail")}  ` : "     "}${paint(pen, headParts[i]!, RED)}`);
+    }
     for (const raw of rest) {
         const trimmed = raw.trimEnd();
         if (trimmed === "") {
             lines.push("");
             continue;
         }
-        const indent = trimmed.length - trimmed.trimStart().length;
         const body = trimmed.trimStart();
+        const indent = trimmed.length - body.length;
         const split = body.indexOf(": ");
         const label = split > 0 ? body.slice(0, split).trimEnd() : "";
         if (indent > 0 && (label === "problem" || label === "fix")) {
             // "problem:" is the wider label; padding to it puts both values in one column, however long the remedy.
-            const padded = `${label}:`.padEnd(9);
+            const padded = label === "problem" ? "problem: " : "fix:     ";
             const column = indent + 2 + padded.length;
-            for (const [at, part] of wrap(body.slice(split + 2), pen.width - column - 1).entries()) {
-                lines.push(at === 0 ? `  ${" ".repeat(indent)}${paint(pen, padded, DIM)}${part}` : `${" ".repeat(column)}${part}`);
+            const wrapped = wrap(body.slice(split + 2), pen.width - column - 1);
+            for (let i = 0; i < wrapped.length; i += 1) {
+                lines.push(i === 0 ? `  ${" ".repeat(indent)}${paint(pen, padded, DIM)}${wrapped[i]!}` : `${" ".repeat(column)}${wrapped[i]!}`);
             }
             continue;
         }
-        for (const [at, part] of wrap(body, pen.width - indent - 4).entries()) {
-            lines.push(`  ${" ".repeat(at === 0 ? indent : indent + 3)}${part}`);
+        const wrapped = wrap(body, pen.width - indent - 4);
+        for (let i = 0; i < wrapped.length; i += 1) {
+            lines.push(`  ${" ".repeat(i === 0 ? indent : indent + 3)}${wrapped[i]!}`);
         }
     }
     lines.push("");
@@ -378,9 +702,25 @@ export const stopLines = (pen: Pen, message: string): string[] => {
 
 /** A numbered list to pick from. */
 export const pickLines = (pen: Pen, items: readonly Footnote[]): string[] => {
-    const column = Math.max(0, ...items.map(([name]) => length(name)));
-    return items.map(([name, meta], at) => {
-        const number = paint(pen, String(at + 1).padStart(2), CYAN);
-        return meta === "" ? `  ${number}  ${name}` : `  ${number}  ${padTo(name, column)}   ${paint(pen, meta, DIM)}`;
-    });
+    const count = items.length;
+    const names: string[] = [];
+    const widths: number[] = [];
+    let column = 0;
+    for (let i = 0; i < count; i += 1) {
+        const name = items[i]![0];
+        const width = length(name);
+        names.push(name);
+        widths.push(width);
+        if (width > column) {
+            column = width;
+        }
+    }
+    const out: string[] = [];
+    for (let i = 0; i < count; i += 1) {
+        const meta = items[i]![1];
+        const number = paint(pen, String(i + 1).padStart(2), CYAN);
+        const name = names[i]!;
+        out.push(meta === "" ? `  ${number}  ${name}` : `  ${number}  ${padBy(name, widths[i]!, column)}   ${paint(pen, meta, DIM)}`);
+    }
+    return out;
 };

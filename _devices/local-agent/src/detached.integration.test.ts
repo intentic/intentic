@@ -166,6 +166,17 @@ describe("livePidRecord", () => {
             expect(await livePidRecord(path)).toBeUndefined();
         }
     });
+
+    it("notices a cached pidfile whose process exits afterwards without rewriting the file", async () => {
+        const path = temp("agent.pid");
+        const pid = alive();
+        writeFileSync(path, await pidFileBody({ pid, build: "1.0.0" }));
+        expect(await livePidRecord(path)).toEqual({ pid, build: "1.0.0" });
+
+        process.kill(pid, "SIGKILL");
+        await waitFor(() => expect(isProcessAlive(pid)).toBe(false), SETTLES);
+        expect(await livePidRecord(path)).toBeUndefined();
+    });
 });
 
 // Two starters racing for one pidfile must never both keep it: two agents tear down each other's sessions.

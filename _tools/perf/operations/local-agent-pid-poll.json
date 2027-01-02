@@ -1,0 +1,15 @@
+{
+    "what": "Poll one live resident pidfile 720 times (one hour at 5 s intervals) plus pidFileBody, then atomically replace, release and restore it",
+    "metric": "fs/promises.readFile calls on the pidfile and /proc/sys/kernel/random/boot_id",
+    "max": 2,
+    "covers": [
+        "_devices/local-agent/src/detached.ts#readLinuxBootToken",
+        "_devices/local-agent/src/detached.ts#bootToken",
+        "_devices/local-agent/src/detached.ts#readCachedPidFile",
+        "_devices/local-agent/src/detached.ts#livePidRecord",
+        "_devices/local-agent/src/detached.ts#holdPidFile",
+        "_devices/local-agent/src/detached.ts#pidFileBody",
+        "_devices/local-agent/src/detached.ts#releasePidFile"
+    ],
+    "test": "_devices/local-agent/src/detached.perf.integration.test.ts"
+}

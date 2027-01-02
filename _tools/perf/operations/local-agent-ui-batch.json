@@ -1,0 +1,11 @@
+{
+    "what": "Render 100 items, 50 fields, 20 wrapped rows, 20 wrapped notes, 20 multi-line warnings, finished block and stop block above a live rich-mode step",
+    "metric": "stdout.write and stderr.write calls",
+    "max": 75,
+    "covers": [
+        "_devices/local-agent/src/ui.ts#createUi",
+        "_devices/local-agent/src/ui.ts#asLabel",
+        "_devices/local-agent/src/ui.ts#asNarration"
+    ],
+    "test": "_devices/local-agent/src/ui.perf.test.ts"
+}

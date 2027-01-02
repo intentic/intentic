@@ -1,0 +1,19 @@
+{
+    "what": "Generate 500 Windows task XMLs, compare 1,000 exported/drifted tasks with windowsTaskDrift and decode 500 UTF-16LE/UTF-8 tool outputs",
+    "metric": "RegExp constructions and String.prototype.replaceAll calls",
+    "max": 0,
+    "covers": [
+        "_devices/local-agent/src/autostart.ts#xmlText",
+        "_devices/local-agent/src/autostart.ts#xmlUnescape",
+        "_devices/local-agent/src/autostart.ts#elementRaw",
+        "_devices/local-agent/src/autostart.ts#elementText",
+        "_devices/local-agent/src/autostart.ts#isWordChar",
+        "_devices/local-agent/src/autostart.ts#stripNestedBlocks",
+        "_devices/local-agent/src/autostart.ts#hasElement",
+        "_devices/local-agent/src/autostart.ts#settingFact",
+        "_devices/local-agent/src/autostart.ts#windowsTaskFacts",
+        "_devices/local-agent/src/autostart.ts#windowsTaskDrift",
+        "_devices/local-agent/src/autostart.ts#decodeToolOutput"
+    ],
+    "test": "_devices/local-agent/src/autostart-xml.perf.test.ts"
+}

@@ -10,5 +10,6 @@ describe("the session's display, as the user manager has it", () => {
     test("finds none before anyone signed in, and skips a value systemd had to quote", () => {
         expect(sessionDisplayIn("HOME=/home/ana\nPATH=/usr/bin\n")).toEqual({});
         expect(sessionDisplayIn("XAUTHORITY=$'/tmp/odd\\nname'\nDISPLAY=:1")).toEqual({ DISPLAY: ":1" });
+        expect(sessionDisplayIn("DISPLAY=$\n'quoted\n")).toEqual({ DISPLAY: "$" });
     });
 });

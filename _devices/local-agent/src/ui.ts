@@ -193,17 +193,37 @@ export const estimate = (totalWeight: number, consumed: number, elapsedSeconds: 
 
 /** Sentence-cases a step's own prose, for phases the plan doesn't label; its trailing dots are scanned off, not regexed. */
 export const asLabel = (message: string): string => {
-    const trimmed = message.slice(0, message.split("").findLastIndex((char) => !"…. ".includes(char)) + 1);
-    return trimmed === "" ? "" : trimmed[0]!.toUpperCase() + trimmed.slice(1);
+    let end = message.length;
+    while (end > 0) {
+        const code = message.charCodeAt(end - 1);
+        if (code !== 0x20 && code !== 0x2e && code !== 0x2026) {
+            break;
+        }
+        end -= 1;
+    }
+    return end === 0 ? "" : `${message.charAt(0).toUpperCase()}${message.slice(1, end)}`;
 };
 
 /** A label as plain narration: lower-cased unless its first word is an acronym or a name ("ic", "Docker" stay). */
 // The same names as ui.rs's as_narration, so the two tools narrate a shared step identically.
 const NAMES = new Set(["Docker", "Intentic", "WSL", "Windows"]);
 const asNarration = (label: string): string => {
-    const first = label.split(" ")[0] ?? "";
-    const isWord = [...first].length > 1 && first.slice(1) === first.slice(1).toLowerCase() && !NAMES.has(first);
-    return isWord ? first[0]!.toLowerCase() + label.slice(1) : label;
+    const space = label.indexOf(" ");
+    const first = space === -1 ? label : label.slice(0, space);
+    if (first.length <= 1) {
+        return label;
+    }
+    // One astral code point is two UTF-16 units; treat it as length 1, matching `[...first].length > 1`.
+    const c0 = first.charCodeAt(0);
+    if (first.length === 2 && c0 >= 0xd800 && c0 <= 0xdbff) {
+        const c1 = first.charCodeAt(1);
+        if (c1 >= 0xdc00 && c1 <= 0xdfff) {
+            return label;
+        }
+    }
+    const rest = first.slice(1);
+    const isWord = rest === rest.toLowerCase() && !NAMES.has(first);
+    return isWord ? `${first.charAt(0).toLowerCase()}${label.slice(1)}` : label;
 };
 
 const toneOf = (outcome: RowOutcome): Tone => (outcome === "pass" ? "ok" : outcome);
@@ -235,12 +255,16 @@ export const createUi = (process: UiProcess, options: UiOptions = {}): Ui => {
 
     const out = (text: string): void => void process.stdout.write(text);
     const lines = (all: readonly string[]): void => {
-        for (const line of all) {
-            out(`${line}\n`);
+        if (all.length > 0) {
+            out(`${all.join("\n")}\n`);
         }
     };
+    // Spaces, not an erase-to-end escape: this must work on a console with no virtual-terminal processing. One short
+    // of the width, as the live line is: a console that wraps on reaching the last column would push this a row down.
+    const eraseSequence = `\r${" ".repeat(width - 1)}\r`;
 
     let plan: readonly PlanStep[] = [];
+    let planWeight = 0;
     let index: number | undefined;
     let ordinal = 0;
     /** Whether the live line is a flow's numbered step or an action's single line. */
@@ -255,54 +279,61 @@ export const createUi = (process: UiProcess, options: UiOptions = {}): Ui => {
     let behind = 0;
     let ticker: ReturnType<typeof setInterval> | undefined;
 
-    const totalWeight = (): number => plan.reduce((sum, step) => sum + step.weight, 0);
-
-    /**
-     * Progress through the running step, 0..1, capped short of 1 since only the flow knows when a step is truly done.
-     */
-    const stepFraction = (): number => {
-        if (index === undefined) {
-            return 0;
-        }
-        const weight = plan[index]?.weight ?? 0;
-        return weight <= 0 ? 0 : Math.min(0.9, (Date.now() - stepStarted) / 1000 / weight);
-    };
-
-    const remaining = (): string | undefined => {
-        if (index === undefined) {
-            return undefined;
-        }
-        return estimate(totalWeight(), behind + (plan[index]?.weight ?? 0) * stepFraction(), (Date.now() - started) / 1000);
-    };
-
     const erase = (): void => {
         if (!live) {
             return;
         }
-        // Spaces, not an erase-to-end escape: this must work on a console with no virtual-terminal processing. One short
-        // of the width, as the live line is: a console that wraps on reaching the last column would push this a row down.
-        out(`\r${" ".repeat(width - 1)}\r`);
+        out(eraseSequence);
         live = false;
     };
 
-    const repaint = (): void => {
+    const renderLive = (): string | undefined => {
         if (mode !== "rich" || suspended || label === "") {
+            return undefined;
+        }
+        const now = Date.now();
+        const spinner = pen.glyphs.spinner[frame % pen.glyphs.spinner.length] ?? "";
+        const stepElapsed = now - stepStarted;
+        const elapsed = humanDuration(stepElapsed);
+        let right = elapsed;
+        if (index !== undefined && stepElapsed >= 5000) {
+            const weight = plan[index]?.weight ?? 0;
+            const fraction = weight <= 0 ? 0 : Math.min(0.9, stepElapsed / 1000 / weight);
+            const left = estimate(planWeight, behind + weight * fraction, (now - started) / 1000);
+            if (left !== undefined) {
+                right = `${elapsed} · ~${left} left`;
+            }
+        }
+        return `\r${liveLine(pen, spinner, numbered ? ordinal : undefined, label, detailText, right)}`;
+    };
+
+    const repaint = (): void => {
+        const rendered = renderLive();
+        if (rendered === undefined) {
             return;
         }
-        const spinner = pen.glyphs.spinner[frame % pen.glyphs.spinner.length] ?? "";
-        const elapsed = humanDuration(Date.now() - stepStarted);
-        const left = remaining();
-        const right = left === undefined || Date.now() - stepStarted < 5000 ? elapsed : `${elapsed} · ~${left} left`;
-        out(`\r${liveLine(pen, spinner, numbered ? ordinal : undefined, label, detailText, right)}`);
+        out(rendered);
         live = true;
     };
 
-    /** Prints above the live line: erase, write, redraw. */
-    const above = (text: string): void => {
-        erase();
-        out(`${text}\n`);
-        repaint();
+    /** Prints a batch of lines above the live line in one write: erase once, print all, redraw once. */
+    const aboveLines = (all: readonly string[]): void => {
+        if (all.length === 0) {
+            return;
+        }
+        const prefix = live ? eraseSequence : "";
+        live = false;
+        const rendered = renderLive();
+        if (rendered !== undefined) {
+            live = true;
+            out(`${prefix}${all.join("\n")}\n${rendered}`);
+        } else {
+            out(`${prefix}${all.join("\n")}\n`);
+        }
     };
+
+    /** Prints one line above the live line: erase, write, redraw. */
+    const above = (text: string): void => aboveLines([text]);
 
     /** Repaints on a timer so a wait isn't mistaken for a hang; unref'd so a spinner never blocks exit. */
     const startTicker = (): void => {
@@ -330,22 +361,28 @@ export const createUi = (process: UiProcess, options: UiOptions = {}): Ui => {
         if (label === "") {
             return;
         }
-        erase();
+        const prefix = live ? eraseSequence : "";
+        live = false;
         if (index !== undefined) {
             behind += plan[index]?.weight ?? 0;
         }
-        out(`${settledLine(pen, tone, numbered ? ordinal : undefined, as ?? label, humanDuration(Date.now() - stepStarted))}\n`);
+        out(`${prefix}${settledLine(pen, tone, numbered ? ordinal : undefined, as ?? label, humanDuration(Date.now() - stepStarted))}\n`);
         label = "";
         detailText = "";
     };
 
     /** Indented dim narration: how everything reads in `nested`, and how detail reads in `rich`. */
-    const nestedLine = (text: string, marker?: string): void => {
-        for (const [at, part] of wrap(text, width - 10).entries()) {
-            const lead = at === 0 && marker !== undefined ? `     ${marker}  ` : "        ";
-            above(`${lead}${paint(pen, part, DIM)}`);
+    const formatNested = (text: string, marker?: string): string[] => {
+        const wrapped = wrap(text, width - 10);
+        const batch: string[] = [];
+        for (let i = 0; i < wrapped.length; i += 1) {
+            const lead = i === 0 && marker !== undefined ? `     ${marker}  ` : "        ";
+            batch.push(`${lead}${paint(pen, wrapped[i]!, DIM)}`);
         }
+        return batch;
     };
+
+    const nestedLine = (text: string, marker?: string): void => aboveLines(formatNested(text, marker));
 
     const nestedMarker = (tone: Tone): string => (tone === "ok" ? pen.glyphs.ok : tone === "fail" ? pen.glyphs.fail : tone === "warn" ? pen.glyphs.warn : pen.glyphs.skip);
 
@@ -354,11 +391,12 @@ export const createUi = (process: UiProcess, options: UiOptions = {}): Ui => {
 
         begin: (title, steps = [], scope) => {
             plan = steps;
+            planWeight = steps.reduce((sum, step) => sum + step.weight, 0);
             started = Date.now();
             if (mode !== "rich") {
                 return;
             }
-            const promise = scope ?? (steps.length > 0 ? planSummary(steps.length, steps.reduce((sum, step) => sum + step.weight, 0)) : undefined);
+            const promise = scope ?? (steps.length > 0 ? planSummary(steps.length, planWeight) : undefined);
             lines(headingLines(pen, title, options.stamp, promise));
             startTicker();
         },
@@ -414,9 +452,7 @@ export const createUi = (process: UiProcess, options: UiOptions = {}): Ui => {
                 out(`${plainRowLine(toneOf(outcome), name, note)}\n`);
                 return;
             }
-            for (const line of rowLines(pen, toneOf(outcome), name, note)) {
-                above(line);
-            }
+            aboveLines(rowLines(pen, toneOf(outcome), name, note));
         },
 
         note: (text) => {
@@ -424,64 +460,76 @@ export const createUi = (process: UiProcess, options: UiOptions = {}): Ui => {
                 out(`intentic: ${text}\n`);
                 return;
             }
-            for (const part of wrap(text, width - 8)) {
-                above(`        ${paint(pen, part, DIM)}`);
+            const wrapped = wrap(text, width - 8);
+            const batch: string[] = [];
+            for (const part of wrapped) {
+                batch.push(`        ${paint(pen, part, DIM)}`);
             }
+            aboveLines(batch);
         },
 
         warn: (text) => {
             if (mode === "plain") {
-                for (const [at, part] of text.split("\n").entries()) {
-                    process.stderr.write(at === 0 ? `intentic: ${part}\n` : `          ${part}\n`);
+                const parts = text.split("\n");
+                const batch: string[] = [];
+                for (let i = 0; i < parts.length; i += 1) {
+                    batch.push(i === 0 ? `intentic: ${parts[i]!}` : `          ${parts[i]!}`);
                 }
+                process.stderr.write(`${batch.join("\n")}\n`);
                 return;
             }
+            const batch: string[] = [];
             let first = true;
             for (const paragraph of text.split("\n")) {
                 for (const part of wrap(paragraph, width - 9)) {
-                    above(first ? `     ${paint(pen, pen.glyphs.warn, YELLOW)}  ${paint(pen, part, DIM)}` : `        ${paint(pen, part, DIM)}`);
+                    batch.push(first ? `     ${paint(pen, pen.glyphs.warn, YELLOW)}  ${paint(pen, part, DIM)}` : `        ${paint(pen, part, DIM)}`);
                     first = false;
                 }
             }
+            aboveLines(batch);
         },
 
         finished: (verdict, address, instruction, footnotes = []) => {
             if (mode === "plain") {
-                out(`${verdict}\n`);
+                const batch = [verdict];
                 if (address !== undefined) {
-                    out(`${address}\n`);
+                    batch.push(address);
                 }
                 if (instruction !== "") {
-                    out(`${instruction}\n`);
+                    batch.push(instruction);
                 }
                 for (const [what, command] of footnotes) {
-                    out(`${what}: ${command}\n`);
+                    batch.push(`${what}: ${command}`);
                 }
+                lines(batch);
                 return;
             }
             if (mode === "nested") {
                 // The parent owns the ending; this only carries up the one fact worth keeping.
-                nestedLine(verdict, paint(pen, pen.glyphs.ok, GREEN));
+                const batch = formatNested(verdict, paint(pen, pen.glyphs.ok, GREEN));
                 if (address !== undefined) {
-                    nestedLine(address);
+                    batch.push(...formatNested(address));
                 }
+                aboveLines(batch);
                 return;
             }
             settle();
             stopTicker();
-            lines(verdictLines(pen, "ok", verdict, `took ${humanDuration(Date.now() - started)}`));
+            const batch = verdictLines(pen, "ok", verdict, `took ${humanDuration(Date.now() - started)}`);
             if (address !== undefined) {
-                out(`\n     ${paint(pen, address, CYAN)}\n`);
+                batch.push("", `     ${paint(pen, address, CYAN)}`);
             }
             if (instruction !== "") {
-                out("\n");
-                lines(wrap(instruction, width - 6).map((part) => `     ${part}`));
+                batch.push("");
+                for (const part of wrap(instruction, width - 6)) {
+                    batch.push(`     ${part}`);
+                }
             }
             if (footnotes.length > 0) {
-                out("\n");
-                lines(footnoteLines(pen, footnotes));
+                batch.push("", ...footnoteLines(pen, footnotes));
             }
-            out("\n");
+            batch.push("");
+            lines(batch);
         },
 
         act: (text) => {
@@ -534,14 +582,19 @@ export const createUi = (process: UiProcess, options: UiOptions = {}): Ui => {
                 return;
             }
             if (mode === "nested") {
+                const batch: string[] = [];
                 for (const item of items) {
-                    nestedLine(item.meta === undefined || item.meta === "" ? item.name : `${item.name} — ${item.meta}`, nestedMarker(item.tone));
+                    batch.push(
+                        ...formatNested(
+                            item.meta === undefined || item.meta === "" ? item.name : `${item.name} — ${item.meta}`,
+                            nestedMarker(item.tone),
+                        ),
+                    );
                 }
+                aboveLines(batch);
                 return;
             }
-            for (const line of itemLines(pen, items)) {
-                above(line);
-            }
+            aboveLines(itemLines(pen, items));
         },
 
         section: (title) => {
@@ -553,9 +606,7 @@ export const createUi = (process: UiProcess, options: UiOptions = {}): Ui => {
                 nestedLine(title);
                 return;
             }
-            for (const line of sectionLines(pen, title)) {
-                above(line);
-            }
+            aboveLines(sectionLines(pen, title));
         },
 
         fields: (fields) => {
@@ -564,14 +615,14 @@ export const createUi = (process: UiProcess, options: UiOptions = {}): Ui => {
                 return;
             }
             if (mode === "nested") {
+                const batch: string[] = [];
                 for (const [key, value] of fields) {
-                    nestedLine(`${key}: ${value}`);
+                    batch.push(...formatNested(`${key}: ${value}`));
                 }
+                aboveLines(batch);
                 return;
             }
-            for (const line of fieldLines(pen, fields)) {
-                above(line);
-            }
+            aboveLines(fieldLines(pen, fields));
         },
 
         quiet: (sentence) => {
@@ -623,31 +674,35 @@ export const createUi = (process: UiProcess, options: UiOptions = {}): Ui => {
                 // nothing to do, since the parent only reports that this child failed.
                 erase();
                 const [headline = "", ...rest] = message.split("\n");
-                for (const [at, part] of wrap(headline, width - 10).entries()) {
-                    process.stderr.write(`${at === 0 ? `     ${paint(pen, pen.glyphs.fail, RED)}  ` : "        "}${paint(pen, part, RED)}\n`);
+                const batch: string[] = [];
+                const headParts = wrap(headline, width - 10);
+                for (let i = 0; i < headParts.length; i += 1) {
+                    batch.push(`${i === 0 ? `     ${paint(pen, pen.glyphs.fail, RED)}  ` : "        "}${paint(pen, headParts[i]!, RED)}`);
                 }
                 for (const raw of rest) {
                     const body = raw.trim();
                     const split = body.indexOf(": ");
                     const field = split > 0 ? body.slice(0, split) : "";
                     if (field === "problem" || field === "fix") {
-                        const padded = `${field}:`.padEnd(9);
-                        for (const [at, part] of wrap(body.slice(split + 2), width - 9 - padded.length).entries()) {
-                            process.stderr.write(`${at === 0 ? `        ${paint(pen, padded, DIM)}` : " ".repeat(8 + padded.length)}${part}\n`);
+                        const padded = field === "problem" ? "problem: " : "fix:     ";
+                        const wrapped = wrap(body.slice(split + 2), width - 9 - padded.length);
+                        for (let i = 0; i < wrapped.length; i += 1) {
+                            batch.push(`${i === 0 ? `        ${paint(pen, padded, DIM)}` : " ".repeat(8 + padded.length)}${wrapped[i]!}`);
                         }
                     } else if (body !== "") {
                         for (const part of wrap(body, width - 9)) {
-                            process.stderr.write(`        ${part}\n`);
+                            batch.push(`        ${part}`);
                         }
                     }
+                }
+                if (batch.length > 0) {
+                    process.stderr.write(`${batch.join("\n")}\n`);
                 }
                 return;
             }
             settle("fail");
             stopTicker();
-            for (const line of stopLines(pen, message)) {
-                process.stderr.write(`${line}\n`);
-            }
+            process.stderr.write(`${stopLines(pen, message).join("\n")}\n`);
         },
 
         suspend: () => {

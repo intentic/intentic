@@ -1,0 +1,13 @@
+{
+    "what": "Align 200 items, 100 fields, 50 footnotes and 100 pick rows with mixed ASCII, CJK and emoji labels",
+    "metric": "name and key property reads across itemLines, fieldLines, footnoteLines and pickLines",
+    "max": 450,
+    "covers": [
+        "_devices/local-agent/src/layout.ts#itemLines",
+        "_devices/local-agent/src/layout.ts#fieldLines",
+        "_devices/local-agent/src/layout.ts#footnoteLines",
+        "_devices/local-agent/src/layout.ts#pickLines",
+        "_devices/local-agent/src/layout.ts#padBy"
+    ],
+    "test": "_devices/local-agent/src/layout-tables.perf.test.ts"
+}

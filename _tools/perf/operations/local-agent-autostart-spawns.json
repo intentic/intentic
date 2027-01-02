@@ -1,0 +1,16 @@
+{
+    "what": "Run Linux non-systemd inspect/register/start/unregister/user-manager checks, Linux systemd registers with linger already enabled, and Windows fallback inspect and task start loops",
+    "metric": "child_process.spawnSync subprocess spawns",
+    "max": 45,
+    "covers": [
+        "_devices/local-agent/src/autostart.ts#inspectWindowsTask",
+        "_devices/local-agent/src/autostart.ts#windowsAutostart",
+        "_devices/local-agent/src/autostart.ts#launchLine",
+        "_devices/local-agent/src/autostart.ts#linuxAutostart",
+        "_devices/local-agent/src/user-manager.ts#systemdBooted",
+        "_devices/local-agent/src/user-manager.ts#userManagerRunning",
+        "_devices/local-agent/src/user-manager.ts#systemdUserAvailable",
+        "_devices/local-agent/src/user-manager.ts#ensureUserManager"
+    ],
+    "test": "_devices/local-agent/src/autostart-spawns.perf.integration.test.ts"
+}

@@ -1,0 +1,7 @@
+{
+    "what": "Turn lingering on 50 times when previously off and write the linger-enabled marker each time",
+    "metric": "os.userInfo calls",
+    "max": 50,
+    "covers": ["_devices/local-agent/src/linger.ts#enableLinger"],
+    "test": "_devices/local-agent/src/linger.perf.integration.test.ts"
+}

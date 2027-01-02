@@ -7,8 +7,8 @@ import { runBoundedSync, runBoundedSyncBytes, type SyncProcessResult } from "@in
 import { ensureLogFolder, LOG_ROTATE_BYTES } from "./detached.js";
 import { type CliLauncher, quotedCommandLine, stubCommand, WINDOWS_LAUNCH_STUB, windowsLaunchStub } from "./launcher.js";
 import type { Log } from "./home.js";
-import { enableLinger } from "./linger.js";
-import { ensureUserManager, systemdUserAvailable } from "./user-manager.js";
+import { enableLinger, lingerOn } from "./linger.js";
+import { ensureUserManager, systemdBooted, systemdUserAvailable } from "./user-manager.js";
 
 // Login autostart per OS, every mechanism supervising what it starts and none needing elevation or a password: a
 // per-user logon task through the launcher stub on Windows (the Run key as fallback), a systemd user unit on Linux
@@ -136,7 +136,9 @@ const windowsAccount = (): string => {
 };
 
 // Paths and command lines land in XML text nodes, and a Windows path may legally hold `&`.
-const xmlText = (value: string): string => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+const XML_ESCAPE_CHARS = /[&<>"]/g;
+const xmlText = (value: string): string =>
+    value.replace(XML_ESCAPE_CHARS, (ch) => (ch === "&" ? "&amp;" : ch === "<" ? "&lt;" : ch === ">" ? "&gt;" : "&quot;"));
 
 // The task, in the element order Windows itself writes when it exports one: Task Scheduler's parser is positional
 // within <Settings>, so matching its own output is the only ordering that is not a guess. Schema 1.2, which is also a
@@ -298,12 +300,64 @@ const windowsRunValueExists = (spec: AutostartSpec): boolean => quietly(regExe()
    filed under this agent's own name, per user, so it can only be an older install of this agent's. */
 
 // XML text as Task Scheduler escapes it, back to the characters. Pure.
-const xmlUnescape = (value: string): string =>
-    value.replaceAll("&quot;", '"').replaceAll("&apos;", "'").replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&");
+const XML_ENTITY = /&(?:quot|apos|lt|gt|amp);/g;
+const xmlUnescape = (value: string): string => {
+    if (!value.includes("&")) {
+        return value;
+    }
+    return value.replace(XML_ENTITY, (entity) => {
+        switch (entity) {
+            case "&quot;":
+                return '"';
+            case "&apos;":
+                return "'";
+            case "&lt;":
+                return "<";
+            case "&gt;":
+                return ">";
+            default:
+                return "&";
+        }
+    });
+};
+
+// Raw inner text of the first `<tag>` element (attributes allowed) in `xml`, or undefined. Pure.
+const elementRaw = (xml: string, open: string, close: string): string | undefined => {
+    let pos = 0;
+    while (true) {
+        const start = xml.indexOf(open, pos);
+        if (start === -1) {
+            return undefined;
+        }
+        const afterName = start + open.length;
+        if (afterName >= xml.length) {
+            return undefined;
+        }
+        const next = xml.charCodeAt(afterName);
+        let bodyStart: number;
+        if (next === 0x3e) {
+            bodyStart = afterName + 1;
+        } else if (next === 0x20 || next === 0x09 || next === 0x0a || next === 0x0d || next === 0x0c || next === 0x0b) {
+            const gt = xml.indexOf(">", afterName + 1);
+            if (gt === -1) {
+                return undefined;
+            }
+            bodyStart = gt + 1;
+        } else {
+            pos = afterName;
+            continue;
+        }
+        const end = xml.indexOf(close, bodyStart);
+        if (end === -1) {
+            return undefined;
+        }
+        return xml.slice(bodyStart, end);
+    }
+};
 
 // The text of the first `<tag>` element (attributes allowed) in `xml`, or undefined. Pure.
-const elementText = (xml: string, tag: string): string | undefined => {
-    const found = new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)</${tag}>`).exec(xml)?.[1];
+const elementText = (xml: string, open: string, close: string): string | undefined => {
+    const found = elementRaw(xml, open, close);
     return found === undefined ? undefined : xmlUnescape(found.trim());
 };
 
@@ -317,26 +371,120 @@ const SETTING_DEFAULTS: Readonly<Record<string, string>> = {
     Enabled: "true",
     Priority: "7",
 };
+const NESTED_BLOCKS: readonly (readonly [open: string, close: string])[] = [
+    ["<IdleSettings", "</IdleSettings>"],
+    ["<RestartOnFailure", "</RestartOnFailure>"],
+    ["<NetworkSettings", "</NetworkSettings>"],
+    ["<MaintenanceSettings", "</MaintenanceSettings>"],
+];
+
+const isWordChar = (code: number): boolean =>
+    (code >= 0x30 && code <= 0x39) || (code >= 0x41 && code <= 0x5a) || (code >= 0x61 && code <= 0x7a) || code === 0x5f;
+
+const stripNestedBlocks = (settings: string): string => {
+    let result = settings;
+    for (const [open, close] of NESTED_BLOCKS) {
+        let searchFrom = 0;
+        while (true) {
+            const start = result.indexOf(open, searchFrom);
+            if (start === -1) {
+                break;
+            }
+            const after = start + open.length;
+            if (after < result.length && isWordChar(result.charCodeAt(after))) {
+                searchFrom = after;
+                continue;
+            }
+            const end = result.indexOf(close, after);
+            if (end === -1) {
+                break;
+            }
+            result = `${result.slice(0, start)}${result.slice(end + close.length)}`;
+            searchFrom = start;
+        }
+    }
+    return result;
+};
+
+const hasElement = (xml: string, open: string): boolean => {
+    let pos = 0;
+    while (true) {
+        const start = xml.indexOf(open, pos);
+        if (start === -1) {
+            return false;
+        }
+        const after = start + open.length;
+        if (after >= xml.length) {
+            return false;
+        }
+        const next = xml.charCodeAt(after);
+        if (next === 0x3e || next === 0x20 || next === 0x09 || next === 0x0a || next === 0x0d || next === 0x0c || next === 0x0b) {
+            return true;
+        }
+        pos = after;
+    }
+};
+
+export type WindowsTaskFacts = {
+    readonly command: string;
+    readonly arguments: string;
+    readonly logon: string;
+    readonly boot: string;
+    readonly logonType: string;
+    readonly repeat: string;
+    readonly restart: string;
+    readonly MultipleInstancesPolicy: string;
+    readonly DisallowStartIfOnBatteries: string;
+    readonly StopIfGoingOnBatteries: string;
+    readonly StartWhenAvailable: string;
+    readonly ExecutionTimeLimit: string;
+    readonly Enabled: string;
+    readonly Priority: string;
+};
+
+const WINDOWS_TASK_FACT_KEYS: readonly (keyof WindowsTaskFacts)[] = [
+    "command",
+    "arguments",
+    "logon",
+    "boot",
+    "logonType",
+    "repeat",
+    "restart",
+    "MultipleInstancesPolicy",
+    "DisallowStartIfOnBatteries",
+    "StopIfGoingOnBatteries",
+    "StartWhenAvailable",
+    "ExecutionTimeLimit",
+    "Enabled",
+    "Priority",
+];
+
+const settingFact = (scalars: string, open: string, close: string, fallback: string): string => (elementText(scalars, open, close) ?? fallback).toLowerCase();
 
 // The facts of a task that decide what it starts and whether it supervises it, each by name. Pure, so the comparison is
 // asserted on the XML this build writes and on what Windows exports.
-export const windowsTaskFacts = (xml: string): Readonly<Record<string, string>> => {
-    const settings = elementText(xml, "Settings") ?? "";
+export const windowsTaskFacts = (xml: string): WindowsTaskFacts => {
+    const settings = elementRaw(xml, "<Settings", "</Settings>") ?? "";
     // Nested blocks hold elements of the same names (an idle `Enabled`?), so scalars are read with them taken out.
-    const scalars = settings.replaceAll(/<(IdleSettings|RestartOnFailure|NetworkSettings|MaintenanceSettings)\b[\s\S]*?<\/\1>/g, "");
-    const restart = elementText(settings, "RestartOnFailure");
-    const repeat = elementText(elementText(xml, "TimeTrigger") ?? "", "Repetition");
+    const scalars = settings === "" ? "" : stripNestedBlocks(settings);
+    const restart = settings === "" ? undefined : elementRaw(settings, "<RestartOnFailure", "</RestartOnFailure>");
+    const timeTrigger = elementRaw(xml, "<TimeTrigger", "</TimeTrigger>");
+    const repeat = timeTrigger === undefined ? undefined : elementRaw(timeTrigger, "<Repetition", "</Repetition>");
     return {
-        command: elementText(xml, "Command") ?? "",
-        arguments: elementText(xml, "Arguments") ?? "",
-        logon: String(/<LogonTrigger[\s>]/.test(xml)),
-        boot: String(/<BootTrigger[\s>]/.test(xml)),
-        logonType: (elementText(xml, "LogonType") ?? "").toLowerCase(),
-        repeat: repeat === undefined ? "" : (elementText(repeat, "Interval") ?? ""),
-        restart: restart === undefined ? "" : `${elementText(restart, "Interval") ?? ""}x${elementText(restart, "Count") ?? ""}`,
-        ...Object.fromEntries(
-            Object.entries(SETTING_DEFAULTS).map(([name, fallback]) => [name, (elementText(scalars, name) ?? fallback).toLowerCase()] as const),
-        ),
+        command: elementText(xml, "<Command", "</Command>") ?? "",
+        arguments: elementText(xml, "<Arguments", "</Arguments>") ?? "",
+        logon: String(hasElement(xml, "<LogonTrigger")),
+        boot: String(hasElement(xml, "<BootTrigger")),
+        logonType: (elementText(xml, "<LogonType", "</LogonType>") ?? "").toLowerCase(),
+        repeat: repeat === undefined ? "" : (elementText(repeat, "<Interval", "</Interval>") ?? ""),
+        restart: restart === undefined ? "" : `${elementText(restart, "<Interval", "</Interval>") ?? ""}x${elementText(restart, "<Count", "</Count>") ?? ""}`,
+        MultipleInstancesPolicy: settingFact(scalars, "<MultipleInstancesPolicy", "</MultipleInstancesPolicy>", SETTING_DEFAULTS["MultipleInstancesPolicy"]!),
+        DisallowStartIfOnBatteries: settingFact(scalars, "<DisallowStartIfOnBatteries", "</DisallowStartIfOnBatteries>", SETTING_DEFAULTS["DisallowStartIfOnBatteries"]!),
+        StopIfGoingOnBatteries: settingFact(scalars, "<StopIfGoingOnBatteries", "</StopIfGoingOnBatteries>", SETTING_DEFAULTS["StopIfGoingOnBatteries"]!),
+        StartWhenAvailable: settingFact(scalars, "<StartWhenAvailable", "</StartWhenAvailable>", SETTING_DEFAULTS["StartWhenAvailable"]!),
+        ExecutionTimeLimit: settingFact(scalars, "<ExecutionTimeLimit", "</ExecutionTimeLimit>", SETTING_DEFAULTS["ExecutionTimeLimit"]!),
+        Enabled: settingFact(scalars, "<Enabled", "</Enabled>", SETTING_DEFAULTS["Enabled"]!),
+        Priority: settingFact(scalars, "<Priority", "</Priority>", SETTING_DEFAULTS["Priority"]!),
     };
 };
 
@@ -344,14 +492,22 @@ export const windowsTaskFacts = (xml: string): Readonly<Record<string, string>> 
 export const windowsTaskDrift = (held: string, wanted: string): string[] => {
     const have = windowsTaskFacts(held);
     const want = windowsTaskFacts(wanted);
-    return Object.keys(want).filter((name) => have[name] !== want[name]);
+    return WINDOWS_TASK_FACT_KEYS.filter((name) => have[name] !== want[name]);
 };
 
 // Bytes a Windows tool printed, as text: UTF-16LE when it says so (a BOM) or looks it (every other byte NUL in an ASCII
 // prefix), else UTF-8. Pure.
 export const decodeToolOutput = (bytes: Buffer): string => {
-    const utf16 = (bytes[0] === 0xff && bytes[1] === 0xfe) || (bytes.length >= 4 && bytes[1] === 0 && bytes[3] === 0);
-    return (utf16 ? bytes.toString("utf16le") : bytes.toString("utf8")).replace(/^\uFEFF/, "");
+    if (bytes[0] === 0xff && bytes[1] === 0xfe) {
+        return bytes.toString("utf16le", 2);
+    }
+    if (bytes.length >= 4 && bytes[1] === 0 && bytes[3] === 0) {
+        return bytes.toString("utf16le");
+    }
+    if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
+        return bytes.toString("utf8", 3);
+    }
+    return bytes.toString("utf8");
 };
 
 // The task as Windows holds it, or undefined when it cannot be read. PowerShell's export first, asked for UTF-8 so a
@@ -399,7 +555,8 @@ const inspectWindowsTask = (spec: AutostartSpec, launcher: CliLauncher, stub: st
     if (!windowsTaskExists(spec)) {
         // A machine that could not register a task before starts the agent from the Run value; the start's own repair
         // tries the task again.
-        return { kind: windowsRunValueExists(spec) ? "run-key" : "task", state: windowsRunValueExists(spec) ? "current" : "missing" };
+        const hasRunValue = windowsRunValueExists(spec);
+        return { kind: hasRunValue ? "run-key" : "task", state: hasRunValue ? "current" : "missing" };
     }
     const held = readWindowsTaskXml(spec);
     if (held === undefined) {
@@ -684,7 +841,7 @@ const windowsAutostart = (spec: AutostartSpec, launcher: CliLauncher, log: Log):
         return "run-key";
     },
     // IgnoreNew makes a second /run while one runs a no-op, so the caller may repeat it while it waits.
-    start: async () => await Promise.resolve(windowsTaskExists(spec) && quietly(schtasksExe(), windowsTaskRunArgs(spec))),
+    start: async () => await Promise.resolve(quietly(schtasksExe(), windowsTaskRunArgs(spec))),
     unregister: async () => {
         runTool(schtasksExe(), windowsTaskDeleteArgs(spec), "ignore");
         clearWindowsRunValue(spec.windowsRunValue);
@@ -719,8 +876,21 @@ export const fileEntryState = (current: string | undefined, wanted: string, laun
 // What each kind of entry starts: the line under its key, or for a plist its argument array.
 const launchLine =
     (key: string) =>
-    (entry: string): string | undefined =>
-        entry.split("\n").find((line) => line.startsWith(key));
+    (entry: string): string | undefined => {
+        let start = 0;
+        while (start <= entry.length) {
+            const end = entry.indexOf("\n", start);
+            const stop = end === -1 ? entry.length : end;
+            if (entry.startsWith(key, start)) {
+                return entry.slice(start, stop);
+            }
+            if (end === -1) {
+                return undefined;
+            }
+            start = end + 1;
+        }
+        return undefined;
+    };
 const plistArguments = (entry: string): string | undefined => {
     const from = entry.indexOf("<key>ProgramArguments</key>");
     return from < 0 ? undefined : entry.slice(from, entry.indexOf("</array>", from));
@@ -765,7 +935,9 @@ const linuxAutostart = (spec: AutostartSpec, launcher: CliLauncher, log: Log): A
             await rm(linuxDesktopPath(spec), { force: true });
             await mkdir(dirname(unit), { recursive: true });
             await writeFile(unit, wanted, { mode: 0o644 });
-            await enableLinger(spec);
+            if (lingerOn() !== true) {
+                await enableLinger(spec);
+            }
             // daemon-reload so a rewritten unit is picked up, not the version systemd already parsed.
             runTool("systemctl", ["--user", "daemon-reload"], "ignore");
             register("systemctl", ["--user", "enable", systemdUnitName(spec)]);
@@ -791,9 +963,14 @@ const linuxAutostart = (spec: AutostartSpec, launcher: CliLauncher, log: Log): A
             : await startByWriting(linuxDesktopPath(spec)),
     // Both mechanisms, unconditionally: the one left behind would resurrect the agent at the next boot. `--now` stops it.
     unregister: async () => {
-        runTool("systemctl", ["--user", "disable", "--now", systemdUnitName(spec)], "ignore");
-        await rm(systemdUnitPath(spec), { force: true });
-        runTool("systemctl", ["--user", "daemon-reload"], "ignore");
+        const unit = systemdUnitPath(spec);
+        const hadUnit = existsSync(unit);
+        const booted = systemdBooted();
+        const disabled = booted && quietly("systemctl", ["--user", "disable", "--now", systemdUnitName(spec)]);
+        await rm(unit, { force: true });
+        if (booted && (hadUnit || disabled)) {
+            runTool("systemctl", ["--user", "daemon-reload"], "ignore");
+        }
         await rm(linuxDesktopPath(spec), { force: true });
     },
 });
