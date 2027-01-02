@@ -17,7 +17,7 @@ import { createFailureTracker } from "../retry/failure-backoff.js";
 export interface HeadroomReading {
     // The account's allowance groups as its reader placed them; empty where the read found no figure.
     readonly groups: readonly AllowanceGroup[];
-    // Google's active tier, from the verification check made alongside the quota read.
+    // The active plan where the provider identifies it, even when it publishes no usage figure.
     readonly freeTier?: boolean | undefined;
     // Models the provider explicitly disabled for this account. Retires their saved windows even without a new quota figure.
     readonly unavailableModels?: WindowGates | undefined;
@@ -38,7 +38,7 @@ export interface HeadroomTarget {
     // Account's key in the shared store: a Claude account id, or `${provider}:${authFile}` for a routed one.
     readonly key: string;
     readonly provider: AgentProvider;
-    // A reading with no group and no availability verdict keeps the last snapshot.
+    // A reading with no group, tier or availability verdict keeps the last snapshot.
     readonly read: () => Promise<HeadroomReading>;
     // This endpoint's own read budget: the shortest interval a background trigger may re-read it at, whatever
     // freshness that trigger asked for. A re-measure someone is watching (`maxAgeMs: 0`) is not held to it.
@@ -322,7 +322,7 @@ export const createHeadroomService = (deps: HeadroomDeps): HeadroomService => {
                     await readFailed(target, reading.failure ?? "the provider is rate-limiting reads", until);
                     return;
                 }
-                if (reading.groups.length > 0 || reading.unavailableModels !== undefined || (reading.disabledModels?.length ?? 0) > 0) {
+                if (reading.groups.length > 0 || reading.freeTier !== undefined || reading.unavailableModels !== undefined || (reading.disabledModels?.length ?? 0) > 0) {
                     succeeded(target);
                     await record(target.provider, target.key, await swept(target, reading, watched), { whole: target.whole === true, pressed: watched });
                     return;

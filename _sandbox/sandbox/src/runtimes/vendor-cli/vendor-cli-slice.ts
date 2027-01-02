@@ -98,7 +98,7 @@ export const createCliParts = (
     const { models, access, ...accounts } = input.borrowing?.lent(own) ?? own;
     return {
         store: { ...store, ...accounts },
-        models: { models, forget: catalog.forget },
+        models: { models, forget: catalog.forget, withModels: catalog.withModels },
         access,
         signIn: cliSignIn({ cli, store, access, ...opt("borrowing", input.borrowing) }),
         // This daemon's own accounts alone: a parent reads what its accounts have left itself.

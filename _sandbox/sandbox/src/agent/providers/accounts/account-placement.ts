@@ -1,6 +1,6 @@
 import type { AgentHarness, AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import type { AccountState } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
-import { NEARLY_OUT_ROOM } from "@intentic/sandbox-contract/models/plan-pools";
+import { hasFreeAllowance, NEARLY_OUT_ROOM } from "@intentic/sandbox-contract/models/plan-pools";
 import { PROMPT_CACHE_1H_MS } from "../../run/turn/prompt-cache.js";
 import type { AccountRoute } from "./blocked-account.js";
 import { coldTarget, judgedOnLoop, moveTarget, type PlaceDeps } from "./placement.js";
@@ -20,13 +20,14 @@ import { coldTarget, judgedOnLoop, moveTarget, type PlaceDeps } from "./placemen
      places each on an account (a routed subscription, translator-gateway.ts) is left where routing points;
    - an account a person pinned (switch-account.ts) stays while it can serve, warm or cold;
    - a warm cache stays, since moving would throw away what it holds;
-   - a cold cache moves only for a clear gain. Any gain over an account nearly out; else onto an account not nearly out,
+   - a cold cache moves onto a free allowance that can serve the model. Within a tier it moves only for a clear gain.
+     Any gain over an account nearly out, else onto an account not nearly out,
      by the order accounts are spent in (spend-order.ts): one about to reset with much of it left, or off one metered by
      the week alone onto one whose five-hour window has plenty. Between two of a kind, one whose allowance renews at least
      RENEW_GAP_HOURS sooner, or, where they renew within that of each other, at least REPLACE_GAP points more room. Small
      differences are ignored, so the chat does not fill up with move lines. Never off an account with a five-hour window
      onto one without for less than that: the window is back within hours, and the conversation with it.
-   An account nothing has measured is usable but never read as room, so it neither moves nor is moved onto. */
+   A free plan that lists the model can take a turn without a meter. A move within a tier needs measured room. */
 
 // How much more room, in percentage points of the fullest pool, makes a cold move worth a line in the chat.
 export const REPLACE_GAP = 20;
@@ -131,7 +132,7 @@ export const placeCold = async (deps: PlaceDeps, turn: ColdTurn, now: number = D
     }
     const rows = (await judgedOnLoop(deps, provider, turn.harness, model)) ?? [];
     const current = rows.find((row) => row.id === remembered);
-    if (current?.state.kind !== "ready") {
+    if (current === undefined || (current.state.kind !== "ready" && current.state.kind !== "unknown")) {
         return { kind: "keep" };
     }
     const best = await coldTarget(
@@ -140,7 +141,23 @@ export const placeCold = async (deps: PlaceDeps, turn: ColdTurn, now: number = D
         model,
         rows.filter((row) => row.id !== remembered),
     );
-    if (best?.state.kind !== "ready") {
+    if (best === undefined) {
+        return { kind: "keep" };
+    }
+    if (hasFreeAllowance(current.state) !== hasFreeAllowance(best.state)) {
+        if (!hasFreeAllowance(best.state)) {
+            return { kind: "keep" };
+        }
+        return {
+            kind: "move",
+            from: remembered,
+            to: best.id,
+            labels: { from: current.label, to: best.label },
+            reason: `"${best.label}" can run this model on its free plan`,
+            cold: true,
+        };
+    }
+    if (current.state.kind !== "ready" || best.state.kind !== "ready") {
         return { kind: "keep" };
     }
     const gain = coldGain(current.state, best.state);

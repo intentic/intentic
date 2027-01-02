@@ -34,9 +34,9 @@ test("Grok Build's own billing answer is the account's reading, heard by the ans
     expect(observed).toEqual(["grok:x.ai/billing"]);
 });
 
-test("an answer with no figure says why, rather than reading as room", async () => {
+test("a free Grok Build sign-in keeps its tier without inventing room", async () => {
     const free = answering(() => ({ config: { currentPeriod: { type: "USAGE_PERIOD_TYPE_WEEKLY", end: "2026-12-27T00:00:00Z" } }, subscription_tier: "Free" }));
-    expect(await readCliUsage(cli, free)).toEqual({ groups: [], failure: "xAI publishes no usage figure for a free Grok plan" });
+    expect(await readCliUsage(cli, free)).toMatchObject({ groups: [], freeTier: true });
 });
 
 test("a refusal is a failed read in the CLI's own words, never a throw", async () => {

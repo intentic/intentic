@@ -110,6 +110,14 @@ test("Google's model restrictions reach the stored reading even when no quota fi
     expect(recorded[key]).toEqual({ ...reading, measuredAt: NOW });
 });
 
+test("records an unmeasured free plan without manufacturing room", async () => {
+    const { store, recorded } = memoryStore();
+    const key = "grok:a.json";
+    const grok = source([{ key, provider: "grok", answer: async () => ({ groups: [], freeTier: true }) }]);
+    await serviceOf({ store, sources: [grok.source] }).refresh();
+    expect(recorded[key]).toEqual({ groups: [], freeTier: true, measuredAt: NOW });
+});
+
 test("two triggers landing together cost one read, and a failed read leaves the last snapshot standing", async () => {
     const known: AccountUsage = { groups: planWeek(98), measuredAt: 0 };
     const { store, recorded } = memoryStore({ a: known });

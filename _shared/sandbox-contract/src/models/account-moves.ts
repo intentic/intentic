@@ -1,12 +1,13 @@
 import type { AccountState } from "../schemas/providers/plan-limits.js";
-import { bestWithRoom, preferredAccount } from "./plan-pools.js";
+import { preferredAccount } from "./plan-pools.js";
 
 /* WHERE A TURN GOES OFF AN ACCOUNT THAT CANNOT SERVE IT, for every provider whose accounts a turn can name. Read by the
    daemon's limit move (sibling-account.ts) and its move off a blocked account (blocked-account.ts), and by the editor's
    offer to continue elsewhere (limitFallback.ts) and its reading of where a turn will run (servingAccount.ts), so the four
    never disagree.
 
-   Proven room comes first. A provider that publishes no allowance (Devin, Cursor) never proves room, so there a move may
+   A free plan that offers the selected model can have no meter even when subscriptions publish one (Grok). A move
+   tries it before spending a subscription, just as a new turn does. On a provider with no meter (Devin, Cursor), a move may
    also land on an account nothing has refused, since a refusal is the only thing that marks one spent. Before this, a
    Devin turn refused on a spent account was held for a press, with two accounts beside it that nothing had refused
    (2026-10-29). The turn cannot bounce back and forth: by the time the next move is read, the account it just left is on
@@ -27,15 +28,12 @@ interface MovableAccount {
 const refused = (state: AccountState): boolean => state.kind === "spent" || state.kind === "blocked";
 
 /**
- * The account a turn moves to among `others` (the account it leaves already left out). That is the best with proven room
- * (plan-pools.ts bestWithRoom), else the steadiest unmeasured one where `readable` is false (the provider publishes no allowance) or every
- * account with a reading is refused. Ties keep the caller's order. Undefined: nowhere to go.
+ * A move uses the same order as a fresh turn among accounts with room and eligible free plans.
+ * Other unmeasured accounts qualify when the provider publishes no allowance or every reading is refused.
  */
 export const moveDestination = <T extends MovableAccount>(others: readonly T[], readable: boolean): T | undefined => {
-    const withRoom = bestWithRoom(others);
-    if (withRoom !== undefined) {
-        return withRoom;
-    }
     const open = !readable || others.every((entry) => entry.state.kind === "unknown" || refused(entry.state));
-    return open ? preferredAccount(others.filter((entry) => entry.state.kind === "unknown")) : undefined;
+    return preferredAccount(others.filter(({ state }) =>
+        (state.kind === "ready" && state.room > 0) || (state.kind === "unknown" && (state.freeTier === true || open)),
+    ));
 };

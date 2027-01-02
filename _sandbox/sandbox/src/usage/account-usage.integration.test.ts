@@ -39,6 +39,15 @@ test("a recorded snapshot survives a fresh store over the same path", async () =
     expect(await fileAccountUsageStore(path).read()).toEqual({ "acct-1": usage });
 });
 
+test("a restart preserves a free account's model restrictions and a free plan with no meter", async () => {
+    const { store, path } = tempStore();
+    const measured = snapshot([meter()], { freeTier: true, disabledModels: ["pro-only"] });
+    const unmeasured = snapshot([], { freeTier: true });
+    await store.record("gemini:one", measured, { whole: true });
+    await store.record("grok:two", unmeasured, { whole: true });
+    expect(await fileAccountUsageStore(path).read()).toEqual({ "gemini:one": measured, "grok:two": unmeasured });
+});
+
 test("an account's disabled model family retires its prior quota windows immediately", async () => {
     const { store, path } = tempStore();
     const account = "gemini:account.json";

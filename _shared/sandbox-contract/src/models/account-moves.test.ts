@@ -6,9 +6,18 @@ const SPENT: AccountState = { kind: "spent" };
 const UNREAD: AccountState = { kind: "unknown" };
 const SEATLESS: AccountState = { kind: "blocked", fix: "admin", reason: "no seat" };
 
-test("proven room wins wherever the provider publishes an allowance, and nothing else does", () => {
+test("proven room wins over an unread account of unknown tier", () => {
     expect(moveDestination([entry("unread", UNREAD), entry("low", { kind: "ready", room: 5 }), entry("high", { kind: "ready", room: 60 })], true)?.id).toBe("high");
     expect(moveDestination([entry("unread", UNREAD), entry("line", { kind: "ready", room: 0 })], true)).toBeUndefined();
+});
+
+test("an eligible free plan comes before a subscription, even if only the subscription has a meter", () => {
+    const paid = entry("paid", { kind: "ready", room: 95 });
+    const free = entry("free", { kind: "unknown", freeTier: true });
+    const measured = entry("measured", { kind: "ready", room: 1, freeTier: true });
+    expect(moveDestination([paid, free], true)?.id).toBe("free");
+    expect(moveDestination([paid, free, measured], true)?.id).toBe("measured");
+    expect(moveDestination([paid, entry("empty", { kind: "ready", room: 0, freeTier: true })], true)?.id).toBe("paid");
 });
 
 // The shinobi-society audit (2026-11-17): a Claude account refused for its seat, the other's reading aged out.

@@ -31,7 +31,7 @@ export {
 // key). `plan` is nobody: the plan lacks the model asked about, so another model runs on it, or another account runs it.
 export const AccountFixSchema = z.enum(["reconnect", "admin", "verify", "wait", "plan"]);
 export type AccountFix = z.infer<typeof AccountFixSchema>;
-const freeTier = z.literal(true).optional().describe("This model can use a free Google allowance before a subscription.");
+const freeTier = z.literal(true).optional().describe("This model can use a free allowance before a subscription.");
 // Whether an account can serve a turn, judged by one rule (models/plan-pools.ts `serviceStates`) from every fact on file
 // about it: a revoked sign-in, a lost seat, a translator bench, every refusal still standing, and its plan limits. The
 // daemon and the editor run that rule on the same facts; nothing publishes or keeps a judged copy.

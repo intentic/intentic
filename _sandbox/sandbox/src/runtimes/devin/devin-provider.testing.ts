@@ -16,6 +16,6 @@ export const devinSliceFake = () =>
             refused: async () => {},
             logger: createLogger(testConfig),
         },
-        devinModels: { models: async () => ({ models: [{ id: "default", label: "Devin's default" }], default: "default" }), forget: () => {} },
+        devinModels: { models: async () => ({ models: [{ id: "default", label: "Devin's default" }], default: "default" }), withModels: async (rows) => rows, forget: () => {} },
         devinSessionsDir: "/nowhere/devin-sessions",
     }) satisfies DevinSlice;

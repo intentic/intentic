@@ -2,17 +2,16 @@ import { acpSdk } from "../acp/acp-sdk.js";
 import { mkdir } from "node:fs/promises";
 import type { Model } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import { z } from "zod";
-import { discoveredCatalog } from "../../agent/models/model-catalog.js";
+import { type AccountCatalog, accountCatalog } from "../acp/account-catalog.js";
 import { opt } from "../../opt.js";
 import { cacheFile } from "../../store/open-document.js";
 import { type AcpConnection, type AcpConnections, withConnection } from "../acp/acp-connection.js";
 import { sessionModelsOf, sessionThoughtsOf, thoughtTiers } from "@intentic/acp-events/model";
-import { type CliStore, liveCliAccounts } from "./vendor-cli-store.js";
+import { type CliStore, liveCliAccounts, type StoredCliAccount } from "./vendor-cli-store.js";
 import { cliAgentId, cliBinary, type VendorCli } from "./vendor-cli.js";
 
 // A vendor CLI's model catalog on the shared ladder, read where the CLI states what an account may run: the `model`
-// option a fresh ACP session offers, asked of the first usable account's own warm process (accounts on different plans
-// see different lists, and a union would promise models the other cannot run). Each model's reasoning depths are the
+// option a fresh ACP session offers, asked of each account's own warm process. Each model's reasoning depths are the
 // `thought_level` option the session offers once switched to it, so the probe walks the list: a switch is a local
 // config change, never a model request. The floor is the CLI's own pick, which a turn sends as no choice at all.
 
@@ -25,11 +24,7 @@ export interface ProviderModels {
     readonly default: string;
 }
 
-export interface CliCatalog {
-    readonly models: () => Promise<ProviderModels>;
-    // Drops the cached answer, for an account connected or forgotten: the first account decides the list.
-    readonly forget: () => void;
-}
+export type CliCatalog = AccountCatalog<ProviderModels>;
 
 // A session's options cost a process and a session each time; a plan changes rarely.
 const MODELS_TTL_MS = 10 * 60_000;
@@ -107,9 +102,9 @@ export interface CliCatalogDeps {
 }
 
 export const createCliCatalog = ({ cli, store, connections, persistPath, probeDir }: CliCatalogDeps): CliCatalog => {
-    const discover = async (): Promise<OfferedModel[]> => {
-        const [binary, account] = await Promise.all([cliBinary(cli), liveCliAccounts(store).then((accounts) => accounts[0])]);
-        if (binary === undefined || account === undefined) {
+    const discover = async (account: StoredCliAccount): Promise<OfferedModel[]> => {
+        const binary = await cliBinary(cli);
+        if (binary === undefined) {
             return [];
         }
         try {
@@ -134,7 +129,11 @@ export const createCliCatalog = ({ cli, store, connections, persistPath, probeDi
             return [];
         }
     };
-    const catalog = discoveredCatalog({
+    return accountCatalog({
+        accounts: async () => {
+            const accounts = await liveCliAccounts(store);
+            return cli.usage === undefined ? accounts.slice(0, 1) : accounts;
+        },
         ttlMs: MODELS_TTL_MS,
         discover,
         idOf: (offered) => offered.value,
@@ -144,5 +143,4 @@ export const createCliCatalog = ({ cli, store, connections, persistPath, probeDi
         fromLive: cliCatalogOf,
         fromStored: cliCatalogOf,
     });
-    return { models: catalog.models, forget: catalog.forget };
 };

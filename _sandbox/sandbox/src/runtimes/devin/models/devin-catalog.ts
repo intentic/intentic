@@ -1,18 +1,16 @@
 import { acpSdk } from "../../acp/acp-sdk.js";
 import { mkdir } from "node:fs/promises";
 import type { Model } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
-import { discoveredCatalog } from "../../../agent/models/model-catalog.js";
+import { type AccountCatalog, accountCatalog } from "../../acp/account-catalog.js";
 import { opt } from "../../../opt.js";
 import { cacheFile } from "../../../store/open-document.js";
 import { type AcpConnections, withConnection } from "../../acp/acp-connection.js";
 import { type ModelChoice, sessionModelsOf, sessionThoughtsOf, thoughtTiers } from "@intentic/acp-events/model";
-import { type DevinStore, liveDevinAccounts } from "../accounts/devin-credentials.js";
+import { type DevinStore, liveDevinAccounts, type StoredDevinAccount } from "../accounts/devin-credentials.js";
 import { devinAgentId, devinCli, devinLaunch } from "../devin-cli.js";
 
 // Devin's model catalog on the shared ladder. The live source is the one place Devin states what an account may run: the
-// model option a fresh ACP session offers (`devin models list` names every model Devin sells, a plan's or not). Asked of
-// the first usable account, as Cursor's is: accounts on different plans see different lists, and a union would promise
-// models the other cannot run. The floor is the account's own pick, which a turn sends as no choice at all.
+// model option a fresh ACP session offers (`devin models list` names every model Devin sells, a plan's or not). The floor is the account's own pick, which a turn sends as no choice at all.
 
 // Not a Devin model: the catalog's floor before any account has answered. A turn on it leaves the session's own model.
 export const DEVIN_OWN_PICK = "default";
@@ -25,12 +23,7 @@ interface OfferedModel extends ModelChoice {
     readonly efforts?: readonly string[];
 }
 
-export interface DevinCatalog {
-    // Never empty; models plus the default id.
-    readonly models: () => Promise<{ models: Model[]; default: string }>;
-    // Drops the cached answer, for an account connected or forgotten: the first account decides the list.
-    readonly forget: () => void;
-}
+export type DevinCatalog = AccountCatalog<{ models: Model[]; default: string }>;
 
 // A session's options are cheap to read but cost a process and a session each time; a plan changes rarely.
 const MODELS_TTL_MS = 10 * 60_000;
@@ -84,9 +77,9 @@ interface DevinCatalogDeps {
 }
 
 export const createDevinCatalog = (deps: DevinCatalogDeps): DevinCatalog => {
-    const discover = async (): Promise<OfferedModel[]> => {
-        const [binary, account] = await Promise.all([devinCli(), liveDevinAccounts(deps.store).then((accounts) => accounts[0])]);
-        if (binary === undefined || account === undefined) {
+    const discover = async (account: StoredDevinAccount): Promise<OfferedModel[]> => {
+        const binary = await devinCli();
+        if (binary === undefined) {
             return [];
         }
         try {
@@ -116,7 +109,8 @@ export const createDevinCatalog = (deps: DevinCatalogDeps): DevinCatalog => {
             return [];
         }
     };
-    const catalog = discoveredCatalog({
+    return accountCatalog({
+        accounts: () => liveDevinAccounts(deps.store),
         ttlMs: MODELS_TTL_MS,
         discover,
         idOf: (offered) => offered.value,
@@ -126,5 +120,4 @@ export const createDevinCatalog = (deps: DevinCatalogDeps): DevinCatalog => {
         fromLive: devinCatalogOf,
         fromStored: devinCatalogOf,
     });
-    return { models: catalog.models, forget: catalog.forget };
 };

@@ -20,6 +20,8 @@ export interface ServiceFacts {
     // A routed account's per-model benches as the translator holds them (TranslatorAccount.cooldowns).
     readonly cooldowns?: readonly ModelCooldown[] | undefined;
     readonly usage?: AccountUsage | undefined;
+    // A plan learned at sign-in, including accounts that publish no usage.
+    readonly freeTier?: boolean | undefined;
     // How the account is named to a person (its label, a routed credential's address); a surface that quotes a figure
     // says whose it is.
     readonly label?: string | undefined;

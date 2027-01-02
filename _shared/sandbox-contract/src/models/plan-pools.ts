@@ -305,7 +305,7 @@ const stateOf = (facts: ServiceFacts, standing: RefusalsOnFile, model: ModelRef 
         return { kind: "blocked", fix: "admin", reason: newest.message };
     }
     const reading = judgedReading(facts.usage, standing, model);
-    const plan = inOrder(reading, model, now, facts.models);
+    const plan = inOrder(reading, model, now, facts);
     return facts.cooling === undefined ? plan : benched(facts.cooling, plan, now);
 };
 
@@ -325,10 +325,11 @@ const spendWindows = (usage: AccountUsage | undefined, model: ModelRef | undefin
         });
 
 // The verdict with the allowance's place in the spending order.
-const inOrder = (usage: AccountUsage | undefined, model: ModelRef | undefined, now: number, models: ServiceFacts["models"]): AccountState => {
+const inOrder = (usage: AccountUsage | undefined, model: ModelRef | undefined, now: number, facts: ServiceFacts): AccountState => {
     const state = readingHeadroom(usage, model);
-    // Google sometimes omits a model's quota. Give an unmeasured free account priority only when its plan lists the model.
-    if (state.kind === "unknown" && usage?.freeTier === true && model !== undefined && models?.includes(model.id) === true) {
+    const free = (usage?.freeTier ?? facts.freeTier) === true;
+    // Some free plans publish no meter. For a named model the account's own list must confirm it can run it.
+    if (state.kind === "unknown" && free && (model === undefined || facts.models?.includes(model.id) === true)) {
         return { ...state, freeTier: true };
     }
     if (state.kind !== "ready") {
@@ -336,7 +337,7 @@ const inOrder = (usage: AccountUsage | undefined, model: ModelRef | undefined, n
     }
     const spend = spendOf(spendWindows(usage, model, now), (window) => window.leftPoints >= PLENTY_LEFT);
     const ordered = spend === undefined ? state : { ...state, spend };
-    return usage?.freeTier === true ? { ...ordered, freeTier: true } : ordered;
+    return free ? { ...ordered, freeTier: true } : ordered;
 };
 
 // A translator bench over the plan verdict. One the provider wants a person for: the account's owner confirms it on the
@@ -496,14 +497,18 @@ export const fleetCapacity = (accounts: readonly ServiceFacts[], refusals: Refus
         serviceStates(accounts, refusals, model, now),
     );
 
-// Spend free Google allowances first, even when a subscription renews sooner or has more room. Within each tier,
+/** A free allowance this turn can use, including a confirmed model on a plan without a meter. */
+export const hasFreeAllowance = (state: AccountState): boolean =>
+    (state.kind === "unknown" || (state.kind === "ready" && state.room > 0)) && state.freeTier === true;
+
+// Spend free allowances first, even when a subscription renews sooner or has more room. Within each tier,
 // proven room beats an unmeasured allowance. A pool at the line, spent or blocked gets no free-tier priority.
 const preference = (state: AccountState): number => {
     switch (state.kind) {
         case "ready":
-            return state.room > 0 ? (state.freeTier === true ? -2 : 0) : 2;
+            return hasFreeAllowance(state) ? -2 : state.room > 0 ? 0 : 2;
         case "unknown":
-            return state.freeTier === true ? -1 : 1;
+            return hasFreeAllowance(state) ? -1 : 1;
         case "spent":
             return 3;
         case "blocked":

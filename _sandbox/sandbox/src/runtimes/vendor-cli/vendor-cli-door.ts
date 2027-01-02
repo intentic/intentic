@@ -5,6 +5,7 @@ import { forgetAccountState, sameAccount, signInIdentity } from "../../agent/pro
 import { signInOutcomes } from "../../agent/providers/accounts/sign-in-outcomes.js";
 import type { AccountDoor } from "../../agent/providers/provider-module.js";
 import { opt } from "../../opt.js";
+import type { CliCatalog } from "./vendor-cli-catalog.js";
 import { type CliStore, cliAccountRow, cliStoreDir } from "./vendor-cli-store.js";
 import { cliLoginOpen, releaseCliLogin, startCliLogin } from "./vendor-cli-login.js";
 import { cliAgentId, type CliIdentity, ensureCli, type VendorCli } from "./vendor-cli.js";
@@ -20,10 +21,7 @@ const FORCED_USAGE_WAIT_MS = 9_000;
 
 export type CliDoorDeps = Pick<Services, "accountUsage" | "acpConnections" | "composeEnvironment" | "headroom" | "providerRefusals" | "authRoot">;
 
-// The account's model list, dropped when the first account changes: the first account decides it.
-export interface CliModelsCache {
-    readonly forget: () => void;
-}
+export type CliModelsCache = Pick<CliCatalog, "forget" | "withModels">;
 
 export const cliAccountDoor = (cli: VendorCli, store: CliStore, models: CliModelsCache, services: CliDoorDeps): AccountDoor => {
     const outcomes = signInOutcomes();
@@ -99,7 +97,7 @@ export const cliAccountDoor = (cli: VendorCli, store: CliStore, models: CliModel
                 await Promise.all(rows.map((row) => measure(row.id, FORCED_USAGE_WAIT_MS)));
             }
             const usage = await services.accountUsage.read();
-            return rows.map((row) => ({ ...row, ...opt("usage", usage[row.id]) }));
+            return models.withModels(rows.map((row) => ({ ...row, ...opt("usage", usage[row.id]) })));
         },
         rename: async (id, label) => {
             const stored = await store.read(id);

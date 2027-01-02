@@ -35,6 +35,8 @@ const nativeFacts = (account: OauthAccount): ServiceFacts => ({
     needsReauth: account.needsReauth,
     detail: account.detail,
     seatRefusal: account.seatRefusal,
+    freeTier: account.freeTier,
+    models: account.models,
     usage: account.usage,
     label: account.label,
 });

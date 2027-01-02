@@ -169,8 +169,8 @@ is a default, though, and a model chosen for the turn wins.
   (**Opus**, **Latest: Opus 5.6**, stored as `latest`) moves to each new version by itself, and one picked under
   **Exact versions** stays on it. **Use suggested models** on an edited level puts it back on the suggested list. A job on a level is also one its extension may
   start unasked (an Inbox finding's fix or review, `editor.md`); under **Not assigned** it waits for a press. An entry may name the account that pays
-  (`account`), or **Any account**, which weighs remaining allowance and reset times. For Google, it tries free accounts
-  that can run the selected model before paid accounts. An entry whose account is spent, failing or gone is stepped over.
+  (`account`), or **Any account**, which tries free accounts that can run the selected model first. Within each tier it
+  weighs remaining allowance and reset times. An entry whose account is spent, failing or gone is stepped over.
   The sandbox's jobs are helpers (**Commit messages**, **Conversation titles**, **Safety judge**,
   **Loop verdicts**, **Hand-off summaries**, **Spoken replies**, **Left-open work**, **New chat routing**, **Subagent
   sizing**, **Images**) and runs (**Fixes**, **Approvals queue**, **Extension update reviews**, **Loop iterations**).

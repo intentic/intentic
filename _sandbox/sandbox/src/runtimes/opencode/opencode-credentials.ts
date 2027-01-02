@@ -201,7 +201,7 @@ export const readXaiUsage = async (
         }
         return answer;
     }, Date.now());
-    return "failure" in read ? { groups: [], failure: read.failure } : { groups: read.usage.groups, paidCredits: read.usage.paidCredits };
+    return "failure" in read ? { groups: [], failure: read.failure } : read.usage;
 };
 
 // xAI's model catalog: live discovery with the unexpired OAuth token, else the last persisted list, else the seed. Boot

@@ -37,6 +37,8 @@ export const OauthAccountSchema = z.object({
         .optional()
         .describe("Its stored credential can no longer be renewed and somebody has to sign in again. Absent means healthy, or not checked yet."),
     detail: z.string().optional().describe("Why, in words a person can act on."),
+    freeTier: z.boolean().optional().describe("Whether the provider reported a free plan at sign-in, even when it publishes no usage."),
+    models: z.array(z.string()).optional().describe("Which model ids this account offers, when known."),
     seatRefusal: z
         .string()
         .optional()

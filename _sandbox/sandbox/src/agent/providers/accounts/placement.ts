@@ -2,7 +2,7 @@ import { isModelPlaced, type ModelPlacedProvider, providerTraits } from "@intent
 import { AgentHarnessSchema, type AgentHarness, type AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { accountServesLoop, loopDoor, loopDoors, loopOf, reportsPlanLimits } from "@intentic/sandbox-contract/models/agent-catalog";
 import { moveDestination } from "@intentic/sandbox-contract/models/account-moves";
-import { bestWithRoom, type ModelRef, preferredAccount, reopensAtOf } from "@intentic/sandbox-contract/models/plan-pools";
+import { bestWithRoom, hasFreeAllowance, type ModelRef, preferredAccount, reopensAtOf } from "@intentic/sandbox-contract/models/plan-pools";
 import { NATIVE_PROVIDERS } from "@intentic/sandbox-contract/models/provider-specs";
 import { type KeyedProvider, KeyedProviderSchema } from "@intentic/sandbox-contract/schemas/providers/provider-subscriptions";
 import type { Services } from "../../../composition.js";
@@ -14,7 +14,7 @@ import { cutShort, notePlaced as noteTurnPlaced, pickAccount, type PlanAccount, 
    serve is serviceability.ts's (the verdicts); which of the ones that can a turn goes on is this module's, over those
    verdicts, in four variants, because the four questions genuinely differ:
    - a turn naming no account (unnamedPlacement, unnamedAmong): the account the sandbox's rule prefers (plan-pools.ts
-     preferredAccount: room, the allowance to spend first unless nearly out, then unmeasured, then spent), where the
+     preferredAccount tries eligible free plans first, weighing room and reset times within a tier), where the
      fan-out planner carries the provider (PLANNED_PLACEMENT) the one it places the turn on once what already runs on
      each account is counted, and between accounts the rule ranks alike, the one fewer turns run on (leastBusyFirst).
      Every runtime that holds its accounts' credentials asks it (Claude, Cursor, Devin, the
@@ -22,10 +22,10 @@ import { cutShort, notePlaced as noteTurnPlaced, pickAccount, type PlanAccount, 
      (placementFor) and usage.placement;
    - a move off an account that cannot serve (moveTarget, moveDestinationFor): the limit move (sibling-account.ts), the
      move off a blocked account (blocked-account.ts) and off one the records call spent (account-placement.ts
-     offSpentAccount). Only proven room, or where the provider publishes no allowance an account nothing has refused
-     (account-moves.ts moveDestination), the planner's pick first where it carries the provider, fewer turns first
+     offSpentAccount). The same order among the accounts a move can land on (account-moves.ts moveDestination),
+     the planner's pick first where it carries the provider, fewer turns first
      between alike, and off an account that reopens by itself none that would run out within minutes (cutShort);
-   - a cold conversation's re-placement (coldTarget): proven room only, by the same order, which account-placement.ts
+   - a cold conversation's re-placement (coldTarget): free allowances and proven room, which account-placement.ts
      then weighs against staying;
    - a routed request's pin order (pinOrder): the gateway (translator-gateway.ts) asks every account that can serve the
      model best first by the same rule, then probes a spent one or two.
@@ -83,7 +83,11 @@ const modelRef = (model: string | undefined): ModelRef | undefined => (model ===
 // (another provider, no model to price, nothing ready with room, a record it could not read), which leaves the verdicts'
 // own order to answer.
 const planned = async <R extends PlanAccount>(services: PlaceDeps, provider: AgentProvider, model: string | undefined, rows: readonly R[]): Promise<R | undefined> => {
-    const picked = await askPlanner(services, provider, model, rows, pickAccount);
+    if (!PLANNED_PLACEMENT.has(provider)) {
+        return undefined;
+    }
+    const free = rows.filter((row) => hasFreeAllowance(row.state));
+    const picked = await askPlanner(services, provider, model, free.length > 0 ? free : rows, pickAccount);
     return rows.find((row) => row.id === picked);
 };
 
@@ -280,9 +284,8 @@ export const placementFor = async (services: PlacementDeps, provider: AgentProvi
 
 /**
  * Where a turn goes off an account that cannot serve it, among `others` (judged for its model, the account it leaves
- * left out): the planner's pick where it carries the provider, else the move rule's (account-moves.ts moveDestination:
- * proven room, else, where the provider publishes no allowance or every account with a reading is refused, an account
- * nothing has refused), fewer turns first between alike. Off a `spent` account, which reopens by itself, never onto one
+ * left out): the planner's pick where it carries the provider, else the move rule's (account-moves.ts moveDestination),
+ * fewer turns first between alike. Off a `spent` account, which reopens by itself, never onto one
  * the turn would empty within minutes (budget-planner.ts cutShort); off any other, onto whatever room there is.
  * Undefined: nowhere to go.
  */
@@ -320,11 +323,10 @@ export const moveDestinationFor = async (
 
 /**
  * The account a cold conversation would be re-placed on among `others` (judged for its model, its own account left
- * out): proven room only, the planner's pick where it carries the provider, else the best by the rule (plan-pools.ts
- * bestWithRoom). Whether that is worth a move is account-placement.ts's to weigh.
+ * out). A free plan may offer the model without publishing a meter. Otherwise only proven room warrants a move.
  */
 export const coldTarget = async <R extends JudgedAccount>(services: PlaceDeps, provider: AgentProvider, model: string | undefined, others: readonly R[]): Promise<R | undefined> =>
-    (await planned(services, provider, model, others)) ?? bestWithRoom(others);
+    (await planned(services, provider, model, others)) ?? preferredAccount(others.filter((row) => hasFreeAllowance(row.state))) ?? bestWithRoom(others);
 
 /* ---- a routed request's pin order -------------------------------------------------------------------------------- */
 

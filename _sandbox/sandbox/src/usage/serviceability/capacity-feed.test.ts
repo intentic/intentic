@@ -1,5 +1,5 @@
 import type { AccountUsage, ProviderRefusal } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
-import type { ProviderCapacity } from "@intentic/sandbox-contract/schemas/providers/capacity";
+import { type ProviderCapacity, ProviderCapacitySchema } from "@intentic/sandbox-contract/schemas/providers/capacity";
 import { unstubbed } from "@intentic/testing";
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import type { Services } from "../../composition.js";
@@ -64,6 +64,20 @@ test("a provider's capacity is every fact judged, each verdict, where an unnamed
     ]);
     expect(after.seq).toBeGreaterThan(capacity.seq);
     expect(after.validUntil).toBe(later * 1000);
+});
+
+test("the editor receives each sign-in's tier and model list even when the provider publishes no meter", async () => {
+    const services = deps({
+        providerAccounts: async () => [
+            { id: "paid", label: "Pro", connectedAt: 1, freeTier: false, models: ["shared", "pro-only"] },
+            { id: "free", label: "Free", connectedAt: 2, freeTier: true, models: ["shared"] },
+        ],
+    });
+    const capacity = ProviderCapacitySchema.parse(await providerCapacity(services, "devin", now, {}));
+    expect(capacity.accounts).toMatchObject([
+        { account: "paid", freeTier: false, models: ["shared", "pro-only"], state: { kind: "unknown" } },
+        { account: "free", freeTier: true, models: ["shared"], state: { kind: "unknown", freeTier: true } },
+    ]);
 });
 
 // A window picks an account by the same facts (doorFacts), so a model an account's plan was refused reaches it on that

@@ -131,7 +131,7 @@ export const devinAccountDoor = (services: DevinAccountDeps): AccountDoor => {
             disarm(handshake);
             cancelDevinLogin(handshake);
         },
-        list: async () => services.devinStore.list(),
+        list: async () => services.devinModels.withModels(await services.devinStore.list()),
         rename: async (id, label) => {
             const stored = await services.devinStore.read(id);
             if (stored === undefined) {

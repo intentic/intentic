@@ -33,7 +33,7 @@ const DEVIN_MCP_EXCHANGE_LIMIT_MS = 120_000;
 export interface DevinSlice {
     // Devin accounts, several per sandbox; the sandbox owns each key, the CLI's own single-account file is never used.
     readonly devinStore: DevinStore;
-    // The first account's models, as its sessions offer them.
+    // The models each account's sessions offer.
     readonly devinModels: DevinCatalog;
     // Where Devin's CLI keeps its sessions database (devinLaunch): the persistent auth root, not the container's disk.
     readonly devinSessionsDir: string;
@@ -129,7 +129,7 @@ export const planDevinTurn = doorServed<DevinPlanDeps, ContainerCredential>(asyn
         return { ok: false, message: "That Devin account is no longer connected. Pick another one, or connect it again in Sandbox ▸ Models." };
     }
     // Keeps the pinned model while offered, else the account's own default; the floor is no choice at all.
-    const catalog = await services.devinModels.models();
+    const catalog = await services.devinModels.models(account.id);
     const model = input.model !== undefined && catalog.models.some((entry) => entry.id === input.model) ? input.model : catalog.default;
     const launch = devinLaunch(readiness.binary, account.apiKey, services.devinSessionsDir);
     const options = model === DEVIN_OWN_PICK ? {} : { model };

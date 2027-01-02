@@ -280,7 +280,10 @@ const appendCodexAdditional = (meters: MeterSpec[], value: unknown, measuredAt: 
    case off the app-server's snapshot. */
 // Each flag read alone: a field of another shape is a flag not raised, never a reason to drop the rest.
 const flag = z.boolean().optional().catch(undefined);
-const CodexCreditsSchema = z.looseObject({
+const planName = z.string().trim().min(1).optional().catch(undefined);
+const CodexPlanSchema = z.looseObject({
+    plan_type: planName,
+    planType: planName,
     credits: z
         .looseObject({ has_credits: flag, hasCredits: flag, unlimited: flag, overage_limit_reached: flag })
         .nullish()
@@ -288,19 +291,25 @@ const CodexCreditsSchema = z.looseObject({
     spend_control: z.looseObject({ reached: flag }).nullish().catch(undefined),
 });
 
-const holdsPaidCredits = (payload: unknown): boolean => {
-    const read = CodexCreditsSchema.safeParse(payload);
+const codexReading = (groups: AllowanceGroup[], measuredAt: number, payload: unknown): AccountUsage => {
+    const usage: AccountUsage = { groups, measuredAt };
+    const read = CodexPlanSchema.safeParse(payload);
     if (!read.success) {
-        return false;
+        return usage;
+    }
+    // The plan is independent of any credits the account can spend past its limit.
+    const plan = read.data.plan_type ?? read.data.planType;
+    if (plan !== undefined) {
+        usage.freeTier = plan.toLowerCase() === "free";
     }
     const { credits, spend_control: spendControl } = read.data;
     const funded = credits?.has_credits === true || credits?.hasCredits === true || credits?.unlimited === true;
     const capped = credits?.overage_limit_reached === true || spendControl?.reached === true;
-    return funded && !capped;
+    if (funded && !capped) {
+        usage.paidCredits = true;
+    }
+    return usage;
 };
-
-const withCredits = (groups: AllowanceGroup[], measuredAt: number, payload: unknown): AccountUsage =>
-    holdsPaidCredits(payload) ? { groups, measuredAt, paidCredits: true } : { groups, measuredAt };
 
 export const codexUsageFromPayload = (payload: unknown, measuredAt: number = Date.now()): AccountUsage | undefined => {
     const body = asRecord(payload);
@@ -313,7 +322,7 @@ export const codexUsageFromPayload = (payload: unknown, measuredAt: number = Dat
     appendCodexLimit(meters, body[`code_review_rate_limit`] ?? body[`codeReviewRateLimit`], measuredAt, CODE_REVIEW_GROUP);
     appendCodexAdditional(meters, body[`additional_rate_limits`] ?? body[`additionalRateLimits`], measuredAt);
     const groups = allowanceGroups(meters);
-    return groups.length === 0 ? undefined : withCredits(groups, measuredAt, body);
+    return groups.length === 0 ? undefined : codexReading(groups, measuredAt, body);
 };
 
 // Maps the app-server's `account/rateLimits/updated` snapshot (camelCase, minutes) onto the same plan windows a pulled
@@ -344,7 +353,7 @@ export const codexUsageFromRateLimits = (payload: unknown, measuredAt: number = 
         });
     }
     const groups = allowanceGroups(meters);
-    return groups.length === 0 ? undefined : withCredits(groups, measuredAt, snapshot);
+    return groups.length === 0 ? undefined : codexReading(groups, measuredAt, snapshot);
 };
 
 // Kimi Code's own OAuth token reads `/coding/v1/usages` directly, the same door the vendor's CLI uses. `usage` is the

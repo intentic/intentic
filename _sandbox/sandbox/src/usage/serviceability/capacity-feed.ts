@@ -66,6 +66,7 @@ const accountOf = (facts: ServiceFacts, state: CapacityAccount["state"], flappin
     ...opt("needsReauth", facts.needsReauth),
     ...opt("detail", facts.detail),
     ...opt("seatRefusal", facts.seatRefusal),
+    ...opt("freeTier", facts.freeTier),
     ...opt("cooling", facts.cooling),
     ...opt("cooldowns", facts.cooldowns === undefined ? undefined : [...facts.cooldowns]),
     ...opt("usage", facts.usage),

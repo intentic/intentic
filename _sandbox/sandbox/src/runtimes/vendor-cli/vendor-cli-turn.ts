@@ -76,7 +76,7 @@ export const planCliTurn = <D extends CliTurnDeps>(cli: VendorCli, partsOf: (ser
         }
         // The pinned model while the account offers it, else the account's own default. A model picked from the provider's
         // other list that the CLI does not offer runs on its default rather than failing: the init frame names what ran.
-        const catalog = await parts.models.models();
+        const catalog = await parts.models.models(account.id);
         const model = input.model !== undefined && catalog.models.some((entry) => entry.id === input.model) ? input.model : catalog.default;
         const signIn = await parts.signIn(readiness.binary, account.id);
         if (signIn === undefined) {

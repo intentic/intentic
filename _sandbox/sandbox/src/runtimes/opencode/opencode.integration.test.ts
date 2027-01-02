@@ -318,6 +318,13 @@ describe("what the xAI sign-in has left", () => {
         expect(observed).toEqual(["grok:billing"]);
     });
 
+    test("keeps the free plan from settings even when billing publishes no meter", async () => {
+        const { reading } = await usageOf(oauth("tok", Date.now() + HOUR), (url) =>
+            Response.json(url.endsWith("/settings") ? { subscription_tier_display: "Free" } : { config: {} }),
+        );
+        expect(reading).toMatchObject({ freeTier: true, groups: [] });
+    });
+
     test("is not asked for with an expired token, which only OpenCode renews", async () => {
         const { reading, requests } = await usageOf(oauth("tok", Date.now() - HOUR), offline);
         expect(reading).toEqual({ groups: [], failure: expect.stringContaining("expired") });

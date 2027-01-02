@@ -82,6 +82,10 @@ const measuredNow = (next: AccountUsage, group: AllowanceGroup, window: UsageWin
 // Windows the previous reading named that this one does not measure (measuredNow), while their window is open, their
 // models are still available, and no answered turn has already disproved a full carried one.
 export const missingPools = (previous: AccountUsage | undefined, next: AccountUsage, now: number = Date.now()): PlacedWindow[] => {
+    // A move to a free plan with no meter (Grok) retires the subscription's pools, including any spent ones.
+    if (next.freeTier === true && next.groups.length === 0 && previous?.freeTier !== true) {
+        return [];
+    }
     const live = placedWindows(next).filter(({ window }) => window.lapsedAt === undefined && windowLive(window, next.measuredAt, now));
     const unavailableModels = next.unavailableModels ?? previous?.unavailableModels ?? "none";
     const contradicted = previous?.paidCredits === true ? undefined : previous?.contradicted;
@@ -130,7 +134,7 @@ export const continueReading = (
     );
     const unavailableModels = next.unavailableModels ?? previous?.unavailableModels;
     const usage: AccountUsage = { ...rest };
-    // A failed tier check or a partial reading leaves the last known tier in force until Google reports a change.
+    // A failed tier check or a partial reading leaves the last known tier in force.
     if (next.freeTier === undefined && previous?.freeTier !== undefined) {
         usage.freeTier = previous.freeTier;
     }

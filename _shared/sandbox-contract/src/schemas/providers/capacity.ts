@@ -18,6 +18,7 @@ export const CapacityAccountSchema = z.object({
     needsReauth: z.boolean().optional().describe("Its sign-in was refused and has to be renewed on this sandbox."),
     detail: z.string().optional().describe("Why the sign-in needs renewing, in the provider's words, where it gave some."),
     seatRefusal: z.string().optional().describe("Its organisation took its seat away, in the provider's words."),
+    freeTier: z.boolean().optional().describe("Whether the provider reported a free plan at sign-in. A later usage reading takes precedence."),
     cooling: z
         .object({ until: z.number().optional(), reason: z.string().optional(), verify: z.string().optional() })
         .optional()

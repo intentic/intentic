@@ -25,6 +25,7 @@ test("a weekly plan reads as one week every model spends, at the figure xAI stat
     };
     expect(grokUsageFromPayload(answer, MEASURED)).toEqual({
         measuredAt: MEASURED,
+        freeTier: false,
         groups: [
             {
                 id: "plan",
@@ -57,10 +58,10 @@ test("a paid plan nothing was spent on names no percent, which reads as zero", (
 });
 
 // A free account names no percent either, and runs on a daily token cap the answer does not mention: unknown is not room.
-test("a missing percent is no reading on a free plan, an unnamed one, or one that reports spend", () => {
+test("a known free plan with no meter stays unmeasured, an unreadable answer has no tier", () => {
     const config = { currentPeriod: WEEKLY };
     for (const tier of ["Free", " FREE ", "SUBSCRIPTION_TIER_FREE", "", "X Basic", "x_basic"]) {
-        expect(grokUsageFromPayload({ config, subscription_tier: tier }), tier).toBeUndefined();
+        expect(grokUsageFromPayload({ config, subscription_tier: tier }, MEASURED), tier).toEqual({ groups: [], measuredAt: MEASURED, freeTier: true });
         expect(grokUnread({ config, subscription_tier: tier }), tier).toBe("xAI publishes no usage figure for a free Grok plan");
     }
     expect(grokUsageFromPayload({ config })).toBeUndefined();
@@ -118,7 +119,7 @@ describe("read over HTTP", () => {
             ["https://cli-chat-proxy.grok.com/v1/billing?format=credits", true],
             ["https://cli-chat-proxy.grok.com/v1/settings", false],
         ]);
-        expect(await asking(unspent, { payload: { subscription_tier_display: "Free" } }).read).toEqual({ failure: "xAI publishes no usage figure for a free Grok plan" });
+        expect(await asking(unspent, { payload: { subscription_tier_display: "Free" } }).read).toEqual({ usage: { groups: [], measuredAt: MEASURED, freeTier: true } });
         expect(await asking(unspent, { payload: {} }).read).toEqual({ failure: "xAI's answer named no usage figure" });
         expect(await asking(unspent, { failure: "HTTP 503" }).read).toEqual({ failure: "HTTP 503" });
     });

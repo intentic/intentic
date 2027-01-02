@@ -12,7 +12,7 @@ const depsOf = (accounts: readonly OauthAccount[], subscriptions: number): GrokC
     // SAFETY: the rule counts the subscriptions and reads nothing else of them.
     cliProxy: { accounts: async () => ({ codex: [], gemini: [], kimi: [], grok: Array.from({ length: subscriptions }, () => ({ name: "a.json" })) }) as never },
     openCode: unstubbed<Services["openCode"]>("openCode", { xaiModels: listOf("from-opencode").models }),
-    grokBuild: { models: { ...listOf("from-grok-build"), forget: () => {} } },
+    grokBuild: { models: { ...listOf("from-grok-build"), withModels: async (rows) => rows, forget: () => {} } },
     grokRouted: listOf("from-the-translator"),
 });
 

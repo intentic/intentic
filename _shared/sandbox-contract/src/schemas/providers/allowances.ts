@@ -108,7 +108,7 @@ export type UsageContradiction = z.infer<typeof UsageContradictionSchema>;
 
 const accountFacts = {
     measuredAt: z.number(),
-    freeTier: z.boolean().optional().describe("Whether Google serves this account on its free tier. Absent when the tier is unknown."),
+    freeTier: z.boolean().optional().describe("Whether the provider serves this account on its free tier. Absent when the tier is unknown."),
     unavailableModels: WindowGatesSchema.optional().describe("Models explicitly disabled for this account. `none` clears an earlier restriction."),
     disabledModels: z.array(z.string()).optional().describe("Exact model ids disabled on this account even when the rest of their family is available."),
     retiredModels: z

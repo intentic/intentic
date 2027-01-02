@@ -39,7 +39,7 @@ export const readCliUsage = async (cli: { readonly name: string; readonly usage:
         const answer = await withDeadline(() => connection.agent.request<JsonValue>(method, {}), READ_TIMEOUT_MS);
         watch?.observe(endpoint, answer);
         const usage = parse(answer);
-        return usage === undefined ? { groups: [], failure: unread(answer) } : { groups: usage.groups, paidCredits: usage.paidCredits };
+        return usage === undefined ? { groups: [], failure: unread(answer) } : usage;
     } catch (error) {
         return { groups: [], failure: refusalOf(cli.name, error instanceof Error ? error : new Error(String(error))) };
     }

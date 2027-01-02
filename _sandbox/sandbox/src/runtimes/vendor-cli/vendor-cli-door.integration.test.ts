@@ -68,6 +68,7 @@ const doorOver = (cli: VendorCli = FAKE) => {
         cli,
         store,
         {
+            withModels: async (rows) => rows,
             forget: () => {
                 forgotten.models += 1;
             },

@@ -26,6 +26,8 @@ export const accountFacts = (account: OauthAccount): AccountFacts => ({
     needsReauth: account.needsReauth,
     detail: account.detail,
     seatRefusal: account.seatRefusal,
+    freeTier: account.freeTier,
+    models: account.models,
     usage: account.usage,
     label: account.label,
 });

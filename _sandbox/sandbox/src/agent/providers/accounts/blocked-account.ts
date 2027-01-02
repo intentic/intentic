@@ -71,12 +71,11 @@ export const offBlockedAccount = async (
     }
     const current = accounts.find((account) => account.id === remembered);
     const state = current?.state;
-    if (state?.kind !== "blocked" || state.fix !== "admin") {
+    if (state?.kind !== "blocked" || (state.fix !== "admin" && state.fix !== "plan")) {
         return KEEP;
     }
-    // Proven room; where the plan publishes no reading to prove any (Cursor's, Devin's), or every account with a reading
-    // is refused, an account nothing has refused: the move every subsystem makes (placement.ts moveTarget, over the rule
-    // the limit move and the editor's offer read too, account-moves.ts).
+    // A conversation can remember a free account from a model it offered. Keep the newly selected model
+    // by moving to a sign-in that offers it before the CLI substitutes its own default.
     const to = await moveTarget(
         deps,
         provider,
@@ -89,7 +88,7 @@ export const offBlockedAccount = async (
     }
     // With nowhere to go, only an account whose mark a person can lift is held for it; any other runs where it was routed
     // and is refused in a second, which tells whoever asked, since a hold nobody can end would wait out a day.
-    return providerHas(provider, "seatMark") ? { kind: "held", account: remembered, reason: state.reason } : KEEP;
+    return state.fix === "admin" && providerHas(provider, "seatMark") ? { kind: "held", account: remembered, reason: state.reason } : KEEP;
 };
 
 // The words a turn the sandbox started is refused with, held for want of an account: the provider's own reason, then what

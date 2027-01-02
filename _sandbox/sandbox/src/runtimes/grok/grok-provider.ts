@@ -44,7 +44,7 @@ export interface GrokSlice {
     // The shared OpenCode loop: Grok's turns on OpenCode's own xAI entry, and every hosted route's on the entry its
     // credential names (opencode-hosted.ts).
     readonly grokAgent: (request: AgentRequest<OpenCodeCredential>) => AsyncGenerator<AgentEvent>;
-    // Grok Build's accounts and the models the first one offers, for the `vendor` loop (runtimes/grok-build).
+    // Grok Build's accounts and the models each offers for the `vendor` loop (runtimes/grok-build).
     readonly grokBuild: CliParts;
     // The models the translator's xAI subscription serves, for the loops that spend it.
     readonly grokRouted: TranslatorCatalog;

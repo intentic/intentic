@@ -31,6 +31,7 @@ export const toAccount = (stored: StoredDevinAccount): OauthAccount => ({
     id: stored.id,
     label: displayLabel(stored),
     connectedAt: stored.connectedAt,
+    ...opt("freeTier", stored.plan?.trim() ? stored.plan.trim().toLowerCase() === "free" : undefined),
     ...opt("email", stored.email),
     ...(stored.refusedAt !== undefined
         ? { needsReauth: true, detail: "Devin no longer accepts this sign-in. Connect it again to keep running turns on it." }

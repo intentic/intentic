@@ -90,6 +90,7 @@ describe("a spent ChatGPT plan with paid credits behind it", () => {
             ["plan:5h", 100, undefined],
             ["code-review:5h", 100, undefined],
         ]);
+        expect(usage?.freeTier).toBe(false);
         expect(usage?.paidCredits).toBe(true);
     });
 
@@ -131,8 +132,18 @@ test("files nothing per model when the plan publishes no per-model availability"
         ),
     ).toEqual({
         measuredAt,
+        freeTier: true,
         groups: [{ id: "plan", gates: "all", windows: [{ id: "plan:1mo", label: "Monthly · all models", utilization: 2, periodSeconds: 2_592_000, gates: "all" }] }],
     });
+});
+
+test("app-server reports the plan independently of credits and leaves an unreadable plan unknown", () => {
+    const snapshot = { primary: { usedPercent: 23, windowDurationMins: 300 }, credits: { hasCredits: true } };
+    expect(codexUsageFromRateLimits({ ...snapshot, planType: " Free " })).toMatchObject({ freeTier: true, paidCredits: true });
+    expect(codexUsageFromRateLimits({ ...snapshot, planType: "plus" })?.freeTier).toBe(false);
+    for (const planType of [undefined, null, 123, "   "]) {
+        expect(codexUsageFromRateLimits({ ...snapshot, planType })).not.toHaveProperty("freeTier");
+    }
 });
 
 // An unnamed throttle length keeps its stated period token in its id and names its length rather than being dropped.

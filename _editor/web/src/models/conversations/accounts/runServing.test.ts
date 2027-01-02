@@ -30,10 +30,23 @@ beforeEach(() => {
 
 afterEach(() => {
     jest.useRealTimers();
-    providerAccounts.value = { ...providerAccounts.value, claude: [] };
+    providerAccounts.value = { ...providerAccounts.value, claude: [], devin: [] };
     providerSwitchOffs.value = {};
     translatorAccounts.value = { ...translatorAccounts.value, kimi: [] };
     usageByAccount.value = {};
+});
+
+test(`the editor chooses a free native account only for models the account offers`, () => {
+    providerAccounts.value = {
+        ...providerAccounts.value,
+        devin: [
+            { id: `paid`, label: `paid`, connectedAt: 1, models: [`shared`, `paid-only`] },
+            { id: `free`, label: `free`, connectedAt: 2, freeTier: true, models: [`shared`] },
+        ],
+    };
+    const serving = (model: string) => runServing({ provider: `devin`, harness: `native`, model });
+    expect(serving(`shared`).payer).toBe(`free`);
+    expect(serving(`paid-only`).payer).toBe(`paid`);
 });
 
 test(`a run on a model whose only account is spent waits for its reopen, the instant the composer's Send books`, () => {

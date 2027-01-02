@@ -1,5 +1,6 @@
 import { allowanceGroups, type GroupSpec, PLAN_GROUP } from "@intentic/sandbox-contract/models/plan-pools";
 import type { AccountUsage } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import { opt } from "../../opt.js";
 import { asNumber, asRecord, asString, clampPercent, resetFromIso, statedPeriod } from "../payload.js";
 import type { ApiAnswer } from "../translator-api-call.js";
 
@@ -107,11 +108,18 @@ export const grokUsageFromPayload = (payload: unknown, measuredAt: number = Date
     const billing: Billing = { config: answered.config, tier: answered.tier ?? tier };
     const period = periodOf(billing.config);
     const used = usedPercent(billing, period);
-    if (used === undefined) {
+    const freeTier = billing.tier === undefined ? undefined : FREE_TIER.test(billing.tier.trim());
+    // The free plan's rolling cap has no meter. Keep the plan for placement while its allowance stays unknown.
+    if (used === undefined && freeTier !== true) {
         return undefined;
     }
-    const groups = allowanceGroups([{ group: PLAN, utilization: clampPercent(used), resetsAt: period.resetsAt, ...statedPeriod(period.seconds) }]);
-    return holdsPaidCredits(billing.config) ? { groups, measuredAt, paidCredits: true } : { groups, measuredAt };
+    const groups = used === undefined ? [] : allowanceGroups([{ group: PLAN, utilization: clampPercent(used), resetsAt: period.resetsAt, ...statedPeriod(period.seconds) }]);
+    return {
+        groups,
+        measuredAt,
+        ...opt("freeTier", freeTier),
+        ...opt("paidCredits", holdsPaidCredits(billing.config) ? true : undefined),
+    };
 };
 
 /** Why a billing answer held no reading, in words for a screen: a free plan's cap is one xAI publishes nowhere. */

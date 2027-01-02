@@ -10,11 +10,15 @@ import { opt } from "../../../opt.js";
 import { proven, routesClient } from "../../../harness/route-client.testing.js";
 import { ACCOUNTS_ALL, type AccountReach } from "../../../secrets/credential-reach.js";
 import { providerCapacity, provideCapacityPorts } from "../../../usage/serviceability/capacity-feed.js";
+import { codexUsageFromPayload } from "../../../usage/translator-usage.js";
+import { grokUsageFromPayload } from "../../../usage/grok/grok-usage.js";
 import { judgedAccounts } from "../../../usage/serviceability/serviceability.js";
 import { createUsageRoutes, type UsageRoutesDeps } from "../../../usage/usage.routes.js";
 import { claudeReading } from "../claude/claude-usage.testing.js";
 import { beginPulse, endPulse } from "../../run/turn/turn-pulse.js";
 import { resetBudgetPlanner } from "../../run/spend/budget-planner.js";
+import { placeCold } from "./account-placement.js";
+import { offBlockedAccount } from "./blocked-account.js";
 import {
     claudePickModel,
     coldTarget,
@@ -264,6 +268,31 @@ describe("a move off an account that cannot serve", () => {
 });
 
 describe("a cold conversation's re-placement", () => {
+    it("moves an unpinned Devin conversation back to the free plan only on a model it offers", async () => {
+        const services = deps({ doors: { devin: [
+            account("pro", { freeTier: false, models: ["shared", "pro-only"] }),
+            account("free", { freeTier: true, models: ["shared"] }),
+        ] } });
+        const turn = { provider: "devin", harness: "native", remembered: "pro", named: undefined, model: "shared", pinned: false, cold: true } as const;
+        expect(await placeCold(services, turn)).toMatchObject({ kind: "move", to: "free" });
+        expect(await placeCold(services, { ...turn, pinned: true })).toEqual({ kind: "keep" });
+        expect(await placeCold(services, { ...turn, cold: false })).toEqual({ kind: "keep" });
+        expect(await placeCold(services, { ...turn, model: "pro-only" })).toEqual({ kind: "keep" });
+        const changed = { ...turn, remembered: "free", model: "pro-only" };
+        expect(await offBlockedAccount(services, changed)).toMatchObject({ kind: "move", to: "pro" });
+        expect(await offBlockedAccount(services, { ...changed, named: "free" })).toEqual({ kind: "keep" });
+    });
+
+    it("keeps a cold turn on its free account while it has room, even if a subscription has more", async () => {
+        const services = deps({ doors: { grok: [
+            account("pro", { variant: "grok-build", usage: weekly(0, 1) }),
+            account("free", { variant: "grok-build", usage: { ...weekly(99, 120), freeTier: true } }),
+        ] } });
+        const turn = { provider: "grok", harness: "vendor", remembered: "free", named: undefined, model: "shared", pinned: false, cold: true } as const;
+        expect(await placeCold(services, turn)).toEqual({ kind: "keep" });
+        expect(await placeCold(services, { ...turn, remembered: "pro" })).toMatchObject({ kind: "move", to: "free" });
+    });
+
     it("is offered proven room alone, the planner's pick first", async () => {
         await crowding("crowded", async () => {
             const fleet = { claude: [account("here"), account("crowded"), account("quiet"), account("unmeasured")], usage: { here: fiveHour(80), crowded: fiveHour(30), quiet: fiveHour(40) } };
@@ -279,6 +308,52 @@ describe("a cold conversation's re-placement", () => {
 });
 
 describe("a routed request's pin order", () => {
+    it("uses ChatGPT Free for shared models and respects both the model list and per-model limits", async () => {
+        const free = codexUsageFromPayload({
+            plan_type: "free",
+            rate_limit: { primary_window: { used_percent: 99, limit_window_seconds: 2_592_000 } },
+            model_usage: { limited: { available: false } },
+        });
+        const services = deps({
+            routed: {
+                codex: [
+                    { name: "team", label: "team", models: ["shared", "limited", "team-only"], usage: weekly(0, 1) },
+                    { name: "free", label: "free", models: ["shared", "limited"], usage: free },
+                ],
+            },
+        });
+        expect(await pinOrder(services, "codex", "shared")).toEqual(["free", "team"]);
+        expect(await placementFor(services, "codex", "limited")).toBe("team");
+        expect(await pinOrder(services, "codex", "team-only")).toEqual(["team"]);
+    });
+
+    it("prefers an eligible free Grok sign-in on either loop until xAI refuses its unmetered quota", async () => {
+        const free = grokUsageFromPayload({ subscription_tier: "Free", config: {} });
+        const paid = weekly(0, 1);
+        const fleet = (refusals: ProviderRefusal[] = []) => deps({
+            doors: { grok: [
+                account("paid-cli", { variant: "grok-build", models: ["shared", "paid-only"], usage: paid }),
+                account("free-cli", { variant: "grok-build", models: ["shared"], usage: free }),
+            ] },
+            routed: { grok: [
+                { name: "paid.json", label: "paid", models: ["shared", "paid-only"], usage: paid },
+                { name: "free.json", label: "free", models: ["shared"], usage: free },
+            ] },
+            refusals: { grok: refusals },
+        });
+        for (const [loop, first, fallback] of [["vendor", "free-cli", "paid-cli"], ["claude-code", "free.json", "paid.json"]] as const) {
+            expect(await placementFor(fleet(), "grok", "shared", { loop })).toBe(first);
+            expect(await placementFor(fleet(), "grok", "paid-only", { loop })).toBe(fallback);
+            const spent = fleet([{ ...limit(first, "shared"), unmetered: true }]);
+            expect(await placementFor(spent, "grok", "shared", { loop })).toBe(fallback);
+        }
+        const move = { from: "previous", harness: "vendor" } as const;
+        expect(await moveDestinationFor(fleet(), "grok", "shared", move)).toBe("free-cli");
+        expect(await moveDestinationFor(fleet(), "grok", "paid-only", move)).toBe("paid-cli");
+        const refused = fleet([{ ...limit("free-cli", "shared"), unmetered: true }]);
+        expect(await moveDestinationFor(refused, "grok", "shared", move)).toBe("paid-cli");
+    });
+
     it("spends every eligible free Google allowance before a paid one, even with one percent left", async () => {
         const shared = "gemini-3.8-flash-high";
         const paidOnly = "gemini-4-argon-high";

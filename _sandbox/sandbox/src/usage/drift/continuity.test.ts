@@ -196,6 +196,13 @@ test("a swept reading names the models no window covers, and says each gap once"
     expect(unlisted).not.toHaveProperty("uncovered");
 });
 
+test("a free plan with no meter retires the previous subscription's spent pool and an upgrade clears its priority", () => {
+    const paid = reading([meter({ id: "plan", gates: "all" }, { utilization: 100 })], { freeTier: false });
+    const free = continueReading(paid, reading([], { freeTier: true }), true, NOW);
+    expect(free).toEqual({ measuredAt: NOW, groups: [], freeTier: true });
+    expect(continueReading(free, paid, true, NOW)).toEqual(paid);
+});
+
 // 2026-12-24: every Google account listed `paper-volcano-eap`, so one with its whole allowance spent read as one a turn
 // might still run on.
 test("a swept reading keeps what the provider retired, counts none of it as uncovered, and drops it once the provider does", async () => {
