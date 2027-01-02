@@ -376,6 +376,9 @@ const translatorDescriptor: EngineDescriptor = {
         binary: "cli-proxy-api",
     },
     command: "cli-proxy-api",
+    // Daemons up to 1.509.0 drive `/v0/management`, which 8.2.0 removed: blessed to them, it left every model endpoint
+    // added to a running translator "unknown provider for model" (2027-01-02).
+    listKey: "translator-v8-api",
     ...binaryAt((prefix) => join(prefix, "cli-proxy-api"), "the downloaded archive has no cli-proxy-api binary"),
     baked: () => packPin("translator", /version=(\S+)/g),
 };

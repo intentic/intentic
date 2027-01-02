@@ -193,7 +193,7 @@ test("a blessed release entry is refused without a sha256 for every build, or wi
     const pin = { "sha256:amd64": A, "sha256:aarch64": B };
     const problems = (sha256) => checksumProblems(translator, { blessed: "8.1.3", sha256 }, pin);
     assert.deepEqual(problems({ amd64: A, aarch64: B }), []);
-    assert.match(problems({ amd64: A })[0], /records no sha256 for translator@8\.1\.3's aarch64 build/);
+    assert.match(problems({ amd64: A })[0], /records no sha256 for translator-v8-api@8\.1\.3's aarch64 build/);
     assert.equal(problems(undefined).length, 2);
     assert.match(problems({ amd64: A.toUpperCase(), aarch64: B })[0], /which is not a sha256/);
     assert.match(problems({ amd64: A, aarch64: C })[0], /but the pack verifies/);

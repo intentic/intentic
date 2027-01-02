@@ -194,6 +194,8 @@ export const ENGINE_PINS = [
     {
         id: "translator",
         label: "Subscription translator",
+        // Released daemons read `translator` and drive the management API 8.2.0 removed; engines.json keeps that key frozen.
+        listKey: "translator-v8-api",
         // The two archives the pack downloads (arm64 under CLIProxyAPI's own `aarch64` name): a release missing either
         // is one the image build would 404 on, so it is not a version until both are uploaded. Each one's sha256 is
         // recorded with the version, in engines.json for the daemon's installs and in the pack for the image's.

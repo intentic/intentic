@@ -2,7 +2,7 @@ import type { EngineChannel, EngineId } from "@intentic/sandbox-contract/schemas
 import { stubGlobal, unstubAllGlobals, waitFor } from "@intentic/testing/bun";
 import { onRuntimeChange } from "../seams/runtime-feed.js";
 import { blessedList, blessedListReadAt, forgetUpstream, lowestSatisfying, recordedSha256, targetVersion } from "./engine-channel.js";
-import { grokArch, releaseArch } from "./engine-descriptors.js";
+import { engineDescriptor, grokArch, releaseArch } from "./engine-descriptors.js";
 import type { EngineState } from "./engine-store.js";
 
 // Channel selection against stubbed answers, not real npm; an unreachable list or registry must leave a sandbox running
@@ -43,6 +43,9 @@ const LIST = {
         // other's version.
         opencode: { blessed: "1.18.35" },
         "opencode-v2": { blessed: "2.0.26" },
+        // The same split where the management API changed inside one major.
+        translator: { blessed: "8.1.41" },
+        "translator-v8-api": { blessed: "8.2.0" },
     },
 };
 
@@ -52,6 +55,7 @@ test.each<[string, EngineId, EngineChannel, object, string | undefined]>([
     ["a pin to a major this daemon cannot drive offers nothing", "opencode", { kind: "pinned", version: "1.18.35" }, LIST, undefined],
     ["the blessed channel takes what the list names", "claude", { kind: "blessed" }, LIST, "0.3.257"],
     ["an engine whose major moved reads its own key", "opencode", { kind: "blessed" }, LIST, "2.0.26"],
+    ["an engine whose API moved reads its own key", "translator", { kind: "blessed" }, LIST, "8.2.0"],
     ["npm's newest", "claude", { kind: "latest" }, npm("0.3.251", "0.3.260"), "0.3.260"],
     [
         "GitHub's newest that is neither a draft nor a prerelease",
@@ -130,7 +134,7 @@ test.each<[string, EngineId, string, unknown, string | undefined]>([
     // Every engine is read from the one list, so a hash field that does not parse costs that hash, never the list.
     ["none from a malformed record", "translator", "8.1.3", "not a record", undefined],
 ])("the recorded hash: %s", async (_name, id, version, sha256, expected) => {
-    upstream({ engines: { [id]: { blessed: "8.1.3", sha256 } } });
+    upstream({ engines: { [engineDescriptor(id).listKey ?? id]: { blessed: "8.1.3", sha256 } } });
     expect(await recordedSha256(id, version)).toBe(expected);
     expect(await targetVersion(id, { kind: "blessed" }, CLEAN)).toBe("8.1.3");
 });

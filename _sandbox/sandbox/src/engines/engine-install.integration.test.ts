@@ -63,7 +63,7 @@ describe("installing a release engine against the blessed list", () => {
         stubGlobal("fetch", async (url: string, init?: { headers?: Record<string, string> }) => {
             asked.push(url);
             const entry = { blessed: "8.1.3", sha256: recorded };
-            return url === LIST ? Response.json({ engines: { translator: entry, "grok-build": entry } }) : answer(init?.headers?.["range"]);
+            return url === LIST ? Response.json({ engines: { "translator-v8-api": entry, "grok-build": entry } }) : answer(init?.headers?.["range"]);
         });
         return asked;
     };
