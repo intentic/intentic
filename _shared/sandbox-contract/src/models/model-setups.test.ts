@@ -29,7 +29,7 @@ const source = (provider: string, ...models: string[]): ModelSource => ({ provid
 // Five sign-ins as a well-connected sandbox has them, the ids those on the owner's own rungs on 2026-12-21.
 const CLAUDE = source(`claude`, `claude-sonnet-5-6`, `claude-opus-5-6`, `claude-fable-5-2`, `claude-haiku-5-5`, `claude-opus-5-5`);
 const CODEX = source(`codex`, `gpt-6.3-astra`, `gpt-6.3-sol`, `gpt-6.1-terra`, `gpt-6-luna`);
-const KIMI = source(`kimi`, `kimi-k3.1-pro`, `kimi-k3`, `kimi-k2.6`);
+const KIMI = source(`kimi`, `kimi-k3.2-flash`, `kimi-k3.1-pro`, `kimi-k3`, `kimi-k2.6`);
 const GEMINI = source(`gemini`, `gemini-4-neon-xhigh`, `gemini-helium`, `gemini-3.8-flash`, `gemini-3.1-flash-lite`);
 const DEVIN = source(`devin`, `swe-2-flash-medium`, `swe-1-6-slow`);
 const EVERYTHING = [CLAUDE, CODEX, KIMI, GEMINI, DEVIN];
@@ -46,9 +46,9 @@ describe(`a preset worked out from what is connected`, () => {
             `everything: free sign-ins first on the cheap rungs, the strongest subscriptions first on High, six at most`,
             [...EVERYTHING, GROK],
             {
-                low: [`swe-2-flash-medium`, `gemini-3.1-flash-lite`, `grok-4.7`, `gpt-6-luna`, `claude-haiku-5-5`, `kimi-k2.6`],
-                medium: [`gemini-helium`, `swe-2-flash-medium`, `grok-4.7`, `gpt-6.1-terra`, `claude-sonnet-5-6`, `kimi-k3.1-pro`],
-                high: [`claude-opus-5-6`, `gpt-6.3-astra`, `kimi-k3.1-pro`, `gemini-4-neon-xhigh`],
+                low: [`swe-2-flash-medium`, `gemini-3.1-flash-lite`, `grok-4.7`, `gpt-6-luna`, `claude-haiku-5-5`, `kimi-k3.2-flash`],
+                medium: [`gemini-helium`, `swe-2-flash-medium`, `grok-4.7`, `gpt-6.1-terra`, `claude-sonnet-5-6`, `kimi-k3.2-flash`],
+                high: [`claude-opus-5-6`, `gpt-6.3-astra`, `kimi-k3.2-flash`, `gemini-4-neon-xhigh`],
             },
         ],
         [
@@ -86,9 +86,12 @@ describe(`a preset worked out from what is connected`, () => {
         expect(presetPins(`medium`, [tiers])[0]?.effort).toBe(`medium`);
         expect(presetPins(`low`, [tiers])).toEqual([{ provider: `claude`, model: `claude-haiku-5-5`, latest: true }]);
         expect(ladderPins({ kind: `preset`, preset: `high` }, [tiers])).toEqual([{ provider: `claude`, model: `claude-opus-5-6`, effort: `medium` }]);
-        // K3 needs a paid plan, so K2.6 is not followed while it is listed.
-        expect(presetPins(`low`, [KIMI])).toEqual([{ provider: `kimi`, model: `kimi-k2.6` }]);
-        expect(presetPins(`low`, [source(`kimi`, `kimi-k3.1-pro`, `kimi-k3`)])).toEqual([{ provider: `kimi`, model: `kimi-k3`, latest: true }]);
+        // Kimi's seat is Flash at each preset's own effort, following the Flash line rather than pinned to one release.
+        expect(presetPins(`low`, [{ ...KIMI, efforts: { "kimi-k3.2-flash": [`low`, `high`, `max`] } }])).toEqual([
+            { provider: `kimi`, model: `kimi-k3.2-flash`, latest: true, effort: `low` },
+        ]);
+        expect(presetPins(`medium`, [KIMI])).toEqual([{ provider: `kimi`, model: `kimi-k3.2-flash`, latest: true }]);
+        expect(presetPins(`high`, [KIMI])).toEqual([{ provider: `kimi`, model: `kimi-k3.2-flash`, latest: true }]);
     });
 
     test(`Grok runs at xhigh on Medium, after SWE-2 Flash, and at low on Low, before Luna`, () => {

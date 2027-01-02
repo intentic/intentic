@@ -171,7 +171,8 @@ const thinkingRankOf = (family: string): number => {
 };
 
 // The last recognized word wins: gemini-flash-lite is Flash's cheap end, gpt-codex-max is Codex's frontier end.
-export const tierRankOf = (family: string): number => lastRankOf(family, TIER_RANK);
+// Kimi is the exception for `flash`: K3.2 Flash is its flagship line ahead of K3.1 Pro, not a rung below it.
+export const tierRankOf = (family: string): number => (family === "kimi-flash" ? 0 : lastRankOf(family, TIER_RANK));
 
 // A row naming a level BELOW the provider's default is a quieter rung of its tier, not a model of its own, so it sorts
 // under that tier's ordinary rows before any release is read. Read here and not just from the cheap end because a

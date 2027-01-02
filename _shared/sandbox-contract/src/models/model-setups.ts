@@ -124,7 +124,8 @@ interface PresetSeat {
    Kimi, in the order they score. Meta's Ember leads the subscriptions on Low: it scores over Haiku and Luna, answers
    soonest and costs least of them, $0.09 a task on that index against $2.28 and $0.27. Since 2026-12-31 Grok is the
    owner's pick on both cheap lanes, and stays off High: X-High on Medium, right after SWE-2 Flash, and Low, right
-   before Luna. 4.7 is xAI's one current line. */
+   before Luna. 4.7 is xAI's one current line. Since 2027-01-02 Kimi's seat on all three is its Flash line (K3.2 Flash
+   ahead), which leads Kimi's catalog too; before it Low took K2.6 and Medium and High took K3.1 Pro. */
 const PRESET_SEATS: Readonly<Record<PresetSetup, readonly PresetSeat[]>> = {
     low: [
         { provider: "devin", line: "swe-flash-medium" },
@@ -134,8 +135,7 @@ const PRESET_SEATS: Readonly<Record<PresetSetup, readonly PresetSeat[]>> = {
         { provider: "grok", line: "grok", effort: "low" },
         { provider: "codex", line: "gpt-luna", effort: "low" },
         { provider: "claude", line: "claude-haiku", effort: "low" },
-        // The owner's pick over K3, which needs a paid plan and is what the plain line would follow to.
-        { provider: "kimi", exact: "kimi-k2.6", line: "kimi", effort: "low" },
+        { provider: "kimi", line: "kimi-flash", effort: "low" },
         { provider: "zai", line: "glm-flash", effort: "low" },
     ],
     medium: [
@@ -146,8 +146,7 @@ const PRESET_SEATS: Readonly<Record<PresetSetup, readonly PresetSeat[]>> = {
         { provider: "grok", line: "grok", effort: "xhigh" },
         { provider: "codex", line: "gpt-terra", effort: "high" },
         { provider: "claude", line: "claude-sonnet", effort: "high" },
-        // Its strongest model thinking little, rather than plain K3 thinking hard.
-        { provider: "kimi", line: "kimi-pro", effort: "low" },
+        { provider: "kimi", line: "kimi-flash", effort: "high" },
         { provider: "meta", line: "muse-wonder", effort: "high" },
         { provider: "zai", line: "glm", effort: "high" },
     ],
@@ -155,7 +154,7 @@ const PRESET_SEATS: Readonly<Record<PresetSetup, readonly PresetSeat[]>> = {
         // Named, since Fable shares its rung and costs more.
         { provider: "claude", line: "claude-opus", effort: "medium" },
         { provider: "codex", line: "gpt-astra", effort: "medium" },
-        { provider: "kimi", line: "kimi-pro", effort: "high" },
+        { provider: "kimi", line: "kimi-flash", effort: "high" },
         { provider: "gemini", line: "gemini-neon", effort: "high" },
     ],
 };

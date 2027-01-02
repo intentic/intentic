@@ -67,7 +67,8 @@ test("only Kimi gains a row, which the picker ranks, offers effort for and can w
     const picker = (refused: string[]) =>
         createTranslatorCatalog({ models: () => tableModels(reach, "kimi"), refusedModels: async () => refused }, "kimi", []).models();
     const listed = await picker([]);
-    expect(listed.default).toBe("kimi-k3.1-pro");
+    expect(listed.models.map((model) => model.id)).toEqual([FLASH, `kimi-k3.1-pro`]);
+    expect(listed.default).toBe(FLASH);
     expect(listed.models).toContainEqual({ id: FLASH, label: "Kimi K3.2 Flash", efforts: ["low", "high", "max"] });
     expect((await picker([FLASH])).models.map((model) => model.id)).toEqual(["kimi-k3.1-pro"]);
 });

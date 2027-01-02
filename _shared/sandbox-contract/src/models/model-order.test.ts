@@ -11,8 +11,18 @@ test.each<[string, string[]]>([
     ["Grok's, its 4.20 read as 4.2", ["grok-4.7", "grok-4.3", "grok-4.20-0309-reasoning", "grok-4", "grok-4-fast", "grok-code-fast-1"]],
     ["another vendor's .20 as its twentieth minor", ["gpt-5.20", "gpt-5.6"]],
     [
-        "Kimi's k-prefixed releases, its flagship first though only it says Pro",
-        ["kimi-k3.1-pro", "kimi-k3.1-pro-highspeed", "kimi-k3", "kimi-k3-256k", "kimi-k2.8-code-preview", "kimi-k2.7-code-highspeed", "kimi-k2-thinking"],
+        "Kimi's k-prefixed releases, Flash and Pro flagships ahead of the plain line",
+        [
+            "kimi-k3.2-flash",
+            "kimi-k3.1-pro",
+            "kimi-k3.1-pro-highspeed",
+            "kimi-k3",
+            "kimi-k3-256k",
+            "kimi-k2.8-code-preview",
+            "kimi-k2.7-code-highspeed",
+            "kimi-k2.6",
+            "kimi-k2-thinking",
+        ],
     ],
     ["an alias naming no release below those that do", ["kimi-k2-0711-preview", "kimi-latest"]],
     ["a new family with no tier word among the frontier", ["claude-opus-6", "claude-mythos-5", "claude-sonnet-5", "claude-haiku-5"]],
@@ -107,6 +117,7 @@ test("a newer release is of the same line, and neither another build nor an unnu
 test.each([
     ["claude-opus-5-6", 0],
     ["kimi-k3", 0],
+    ["kimi-k3.2-flash", 0],
     ["gpt-6.1-terra", 1],
     ["gpt-6-luna", 2],
     // Makers whose best is not a frontier model, one rung below what the name says.

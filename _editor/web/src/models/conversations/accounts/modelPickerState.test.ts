@@ -82,8 +82,9 @@ test("leads with a family no tier rank names, so a brand-new flagship is never b
     expect(groups[0]?.key).toBe(`claude-mythos`);
 });
 
-test("leads Kimi's catalog with K3.1 Pro, not the older ids that carry no tier word", () => {
+test("leads Kimi's catalog with K3.2 Flash ahead of K3.1 Pro and the older ids that carry no tier word", () => {
     const groups = familyGroups([
+        entry(`kimi`, `kimi-k2.6`, `Kimi K2.6`),
         entry(`kimi`, `kimi-k3`, `Kimi K3`),
         entry(`kimi`, `kimi-k3-256k`, `Kimi K3 256K`),
         entry(`kimi`, `kimi-k2.8-code-preview`, `Kimi K2.8 Code Preview`),
@@ -91,9 +92,10 @@ test("leads Kimi's catalog with K3.1 Pro, not the older ids that carry no tier w
         entry(`kimi`, `kimi-k2-thinking`, `Kimi K2 Thinking`),
         entry(`kimi`, `kimi-k3.1-pro`, `Kimi K3.1 Pro`),
         entry(`kimi`, `kimi-k3.1-pro-highspeed`, `Kimi K3.1 Pro Highspeed`),
+        entry(`kimi`, `kimi-k3.2-flash`, `Kimi K3.2 Flash`),
     ]);
 
-    expect(groups.slice(0, 3).map((group) => group.latest.value)).toEqual([`kimi-k3.1-pro`, `kimi-k3.1-pro-highspeed`, `kimi-k3`]);
+    expect(groups.slice(0, 3).map((group) => group.latest.value)).toEqual([`kimi-k3.2-flash`, `kimi-k3.1-pro`, `kimi-k3.1-pro-highspeed`]);
 });
 
 test("breaks a tier tie by release, so the family that shipped last leads the ones that share its rank", () => {
