@@ -1,6 +1,6 @@
 import "@intentic/testing/dom";
 import { waitFor } from "@intentic/testing/bun";
-import { nextTick, ref } from "vue";
+import { createApp, defineComponent, h, nextTick, ref } from "vue";
 import { inSetup } from "../../../../../testing/inSetup";
 import type { BoardView } from "../boardView";
 import { useCornerFit } from "../cornerFit";
@@ -48,4 +48,38 @@ it(`brings home a lane that stands still short of its top with all its room back
     const { home, shrink } = await scrolledLane();
     shrink();
     await waitFor(() => expect(home).toHaveBeenCalledWith({ top: 0, behavior: expect.any(String) }));
+});
+
+// A stage keeps the page being left in the document until the next is whole, and a card's transition can end there.
+it(`reads nothing for a card's transition that ends once the board is gone`, async () => {
+    const Board = defineComponent(() => {
+        const { scroller, grid, attach } = useCornerFit({
+            drawn: () => true,
+            narrow: ref(false),
+            view: ref(view(false)),
+            filtering: ref(false),
+            hiddenFinished: ref(0),
+            tailRow: () => false,
+            beside: () => undefined,
+        });
+        return () => h(`div`, { ref: scroller }, [h(`div`, { ref: grid }, [h(`div`, { ref: attach, "data-lane-box": `` })])]);
+    });
+    const host = document.createElement(`div`);
+    document.body.replaceChildren(host);
+    const app = createApp(Board);
+    app.mount(host);
+    await nextTick();
+    // The read mounting asked for has run: one still due would hold back any other.
+    await new Promise((drawn) => requestAnimationFrame(drawn));
+    await new Promise((drawn) => requestAnimationFrame(drawn));
+    const box = host.querySelector(`[data-lane-box]`);
+    app.unmount();
+    const frames = jest.spyOn(globalThis, `requestAnimationFrame`);
+    try {
+        box?.dispatchEvent(new Event(`transitionend`));
+        expect(box).not.toBeNull();
+        expect(frames).not.toHaveBeenCalled();
+    } finally {
+        frames.mockRestore();
+    }
 });

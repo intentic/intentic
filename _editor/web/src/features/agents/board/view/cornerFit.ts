@@ -127,6 +127,9 @@ const useWatchedBox = (
         resized.disconnect();
         mutated.disconnect();
         setOff.disconnect();
+        // The cards can outlive the board, on a stage that keeps the page being left until the next is whole (ui Stage.vue), and a
+        // transition ending there asked for a read of refs Vue had emptied.
+        box.value?.removeEventListener(`transitionend`, scheduleChanged);
     });
     return schedule;
 };
@@ -291,7 +294,8 @@ export const useCornerFit = ({ drawn, narrow, view, filtering, hiddenFinished, t
         readScroll();
     };
     const read = (): void => {
-        if (scroller.value !== undefined && grid.value !== undefined) {
+        // Not `!== undefined`: Vue empties a template ref to null, and a read put off a tick can come after that.
+        if (scroller.value && grid.value) {
             const measured = roomIn(scroller.value, grid.value);
             const was = room.value;
             if (JSON.stringify(measured) !== JSON.stringify(was)) {
