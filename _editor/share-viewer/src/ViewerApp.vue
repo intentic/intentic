@@ -90,6 +90,11 @@ const closedWords = computed((): { readonly title: string; readonly line: string
     }
 });
 
+const isConversation = computed(() => manifest.value?.kind === `conversation`);
+const canReport = computed(
+    () => session?.reports === true && (state.value?.kind === `open` || state.value?.kind === `password` || state.value?.kind === `sign-in`),
+);
+
 // The page is one moment rather than a share: a wall, or a link that does not open. It stands on the look's picture.
 const moment = computed(() => {
     const kind = state.value?.kind;
@@ -98,13 +103,14 @@ const moment = computed(() => {
 </script>
 
 <template>
-    <div class="relative isolate flex h-dvh flex-col overflow-hidden">
+    <div class="@container relative isolate flex h-dvh flex-col overflow-hidden">
         <div v-if="moment" class="viewer-dusk absolute inset-0 -z-10" aria-hidden="true" />
         <TopBar
+            :class="isConversation && `@min-[66rem]:hidden`"
             :sender="sender"
             :title="manifest?.title"
             :can-download="current !== undefined"
-            :can-report="session?.reports === true && (state?.kind === `open` || state?.kind === `password` || state?.kind === `sign-in`)"
+            :can-report="canReport"
             :show-files="manifest?.kind === `folder`"
             :download-progress="downloadProgress"
             @download="download"
@@ -134,6 +140,9 @@ const moment = computed(() => {
                     :manifest="manifest"
                     :bar="barSeat ?? undefined"
                     :place="link.ok ? link.place : undefined"
+                    :sender="sender"
+                    :can-report="canReport"
+                    @report="reporting = true"
                 />
                 <FileView v-else-if="current" :session="session" :file="current" :set="manifest.files" @download="download" />
             </template>

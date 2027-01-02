@@ -1,4 +1,4 @@
-import type { Ref } from "vue";
+import { onBeforeUnmount, readonly, ref, type Ref, watch } from "vue";
 
 // Finding a message in a long conversation: each turn somebody opened is a place, counted from 1, named on its section as
 // `data-place`.
@@ -11,8 +11,53 @@ const STILL_FRAMES = 3;
 const MOST_FRAMES = 60;
 
 export const usePlaces = (scroller: Ref<HTMLElement | null>) => {
+    const active = ref(1);
+    let raf = 0;
+
     const sections = (): readonly HTMLElement[] => [...(scroller.value?.querySelectorAll<HTMLElement>(`[data-place]`) ?? [])];
     const offset = (section: HTMLElement, box: HTMLElement): number => section.getBoundingClientRect().top - box.getBoundingClientRect().top;
+
+    /** The place being read: the last one whose prompt has come up to the top third, or the ends at top/bottom. */
+    const here = (): number => {
+        const box = scroller.value;
+        const list = sections();
+        if (box === null || list.length === 0 || box.scrollTop <= 2) {
+            return 1;
+        }
+        if (box.scrollHeight > box.clientHeight && box.scrollTop + box.clientHeight >= box.scrollHeight - 4) {
+            return Number(list.at(-1)?.dataset[`place`] ?? 1);
+        }
+        const read = list.findLast((section) => offset(section, box) <= Math.max(CLEAR, box.clientHeight / 3));
+        return Number(read?.dataset[`place`] ?? 1);
+    };
+
+    const sync = (): void => {
+        raf = 0;
+        active.value = here();
+    };
+    const onScroll = (): void => {
+        if (raf === 0) {
+            raf = requestAnimationFrame(sync);
+        }
+    };
+
+    watch(
+        scroller,
+        (next, prev) => {
+            prev?.removeEventListener(`scroll`, onScroll);
+            next?.addEventListener(`scroll`, onScroll, { passive: true });
+            if (next !== null) {
+                active.value = here();
+            }
+        },
+        { immediate: true },
+    );
+    onBeforeUnmount(() => {
+        scroller.value?.removeEventListener(`scroll`, onScroll);
+        if (raf !== 0) {
+            cancelAnimationFrame(raf);
+        }
+    });
 
     const go = (place: number): void => {
         const box = scroller.value;
@@ -20,6 +65,7 @@ export const usePlaces = (scroller: Ref<HTMLElement | null>) => {
         if (box === null || section === undefined) {
             return;
         }
+        active.value = place;
         let still = 0;
         let frames = 0;
         const step = (): void => {
@@ -29,20 +75,12 @@ export const usePlaces = (scroller: Ref<HTMLElement | null>) => {
             frames += 1;
             if (still < STILL_FRAMES && frames < MOST_FRAMES) {
                 requestAnimationFrame(step);
+            } else {
+                active.value = here();
             }
         };
         step();
     };
 
-    /** The place being read: the last one whose prompt has come up to the top third. */
-    const here = (): number => {
-        const box = scroller.value;
-        if (box === null) {
-            return 1;
-        }
-        const read = sections().findLast((section) => offset(section, box) <= Math.max(CLEAR, box.clientHeight / 3));
-        return Number(read?.dataset[`place`] ?? 1);
-    };
-
-    return { go, here };
+    return { active: readonly(active), go, here };
 };

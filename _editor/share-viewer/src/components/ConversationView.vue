@@ -9,11 +9,12 @@ import { appCatalog } from "@intentic/web/app/i18n";
 import { computed, getCurrentInstance, onMounted, ref, shallowRef } from "vue";
 import { useBlobUrls } from "../blobUrl";
 import type { ConversationHost } from "../conversation/host";
+import ConversationMargin from "../conversation/ConversationMargin.vue";
 import { sharedPictures, type SharedPicture } from "../conversation/pictures";
 import SharedConversation from "../conversation/SharedConversation.vue";
 import { isHtmlPath, targetOf } from "../frame/rewrite";
 import { useOpening } from "../opening";
-import type { ShareSession } from "../session";
+import type { Sender, ShareSession } from "../session";
 import PrimaryButton from "./PrimaryButton.vue";
 import StatusScreen from "./StatusScreen.vue";
 
@@ -21,14 +22,17 @@ import StatusScreen from "./StatusScreen.vue";
 // drawn (SharedConversation.vue) with a host that names each picture's blob: URL and frames each page in the opaque
 // frame, as a shared HTML page is.
 
-const { session, manifest, bar, place } = defineProps<{
+const { session, manifest, bar, place, sender, canReport = false } = defineProps<{
     session: ShareSession;
     manifest: ShareManifest;
-    // Where in the page's bar its own buttons go.
+    // Where in the page's narrow bar its own buttons go.
     bar: HTMLElement | undefined;
     // The message the link points at, where it points at one.
     place: number | undefined;
+    sender: Sender | undefined;
+    canReport?: boolean;
 }>();
+const emit = defineEmits<{ report: [] }>();
 const t = useT();
 
 // The chat's components expect the whole kit installed, as the app has it: its dialog (the picture viewer) reads PrimeVue's
@@ -107,8 +111,20 @@ const progressLine = computed(() =>
 </script>
 
 <template>
-    <SharedConversation v-if="payload" :payload="payload" :host="host" :bar="bar" :place="place" />
-    <div v-else class="absolute inset-0 overflow-y-auto">
+    <SharedConversation
+        v-if="payload"
+        :payload="payload"
+        :host="host"
+        :bar="bar"
+        :place="place"
+        rails
+        :sender="sender"
+        :title="manifest.title"
+        :can-report="canReport"
+        @report="emit(`report`)"
+    />
+    <div v-else class="absolute inset-0 overflow-y-auto bg-card">
+        <ConversationMargin :sender="sender" :title="manifest.title" :can-report="canReport" @report="emit(`report`)" />
         <StatusScreen v-if="state.phase === `opening`" :title="t(`viewer.file.opening`, { name: manifest.title })" :line="progressLine" :progress="progress" />
         <StatusScreen v-else-if="state.phase === `failed` || broken" :title="t(`viewer.file.couldNotOpen`)" :line="t(`viewer.file.couldNotOpenLine`)" muted>
             <PrimaryButton @click="show">{{ t(`viewer.closed.retry`) }}</PrimaryButton>

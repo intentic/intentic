@@ -27,6 +27,8 @@ import {
 } from "@intentic/web/models/conversations/transcript/transcript";
 import { computed, onBeforeUnmount, onMounted, provide, ref, useTemplateRef } from "vue";
 import { readLink } from "../link";
+import type { Sender } from "../session";
+import ConversationMargin from "./ConversationMargin.vue";
 import CopyMark from "./CopyMark.vue";
 import type { ConversationHost } from "./host";
 import { usePlaces } from "./places";
@@ -42,16 +44,26 @@ import { useSharedShots } from "./sharedShots";
    beyond itself is the surface's to say (chatToolSurface.ts), and this one reaches nothing but the pictures the copy came
    with: no workspace, no shell, no link out. */
 
-const { payload, host, bar, place } = defineProps<{
+const { payload, host, bar, place, rails = false, sender, title, canReport = false } = defineProps<{
     payload: SharePayload;
     host: ConversationHost;
-    // Where in the page's bar the reader's own actions go; nowhere, and there are none.
+    // Where in the page's narrow bar the reader's own actions go; nowhere, and there are none.
     bar?: HTMLElement | undefined;
     // The message to open on, counted from 1.
     place?: number | undefined;
+    // Draw the desktop left/right margin rails in place of the top bar.
+    rails?: boolean;
+    sender?: Sender | undefined;
+    title?: string | undefined;
+    canReport?: boolean;
 }>();
+const emit = defineEmits<{ report: [] }>();
 const t = useT();
 const { mobile } = useDevice();
+const actions = useTemplateRef<InstanceType<typeof ReaderActions>>(`actions`);
+const openDownload = (anchor: HTMLElement): void => {
+    actions.value?.openTaking(anchor);
+};
 
 const rows = computed(() => recordOf(payload));
 const turns = computed(() => turnsOf(rows.value));
@@ -127,6 +139,7 @@ onMounted(() => {
 onBeforeUnmount(() => window.removeEventListener(`hashchange`, follow));
 
 const saving = useSaving({ payload, host, turns, steps: stepsShown, facts: computed(() => `${facts.value} · ${held.value}`) });
+const askedLines = computed(() => asked.value.map((turn) => askedLine(turn, host.pictures)));
 const answered = (turn: ChatTurn): boolean => turn.messages.some((row) => row.role === `assistant` && row.text !== ``);
 </script>
 
@@ -134,10 +147,11 @@ const answered = (turn: ChatTurn): boolean => turn.messages.some((row) => row.ro
     <!-- The chat's own wide form, a page to itself as a chat in a window of its own is; on a phone, the chat as a phone has it. -->
     <div class="chat-panel absolute inset-0 flex flex-col bg-card" :class="{ 'chat-panel-wide': !mobile }">
         <ReaderActions
-            v-if="bar"
+            v-if="bar || rails"
+            ref="actions"
             v-model:steps="stepsShown"
             :bar="bar"
-            :asked="asked.map((turn) => askedLine(turn, host.pictures))"
+            :asked="askedLines"
             :here="places.here"
             :has-steps="hasSteps"
             :has-files="saving.hasFiles"
@@ -145,10 +159,33 @@ const answered = (turn: ChatTurn): boolean => turn.messages.some((row) => row.ro
             :save="saving.save"
             @go="places.go"
         />
+        <ConversationMargin
+            v-if="rails"
+            v-model:steps="stepsShown"
+            :sender="sender"
+            :title="title ?? payload.title"
+            :facts="facts"
+            :held="held"
+            :asked="askedLines"
+            :active="places.active.value"
+            :has-steps="hasSteps"
+            :can-report="canReport"
+            ready
+            :copied="actions?.copied"
+            :making="actions?.making"
+            :taking="actions?.taking"
+            @go="places.go"
+            @copy="actions?.copyAll($event)"
+            @download="openDownload($event)"
+            @report="emit(`report`)"
+        />
         <div class="chat-pane @container relative flex min-h-0 min-w-0 flex-1 flex-col">
             <div ref="scroller" class="chat-scroller flex-1 overflow-x-hidden overflow-y-auto">
-                <div class="chat-turns flex min-h-full flex-col pt-4 pb-16" v-on="telling">
-                    <p class="flex flex-wrap items-center justify-center gap-x-1.5 pb-2 text-center text-2xs text-subtle">
+                <div class="chat-turns flex min-h-full flex-col pt-4 pb-16" :class="rails && `@min-[66rem]:pt-10`" v-on="telling">
+                    <p
+                        class="flex flex-wrap items-center justify-center gap-x-1.5 pb-2 text-center text-2xs text-subtle"
+                        :class="rails && `@min-[66rem]:hidden`"
+                    >
                         <span>{{ facts }}</span>
                         <span aria-hidden="true">·</span>
                         <span>{{ held }}</span>

@@ -10,9 +10,9 @@ import { type Format, FORMATS } from "./save/useSaving";
 /* WHAT A READER CAN DO WITH A CONVERSATION, in the page's bar: find a message in it, copy it whole, take it away as a file.
    The steps are in a copy or a file when they are on the page, so their switch here is the page's own. */
 
-const { asked, here, hasSteps, hasFiles, markdown, save } = defineProps<{
-    // Where in the bar they go.
-    bar: HTMLElement;
+const { bar, asked, here, hasSteps, hasFiles, markdown, save } = defineProps<{
+    // Where in the narrow bar they go; absent when the desktop margin holds them alone.
+    bar?: HTMLElement | undefined;
     // What was asked, in order; a place is counted from 1.
     asked: readonly string[];
     // The one being read now.
@@ -48,10 +48,12 @@ const go = (place: number): void => {
 
 const taking = ref(false);
 const takeButton = useTemplateRef<HTMLElement>(`takeButton`);
+const takeAnchor = ref<HTMLElement>();
 const making = ref(false);
 const failed = ref(false);
 const archived = ref(false);
-const openTaking = (): void => {
+const openTaking = (anchor?: HTMLElement): void => {
+    takeAnchor.value = anchor ?? takeButton.value ?? undefined;
     failed.value = false;
     archived.value = hasFiles();
     taking.value = true;
@@ -74,10 +76,12 @@ const take = async (format: Format): Promise<void> => {
 const rows = computed(() => FORMATS.map((format) => ({ format, label: t(`viewer.save.${format}`), note: format === `markdown` && archived.value ? t(`viewer.save.markdownArchive`) : t(`viewer.save.${format}Note`) })));
 const takeLabel = computed(() => (mobile.value ? t(`viewer.save.copyOrDownload`) : t(`viewer.bar.download`)));
 const stepsId = useId();
+
+defineExpose({ copyAll, copied, making, taking, openTaking });
 </script>
 
 <template>
-    <Teleport :to="bar">
+    <Teleport v-if="bar" :to="bar">
         <button
             v-if="asked.length >= CONTENTS_FROM"
             ref="contentsButton"
@@ -112,7 +116,7 @@ const stepsId = useId();
             :disabled="making"
             aria-haspopup="menu"
             :aria-expanded="taking"
-            @click="openTaking"
+            @click="openTaking()"
         >
             <Icon :name="making ? `spinner` : `download`" :spin="making" />
         </button>
@@ -143,7 +147,7 @@ const stepsId = useId();
         </div>
     </ResponsiveOverlay>
 
-    <ResponsiveOverlay v-model="taking" :anchor="takeButton ?? undefined" :header="takeLabel" side="bottom" cross="end" panel-class="w-80 p-1">
+    <ResponsiveOverlay v-model="taking" :anchor="takeAnchor" :header="takeLabel" side="bottom" cross="end" panel-class="w-80 p-1">
         <p v-if="failed" role="alert" class="px-3 py-2 text-xs text-danger">{{ t(`viewer.save.failed`) }}</p>
         <div role="menu" :aria-label="takeLabel" class="flex flex-col">
             <SheetRow v-if="mobile" :label="copied ? t(`ui.action.copied`) : t(`viewer.save.copy`)" :note="t(`viewer.save.copyNote`)" @click="copyAll" />

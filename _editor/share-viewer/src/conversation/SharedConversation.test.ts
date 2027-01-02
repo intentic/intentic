@@ -171,6 +171,45 @@ describe(`what a reader can do with it`, () => {
         expect([localStorage.length, sessionStorage.length]).toEqual([0, 0]);
     });
 
+    it(`draws the desktop margin rails with identity, scroll-synced contents, actions, steps toggle and report`, async () => {
+        const reported: number[] = [];
+        const element = document.createElement(`div`);
+        document.body.append(element);
+        app = createApp(SharedConversation, {
+            payload: LONG,
+            host: hostOf(),
+            rails: true,
+            title: `Update Blood 0.0.25 to 0.0.26`,
+            sender: { name: `Artur Kurowski` },
+            canReport: true,
+            onReport: () => {
+                reported.push(1);
+            },
+        });
+        app.component(`Icon`, IconStub);
+        app.directive(`tooltip`, {});
+        app.mount(element);
+        await nextTick();
+
+        expect(element.textContent).toContain(`Update Blood 0.0.25 to 0.0.26`);
+        expect(element.textContent).toContain(`Artur Kurowski`);
+        expect(element.querySelector(`nav[aria-label="Contents"]`)).not.toBeNull();
+        expect(element.querySelector(`[aria-current="location"]`)?.textContent?.trim()).toBe(`1first one`);
+        expect(element.textContent).not.toContain(`auth/guard.ts`);
+
+        element.querySelector<HTMLInputElement>(`input[role="switch"]`)?.click();
+        await nextTick();
+        expect(element.textContent).toContain(`auth/guard.ts`);
+
+        named(element, `Copy as Markdown`).click();
+        expect(copied.at(-1)).toContain(`npm test`);
+
+        named(element, `Report`).click();
+        expect(reported).toEqual([1]);
+
+        expect([localStorage.length, sessionStorage.length]).toEqual([0, 0]);
+    });
+
     it(`offers no contents for a short one`, () => {
         const { bar } = drawWithBar(conversation([{ role: `user`, text: `only this` }, WORKED]));
         expect(bar.querySelector(`[aria-label="Contents"]`)).toBeNull();

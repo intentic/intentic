@@ -4,6 +4,7 @@ import { useT } from "@intentic/ui/i18n";
 import { ui } from "@intentic/ui/recipes";
 import AppBrand from "@intentic/ui/src/components/brand/AppBrand.vue";
 import type { Sender } from "../session";
+import ShareProvenance from "./ShareProvenance.vue";
 
 // The thin bar over every page: who shared it (as the platform knows the account, never as the content claims), the
 // page's title once it is decrypted, and the two things a visitor can always do: save what they see, report it.
@@ -43,19 +44,7 @@ const t = useT();
         <div class="flex min-w-0 flex-1 flex-col justify-center py-2">
             <p v-if="title" class="truncate text-sm font-medium text-content">{{ title }}</p>
             <p class="truncate text-2xs text-subtle">
-                <i18n-t v-if="sender && sender.name" keypath="viewer.bar.sharedBy" scope="global">
-                    <template #name>
-                        <span class="text-muted">{{ sender.name }}</span>
-                    </template>
-                    <template #intentic>
-                        <a :href="PLATFORM_SITE_ORIGIN" target="_blank" rel="noopener" :class="ui.textButton({ inline: true })">Intentic</a>
-                    </template>
-                </i18n-t>
-                <i18n-t v-else keypath="viewer.bar.sharedVia" scope="global">
-                    <template #intentic>
-                        <a :href="PLATFORM_SITE_ORIGIN" target="_blank" rel="noopener" :class="ui.textButton({ inline: true })">Intentic</a>
-                    </template>
-                </i18n-t>
+                <ShareProvenance :sender="sender" />
             </p>
         </div>
         <slot name="actions" />
