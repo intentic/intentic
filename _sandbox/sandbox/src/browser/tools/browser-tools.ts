@@ -22,7 +22,7 @@ import { claimProfile, holdProfile } from "../sessions/sharing/agent-browsers.js
 import type { AgentBrowser } from "../sessions/sharing/running-browsers.js";
 import { readyProtectedVideo } from "../sessions/protected-video.js";
 import { isProfileOpen, launchSessionDir, passkeyPath, profileOwner } from "../sessions/session-store.js";
-import { ensureStealthScript } from "../sessions/stealth.js";
+import { ensureStealthScript, WEBRTC_NO_LEAK_ARG } from "../sessions/stealth.js";
 import { SOFTWARE_GL_ARGS, SOFTWARE_WEBGPU_ARGS, softwareRenderingEnv } from "../sessions/rendering/software-rendering.js";
 import { ANONYMOUS_BROWSER_SERVER, ROUTED_BROWSER_SERVER } from "./browser-servers.js";
 import { coveredHostsOf } from "./account-hosts.js";
@@ -105,6 +105,7 @@ export const writeBrowserConfig = async (
                     ...(display === undefined ? [] : AGENT_WINDOW_ARGS),
                     ...SOFTWARE_GL_ARGS,
                     INSTANT_SCROLL_ARG,
+                    ...(exit === undefined ? [] : [WEBRTC_NO_LEAK_ARG]),
                     ...extraArgs,
                 ],
                 ...(exit === undefined ? {} : { proxy: { server: exit.proxy } }),

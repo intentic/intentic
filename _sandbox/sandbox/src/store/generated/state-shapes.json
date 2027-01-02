@@ -2557,6 +2557,10 @@
     {
       "type": "{ device?: { gpu: number; machine: number } }",
       "since": "v1.480.0"
+    },
+    {
+      "type": "{ device?: { audio?: number; canvas?: number; gpu: number; machine: number; screen?: number } }",
+      "since": "unreleased"
     }
   ],
   "workspace:.intentic/local/browser/<owner>.passkeys.json": [

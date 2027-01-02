@@ -8,6 +8,7 @@ import { createTurnMounts, type TurnLease } from "../../agent/tools/turn-mounts.
 import type { BrowserRouterFactory, RouterManifest } from "./browser-router.js";
 import { browserServersOf, browserToolSchemas, launchedBrowserSpec, prepareAttachedApp, prepareBrowserOwner, WEBMCP_LAUNCH_ARG, writeBrowserConfig } from "./browser-tools.js";
 import { SOFTWARE_GL_ARGS, SOFTWARE_WEBGPU_ARGS } from "../sessions/rendering/software-rendering.js";
+import { WEBRTC_NO_LEAK_ARG } from "../sessions/stealth.js";
 import { CAST_SCREEN_HEIGHT, CAST_SCREEN_WIDTH, type Display, releaseDisplay } from "../cast/display.js";
 import { ownDisplays } from "../cast/own-displays.testing.js";
 import { browserFingerprint } from "../sessions/fingerprint.js";
@@ -69,12 +70,14 @@ describe("the config a browser is launched with", () => {
             await writeBrowserConfig("bound", 41_239, await browserFingerprint(root, "reddit", place), DISPLAY, { exitId: "berlin", proxy: "socks5://127.0.0.1:19042", country: "DE", place }),
         );
         expect(bound.launchOptions.proxy?.server).toBe("socks5://127.0.0.1:19042");
+        expect(bound.launchOptions.args).toContain(WEBRTC_NO_LEAK_ARG);
         // Playwright derives Accept-Language from locale alone; without the header it would disagree with the init script.
         expect(bound.contextOptions).toMatchObject({ timezoneId: "Europe/Berlin", locale: "de-DE", extraHTTPHeaders: { "Accept-Language": "de-DE,de;q=0.9,en;q=0.8" } });
 
         const device = await browserFingerprint(root, "reddit");
         const unbound = configAt(await writeBrowserConfig("unbound", 41_240, device));
         expect(unbound.launchOptions.proxy).toBeUndefined();
+        expect(unbound.launchOptions.args).not.toContain(WEBRTC_NO_LEAK_ARG);
         expect(unbound.contextOptions).toMatchObject({ timezoneId: device.timezoneId, locale: device.locale });
 
         // The credential-free browser has no identity to seed a clock or a language from; headed, its window is the viewport.

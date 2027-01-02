@@ -13,6 +13,7 @@ import { watchWindowFailures } from "./window-failures.js";
 import { detachedStamp } from "../../seams/workload-stamp.js";
 import { softwareRenderingEnv } from "./rendering/software-rendering.js";
 import { type WindowGpu, windowGpu } from "./rendering/window-gpu.js";
+import { WEBRTC_NO_LEAK_ARG } from "./stealth.js";
 import { spawnAs } from "../../workload/workload-class.js";
 import { untilReady, watchEntry } from "../events/until-ready.js";
 import { ensureWindowSound } from "../media/cast-audio.js";
@@ -72,6 +73,7 @@ export interface OwnerBrowser {
 // --disable-dev-shm-usage: avoids crashing on a container's tiny /dev/shm.
 // --disable-blink-features=AutomationControlled: navigator.webdriver stays false, as on any desktop.
 // --disable-infobars: no "Chrome for Testing" bar over the page in the owner's picture.
+// WEBRTC_NO_LEAK_ARG (only when proxied): stops WebRTC UDP STUN from bypassing the SOCKS5 proxy and leaking the real IP.
 export const ownerBrowserArgs = (options: Omit<OwnerBrowserOptions, "executablePath" | "display">): string[] => [
     OWNER_WINDOW_FLAG,
     "--no-sandbox",
@@ -82,7 +84,7 @@ export const ownerBrowserArgs = (options: Omit<OwnerBrowserOptions, "executableP
     "--no-default-browser-check",
     "--remote-debugging-port=0",
     `--user-data-dir=${options.userDataDir}`,
-    ...(options.proxy === undefined ? [] : [`--proxy-server=${options.proxy}`]),
+    ...(options.proxy === undefined ? [] : [`--proxy-server=${options.proxy}`, WEBRTC_NO_LEAK_ARG]),
     ...(options.extensions === undefined || options.extensions.length === 0 ? [] : [`--load-extension=${options.extensions.join(",")}`]),
     ...(options.gpu?.args ?? []),
     ...options.windowArgs,

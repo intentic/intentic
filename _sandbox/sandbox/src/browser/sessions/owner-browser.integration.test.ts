@@ -7,7 +7,8 @@ import { STATE_DIR, WORKSPACE_ROOT } from "@intentic/constants";
 import { z } from "zod";
 import { ensureDisplay, releaseDisplay } from "../cast/display.js";
 import type { BrowserFingerprint } from "./fingerprint.js";
-import { isOwnerWindow, launchOwnerBrowser, OWNER_WINDOW_FLAG, type OwnerBrowser, seedPreferences } from "./owner-browser.js";
+import { isOwnerWindow, launchOwnerBrowser, OWNER_WINDOW_FLAG, ownerBrowserArgs, type OwnerBrowser, seedPreferences } from "./owner-browser.js";
+import { WEBRTC_NO_LEAK_ARG } from "./stealth.js";
 
 // The owner's sign-in window as the route starts it: a plain Chromium process that Playwright attaches to. Checks
 // that what a launch used to set by CDP emulation (clock, language, Accept-Language) now comes from the process,
@@ -21,6 +22,9 @@ const device: BrowserFingerprint = {
     webglRenderer: "ANGLE (Intel, Mesa Intel(R) UHD Graphics 620 (KBL GT2), OpenGL 4.6)",
     hardwareConcurrency: 8,
     deviceMemory: 8,
+    canvasSeed: 1,
+    audioSeed: 2,
+    screen: { width: 1920, height: 1080, availHeight: 1040 },
     locale: "de-DE",
     timezoneId: "Europe/Berlin",
     languages: ["de-DE", "de", "en"],
@@ -125,6 +129,53 @@ test("only the marked browser process on that profile counts as an owner's windo
     expect(isOwnerWindow(["--remote-debugging-port=41000", `--user-data-dir=${profile}`], profile)).toBe(false);
     expect(isOwnerWindow(browser, "/work/.intentic/local/browser/y")).toBe(false);
 });
+
+test("proxied owner windows block non-proxied WebRTC UDP, and unproxied ones do not", () => {
+    const base = { userDataDir: "/tmp/p", fingerprint: device, windowArgs: [] };
+    expect(ownerBrowserArgs({ ...base, proxy: "socks5://127.0.0.1:19042" })).toContain(WEBRTC_NO_LEAK_ARG);
+    expect(ownerBrowserArgs(base)).not.toContain(WEBRTC_NO_LEAK_ARG);
+});
+
+test.skipIf(!installed)("a proxied owner window emits no WebRTC STUN candidates", async () => {
+    if (playwright === undefined) {
+        throw new Error("unreachable: guarded by skipIf");
+    }
+    const display = await ensureDisplay(DISPLAY_KEY);
+    const browser = await launchOwnerBrowser(playwright, {
+        executablePath: playwright.chromium.executablePath(),
+        userDataDir: mkdtempSync(join(tmpdir(), "owner-webrtc-")),
+        display: display.name,
+        fingerprint: device,
+        proxy: "socks5://127.0.0.1:19999",
+        windowArgs: [],
+    });
+    try {
+        // Offline data URL or local origin won't load through the dummy proxy; evaluate directly on about:blank.
+        const page = browser.context.pages()[0] ?? (await browser.context.newPage());
+        const candidates = await page.evaluate(
+            () =>
+                new Promise<string[]>((resolve) => {
+                    const found: string[] = [];
+                    const pc = new RTCPeerConnection({ iceServers: [{ urls: "stun:stun.l.google.com:19302" }] });
+                    pc.createDataChannel("probe");
+                    pc.onicecandidate = (event) => {
+                        if (event.candidate) {
+                            found.push(event.candidate.candidate);
+                        } else {
+                            resolve(found);
+                        }
+                    };
+                    pc.createOffer()
+                        .then((offer) => pc.setLocalDescription(offer))
+                        .catch((err: unknown) => resolve([`err:${String(err)}`]));
+                    setTimeout(() => resolve(["timeout", ...found]), 2500);
+                }),
+        );
+        expect(candidates).toEqual([]);
+    } finally {
+        await browser.close();
+    }
+}, 60_000);
 
 // What a window's profile holds before Chromium starts on it: the fingerprint's languages, and no translate offer to
 // cover the picture. Whatever else the person set stays theirs.

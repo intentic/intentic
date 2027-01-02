@@ -15,7 +15,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     npx --yes playwright@1.66.1 install-deps chromium \
     && npx --yes playwright@1.66.1 install ffmpeg \
     && apt-get update && apt-get install -y --no-install-recommends xvfb ffmpeg xdotool openbox wmctrl xclip x11-utils libxkbcommon-x11-0 fonts-noto-color-emoji fonts-liberation \
-        fonts-noto-cjk libpulse0 pulseaudio pulseaudio-utils xsettingsd
+        fonts-dejavu-core fonts-noto-cjk libpulse0 pulseaudio pulseaudio-utils xsettingsd
 # Accessibility for the sandbox desktop (desktop/agent-desktop.ts), its own layer so a bump never re-fetches the packages
 # above. dbus-daemon runs the desktop's session bus and at-spi2-core its accessibility bus, which GTK, Qt, Chromium and
 # Electron windows join. cua-driver-rs reads them for the desktop tools (desktop-automation's cua.ts): the release named

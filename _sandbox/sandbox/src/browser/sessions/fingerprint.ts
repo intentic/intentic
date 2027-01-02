@@ -87,7 +87,14 @@ const draw = (seed: string, owner: string, field: string): number =>
 
 // What a profile's machine is picked by. A profile brought from another sandbox keeps the draws it had there: its sites
 // know that machine, and this sandbox's seed would show them another one behind the same cookies.
-export const BrowserDeviceSchema = z.object({ gpu: z.number().int().nonnegative(), machine: z.number().int().nonnegative() });
+// Canvas, audio and screen are optional so files and transfers written before they existed still read cleanly.
+export const BrowserDeviceSchema = z.object({
+    gpu: z.number().int().nonnegative(),
+    machine: z.number().int().nonnegative(),
+    canvas: z.number().int().nonnegative().exactOptional(),
+    audio: z.number().int().nonnegative().exactOptional(),
+    screen: z.number().int().nonnegative().exactOptional(),
+});
 export type BrowserDevice = z.infer<typeof BrowserDeviceSchema>;
 
 export const browserDeviceDocument = defineDocument({
@@ -99,13 +106,16 @@ export const browserDeviceDocument = defineDocument({
 const deviceFile = (root: string, owner: string) =>
     openDocument(browserDeviceDocument, devicePath(root, owner), { fallback: () => ({}), mode: 0o600 });
 
-export const browserDevice = async (root: string, owner: string): Promise<BrowserDevice> => {
+export const browserDevice = async (root: string, owner: string): Promise<Required<BrowserDevice>> => {
     const { device } = await deviceFile(root, owner).read();
-    if (device !== undefined) {
-        return device;
-    }
     const seed = await sandboxSeed(root);
-    return { gpu: draw(seed, owner, "gpu"), machine: draw(seed, owner, "machine") };
+    return {
+        gpu: device?.gpu ?? draw(seed, owner, "gpu"),
+        machine: device?.machine ?? draw(seed, owner, "machine"),
+        canvas: device?.canvas ?? draw(seed, owner, "canvas"),
+        audio: device?.audio ?? draw(seed, owner, "audio"),
+        screen: device?.screen ?? draw(seed, owner, "screen"),
+    };
 };
 
 export const keepBrowserDevice = async (root: string, owner: string, device: BrowserDevice): Promise<void> => {
@@ -149,6 +159,24 @@ const LOCALES: readonly { readonly locale: string; readonly timezoneId: string }
     { locale: "en-AU", timezoneId: "Australia/Sydney" },
 ];
 
+// Common Linux desktop resolutions with realistic panel heights; every entry keeps width >= 1280 and availHeight >= 880
+// so the default agent window (display.ts WINDOW_WIDTH/WINDOW_HEIGHT) never exceeds the screen it claims.
+export interface BrowserScreen {
+    readonly width: number;
+    readonly height: number;
+    readonly availHeight: number;
+}
+
+const SCREENS: readonly BrowserScreen[] = [
+    { width: 1920, height: 1080, availHeight: 1040 },
+    { width: 1920, height: 1080, availHeight: 1052 },
+    { width: 1920, height: 1200, availHeight: 1160 },
+    { width: 1680, height: 1050, availHeight: 1018 },
+    { width: 2560, height: 1440, availHeight: 1400 },
+    { width: 2560, height: 1440, availHeight: 1412 },
+    { width: 2560, height: 1600, availHeight: 1560 },
+];
+
 // Everything a page can ask about the machine, shared by both launch paths (owner's login window, agent's
 // @playwright/mcp) so they never present different machines on one profile.
 export interface BrowserFingerprint {
@@ -156,6 +184,9 @@ export interface BrowserFingerprint {
     readonly webglRenderer: string;
     readonly hardwareConcurrency: number;
     readonly deviceMemory: number;
+    readonly canvasSeed: number;
+    readonly audioSeed: number;
+    readonly screen: BrowserScreen;
     readonly locale: string;
     readonly timezoneId: string;
     // navigator.languages, derived from locale so the two can't contradict.
@@ -184,6 +215,7 @@ export const browserFingerprint = async (root: string, owner: string, place?: Fi
     const [seed, device] = await Promise.all([sandboxSeed(root), browserDevice(root, owner)]);
     const gpu = pick(GPUS, device.gpu);
     const machine = pick(MACHINES, device.machine);
+    const screen = pick(SCREENS, device.screen);
     // Drawn against a constant owner: the address's clock, shared by every profile leaving by it (`place` excepted).
     const here = pick(LOCALES, draw(seed, "", "place"));
     const where: FingerprintPlace = place ?? { locale: here.locale, timezoneId: here.timezoneId, languages: languagesFor(here.locale) };
@@ -192,6 +224,9 @@ export const browserFingerprint = async (root: string, owner: string, place?: Fi
         webglRenderer: gpu.renderer,
         hardwareConcurrency: machine.cores,
         deviceMemory: machine.memory,
+        canvasSeed: device.canvas,
+        audioSeed: device.audio,
+        screen,
         locale: where.locale,
         timezoneId: where.timezoneId,
         languages: where.languages,
