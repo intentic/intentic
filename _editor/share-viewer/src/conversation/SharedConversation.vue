@@ -25,9 +25,15 @@ import {
     repeatedChecklistIds,
     turnsOf,
 } from "@intentic/web/models/conversations/transcript/transcript";
-import { computed, provide, ref, useTemplateRef } from "vue";
+import { computed, onBeforeUnmount, onMounted, provide, ref, useTemplateRef } from "vue";
+import { readLink } from "../link";
+import CopyMark from "./CopyMark.vue";
 import type { ConversationHost } from "./host";
+import { usePlaces } from "./places";
+import ReaderActions from "./ReaderActions.vue";
 import { recordOf } from "./record";
+import { askedLine, askedTurns } from "./save/entries";
+import { useSaving } from "./save/useSaving";
 import SharedRow from "./SharedRow.vue";
 import { useSharedShots } from "./sharedShots";
 
@@ -36,7 +42,14 @@ import { useSharedShots } from "./sharedShots";
    beyond itself is the surface's to say (chatToolSurface.ts), and this one reaches nothing but the pictures the copy came
    with: no workspace, no shell, no link out. */
 
-const { payload, host } = defineProps<{ payload: SharePayload; host: ConversationHost }>();
+const { payload, host, bar, place } = defineProps<{
+    payload: SharePayload;
+    host: ConversationHost;
+    // Where in the page's bar the reader's own actions go; nowhere, and there are none.
+    bar?: HTMLElement | undefined;
+    // The message to open on, counted from 1.
+    place?: number | undefined;
+}>();
 const t = useT();
 const { mobile } = useDevice();
 
@@ -92,18 +105,53 @@ const facts = computed(() => {
     return t(`viewer.conversation.subtitle`, { count, date: formatDate(payload.sharedAt) }, count);
 });
 const hasSteps = computed(() => rows.value.some((row) => (row.tools?.length ?? 0) > 0 || (row.thinking ?? ``) !== ``));
+const held = computed(() => (everything.value ? t(`viewer.conversation.agentsWork`) : t(`viewer.conversation.messagesOnly`)));
+
+// Each turn somebody opened, by its place: in the contents, in a link to it, and on its section.
+const asked = computed(() => askedTurns(turns.value));
+const placeOf = computed(() => new Map(asked.value.map((turn, index) => [turn.id, index + 1])));
+const places = usePlaces(scroller);
+// A link to another message of this conversation, opened in the tab that shows it, loads nothing anew.
+const follow = (): void => {
+    const link = readLink(window.location);
+    if (link.ok && link.place !== undefined) {
+        places.go(link.place);
+    }
+};
+onMounted(() => {
+    if (place !== undefined) {
+        places.go(place);
+    }
+    window.addEventListener(`hashchange`, follow);
+});
+onBeforeUnmount(() => window.removeEventListener(`hashchange`, follow));
+
+const saving = useSaving({ payload, host, turns, steps: stepsShown, facts: computed(() => `${facts.value} · ${held.value}`) });
+const answered = (turn: ChatTurn): boolean => turn.messages.some((row) => row.role === `assistant` && row.text !== ``);
 </script>
 
 <template>
     <!-- The chat's own wide form, a page to itself as a chat in a window of its own is; on a phone, the chat as a phone has it. -->
     <div class="chat-panel absolute inset-0 flex flex-col bg-card" :class="{ 'chat-panel-wide': !mobile }">
+        <ReaderActions
+            v-if="bar"
+            v-model:steps="stepsShown"
+            :bar="bar"
+            :asked="asked.map((turn) => askedLine(turn, host.pictures))"
+            :here="places.here"
+            :has-steps="hasSteps"
+            :has-files="saving.hasFiles"
+            :markdown="saving.markdown"
+            :save="saving.save"
+            @go="places.go"
+        />
         <div class="chat-pane @container relative flex min-h-0 min-w-0 flex-1 flex-col">
             <div ref="scroller" class="chat-scroller flex-1 overflow-x-hidden overflow-y-auto">
                 <div class="chat-turns flex min-h-full flex-col pt-4 pb-16" v-on="telling">
                     <p class="flex flex-wrap items-center justify-center gap-x-1.5 pb-2 text-center text-2xs text-subtle">
                         <span>{{ facts }}</span>
                         <span aria-hidden="true">·</span>
-                        <span>{{ everything ? t(`viewer.conversation.agentsWork`) : t(`viewer.conversation.messagesOnly`) }}</span>
+                        <span>{{ held }}</span>
                         <template v-if="hasSteps">
                             <!-- On a line of its own in a narrow column, where the facts fill theirs. -->
                             <span class="@max-[28rem]:basis-full" aria-hidden="true"><span class="@max-[28rem]:hidden">·</span></span>
@@ -118,7 +166,7 @@ const hasSteps = computed(() => rows.value.some((row) => (row.tools?.length ?? 0
                             <div v-if="dayMarks.get(turn.id)" class="flex items-center justify-center pb-0.5 text-2xs text-subtle" :class="index > 0 && `pt-3`">
                                 {{ dayMarks.get(turn.id) }}
                             </div>
-                            <section class="chat-pin-host chat-stack chat-turn relative flex flex-col">
+                            <section class="chat-pin-host chat-stack chat-turn relative flex flex-col" :data-place="placeOf.get(turn.id)">
                                 <div v-for="row in drawnRows(turn)" :key="row.id" class="chat-row contents">
                                     <!-- Runs of steps back to back stand as one band (stepGroups.ts). -->
                                     <ChatStepGroup
@@ -153,6 +201,7 @@ const hasSteps = computed(() => rows.value.some((row) => (row.tools?.length ?? 0
                                         :checklist-view="checklistViews.get(row.id)"
                                         :steps="steps.tailSteps(row.id)"
                                         :band="steps.time(row.id)"
+                                        :place="row.id === turn.id ? placeOf.get(turn.id) : undefined"
                                         @view-attached="viewer.view(shots.attached(turn, $event))"
                                     />
                                 </div>
@@ -173,6 +222,16 @@ const hasSteps = computed(() => rows.value.some((row) => (row.tools?.length ?? 0
                                     @view="viewer.view"
                                     @reveal="viewer.reveal(turn.id, $event)"
                                 />
+                                <!-- Where the chat has its fork mark, hanging off the answer above it. -->
+                                <div v-if="answered(turn)" class="chat-cut-row relative z-[6] -mt-1 h-0">
+                                    <CopyMark
+                                        icon="copy"
+                                        :label="t(`viewer.save.copyAnswer`)"
+                                        :text="() => saving.answer(turn)"
+                                        lit="chat-fork-mark opacity-0"
+                                        class="absolute right-[calc(-1*var(--chat-gutter))] bottom-0"
+                                    />
+                                </div>
                             </section>
                         </template>
                     </div>

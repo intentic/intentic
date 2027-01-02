@@ -72,10 +72,19 @@ export const highlightVersion = ref(0);
 // Whether any highlight in the current batch produced markup worth re-rendering for.
 let landed = false;
 
+// Who waits for the last of the batch (highlightsSettled).
+const whenSettled: (() => void)[] = [];
+
 // One version bump per batch, not per highlight: a document's blocks are all scheduled by the same render, so
 // this waits for the last to settle instead of re-rendering once per landing.
 const settleBatch = (): void => {
-    if (inFlight.size > 0 || !landed) {
+    if (inFlight.size > 0) {
+        return;
+    }
+    for (const done of whenSettled.splice(0)) {
+        done();
+    }
+    if (!landed) {
         return;
     }
     landed = false;
@@ -205,6 +214,19 @@ export const highlightedCode = (code: string, info: string): string | undefined 
     }
     return undefined;
 };
+
+/**
+ * Resolves once every highlight asked for so far has landed or been given up: for a caller that takes the markup away
+ * (a file it saves) and so cannot draw it again when the colours come.
+ */
+export const highlightsSettled = (): Promise<void> =>
+    new Promise((resolve) => {
+        if (inFlight.size === 0) {
+            resolve();
+        } else {
+            whenSettled.push(resolve);
+        }
+    });
 
 // Which block shows "Copied": updated directly on the clicked button (zero v-html teardown, so focus and selection
 // stay intact and other documents never re-render) while also kept in `copiedCode` so a streaming re-render that

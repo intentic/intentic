@@ -1352,6 +1352,9 @@ importers:
       '@intentic/api-contract':
         specifier: workspace:*
         version: link:../../_shared/api-contract
+      '@intentic/base':
+        specifier: workspace:*
+        version: link:../../_tools/base
       '@intentic/code-read':
         specifier: workspace:*
         version: link:../../_tools/code-read
@@ -1382,6 +1385,9 @@ importers:
       '@vitejs/plugin-vue':
         specifier: 'catalog:'
         version: 6.1.2(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(vue@3.5.48(typescript@6.0.3))
+      fflate:
+        specifier: 'catalog:'
+        version: 0.8.4
       pdfjs-dist:
         specifier: 'catalog:'
         version: 6.5.438

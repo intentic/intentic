@@ -16,7 +16,10 @@ import type { ChatIncident } from "@intentic/web/models/conversations/transcript
 import type { NoticeTier } from "@intentic/web/models/conversations/transcript/noticeLayout";
 import { type BandTime, saidAtOf, stepsSpanOf } from "@intentic/web/models/conversations/transcript/rowTimes";
 import { changedNothing, type ChatMessage, type ChecklistView, foldsIntoTurn } from "@intentic/web/models/conversations/transcript/transcript";
+import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
+import { linkToPlace } from "../link";
+import CopyMark from "./CopyMark.vue";
 import type { ConversationHost } from "./host";
 import SharedAttachments from "./SharedAttachments.vue";
 import SharedPage from "./SharedPage.vue";
@@ -35,8 +38,13 @@ const props = defineProps<{
     arrivals?: readonly ChatMessage[] | undefined;
     steps?: MergedSteps | undefined;
     band?: BandTime | undefined;
+    // Which prompt of the conversation it is, where a turn opens on it: what a link to it says.
+    place?: number | undefined;
 }>();
 const emit = defineEmits<{ viewAttached: [path: string] }>();
+
+const t = useT();
+const linkHere = (): string => linkToPlace(window.location, props.place!);
 
 const errand = computed(() => errandOf(props.message));
 const trailer = computed(() => trailerOf(props.folded));
@@ -73,6 +81,18 @@ const parts = computed(() => renderParsedMarkdown(parsed.value));
         <template #tiles>
             <SharedAttachments :paths="attached" :pictures="host.pictures" tiles class="mr-1 self-start" @view="emit(`viewAttached`, $event)" />
         </template>
+        <!-- Where the chat has its pencil. Not on the title the prompt rolls up into, which passes the marks of the answers above it. -->
+        <template v-if="place !== undefined" #edit>
+            <div class="chat-prompt-edit pointer-events-none absolute inset-y-0 left-full [.chat-title_&]:hidden">
+                <CopyMark
+                    icon="link"
+                    :label="t(`viewer.save.copyLink`)"
+                    :text="linkHere"
+                    lit="opacity-0 focus-visible:opacity-100 group-hover:opacity-100"
+                    class="chat-prompt-beside pointer-events-auto after:hidden max-md:h-10"
+                />
+            </div>
+        </template>
     </ChatPrompt>
 
     <!-- The copy button of a code block lives inside v-html, so its press is heard here. -->
@@ -90,7 +110,7 @@ const parts = computed(() => renderParsedMarkdown(parsed.value));
             />
             <ChatTodoList v-if="showsTodos" :todos="message.todos!" :live="false" :view="checklistView" />
             <ChatReply v-if="message.text" :parts="parts" />
-            <ChatPlacedNote v-if="message.placed" />
+            <ChatPlacedNote v-if="message.placed" :words="t(`viewer.conversation.placed`)" />
             <SharedPage v-if="message.page" :page="message.page" :host="host.page" />
             <ChatReviewCard v-if="message.review" :review="message.review" />
         </template>

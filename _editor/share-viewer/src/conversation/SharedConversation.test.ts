@@ -31,13 +31,14 @@ const hostOf = (files: Readonly<Record<string, string>> = {}, page: Partial<Conv
         look: (path) => ({ plain: false, print: path }),
         download: () => {},
     },
+    file: () => undefined,
     page: { src: () => undefined, loaded: () => {}, ...page },
 });
 
-const draw = (payload: SharePayload, host: ConversationHost = hostOf()): HTMLElement => {
+const draw = (payload: SharePayload, host: ConversationHost = hostOf(), bar?: HTMLElement): HTMLElement => {
     const element = document.createElement(`div`);
     document.body.append(element);
-    app = createApp(SharedConversation, { payload, host });
+    app = createApp(SharedConversation, { payload, host, bar });
     // Stubs keep the test off the real icon collections (28 KB of data irrelevant to what's asserted).
     app.component(`Icon`, IconStub);
     app.directive(`tooltip`, {});
@@ -84,7 +85,8 @@ it(`leaves nothing on a tool card to click: no workspace, no shell, no links out
     // The path is on the page: it is the record of what ran, but it is not a control.
     expect(element.textContent).toContain(`auth/guard.ts`);
     // The fold toggle is the only button a card may carry here.
-    const cards = [...element.querySelectorAll(`button`)].filter((each) => each.textContent?.trim() !== `Fold the steps`);
+    const own = new Set([`Fold the steps`, `Copy this answer`]);
+    const cards = [...element.querySelectorAll(`button`)].filter((each) => !own.has(each.textContent?.trim() || (each.getAttribute(`aria-label`) ?? ``)));
     expect(cards.length).toBeGreaterThan(0);
     expect(cards.every((each) => each.getAttribute(`aria-expanded`) !== null)).toBe(true);
     // Nothing navigates anywhere.
@@ -115,6 +117,80 @@ it(`offers no setting to keep the steps open`, async () => {
 
 it(`offers no steps where the copy holds none`, () => {
     expect(button(draw(conversation([{ role: `assistant`, text: `Done.` }], { detail: `messages` })), `Show the steps`)).toBeUndefined();
+});
+
+describe(`what a reader can do with it`, () => {
+    const LONG = conversation([...[`first one`, `second one`, `third one`].map((text): TranscriptRow => ({ role: `user`, text })), { role: `user`, text: `fix the build` }, WORKED]);
+    const copied: string[] = [];
+    const named = (root: ParentNode, label: string): HTMLButtonElement => {
+        const found = [...root.querySelectorAll<HTMLButtonElement>(`button`)].find((each) => each.getAttribute(`aria-label`) === label);
+        if (found === undefined) {
+            throw new Error(`no button called ${label}`);
+        }
+        return found;
+    };
+    const drawWithBar = (payload: SharePayload = LONG): { readonly element: HTMLElement; readonly bar: HTMLElement } => {
+        copied.length = 0;
+        Object.defineProperty(navigator, `clipboard`, { configurable: true, value: { writeText: async (text: string) => void copied.push(text) } });
+        const bar = document.createElement(`div`);
+        document.body.append(bar);
+        return { element: draw(payload, hostOf(), bar), bar };
+    };
+
+    it(`copies it whole, with the steps when they are on the page`, async () => {
+        const { element, bar } = drawWithBar();
+        named(bar, `Copy as Markdown`).click();
+        expect(copied.at(-1)).toContain(`> fix the build\n\n## Agent\n\nDone.`);
+        expect(copied.at(-1)).not.toContain(`npm test`);
+        button(element, `Show the steps`)?.click();
+        await nextTick();
+        bar.querySelector<HTMLButtonElement>(`button[aria-label="Copied"], button[aria-label="Copy as Markdown"]`)?.click();
+        expect(copied.at(-1)).toContain(`npm test`);
+    });
+
+    it(`copies one answer by itself, and a link to one message`, () => {
+        const { element } = drawWithBar();
+        named(element, `Copy this answer`).click();
+        expect(copied.at(-1)).toBe(`Done.`);
+        named(element.querySelector(`[data-place="4"]`)!, `Copy link to this message`).click();
+        expect(copied.at(-1)?.endsWith(`/4`)).toBe(true);
+    });
+
+    it(`lists what was asked, and turns the steps on from the download menu`, async () => {
+        const { element, bar } = drawWithBar();
+        named(bar, `Contents`).click();
+        await nextTick();
+        const asked = [...document.querySelectorAll(`[role="menuitem"]`)].map((each) => each.textContent?.trim());
+        expect(asked).toEqual([`1first one`, `2second one`, `3third one`, `4fix the build`]);
+        named(bar, `Download`).click();
+        await nextTick();
+        expect(element.textContent).not.toContain(`auth/guard.ts`);
+        document.querySelector<HTMLInputElement>(`input[role="switch"]`)?.click();
+        await nextTick();
+        expect(element.textContent).toContain(`auth/guard.ts`);
+        expect([localStorage.length, sessionStorage.length]).toEqual([0, 0]);
+    });
+
+    it(`offers no contents for a short one`, () => {
+        const { bar } = drawWithBar(conversation([{ role: `user`, text: `only this` }, WORKED]));
+        expect(bar.querySelector(`[aria-label="Contents"]`)).toBeNull();
+    });
+
+    // The page scrolls inside itself, so printed as it stands it is one screenful of the conversation.
+    it(`gives a printer every message, whichever way printing began`, () => {
+        drawWithBar();
+        const sheet = (): HTMLElement | null => document.querySelector(`[data-share-paper]`);
+        expect(sheet()).toBeNull();
+        window.dispatchEvent(new Event(`beforeprint`));
+        const text = sheet()?.shadowRoot?.querySelector(`article`)?.textContent ?? ``;
+        expect([`first one`, `second one`, `third one`, `fix the build`, `Done.`].every((words) => text.includes(words))).toBe(true);
+        window.dispatchEvent(new Event(`afterprint`));
+        window.dispatchEvent(new Event(`beforeprint`));
+        expect(document.querySelectorAll(`[data-share-paper]`)).toHaveLength(1);
+        app?.unmount();
+        app = undefined;
+        expect(sheet()).toBeNull();
+    });
 });
 
 // Its files are wherever the page that opened the link says: decrypted in the reader's browser, each at a blob: URL, each

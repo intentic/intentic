@@ -26,6 +26,8 @@ const {
     downloadProgress?: number;
 }>();
 defineEmits<{ download: []; report: []; files: [] }>();
+// What else can be done with what is open, which the view that opened it knows.
+defineSlots<{ actions?: () => unknown }>();
 const t = useT();
 </script>
 
@@ -56,6 +58,7 @@ const t = useT();
                 </i18n-t>
             </p>
         </div>
+        <slot name="actions" />
         <button
             v-if="canDownload"
             v-tooltip.bottom="t(`viewer.bar.download`)"

@@ -101,9 +101,10 @@ const randomId = (): string => [...crypto.getRandomValues(new Uint8Array(8))].ma
 // One per page load: what tells two tabs' reports, or a report from before a reload and after it, apart.
 const pageId = randomId();
 
-// One per tab, surviving its reloads: sessionStorage is per tab.
+// One per tab, surviving its reloads: sessionStorage is per tab. Made for the first report, not as this module loads: the
+// page a shared link opens draws with the chat's components, and stores nothing.
 const TAB_KEY = `intentic.tab`;
-const tabId = ((): string | undefined => {
+const keptTabId = (): string | undefined => {
     try {
         const known = sessionStorage.getItem(TAB_KEY);
         if (known !== null) {
@@ -116,7 +117,9 @@ const tabId = ((): string | undefined => {
     } catch {
         return undefined;
     }
-})();
+};
+let tab: { readonly id: string | undefined } | undefined;
+const tabId = (): string | undefined => (tab ??= { id: keptTabId() }).id;
 
 // posthog-js's own record of the session, `$sesid: [lastActivity, sessionId, startedAt]`.
 const PosthogSessionSchema = z.object({ $sesid: z.tuple([z.unknown(), z.string()]).rest(z.unknown()) });
@@ -176,8 +179,9 @@ export const clientPage = (): ClientPage => {
     if (commit !== undefined && commit !== null && commit !== ``) {
         page.commit = commit.slice(0, 40);
     }
-    if (tabId !== undefined) {
-        page.tabId = tabId;
+    const id = tabId();
+    if (id !== undefined) {
+        page.tabId = id;
     }
     const replay = replayId();
     if (replay !== undefined) {

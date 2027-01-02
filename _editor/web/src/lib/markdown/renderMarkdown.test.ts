@@ -2,7 +2,7 @@
 // than nothing. Only this file needs a document; the rest of the suite stays on node.
 import "@intentic/testing/dom";
 import { computed, ref, watchEffect } from "vue";
-import { copyCodeFromEvent, createStreamingMarkdown as createEngineStream, renderMarkdown as renderEngine } from "@intentic/ui/markdown";
+import { copyCodeFromEvent, createStreamingMarkdown as createEngineStream, highlightsSettled, renderMarkdown as renderEngine } from "@intentic/ui/markdown";
 import { waitFor } from "@intentic/testing/bun";
 import { createStreamingMarkdown, markdownParseCount, renderMarkdown, type RenderedMarkdown, settledEnd } from "./renderMarkdown";
 import { useMarkdown } from "./useMarkdown";
@@ -426,4 +426,13 @@ describe(`finished prose across mounts`, () => {
         held.value = `blob:second`;
         expect(prose(useMarkdown(words, false, undefined, picture).value)).toContain(`src="blob:second"`);
     });
+});
+
+// A file saved from a page is written once: it waits for the colours of every block asked for, and for nothing else.
+it(`settles when the last highlight asked for has landed, and at once when none was`, async () => {
+    await highlightsSettled();
+    const code = [1, 2, 3].map((each) => `\`\`\`ts\nconst settled = ${each};\n\`\`\``).join(`\n\n`);
+    expect(renderMarkdown(code)).not.toContain(`--shiki-dark:`);
+    await Promise.all([highlightsSettled(), highlightsSettled()]);
+    expect(page(renderMarkdown(code)).querySelectorAll(`pre .line`)).toHaveLength(3);
 });

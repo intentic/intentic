@@ -24,6 +24,7 @@
     },
     "devDependencies": {
         "@intentic/api-contract": "workspace:*",
+        "@intentic/base": "workspace:*",
         "@intentic/code-read": "workspace:*",
         "@intentic/constants": "workspace:*",
         "@intentic/sandbox-contract": "workspace:*",
@@ -34,6 +35,7 @@
         "@tailwindcss/vite": "catalog:",
         "@types/bun": "catalog:",
         "@vitejs/plugin-vue": "catalog:",
+        "fflate": "catalog:",
         "pdfjs-dist": "catalog:",
         "shiki": "catalog:",
         "tailwindcss": "catalog:",

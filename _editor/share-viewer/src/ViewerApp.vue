@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useT } from "@intentic/ui/i18n";
 import type { ShareManifestFile } from "@intentic/sandbox-contract/schemas/share-link";
-import { computed, defineAsyncComponent, onMounted, ref, watch } from "vue";
+import { computed, defineAsyncComponent, onMounted, ref, useTemplateRef, watch } from "vue";
 import FileView from "./components/FileView.vue";
 import FolderView from "./components/FolderView.vue";
 import PasswordWall from "./components/PasswordWall.vue";
@@ -43,6 +43,8 @@ watch(manifest, (opened) => {
 });
 
 const drawer = ref(false);
+// Where a conversation puts its own buttons: what they do came with it, in its own download.
+const barSeat = useTemplateRef<HTMLElement>(`barSeat`);
 const reporting = ref(false);
 const downloadProgress = ref<number>();
 
@@ -108,7 +110,9 @@ const moment = computed(() => {
             @download="download"
             @report="reporting = true"
             @files="drawer = true"
-        />
+        >
+            <template #actions><div ref="barSeat" class="contents" /></template>
+        </TopBar>
         <main class="relative min-h-0 flex-1 overflow-y-auto" @click="followSection">
             <StatusScreen v-if="closedWords" :title="closedWords.title" :line="closedWords.line" muted />
             <StatusScreen v-else-if="state?.kind === `unreachable`" :title="t(`viewer.closed.unreachable`)" :line="t(`viewer.closed.unreachableLine`)" muted>
@@ -124,7 +128,13 @@ const moment = computed(() => {
             />
             <template v-else-if="session && manifest">
                 <FolderView v-if="manifest.kind === `folder`" v-model:drawer="drawer" :session="session" :manifest="manifest" @current="current = $event" @download="download" />
-                <ConversationView v-else-if="manifest.kind === `conversation`" :session="session" :manifest="manifest" />
+                <ConversationView
+                    v-else-if="manifest.kind === `conversation`"
+                    :session="session"
+                    :manifest="manifest"
+                    :bar="barSeat ?? undefined"
+                    :place="link.ok ? link.place : undefined"
+                />
                 <FileView v-else-if="current" :session="session" :file="current" :set="manifest.files" @download="download" />
             </template>
             <!-- Loading the status, or opening the manifest: the seal alone, at rest, for the moment that takes. -->

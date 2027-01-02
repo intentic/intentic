@@ -3,6 +3,7 @@ import { installUi } from "@intentic/ui";
 import { formatBytes } from "@intentic/ui/format";
 import { registerCatalog, useT } from "@intentic/ui/i18n";
 import { type SharePayload, SharePayloadSchema } from "@intentic/sandbox-contract/events/transcript";
+import { intoHead } from "@intentic/sandbox-contract/text/pages";
 import { SHARE_CONVERSATION_ENTRY, type ShareManifest } from "@intentic/sandbox-contract/schemas/share-link";
 import { appCatalog } from "@intentic/web/app/i18n";
 import { computed, getCurrentInstance, onMounted, ref, shallowRef } from "vue";
@@ -20,7 +21,14 @@ import StatusScreen from "./StatusScreen.vue";
 // drawn (SharedConversation.vue) with a host that names each picture's blob: URL and frames each page in the opaque
 // frame, as a shared HTML page is.
 
-const { session, manifest } = defineProps<{ session: ShareSession; manifest: ShareManifest }>();
+const { session, manifest, bar, place } = defineProps<{
+    session: ShareSession;
+    manifest: ShareManifest;
+    // Where in the page's bar its own buttons go.
+    bar: HTMLElement | undefined;
+    // The message the link points at, where it points at one.
+    place: number | undefined;
+}>();
 const t = useT();
 
 // The chat's components expect the whole kit installed, as the app has it: its dialog (the picture viewer) reads PrimeVue's
@@ -73,11 +81,16 @@ const show = async (): Promise<void> => {
 
 const host: ConversationHost = {
     pictures: sharedPictures(pictures),
+    file: (path) => {
+        const bytes = files.get(path);
+        return bytes === undefined ? undefined : { type: manifest.files.find((file) => file.path === path)?.type ?? ``, bytes };
+    },
     page: {
         src: (path) => (files.has(path) ? FRAME_SRC : undefined),
-        loaded: (frame, path) => {
-            const bytes = files.get(path);
-            if (bytes !== undefined) {
+        loaded: (frame, path, head) => {
+            const held = files.get(path);
+            if (held !== undefined) {
+                const bytes = head === undefined ? held : new TextEncoder().encode(intoHead(new TextDecoder().decode(held), head));
                 // `*`: the frame's origin is opaque; it takes only its parent's first message.
                 frame.contentWindow?.postMessage({ entry: targetOf(path), files: [{ path, type: `text/html`, bytes }] }, `*`);
             }
@@ -94,7 +107,7 @@ const progressLine = computed(() =>
 </script>
 
 <template>
-    <SharedConversation v-if="payload" :payload="payload" :host="host" />
+    <SharedConversation v-if="payload" :payload="payload" :host="host" :bar="bar" :place="place" />
     <div v-else class="absolute inset-0 overflow-y-auto">
         <StatusScreen v-if="state.phase === `opening`" :title="t(`viewer.file.opening`, { name: manifest.title })" :line="progressLine" :progress="progress" />
         <StatusScreen v-else-if="state.phase === `failed` || broken" :title="t(`viewer.file.couldNotOpen`)" :line="t(`viewer.file.couldNotOpenLine`)" muted>
