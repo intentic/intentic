@@ -3,6 +3,7 @@
 import { Button, SectionHeader, SegmentedControl, ui } from "@intentic/ui";
 import { ref } from "vue";
 import ChatDock from "../chat/dock/ChatDock.vue";
+import ChatDockDismiss from "../chat/dock/ChatDockDismiss.vue";
 import ChatDockRow from "../chat/dock/ChatDockRow.vue";
 import DesignKitDockSeats from "./DesignKitDockSeats.vue";
 
@@ -32,7 +33,10 @@ const handoff = ref<string>(`summary`);
 <template>
     <section class="flex flex-col gap-4">
         <SectionHeader label="Dock over the composer" :heading="2" />
-        <p class="text-xs text-muted">One line at a time, joined to the message box; the icons switch it. Warm: the agent waits on you, or the box is in a mode. Green: done. The bright press is last.</p>
+        <p class="text-xs text-muted">
+            One line at a time, joined to the message box; the icons switch it. Warm: the agent waits on you, or the box is in a mode. Green: done.
+            The bright press is last.
+        </p>
         <div class="flex flex-wrap items-start gap-6">
             <div v-for="width in WIDTHS" :key="width.key" class="flex flex-col gap-4 @container" :class="width.frame">
                 <span class="text-3xs text-subtle uppercase">{{ width.label }}</span>
@@ -48,7 +52,9 @@ const handoff = ref<string>(`summary`);
                 <ChatDock>
                     <ChatDockRow icon="check" tone="done" title="Landed">
                         <template #meta>22 files</template>
-                        <template #detail><p class="truncate font-mono">feat(agent): add moveHere to bring runner conversations to this sandbox</p></template>
+                        <template #detail
+                            ><p class="truncate font-mono">feat(agent): add moveHere to bring runner conversations to this sandbox</p></template
+                        >
                         <template #actions>
                             <Button size="small" thumb tier="boring">Changes</Button>
                             <Button size="small" thumb tier="accent" tone="success"><Icon name="check" />Commit</Button>
@@ -62,6 +68,14 @@ const handoff = ref<string>(`summary`);
                             <Button size="small" thumb tier="boring">Review</Button>
                             <Button size="small" thumb tier="accent" tone="success"><Icon name="check" />Land</Button>
                         </template>
+                    </ChatDockRow>
+                </ChatDock>
+                <ChatDock>
+                    <ChatDockRow icon="desktop" title="Busy · CPU full" prose :data-dock-fit-example="width.key">
+                        <template #actions>
+                            <Button size="small" thumb tier="accent">Start on radarsu-worker</Button>
+                        </template>
+                        <template #tail><ChatDockDismiss label="Not now" /></template>
                     </ChatDockRow>
                 </ChatDock>
                 <ChatDock>
@@ -92,7 +106,9 @@ const handoff = ref<string>(`summary`);
                     <ChatDockRow icon="clock" title="Including extensions and everything">
                         <template #detail>Goes when this turn ends</template>
                         <template #tail>
-                            <button type="button" :class="ui.iconButton({ size: `sm` })" aria-label="Edit"><Icon name="pencil" class="text-2xs" /></button>
+                            <button type="button" :class="ui.iconButton({ size: `sm` })" aria-label="Edit">
+                                <Icon name="pencil" class="text-2xs" />
+                            </button>
                         </template>
                     </ChatDockRow>
                 </ChatDock>
