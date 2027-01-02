@@ -49,6 +49,7 @@ const run = computed(() => (props.sheet ? `lane-sheet ground-rows flex flex-col`
     <Fold
         v-if="group.headed"
         :open="!group.folded"
+        :data-fold-open="!group.folded"
         class="col-span-full"
         :class="rows ? PANEL : ``"
         :head="head"

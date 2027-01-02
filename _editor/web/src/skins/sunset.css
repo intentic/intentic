@@ -277,6 +277,41 @@
     backdrop-filter: blur(14px) saturate(1.2) brightness(0.88);
     box-shadow: inset 0 1px 0 rgb(214 224 255 / 0.08), 0 14px 24px -16px rgb(0 0 0 / 0.55);
 }
+/* A COLLAPSIBLE PLATE IS GLASS SHUT AND THE STANDARD PANE OPEN (2027-01-02, the owner), dissolving on the fold's own
+   timing (FOLD_MS 220ms, FOLD_EASE, ui/motion/fold.ts). background-color and backdrop-filter interpolate without a step,
+   and the opaque standard colour comes up underneath as the blur falls so no sharp picture flashes through. No shadow,
+   gradient or text ink changes with the fold (inks stay on the one value in each skin state), and Fold's motion never
+   clones this plate's box. Rows inside still take no paint or frost of their own (styles.css's .ground-rows). */
+[data-skin="sanctum-sunset"][data-wallpaper] .agents-board .board-plate[data-fold-open] {
+    background-image: none;
+    box-shadow: var(--sunset-ledge), var(--wallpaper-card-drop);
+    transition:
+        background-color 220ms cubic-bezier(0.2, 0, 0, 1),
+        backdrop-filter 220ms cubic-bezier(0.2, 0, 0, 1);
+}
+[data-skin="sanctum-sunset"][data-wallpaper] .agents-board .board-plate[data-fold-open="true"] {
+    background-color: var(--sunset-pane-lo);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+}
+[data-skin="sanctum-sunset"][data-wallpaper] .agents-board .board-plate[data-fold-open="false"] {
+    background-color: rgb(24 30 50 / 0.52);
+    -webkit-backdrop-filter: blur(24px) saturate(1.4) brightness(0.8);
+    backdrop-filter: blur(24px) saturate(1.4) brightness(0.8);
+}
+[data-skin="sanctum-sunset"][data-wallpaper="sunset"] .agents-board .board-plate[data-fold-open] {
+    --color-muted: #c9baa2;
+    --color-subtle: #bbab91;
+}
+[data-skin="sanctum-sunset"][data-wallpaper="sunset"] .agents-board .board-plate[data-fold-open="false"] {
+    background-color: rgb(190 200 235 / 0.06);
+    -webkit-backdrop-filter: blur(14px) saturate(1.2) brightness(0.88);
+    backdrop-filter: blur(14px) saturate(1.2) brightness(0.88);
+}
+:root[data-motion="reduced"] .agents-board .board-plate[data-fold-open] {
+    transition: none;
+}
+
 @media (hover: hover) {
     [data-skin="sanctum-sunset"][data-wallpaper] .home-room .home-earlier:hover {
         background: linear-gradient(180deg, rgb(24 30 50 / 0.62), rgb(18 23 40 / 0.62)) border-box;

@@ -91,6 +91,8 @@ it(`stands a running batch under Working and above Up next, folded to its counts
     expect(upNext?.textContent).toContain(t(`agents.activeGroups.next`));
     expect(backlogBox.textContent).toContain(`52 done`);
     expect(backlogBox.textContent).not.toContain(`Fix shell on Windows`);
+    const plate = backlogBox.querySelector(`[data-fold-open]`)!;
+    expect(plate.getAttribute(`data-fold-open`)).toBe(`false`);
     // Document order: working turn, then the running batch, then Up next.
     expect(workingUnit.compareDocumentPosition(backlogBox) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(backlogBox.compareDocumentPosition(upNext!) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
@@ -98,6 +100,7 @@ it(`stands a running batch under Working and above Up next, folded to its counts
     (backlogBox.querySelector(`button[aria-expanded]`) as HTMLElement).click();
     await settle();
     expect(backlogBox.textContent).toContain(`Fix shell on Windows`);
+    expect(plate.getAttribute(`data-fold-open`)).toBe(`true`);
 });
 
 it(`adds a column when the modifier says so, and collapses the split to the one card clicked without it`, async () => {

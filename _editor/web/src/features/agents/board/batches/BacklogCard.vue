@@ -110,6 +110,7 @@ const source = computed({ get: () => backlog.group ?? EVERY, set: (next) => void
 <template>
     <Fold
         v-model:open="opened"
+        :data-fold-open="!row && whole ? opened : undefined"
         class="w-full text-left"
         :class="row ? `` : `board-plate sheet-ground ${whole ? `px-4 py-3.5` : `p-2`}`"
         :folds="whole"
