@@ -84,7 +84,7 @@ const queuedExact = computed(() => formatDateTime(props.message.queuedAt));
             :class="aside && '@lg:hidden'"
         />
         <!-- The quick bar's row keeps the pictures small and in line with the words. -->
-        <div class="flex max-w-full min-w-0 items-center gap-1.5" :class="compact && `flex-1`">
+        <div class="relative flex max-w-full min-w-0 items-center gap-1.5" :class="compact && `flex-1`">
             <ChatAttachmentStrip v-if="!compact && aside" :attachments="attachments" class="mr-1 hidden shrink-0 self-start @lg:flex" />
             <template v-if="compact">
                 <ChatImageThumb v-for="picture in pictures" :key="picture.path" :src="picture.previewUrl!" :alt="picture.name" size="h-8 w-8" />
@@ -117,14 +117,15 @@ const queuedExact = computed(() => formatDateTime(props.message.queuedAt));
                     <Icon :name="expanded ? 'chevron-up' : 'chevron-down'" class="text-2xs" />
                 </button>
             </div>
+            <!-- When it was queued, in the same bottom-right pill as a sent prompt, clear of the switcher on a first message. -->
+            <span
+                v-if="!compact"
+                v-tooltip.top="queuedExact"
+                class="chat-prompt-foot tabular-nums"
+                :class="{ 'chat-prompt-foot-clear': overflowing }"
+                >{{ queuedClock }}</span
+            >
         </div>
-        <!-- When it was sent, in the margin on hover, as on a sent prompt. -->
-        <span
-            v-if="!compact"
-            v-tooltip.top="queuedExact"
-            class="absolute inset-y-0 right-full mr-2 flex items-center text-2xs whitespace-nowrap tabular-nums text-subtle opacity-0 transition-opacity group-hover:opacity-100"
-            >{{ queuedClock }}</span
-        >
         <!-- Its door hangs in the gutter where a sent prompt's pencil does: in reach, and out of the words' way. -->
         <div
             v-if="takeBack"

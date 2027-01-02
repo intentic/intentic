@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useDevice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, nextTick, ref, useTemplateRef, watch } from "vue";
 import type { ChatMessage } from "../../../../models/conversations/transcript/transcript";
@@ -41,6 +42,7 @@ const slots = defineSlots<{
 }>();
 
 const t = useT();
+const { mobile } = useDevice();
 const words = computed(() => promptWords(message));
 // When it was said, for the clock in the margin: the minute alone, since the day stands over the first turn sent on it.
 const saidAt = computed(() => saidAtOf(message));
@@ -194,7 +196,7 @@ const toggleExpanded = (): void => {
             <slot name="before" />
             <!-- Attachments stack above the prompt when they cannot fit beside it. -->
             <slot v-if="attached" name="files" :seat="`chat-prompt-files flex-wrap justify-end ${beside ? `@lg:hidden` : ``}`" />
-            <div class="flex max-w-full items-center gap-1">
+            <div class="relative flex max-w-full items-center gap-1">
                 <!-- Beside the prompt once the panel is wide enough: it then costs only the taller element. -->
                 <slot v-if="attached && beside" name="files" seat="chat-prompt-files mr-1 hidden shrink-0 self-start @lg:flex" />
                 <!-- The frame owns positioning for the toggle chip, which rides the bubble's bottom edge as it rolls up. -->
@@ -230,13 +232,14 @@ const toggleExpanded = (): void => {
                     </button>
                 </div>
                 <slot name="author" />
-            </div>
-            <!-- WHAT THERE IS TO KNOW ABOUT THE MESSAGE, in the margin beside it, to a pointer on it: when it was sent, and what
-                 the sandbox sent along (its paperclip, or on a chat's first message the Context glyph). It costs no row height. A
-                 docked pane has no margin left beside the tiles, and would cut it off. On a phone, where nothing hovers, the
-                 glyph stands there, dimmed as the pencil is, and the time comes to a tap. An open list keeps its paperclip lit. -->
-            <div v-if="saidAt !== undefined || slots.margin" class="chat-prompt-margin pointer-events-none absolute inset-0 flex items-center">
-                <div class="chat-prompt-aside chat-prompt-beside pointer-events-auto flex shrink-0 items-center gap-1 text-2xs whitespace-nowrap text-subtle">
+                <!-- When the message was sent and what the sandbox sent ahead of it (paperclip, or on a chat's first message the
+                     Context glyph), as a pill straddling the bubble's bottom-right edge (chat.css): zero height at rest, clear
+                     of the session switcher at every width, and shifted left of the chevron when clamped. -->
+                <div
+                    v-if="saidAt !== undefined || slots.margin"
+                    class="chat-prompt-foot"
+                    :class="{ 'chat-prompt-foot-clear': overflowing, 'chat-prompt-foot-touch': mobile }"
+                >
                     <ChatClock :at="saidAt" />
                     <slot name="margin" />
                 </div>

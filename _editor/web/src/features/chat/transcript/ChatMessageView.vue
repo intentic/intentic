@@ -200,14 +200,13 @@ const asideFade = computed(
         <template #tiles><ChatPinnedAttachments :attachments="attachmentThumbs" class="mr-1 self-start" /></template>
         <template #author><ChatPromptAuthor :message="message" /></template>
         <template v-if="notes || opening" #margin>
-            <!-- No card on this paperclip. The time stands in the same margin, and the card sat on it. The press opens the notes;
-                 the name stays for a pointer that does not see the glyph. The spine's own paperclip keeps the card: nothing shares its spot. -->
             <button
                 v-if="notes"
                 type="button"
                 :class="ui.iconButton({ size: `xs`, tone: `subtle`, on: notesOpen }, asideFade)"
                 :aria-expanded="notesOpen"
                 :aria-label="t(`chat.chatNotes.sentMessage`)"
+                v-tooltip.bottom="{ title: t(`chat.chatNotes.addedContext`), note: t(`chat.chatNotes.sentMessage`) }"
                 @click="notesOpen = !notesOpen"
             >
                 <Icon name="paperclip" class="text-2xs" />

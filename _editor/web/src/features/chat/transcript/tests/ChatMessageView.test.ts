@@ -284,7 +284,7 @@ describe(`the notes sent ahead of a message`, () => {
         expect(row.compareDocumentPosition(element.querySelector(`.chat-prompt`)!)).toBe(Node.DOCUMENT_POSITION_PRECEDING);
         expect(shownText(element)).not.toContain(NOTES[0]!.title);
 
-        const mark = element.querySelector(`.chat-prompt-aside [aria-expanded]`);
+        const mark = element.querySelector(`.chat-prompt-foot [aria-expanded]`);
         const [first, second] = [...row.querySelectorAll(`[aria-expanded]`)];
         await press(mark!);
         expect(shownText(element)).toContain(NOTES[1]!.title);

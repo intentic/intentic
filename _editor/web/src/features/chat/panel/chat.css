@@ -173,22 +173,89 @@
     right: calc(0.5rem + var(--chat-dock) * var(--chat-dock-right, 0px));
     bottom: calc(0.5625rem + var(--chat-dock) * ((var(--chat-title-line) - 1.25rem) / 2 - 0.5625rem));
 }
-/* What stands beside the bubble (when it was sent, its pencil, its author) stays beside its first line. The sides draw in
-   away from it, so it has the line until that line is the title, and only then goes. Fading over the first quarter of the
-   roll took the paperclip while it was still parked there: the tooltip came up and the glyph did not (2027-01-01). */
+/* What stands beside the bubble (its author) stays beside its first line. The sides draw in away from it, so it has
+   the line until that line is the title, and only then goes. Fading over the first quarter of the roll took the pencil
+   while it was still parked there (2027-01-01). */
 .chat-prompt-beside {
     top: var(--chat-fold-top);
 }
 .chat-prompt :is(.chat-prompt-face, .chat-prompt-words > .chat-prompt-text, .chat-prompt-beside) {
     position: sticky;
 }
-.chat-prompt-aside {
-    min-height: var(--chat-prompt-line);
-    translate: calc(-100% - 0.5rem);
-}
-.chat-prompt-dock > :is(.chat-prompt-margin, .chat-prompt-edit),
+/* When a prompt was sent and what the sandbox sent ahead of it (paperclip, or on a chat's first message the Context glyph)
+   share one frosted pill straddling the bubble's bottom-right edge instead of hanging in the left margin beside the session
+   switcher. A wide bubble in a docked panel left less room there than the clock and glyph need, so they fought the switcher
+   or clipped off the left edge (2027-01-02). Straddling the bubble's bottom padding costs no row height at rest, clears the
+   switcher at every width, and sits clear of the expand chevron when the bubble is clamped. */
+.chat-prompt-dock > .chat-prompt-edit,
 .chat-prompt-frame ~ * {
     opacity: clamp(0, (1 - var(--chat-dock)) * 4, 1);
+}
+.chat-prompt-foot {
+    --foot-on: 0;
+    position: absolute;
+    right: 0.75rem;
+    bottom: -0.625rem;
+    z-index: 6;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.125rem;
+    height: 1.25rem;
+    padding-inline: 0.5rem;
+    border: 1px solid transparent;
+    border-radius: 9999px;
+    font-size: var(--text-2xs);
+    white-space: nowrap;
+    color: var(--color-subtle);
+    pointer-events: none;
+    opacity: calc(var(--foot-on) * clamp(0, (1 - var(--chat-dock)) * 4, 1));
+    transition:
+        opacity var(--motion-hover),
+        background-color var(--motion-hover),
+        border-color var(--motion-hover);
+}
+.chat-prompt-foot:has(> button) {
+    padding-right: 0.0625rem;
+}
+.chat-prompt-foot > button {
+    width: 1.0625rem;
+    height: 1.0625rem;
+    margin: 0;
+    border-radius: 9999px;
+}
+.chat-prompt-foot-clear {
+    right: 2.25rem;
+}
+/* On touch, keep the dimmed context/paperclip glyph visible at rest with no glass pill covering the bubble until tapped. */
+.chat-prompt-foot-touch {
+    --foot-on: 1;
+}
+.chat-prompt-foot-touch > button {
+    pointer-events: auto;
+}
+/* Glass only while shown, as CardHoverBar does: a resting backdrop-filter on every prompt costs a compositor layer each. */
+.group:is(:hover, :focus-within) .chat-prompt-foot,
+.chat-prompt-foot:has(> [data-told], > [aria-expanded="true"]) {
+    --foot-on: 1;
+    pointer-events: auto;
+    border-color: var(--color-line);
+    background-color: color-mix(in oklab, var(--ui-glass-fill, var(--color-card)) 82%, transparent);
+    box-shadow: var(--ui-lip), var(--ui-drop);
+    -webkit-backdrop-filter: blur(12px) saturate(1.4);
+    backdrop-filter: blur(12px) saturate(1.4);
+}
+/* Keep the pill balanced while its notes list stays open or its time is tapped on touch. */
+.chat-prompt-foot:has(> [aria-expanded="true"]) .chat-clock,
+.chat-prompt-foot:has(> [data-told]) > button {
+    opacity: 1;
+}
+@media (prefers-reduced-transparency: reduce) {
+    .group:is(:hover, :focus-within) .chat-prompt-foot,
+    .chat-prompt-foot:has(> [data-told], > [aria-expanded="true"]) {
+        background-color: var(--ui-glass-fill, var(--color-card));
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+    }
 }
 /* So are its files, at the very end of the way: a title brings them as tiles. */
 .chat-prompt-files {
