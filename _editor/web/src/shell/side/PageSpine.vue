@@ -23,11 +23,10 @@ const label = computed(() =>
 
 <template>
     <!-- On the page's own ground, not the chat's, so it reads as the edge of what lies under the chat rather than a margin
-         of the chat. `rounded-[inherit]`: the panel lies into the rail's frame with rounded start corners (iconRail.css),
-         and the spine keeps to them. -->
+         of the chat. -->
     <button
         type="button"
-        class="page-spine touch-target flex w-8 shrink-0 flex-col items-center gap-2.5 rounded-[inherit] bg-canvas pt-3 pb-3 text-muted transition-colors hover:bg-overlay hover:text-content motion-reduce:transition-none"
+        class="page-spine touch-target flex w-8 shrink-0 flex-col items-center gap-2.5 bg-canvas pt-3 pb-3 text-muted transition-colors hover:bg-overlay hover:text-content motion-reduce:transition-none"
         :aria-label="label"
         v-tooltip.right="{ title: label, note: t(`shell.sidePanel.showPageNote`), keys: commandShortcut(`chat.toggleFills`) }"
         @click="emit('show')"

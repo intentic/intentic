@@ -369,7 +369,7 @@ onUnmounted(() => stopTaking?.());
         <SkipToContent />
         <nav
             ref="railNav"
-            class="icon-rail icon-rail-frame flex flex-col items-center bg-card"
+            class="icon-rail flex flex-col items-center bg-card"
             :data-rail="localRailUnrolled ? `unrolled` : `folded`"
             data-area="rail"
             style="grid-area: rail"

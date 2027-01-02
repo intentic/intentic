@@ -176,8 +176,7 @@ const tabsClass = computed(() =>
         ? `absolute inset-y-0 right-full ${glance.value === undefined ? `invisible` : `z-40`}`
         : beside.value && !fills.value
           ? `relative`
-          : // Filling the page's place it has the page's round corners (iconRail.css), which what it holds would paint over.
-            `relative flex-1 overflow-hidden rounded-[inherit]`,
+          : `relative flex-1`,
 );
 const chatStyle = computed(() => {
     if (chatFolded.value) {

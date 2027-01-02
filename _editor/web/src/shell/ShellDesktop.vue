@@ -255,7 +255,7 @@ const onTileContextMenu = (tile: RailTile, event: MouseEvent): void => {
 // The rail's own measures, shared with a desktop window on a local folder (railFrame.ts, iconRail.css). The tabs Intentic Browser
 // has for the sandbox's files and its contacts draw none: its sections are the sandbox's own tab's (lib/routes/placeTab.ts).
 const hasRail = computed(() => !isPlaceTab(route));
-const railStyle = computed(() => (hasRail.value ? railFrame() : { ...railFrame(), "--icon-rail-width": `0px`, "--icon-rail-round": `0px` }));
+const railStyle = computed(() => (hasRail.value ? railFrame() : { ...railFrame(), "--icon-rail-width": `0px` }));
 
 // THE SIDE COLUMN'S WIDTH IS WRITTEN ONTO THE GRID, NOT DRAWN BY THIS TEMPLATE. It moves on every frame of a drag of the
 // chat's edge, and as a template binding each move redrew this whole component, the rail's every tile with it. While
@@ -348,9 +348,9 @@ useGettingStarted();
         class="shell grid h-screen overflow-hidden bg-canvas text-content"
         :style="railStyle"
     >
-        <!-- The board's ground, on under the chat while the board and the assistant turn into each other (turn/pageTurn.ts). Its
-             corners are the page's and no more: the page over it draws the seam and the shade, and twice they were too dark. -->
-        <div v-if="turnsOnPicture" class="board-cover relative overflow-hidden rounded-s-(--icon-rail-round)" style="grid-area: 1 / 2 / 2 / -1" aria-hidden="true">
+        <!-- The board's ground, on under the chat while the board and the assistant turn into each other (turn/pageTurn.ts). No
+             seam or shade of its own: the page over it draws both, and twice they were too dark. -->
+        <div v-if="turnsOnPicture" class="board-cover relative overflow-hidden" style="grid-area: 1 / 2 / 2 / -1" aria-hidden="true">
             <LastLight />
         </div>
         <!-- The one rail. Unrolled, its tiles are the sandboxes and its sections are in the bookmark (rail/MasterRail.vue);
@@ -359,15 +359,14 @@ useGettingStarted();
              (app/analyticsEvents/productWords.ts). -->
         <nav
             v-if="hasRail"
-            class="icon-rail icon-rail-frame flex flex-col bg-card"
+            class="icon-rail flex flex-col bg-card"
             :data-rail="masterRail && !listedAbove ? `unrolled` : `folded`"
             data-area="rail"
             style="grid-area: rail"
             v-on="warmth"
         >
-            <!-- What moves on the rail, shown as it is while the page beside it turns: its tiles alone. The rail itself reaches
-                 under the page, which draws its rounded corners, its seam and its shade on it (iconRail.css), and a picture
-                 of the rail over the page covered all three. -->
+            <!-- What moves on the rail, shown as it is while the page beside it turns: its tiles alone. The page draws its
+                 seam and its shade over the rail (iconRail.css), and a picture of the rail over the page covered both. -->
             <div ref="railRun" data-turn-live class="icon-rail-tiles isolate flex min-h-0 flex-1 flex-col items-center">
                 <MasterRail v-if="masterRail && !listedAbove" />
                 <template v-else>

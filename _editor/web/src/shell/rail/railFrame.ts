@@ -18,8 +18,6 @@ export const railFrame = () => ({
     // 6px between tiles, so a tile and the one under it are 42px apart (46px before).
     "--icon-rail-gap": rail(`0.375rem`),
     "--icon-rail-padding": rail(`0.625rem`),
-    // The page's corners where it meets the rail (iconRail.css `.icon-rail-page`).
-    "--icon-rail-round": rail(`1rem`),
     // A 19px glyph in the 36px tile: about 9px of plate either side, enough to read as a tile without a slab of colour.
     "--icon-rail-glyph-size": rail(`1.1875rem`),
     // The type size every corner mark is drawn from: a 1.6em plate on the chip, a 1.1em glyph on a bare mark. 9.5px,
