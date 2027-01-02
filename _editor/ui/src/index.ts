@@ -329,8 +329,10 @@ export { type RepoPickerAll } from "./components/forms/repoPicker.js";
 export { default as RepoRail } from "./components/layout/RepoRail.vue";
 export { type RepoRailAll, type RepoRailGroup, type RepoRailRow } from "./components/layout/repoRail.js";
 // A column docked beside the page it serves, sized by its edge and folded to a bar by drawing that edge in. <SplitView>
-// docks every view's index in one; a page that draws its own (the workspace's explorer) takes it from here.
+// docks every view's index in one; a page that draws its own (the workspace's explorer) takes it from here and shares
+// the same width preference and bounds.
 export { default as SideColumn } from "./components/layout/SideColumn.vue";
+export { INDEX_WIDTH, INDEX_WIDTH_CSS, indexWidth, MAX_INDEX_WIDTH, MIN_INDEX_WIDTH } from "./components/layout/indexColumn.js";
 // The tools of a view opened in the side panel, in the panel's one bar beside its tab; never a second bar under it.
 export { default as SideBarTools } from "./components/layout/SideBarTools.vue";
 export { SIDE_BAR_SEAT, sideBarSeatId, useSideBarSeat } from "./components/layout/sideBar.js";

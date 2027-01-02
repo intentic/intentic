@@ -1,6 +1,22 @@
 <script setup lang="ts">
 import type { WorkspaceTreeEntry } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
-import { Button, ContextMenu, DropZone, ResizeSeam, SegmentedControl, SideColumn, Stage, type Tip, ui, useNarrow } from "@intentic/ui";
+import {
+    Button,
+    ContextMenu,
+    DropZone,
+    INDEX_WIDTH,
+    INDEX_WIDTH_CSS,
+    indexWidth,
+    MAX_INDEX_WIDTH,
+    MIN_INDEX_WIDTH,
+    ResizeSeam,
+    SegmentedControl,
+    SideColumn,
+    Stage,
+    type Tip,
+    ui,
+    useNarrow,
+} from "@intentic/ui";
 import type { Disposable } from "@intentic/extension-api";
 import type { MenuItem } from "primevue/menuitem";
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from "vue";
@@ -25,15 +41,7 @@ import { useRepos } from "../../../models/workspace/tree/useRepos";
 import { type ProjectFocus, projectIdsOf } from "../explorer/projectFocus";
 import { detectActivations } from "../../../workbench/views/registry";
 import { warmMonaco } from "../files/useMonaco";
-import {
-    defaultSidebarWidth,
-    DEFAULT_SIDE_PANE_WIDTH,
-    MAX_SIDEBAR_WIDTH,
-    MIN_PANE_PX,
-    MIN_SIDEBAR_WIDTH,
-    STRIP_PX,
-    useLayout,
-} from "../../../workbench/window/useLayout";
+import { DEFAULT_SIDE_PANE_WIDTH, MIN_PANE_PX, STRIP_PX, useLayout } from "../../../workbench/window/useLayout";
 import { toAppPx, toScreenPx, uiLength } from "../../../workbench/window/uiScale";
 import { reportOpenPath } from "../../../workbench/presence/usePresence";
 import { useSidebarParts } from "./sidebarParts";
@@ -260,7 +268,7 @@ const explorerRoom = computed(() => {
     if (narrowBody.value) {
         return 0;
     }
-    return sidebarOpen.value ? layout.sidebarWidth.value : STRIP_PX;
+    return sidebarOpen.value ? indexWidth.value : STRIP_PX;
 });
 // The companion never squeezes its own pane below that floor; the explorer isn't the editor's to spend.
 const maxSideWidth = computed(() =>
@@ -682,16 +690,16 @@ const homeTooltip = computed((): Tip => ({
             <SideColumn
                 v-if="!narrowBody || drawerOpen"
                 ref="explorerColumn"
-                :width="layout.sidebarWidth.value"
-                @update:width="layout.setSidebarWidth"
+                v-model:width="indexWidth"
                 v-model:tucked="explorerTucked"
                 class="ui-enter ui-enter-from-start"
                 :class="narrowBody ? `absolute inset-y-0 left-0 z-20 w-[min(20rem,85%)] shadow-xl` : ``"
                 column-class="min-h-0 pl-1"
                 :title="words.workspace"
-                :min="MIN_SIDEBAR_WIDTH"
-                :max="MAX_SIDEBAR_WIDTH"
-                :reset="defaultSidebarWidth()"
+                :min="MIN_INDEX_WIDTH"
+                :max="MAX_INDEX_WIDTH"
+                :reset="INDEX_WIDTH"
+                :drawn-as="INDEX_WIDTH_CSS"
                 :keep="MIN_PANE_PX"
                 :resizable="!narrowBody"
                 :keys="commandShortcut(`workspace.toggleSidebar`)"

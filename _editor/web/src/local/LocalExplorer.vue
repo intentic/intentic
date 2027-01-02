@@ -2,7 +2,7 @@
      the folder (LocalFiles.vue) and in a tab of Intentic Browser's (tab/LocalTab.vue). What a window adds stands above and
      under it, in the slots. As wide as the workspace's, and tucked into the same bar. -->
 <script setup lang="ts">
-import { Icon, SideColumn, ui } from "@intentic/ui";
+import { Icon, INDEX_WIDTH, INDEX_WIDTH_CSS, indexWidth, MAX_INDEX_WIDTH, MIN_INDEX_WIDTH, SideColumn, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, nextTick, useTemplateRef } from "vue";
 import WorkspaceTree from "../features/workspace/explorer/WorkspaceTree.vue";
@@ -11,7 +11,7 @@ import type { ExplorerSearch } from "../features/workspace/search/useExplorerSea
 import WorkspaceSearchResults from "../features/workspace/search/WorkspaceSearchResults.vue";
 import { useWorkspaceTabs } from "../models/workspace/tabs/useWorkspaceTabs";
 import { useWorkspaceTree } from "../models/workspace/tree/useWorkspaceTree";
-import { defaultSidebarWidth, MAX_SIDEBAR_WIDTH, MIN_PANE_PX, MIN_SIDEBAR_WIDTH, useLayout } from "../workbench/window/useLayout";
+import { MIN_PANE_PX } from "../workbench/window/useLayout";
 
 const { name, search, loading, onAsk } = defineProps<{
     // The folder's, which its bar wears.
@@ -25,7 +25,6 @@ const { name, search, loading, onAsk } = defineProps<{
 }>();
 const selected = defineModel<string | undefined>("selected");
 const tucked = defineModel<boolean>("tucked", { required: true });
-const { sidebarWidth, setSidebarWidth } = useLayout();
 
 const t = useT();
 const { listingOf, hiddenIn, error, expanded, collapseAll } = useWorkspaceTree();
@@ -80,14 +79,14 @@ const openFirstMatch = (): void => {
     <!-- Busy while the folder's listing is out: the outline below says so to the eye, this to a screen reader. -->
     <SideColumn
         ref="column"
-        :width="sidebarWidth"
-        @update:width="setSidebarWidth"
+        v-model:width="indexWidth"
         v-model:tucked="tucked"
         column-class="min-h-0 pl-1"
         :title="name"
-        :min="MIN_SIDEBAR_WIDTH"
-        :max="MAX_SIDEBAR_WIDTH"
-        :reset="defaultSidebarWidth()"
+        :min="MIN_INDEX_WIDTH"
+        :max="MAX_INDEX_WIDTH"
+        :reset="INDEX_WIDTH"
+        :drawn-as="INDEX_WIDTH_CSS"
         :keep="MIN_PANE_PX"
         :aria-busy="loading"
     >

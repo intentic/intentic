@@ -13,6 +13,7 @@ import {
     ContextMenu,
     EmptyState,
     formatElapsed,
+    indexWidth,
     ListFill,
     Notice,
     type NoticeModel,
@@ -317,7 +318,7 @@ const showOrigins = (event: MouseEvent, ids: readonly string[]): void => {
 };
 // The name rides the row only once the panel is wide enough to hold it without evicting the path, which a phone's never
 // is: beside a session's name the file kept one letter of its own.
-const wide = computed(() => !mobile.value && layout.sidebarWidth.value >= 320);
+const wide = computed(() => !mobile.value && indexWidth.value >= 320);
 
 // An origin chip's spoken name, from what this panel knows of the session.
 const originChipLabel = (id: string, files: number): string =>

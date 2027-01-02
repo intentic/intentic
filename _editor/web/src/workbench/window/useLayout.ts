@@ -45,13 +45,7 @@ const isNarrowDesktop = (width: number): boolean => width < NARROW_DESKTOP_MAX_P
 export const defaultChatWidth = (): number => (isNarrowDesktop(window.innerWidth) ? NARROW_DEFAULT_CHAT_WIDTH : DEFAULT_CHAT_WIDTH);
 export { MIN_CHAT_WIDTH };
 
-// Floor is set by what the sidebar's header controls need (~269px), not by how narrow a file tree could go.
-const SIDEBAR_WIDTH_KEY = `ui-workspace-sidebar-width`;
 const SIDEBAR_COLLAPSED_KEY = `ui-workspace-sidebar-collapsed`;
-const DEFAULT_SIDEBAR_WIDTH = 288;
-const NARROW_DEFAULT_SIDEBAR_WIDTH = 240;
-export const MIN_SIDEBAR_WIDTH = 272;
-export const MAX_SIDEBAR_WIDTH = 600;
 
 // A fixed width, not a ratio: a percentage could squeeze the diff below a readable width as the window resizes. Its
 // floor matches MIN_PANE_PX; the opener also clamps it to half its container.
@@ -73,7 +67,6 @@ const NARROW_DEFAULT_REVIEW_LIST_WIDTH = 240;
 export const MIN_REVIEW_LIST_WIDTH = 180;
 export const MAX_REVIEW_LIST_WIDTH = 800;
 
-export const defaultSidebarWidth = (): number => (isNarrowDesktop(window.innerWidth) ? NARROW_DEFAULT_SIDEBAR_WIDTH : DEFAULT_SIDEBAR_WIDTH);
 export const defaultReviewListWidth = (): number =>
     isNarrowDesktop(window.innerWidth) ? NARROW_DEFAULT_REVIEW_LIST_WIDTH : DEFAULT_REVIEW_LIST_WIDTH;
 
@@ -132,7 +125,7 @@ const MARKDOWN_OUTLINE_KEY = `ui-markdown-outline`;
 // every folder rather than one per folder: a view that rearranges itself by which folder it is in reads as random.
 const HOME_ARRANGE_KEY = `ui-home-arrange`;
 
-// Shell-layout state: chat width, sidebar width/collapse, terminal open state; app-local since these are
+// Shell-layout state: chat width, sidebar collapse, terminal open state; app-local since these are
 // layout concepts, not @intentic/ui primitives. Everything below is a preference shared across every window except
 // `terminalOpen`, which is per-window, per-sandbox state held via windowStore.ts. Every one is the signed-in account's
 // (@intentic/ui/preference), so each account on one browser keeps its own. What the tree lists and how a diff or file
@@ -175,8 +168,6 @@ const maxBesideWidth = (): number => Math.max(MIN_PANE_PX, roomBesideChat() - MI
 const clampBesideWidth = (px: number): number => Math.round(Math.max(MIN_PANE_PX, Math.min(px, maxBesideWidth())));
 export const defaultBesideWidth = (): number => clampBesideWidth(roomBesideChat() / 2);
 
-const clampSidebarWidth = (px: number): number => Math.round(Math.max(MIN_SIDEBAR_WIDTH, Math.min(px, MAX_SIDEBAR_WIDTH)));
-
 const clampReviewListWidth = (px: number): number => Math.round(Math.max(MIN_REVIEW_LIST_WIDTH, Math.min(px, MAX_REVIEW_LIST_WIDTH)));
 
 const clampSidePaneWidth = (px: number): number => Math.round(Math.max(MIN_SIDE_PANE_WIDTH, Math.min(px, MAX_SIDE_PANE_WIDTH)));
@@ -190,7 +181,6 @@ const chatWidth = numberPreference(WIDTH_KEY, clampWidth, defaultChatWidth);
 // so the page beside it keeps its pane. Stored as it was, so the window widening again brings it back.
 const chatFitWidth = computed(() => Math.min(chatWidth.value, maxChatWidth(windowWidthRef.value)));
 const floatingSideWidth = numberPreference(FLOATING_SIDE_WIDTH_KEY, clampFloatingSideWidth, defaultFloatingSideWidth);
-const sidebarWidth = numberPreference(SIDEBAR_WIDTH_KEY, clampSidebarWidth, defaultSidebarWidth);
 const reviewListWidth = numberPreference(REVIEW_LIST_WIDTH_KEY, clampReviewListWidth, defaultReviewListWidth);
 const sidePaneWidth = numberPreference(SIDE_PANE_WIDTH_KEY, clampSidePaneWidth, () => DEFAULT_SIDE_PANE_WIDTH);
 const besideWidth = numberPreference(BESIDE_WIDTH_KEY, clampBesideWidth, defaultBesideWidth);
@@ -245,14 +235,6 @@ const resetChatWidth = (): void => {
 
 const setFloatingSideWidth = (px: number): void => {
     floatingSideWidth.value = clampFloatingSideWidth(px);
-};
-
-const setSidebarWidth = (px: number): void => {
-    sidebarWidth.value = clampSidebarWidth(px);
-};
-
-const resetSidebarWidth = (): void => {
-    setSidebarWidth(defaultSidebarWidth());
 };
 
 const setReviewListWidth = (px: number): void => {
@@ -343,7 +325,6 @@ export function useLayout() {
         chatFitWidth,
         liveChatWidth: readonly(liveChatWidth),
         floatingSideWidth,
-        sidebarWidth,
         reviewListWidth,
         sidePaneWidth,
         besideWidth,
@@ -366,8 +347,6 @@ export function useLayout() {
         resetChatWidth,
         previewChatWidth,
         setFloatingSideWidth,
-        setSidebarWidth,
-        resetSidebarWidth,
         setReviewListWidth,
         resetReviewListWidth,
         setSidePaneWidth,

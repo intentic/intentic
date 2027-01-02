@@ -1,10 +1,9 @@
 <script setup lang="ts">
 import type { LandedMessageDraft } from "@intentic/sandbox-contract/schemas/agents";
-import { growTextarea, type IconName, type Tip } from "@intentic/ui";
+import { growTextarea, type IconName, indexWidth, type Tip } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
 import { canAnimate, FOLD_EASE, FOLD_MS, lessMotion } from "@intentic/ui/motion";
 import { computed, ref, watch } from "vue";
-import { useLayout } from "../../../../workbench/window/useLayout";
 import { draftReport, type DraftReportRow } from "../changeOrigins";
 import { draftRunning } from "../../../../models/changes/landedDraft";
 import { t } from "@intentic/ui/i18n";
@@ -39,8 +38,6 @@ const props = defineProps<{
 }>();
 const message = defineModel<string>({ required: true });
 const emit = defineEmits<{ submit: [] }>();
-
-const layout = useLayout();
 
 // Ticks only while the draft runs, so its in-flight step's clock actually moves.
 const clock = useNow(() => draftRunning(props.draft));
@@ -127,7 +124,7 @@ const grow = (): void => {
 // Watched, not `@input`: most of what fills this box isn't typing (a chip fill, a clear, a sandbox switch). Sidebar
 // width, the placeholder and the mark are in the list too, since a re-wrap, a longer placeholder and the room the mark
 // keeps at the field's edge all change the needed height.
-watch([box, message, () => props.placeholder, layout.sidebarWidth, () => line.value !== undefined], grow, { flush: `post` });
+watch([box, message, () => props.placeholder, indexWidth, () => line.value !== undefined], grow, { flush: `post` });
 
 // A press on the bar leaves the caret where it was: the frame lights for whoever is writing in it, and it used to light
 // for a click on Commit and go out again as the press was held. Its own padding puts the caret in the message.
