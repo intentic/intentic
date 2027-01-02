@@ -2,14 +2,19 @@
 /// only over Wayland and with open files handed across, which the agent's own runtime cannot do, and a program started for
 /// each of these takes longer than the thing itself. So it starts this one, once, and speaks to it in lines.
 ///
-/// It says `{"ready":true,"speaks":1}`, then answers each request, a line of JSON with an `id` and a `do`, in the order
+/// It says `{"ready":true,"speaks":2}`, then answers each request, a line of JSON with an `id` and a `do`, in the order
 /// they come and with the same `id`. What it cannot do is answered `{"id":N,"error":"<words>"}`, and the next is answered as
 /// before; a line with no `id` is answered with `null` for one. It ends with its standard input, and fails when sway ends.
 ///
 /// - `keymap` `text`: the layout of its keyboard, in XKB's words. A later one takes the place of an earlier.
 /// - `keys` `keys`: `[key, 1 down or 0 up, modifiers]` each, by Linux's numbers and XKB's mask. No modifier outlasts it.
-/// - `pointer` `size` `acts`: `["move", x, y]`, `["press", button]`, `["release", button]`, `["wheel", 0 down or 1 right,
-///   notches]`, `["rest", ms]`; places are pixels of a picture of the whole layout that is `size` large.
+/// - `pointer` `size` `acts`: what the pointer, a key beside it or fingers do, one after the other. Places are pixels of a
+///   picture of the whole layout that is `size` large. `["move", x, y]`, `["press", button]`, `["release", button]`, `["wheel",
+///   0 down or 1 right, notches]`, `["rest", ms]`; `["drop", button]`, which lets go once what is dragged would be taken;
+///   `["scroll", 0 down or 1 right, far]`, where 15 is a notch; `["key", key, 1 down or 0 up, modifiers]`; `["fingers", [[x, y]…]]`,
+///   all that touch the screen from then on, none at the end; `["pinch", scale, ms]`. The answer has `taken` when something
+///   was dragged from one place to another. Nothing is done while the person at the screen holds a mouse button: they are
+///   waited for, and after some seconds it is refused.
 /// - `look` `scale` `region` `to`: `{"id":N,"width":W,"height":H,"bytes":B}`, and after that line B bytes, three a pixel, red
 ///   first, row by row. The picture is of the whole layout, `scale` pixels to each of sway's units, as grim makes it;
 ///   `region` is `[x, y, width, height]` in it and `to` the size to answer it in, no larger.
@@ -26,7 +31,7 @@
 namespace ic.os.hands
 
 /// The version of what is said here. A change to a line's shape is a new number.
-const SPEAKS: i64 = 1
+const SPEAKS: i64 = 2
 
 /// The sources in this program's hub.
 const ASKED: u32 = 1
@@ -123,7 +128,9 @@ fn Hands.answer(mut hands: Hands, ask: Result<Ask, str>) -> Answer
     match what {
         .Keymap { text } => hands.keymap(text)?,
         .Keys { strokes } => hands.keys(strokes)?,
-        .Pointer { width, height, acts } => hands.point(width, height, acts)?,
+        .Pointer { size, acts } => if hands.point(size, acts)? is .Some(taken) {
+            return Answer { fields: [("taken", ic.json.bool(taken))] }
+        },
         .Look { scene, width, height } => {
             let picture = hands.look(scene, width, height)?
             return Answer {

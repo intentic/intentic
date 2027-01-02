@@ -16,8 +16,8 @@ come the call says the phone is asleep. That means a phone with no signal or swi
 | \`mcp__\${id}__describe\` | Which phone this is, which switches are on, which apps and folders you may use, whether it is paused. |
 | \`mcp__\${id}__screenshot\` | The screen as an image, with a frame id. Coordinates you send elsewhere are read in the newest frame. |
 | \`mcp__\${id}__ui_elements\` | Every element on the screen with an \`[e…]\` ref, its text and what it does. Take one before acting. |
-| \`mcp__\${id}__ui_act\` | Tap, long-press, type, set or clear text, scroll or focus, on a ref (or on \`x\`,\`y\` in the newest frame). |
-| \`mcp__\${id}__device\` | Back, home, recents, the notification shade, quick settings; a tap or swipe at coordinates; a wait. |
+| \`mcp__\${id}__ui_act\` | Tap, double-tap, long-press, type, set or clear text, scroll or focus, on a ref (or on \`x\`,\`y\` in the newest frame). |
+| \`mcp__\${id}__device\` | Back, home, recents, the notification shade, quick settings; a tap, double tap, swipe, drag or pinch at coordinates; a wait. |
 | \`mcp__\${id}__open\` | Open a link, or an app by its package name. |
 | \`mcp__\${id}__apps\` | The apps on the phone, and which of them you may read or act in. |
 | \`mcp__\${id}__ask_access\` | Ask the person to let you into an app. It shows on their phone; only they can allow it. |
@@ -58,8 +58,7 @@ access, a screen capture, wireless debugging for the last three). The answer nam
 ui_elements    → app: Messages (act)
                  [e3] EditText "Text message" editable
                  [e4] Button "Send" clickable
-ui_act         { ref: "e3", action: "type", text: "On my way" }
-ui_act         { ref: "e4", action: "tap" }
+ui_act         { ref: "e3", action: "type", text: "On my way", next: [{ ref: "e4", action: "tap" }] }
                  → what happened, and the screen afterwards
 \`\`\`
 

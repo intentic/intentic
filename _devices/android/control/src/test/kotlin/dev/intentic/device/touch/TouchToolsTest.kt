@@ -1,10 +1,13 @@
 package dev.intentic.device.touch
 
 import dev.intentic.device.store.AppMode
+import dev.intentic.device.tools.FrameMath
 import dev.intentic.device.tools.ToolRefused
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -74,7 +77,7 @@ class UiActToolTest {
         assertFalse(rig.isError(done))
         assertEquals("Tapped [e2] \"Send\".", rig.text(done))
         assertEquals(listOf("click"), send.performed)
-        assertEquals(listOf(600L), rig.slept)
+        assertEquals(1, rig.port.settled)
         val blocks = done.getJSONArray("content")
         assertEquals(listOf("text", "image", "text"), (0 until blocks.length()).map { blocks.getJSONObject(it).getString("type") })
         assertTrue(blocks.getJSONObject(2).getString("text").startsWith("frame f1, 705x1568"))
@@ -103,8 +106,6 @@ class UiActToolTest {
         assertNull(rig.phone.frames.latest())
     }
 
-    private fun assertNull(value: Any?) = org.junit.Assert.assertNull(value)
-
     @Test
     fun `a tap on text inside a clickable row clicks the row, and a click that does nothing falls back to a touch`() {
         val child = label("Child", Bounds(10, 10, 110, 50))
@@ -126,6 +127,15 @@ class UiActToolTest {
         list(item)
         assertEquals("Pressed and held [e1] \"Item\".", rig.text(rig.call("ui_act", "ref" to "e1", "action" to "long_press")))
         assertEquals(listOf("longClick"), item.performed)
+    }
+
+    @Test
+    fun `double_tap is two touches at the element, or at a point`() {
+        list(button("Photo"))
+        assertEquals("Double-tapped [e1] \"Photo\".", rig.text(rig.call("ui_act", "ref" to "e1", "action" to "double_tap")))
+        val at = button("Photo").bounds
+        assertEquals(listOf(at.centerX to at.centerY), rig.port.doubles)
+        assertTrue(rig.text(rig.call("ui_act", "action" to "double_tap")).contains("Name the target"))
     }
 
     @Test
@@ -439,6 +449,108 @@ class UiActToolTest {
     }
 }
 
+/** Several things in one call, as a form is filled in. */
+class StepsTest {
+    private val rig = TouchRig()
+    private val name = field("Name", null)
+    private val city = field("City", null)
+    private val save = button("Save")
+
+    private fun step(vararg args: Pair<String, Any>): JSONObject = JSONObject().apply { args.forEach { (key, value) -> put(key, value) } }
+
+    private fun listed(vararg nodes: FakeNode) {
+        rig.withScreenshot()
+        rig.port.tree = screenOf(*nodes)
+        rig.call("ui_elements")
+        rig.phone.audit.entries.clear()
+    }
+
+    private fun filled(vararg last: Pair<String, Any>): JSONObject = rig.call(
+        "ui_act", "ref" to "e1", "action" to "set_text", "text" to "Ann",
+        "next" to JSONArray(listOf(step("ref" to "e2", "action" to "set_text", "text" to "Oslo"), step(*last))),
+    )
+
+    @Test
+    fun `each is done and waited for in turn, and the screen is shown once`() {
+        listed(name, city, save)
+        val done = filled("ref" to "e3", "action" to "tap")
+        assertFalse(rig.isError(done))
+        assertEquals("Set the text of [e1] \"Name\". Set the text of [e2] \"City\". Tapped [e3] \"Save\".", rig.text(done))
+        assertEquals(listOf("Ann", "Oslo"), listOf(name, city).map { it.text })
+        assertEquals(listOf("click"), save.performed)
+        assertEquals(3, rig.port.settled)
+        assertEquals("one frame", 1, rig.phone.frames.latest()!!.id)
+        // The person reads each of them in the log as a call of its own.
+        assertEquals(listOf("set_text", "set_text", "tap"), rig.phone.audit.entries.map { it.second.getString("action") })
+        assertTrue(rig.phone.audit.entries.all { it.third == "ok" && !it.second.has("next") })
+    }
+
+    @Test
+    fun `it stops at the one that fails, says which, and shows the screen`() {
+        listed(name, city, save)
+        city.gone = true
+        val done = filled("ref" to "e3", "action" to "tap")
+        assertTrue(rig.isError(done))
+        val said = rig.text(done)
+        assertTrue(said, said.startsWith("Step 2 of 3 (set_text) failed: [e2] is gone from the screen.") && said.contains("Nothing after it was done. Before it: Set the text of [e1]"))
+        assertEquals(3, done.getJSONArray("content").length())
+        assertTrue(save.performed.isEmpty())
+    }
+
+    @Test
+    fun `each is asked about as it would be alone, and a no ends it there`() {
+        val pay = button("Pay now")
+        listed(name, city, pay)
+        rig.answer = false
+        val done = filled("ref" to "e3", "action" to "tap")
+        assertEquals(1, rig.asked.size)
+        assertTrue(rig.text(done), rig.text(done).contains("Step 3 of 3 (tap) failed: The person said no on the phone"))
+        assertTrue(pay.performed.isEmpty())
+        assertEquals("Oslo", city.text)
+    }
+
+    @Test
+    fun `the person can pause the agent, or the app on screen change, between two of them`() {
+        listed(name, city, save)
+        name.onFocus = { rig.phone.settings.paused = true }
+        assertTrue(rig.text(filled("ref" to "e3", "action" to "tap")).contains("Step 2 of 3 (set_text) failed: "))
+        assertEquals(null, city.text)
+
+        val other = TouchRig()
+        other.port.tree = screenOf(name, city)
+        other.call("ui_elements")
+        name.onFocus = { other.port.foreground = Foreground("com.bank", "Bank") }
+        name.isFocused = false
+        val done = other.call("ui_act", "ref" to "e1", "action" to "focus", "next" to JSONArray(listOf(step("ref" to "e2", "action" to "focus"))))
+        assertTrue(other.text(done), other.text(done).contains("Step 2 of 2 (focus) failed: ") && other.text(done).contains("com.bank"))
+        assertFalse(city.isFocused)
+    }
+
+    @Test
+    fun `a call whose later step is no step at all does none of them`() {
+        listed(name, city, save)
+        val done = filled("ref" to "e3", "action" to "fly")
+        assertTrue(rig.isError(done))
+        assertEquals(null, name.text)
+    }
+
+    @Test
+    fun `the device tool reads the points of every step in the one screenshot`() {
+        rig.withScreenshot()
+        rig.port.tree = screenOf(label("Map"))
+        rig.call("screenshot")
+        val done = rig.call(
+            "device", "action" to "tap", "x" to 100, "y" to 100, "frame" to "f1",
+            "next" to JSONArray(listOf(step("action" to "wait", "ms" to 200), step("action" to "tap", "x" to 200, "y" to 100), step("action" to "back"))),
+        )
+        assertFalse(rig.text(done), rig.isError(done))
+        assertEquals(2, rig.port.touches.size)
+        assertEquals(listOf(200L), rig.slept)
+        assertEquals(listOf(Nav.BACK), rig.port.navigations)
+        assertEquals(2, rig.phone.frames.latest()!!.id)
+    }
+}
+
 class DeviceToolTest {
     private val rig = TouchRig()
 
@@ -464,6 +576,7 @@ class DeviceToolTest {
         rig.call("device", "action" to "wait", "ms" to 5)
         rig.call("device", "action" to "wait", "ms" to 99_999)
         assertEquals(listOf(250L, 1_000L, 100L, 10_000L), rig.slept)
+        assertEquals(0, rig.port.settled)
     }
 
     @Test
@@ -471,7 +584,7 @@ class DeviceToolTest {
         val tool = DeviceTool(rig.env)
         val offered = tool.inputSchema.getJSONObject("properties").getJSONObject("action").getJSONArray("enum")
         val names = (0 until offered.length()).map { offered.getString(it) }
-        assertEquals(listOf("back", "home", "recents", "notifications", "quick_settings", "tap", "swipe", "wait"), names)
+        assertEquals(listOf("back", "home", "recents", "notifications", "quick_settings", "tap", "double_tap", "swipe", "drag", "pinch", "wait"), names)
         for (forbidden in listOf("lock", "lock_screen", "power", "power_dialog")) {
             val said = rig.text(rig.call("device", "action" to forbidden))
             assertTrue(said, said.contains("must be one of"))
@@ -499,6 +612,53 @@ class DeviceToolTest {
         rig.port.foreground = Foreground("com.bank", "Bank")
         assertTrue(rig.text(rig.call("device", "action" to "tap", "x" to 1, "y" to 1)).contains("ask_access"))
         assertEquals(1, rig.port.touches.size)
+    }
+
+    @Test
+    fun `a double tap, a drag and a pinch are touches of their own, in the newest screenshot`() {
+        rig.port.tree = screenOf(label("Nothing"))
+        rig.withScreenshot()
+        rig.call("screenshot")
+        assertEquals("Double-tapped at (540, 1200) in f1.", rig.text(rig.call("device", "action" to "double_tap", "x" to 352, "y" to 784)))
+        assertEquals(listOf(540 to 1200), rig.port.doubles)
+        val dragged = rig.text(rig.call("device", "action" to "drag", "x" to 352, "y" to 1000, "to" to org.json.JSONArray(listOf(352, 200))))
+        assertTrue(dragged, dragged.startsWith("Dragged from (540, 1531) to (540, 306)"))
+        assertEquals(listOf(540, 1531, 540, 306, 500), rig.port.drags.single())
+        assertTrue(rig.text(rig.call("device", "action" to "pinch", "x" to 352, "y" to 784, "scale" to 2)).startsWith("Pinched to 2.0× at (540, 1200)"))
+        rig.call("device", "action" to "pinch", "x" to 352, "y" to 784, "scale" to 0.5)
+        assertEquals(listOf(listOf(540, 1200, 475, 1_038, 300), listOf(540, 1200, 994, 475, 300)), rig.port.pinches)
+        assertEquals(4, rig.port.settled)
+    }
+
+    @Test
+    fun `a pinch says how far, and is refused where two fingers have no room for it`() {
+        rig.port.tree = screenOf(label("Nothing"))
+        rig.withScreenshot()
+        rig.call("screenshot")
+        for (scale in listOf(0, 99)) {
+            assertTrue(rig.text(rig.call("device", "action" to "pinch", "x" to 352, "y" to 784, "scale" to scale)).contains("needs \"scale\""))
+        }
+        assertTrue(rig.text(rig.call("device", "action" to "pinch", "x" to 352, "y" to 784)).contains("needs \"scale\""))
+        assertTrue(rig.text(rig.call("device", "action" to "pinch", "x" to 20, "y" to 40, "scale" to 2)).contains("no room on the screen"))
+        assertTrue(rig.port.pinches.isEmpty())
+    }
+
+    @Test
+    fun `the fingers of a pinch go the way the screen has more room, and stay on it`() {
+        val tall = Pinch.around(FrameMath.Point(540, 1200), FrameMath.Size(1080, 2400), 4.0, 467, 44)!!
+        assertTrue(tall.upright && tall.to <= 2_400 && tall.from >= 467)
+        val wide = Pinch.around(FrameMath.Point(1200, 540), FrameMath.Size(2400, 1080), 0.5, 467, 44)!!
+        assertTrue(!wide.upright && wide.from > wide.to && wide.to >= 467)
+        assertNull(Pinch.around(FrameMath.Point(540, 1200), FrameMath.Size(1080, 2400), 8.0, 467, 44))
+    }
+
+    @Test
+    fun `dropping something on what deletes asks first, as tapping it would`() {
+        rig.port.tree = screenOf(label("Holiday", Bounds(0, 0, 1080, 200)), label("Delete", Bounds(0, 2200, 1080, 2400)))
+        rig.withScreenshot()
+        rig.call("screenshot")
+        rig.call("device", "action" to "drag", "x" to 300, "y" to 60, "to" to org.json.JSONArray(listOf(300, 1500)))
+        assertEquals("Your agent wants to drag \"Delete\"", rig.asked.single().first)
     }
 
     @Test
@@ -541,6 +701,6 @@ class DeviceToolTest {
         assertTrue(byName.getValue("ui_elements").getJSONObject("annotations").getBoolean("readOnlyHint"))
         assertTrue(byName.getValue("ui_act").getJSONObject("annotations").getBoolean("destructiveHint"))
         assertNotEquals(byName.getValue("ui_act").getString("description"), byName.getValue("device").getString("description"))
-        assertEquals(setOf("ref", "x", "y", "frame", "action", "text"), byName.getValue("ui_act").getJSONObject("inputSchema").getJSONObject("properties").keys().asSequence().toSet())
+        assertEquals(setOf("ref", "x", "y", "frame", "action", "text", "next"), byName.getValue("ui_act").getJSONObject("inputSchema").getJSONObject("properties").keys().asSequence().toSet())
     }
 }

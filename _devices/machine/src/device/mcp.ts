@@ -279,7 +279,7 @@ const TOOLS: readonly McpTool<DeviceScopes>[] = [
     deviceTool({
         name: "device",
         description:
-            "Use this device's mouse and keyboard: click what is on the screen, type into the focused window, press a key combination, scroll, drag. Coordinates are PIXELS IN THE LATEST SCREENSHOT, whatever it showed (the whole desktop, one display, a window or a zoomed region): take one first, read them off it, and pass its id as `frame`. Better still, point at an element ref from ui_elements or a marked screenshot (screenshot with `marks`), which needs no coordinate at all. Every action answers with a fresh screenshot of the same part of the screen, or says the screen did not change. Typing a command that would delete needs the 'Run destructive commands' switch, as running it would, and keys that lock or leave the desktop are refused. Requires the 'Use the mouse and keyboard' permission, which is OFF unless the user turned it on. Prefer a command over the GUI when both would work: a command is exact, and a click is a guess about where something is.",
+            "Use this device's mouse and keyboard: click (twice, three times, with keys held, or held down for `ms`), type into the focused window, press a key combination, scroll, drag, and on Intentic OS and Windows touch the screen (tap, swipe, pinch). One call can do several steps in a row (`next`). Coordinates are PIXELS IN THE LATEST SCREENSHOT, whatever it showed (the whole desktop, one display, a window or a zoomed region): take one first, read them off it, and pass its id as `frame`. Better still, point at an element ref from ui_elements or a marked screenshot (screenshot with `marks`), which needs no coordinate at all. Every action answers with a fresh screenshot of the same part of the screen, or says the screen did not change. Typing a command that would delete needs the 'Run destructive commands' switch, as running it would, and keys that lock or leave the desktop are refused. Requires the 'Use the mouse and keyboard' permission, which is OFF unless the user turned it on. Prefer a command over the GUI when both would work: a command is exact, and a click is a guess about where something is.",
         ...screen.pointer,
     }),
     deviceTool({
@@ -328,23 +328,23 @@ const TOOLS: readonly McpTool<DeviceScopes>[] = [
     deviceTool({
         name: "android_act",
         description:
-            "Touch the attached Android phone through adb: tap, long_press or swipe at an element ref from android_ui_elements (`element`) or at [x, y] in the newest phone screenshot (`coordinate`, with its id as `frame`); type text into the focused field; press a key (an Android key code like ENTER, BACK, VOLUME_UP, or its number); back, home and recents; scroll a list (`direction`, `amount` swipes, at an element or the middle of the screen). `type` carries printable ASCII only (a newline presses Enter); other characters are refused by name. Keys that turn the screen off or lock the phone (POWER, SLEEP) are refused: nothing here can unlock it again. Typing a command that would delete needs the 'Run destructive commands' switch, as on the desktop. On a Wear OS watch, scroll up or down turns the crown (at an element or coordinate it swipes there), home always ends on the watch face, recents presses the side button, and a screen that has dimmed is woken first. An action is refused, and nothing sent, when the app in front is not `app`, or without it not the one that was in front in your latest screenshot or element list; home and recents are always sent. Every action answers with a fresh phone screenshot, or says the screen did not change. Requires the 'Use the mouse and keyboard' permission.",
+            "Touch the attached Android phone through adb: tap, double_tap, long_press, swipe or drag (holds first, so what is under the finger is picked up, then moves to `to`) at an element ref from android_ui_elements (`element`) or at [x, y] in the newest phone screenshot (`coordinate`, with its id as `frame`); type text into the focused field; press a key (an Android key code like ENTER, BACK, VOLUME_UP, or its number); back, home and recents; scroll a list (`direction`, `amount` swipes, at an element or the middle of the screen). `type` carries printable ASCII only (a newline presses Enter); other characters are refused by name. Keys that turn the screen off or lock the phone (POWER, SLEEP) are refused: nothing here can unlock it again. Typing a command that would delete needs the 'Run destructive commands' switch, as on the desktop. On a Wear OS watch, scroll up or down turns the crown (at an element or coordinate it swipes there), home always ends on the watch face, recents presses the side button, and a screen that has dimmed is woken first. An action is refused, and nothing sent, when the app in front is not `app`, or without it not the one that was in front in your latest screenshot or element list; home and recents are always sent. Every action answers with a fresh phone screenshot, or says the screen did not change. Requires the 'Use the mouse and keyboard' permission.",
         input: z.object({
             serial: phoneSerial,
-            action: z.enum(["tap", "long_press", "swipe", "type", "key", "back", "home", "recents", "scroll"]),
+            action: z.enum(["tap", "double_tap", "long_press", "swipe", "drag", "type", "key", "back", "home", "recents", "scroll"]),
             element: required.optional().describe("An element ref from the latest android_ui_elements, like e12: tapped at its centre."),
             coordinate: point
                 .optional()
-                .describe("[x, y] in pixels of the newest phone screenshot; tap, long_press and swipe need this or `element`."),
+                .describe("[x, y] in pixels of the newest phone screenshot; tap, double_tap, long_press, swipe and drag need this or `element`."),
             frame: required
                 .optional()
                 .describe("The id of the phone screenshot the coordinates were read off (phone-…). Refused if a newer one was taken since."),
-            to: point.optional().describe("[x, y] where a swipe lifts, in the same screenshot."),
+            to: point.optional().describe("[x, y] where a swipe or drag lifts, in the same screenshot."),
             text: z.string().optional().describe('The text to type, or the key to press: "ENTER", "BACK", "VOLUME_UP", "TAB", "66".'),
             direction: z.enum(["up", "down", "left", "right"]).optional().describe("Which way to scroll the content. Default down."),
             amount: z.int().positive().max(10).optional().describe("How many swipes to scroll by. Default 1."),
             app: phoneApp("this action is for"),
-            ms: z.int().positive().max(10_000).optional().describe("How long a swipe or long_press lasts, in milliseconds. Default 300 and 800."),
+            ms: z.int().positive().max(10_000).optional().describe("How long a swipe, a long_press or a drag's movement lasts, in milliseconds. Default 300, 800 and 600."),
         }),
         run: async (input, scopes) => await android.act(input, scopes),
     }),

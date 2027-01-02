@@ -42,6 +42,10 @@ export const ProgramArgumentsSchema = z.looseObject({
     value: z.string().optional().catch(undefined),
     cwd: z.string().optional().catch(undefined),
     in: z.string().optional().catch(undefined),
+    next: z
+        .array(z.looseObject({ action: z.string().optional().catch(undefined), text: z.string().optional().catch(undefined) }))
+        .optional()
+        .catch(undefined),
 });
 export type ProgramArguments = z.infer<typeof ProgramArgumentsSchema>;
 
@@ -135,3 +139,12 @@ export const typedText =
         const typed = actions.length === 0 || (args.action !== undefined && actions.includes(args.action)) ? present(args[field]) : undefined;
         return typed === undefined ? undefined : { kind: "typed", commandLine: typed };
     };
+
+/**
+ * Everything one call types, its further steps (`next`) with it, as what a terminal would be given: text typed in two steps
+ * is one line, and whatever is done between two texts ends the one before, as a text that replaces it does (`set_text`).
+ */
+export const typedInSteps: ProgramReader = ({ action, text, next = [] }) => {
+    const typed = [{ action, text }, ...next].map((step) => (step.action === "type" ? (step.text ?? "") : step.action === "set_text" ? `\n${step.text ?? ""}` : "\n")).join("");
+    return typed.trim() === "" ? undefined : { kind: "typed", commandLine: typed.replace(/^\n+/, "").replace(/\n+$/, "\n") };
+};

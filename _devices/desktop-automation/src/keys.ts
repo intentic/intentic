@@ -132,6 +132,9 @@ export interface WindowsChord {
     readonly key: number;
 }
 
+/** The virtual-key code of a modifier. */
+export const windowsModifier = (modifier: Modifier): number => VK[modifier] ?? 0;
+
 export const windowsChord = (combo: string): WindowsChord => {
     const chord = parseChord(combo);
     const modifiers = chord.modifiers.map((modifier) => VK[modifier] ?? 0);

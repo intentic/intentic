@@ -1,4 +1,5 @@
 import { chordKeysyms, MODIFIER_KEYSYM, textKeysyms } from "./keysyms.js";
+import type { Modifier } from "../keys.js";
 import { DesktopError } from "../types.js";
 
 /* TEXT AND CHORDS AS THE KEYS OF A KEYBOARD OF OUR OWN (2026-12-31), for a compositor that takes one from a program
@@ -98,6 +99,9 @@ const MODIFIER: ReadonlyMap<number, { readonly code: number; readonly mask: numb
     [MODIFIER_KEYSYM.alt, { code: 56, mask: 0x08 }],
     [MODIFIER_KEYSYM.super, { code: 125, mask: 0x40 }],
 ]);
+
+/** The key of a modifier, and the bit it is in XKB's mask. */
+export const modifierKey = (modifier: Modifier): { readonly code: number; readonly mask: number } => MODIFIER.get(MODIFIER_KEYSYM[modifier]) ?? SHIFT;
 
 // A key and what is held to get its keysym.
 interface Press {

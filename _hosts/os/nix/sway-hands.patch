@@ -1,0 +1,474 @@
+A program that works this computer for an agent has fingers too, and hears whether the person holds a mouse button.
+
+--- a/include/sway/input/hands.h
++++ b/include/sway/input/hands.h
+@@ -0,0 +1,18 @@
++#ifndef _SWAY_INPUT_HANDS_H
++#define _SWAY_INPUT_HANDS_H
++#include <wayland-server-core.h>
++
++// INTENTIC OS: fingers for a program, and word of the person's hand (protocols/intentic-hands-v1.xml).
++struct sway_hands {
++	struct wl_global *global;
++	struct wl_list resources;
++	uint32_t held;
++	struct wl_listener display_destroy;
++};
++
++struct sway_hands *sway_hands_create(struct wl_display *display);
++
++// A button of a real mouse went down or up.
++void sway_hands_notice_button(struct sway_hands *hands, bool down);
++
++#endif
+--- a/include/sway/input/input-manager.h
++++ b/include/sway/input/input-manager.h
+@@ -27,6 +27,7 @@
+ 	struct wlr_virtual_pointer_manager_v1 *virtual_pointer;
+ 	struct wlr_pointer_gestures_v1 *pointer_gestures;
+ 	struct wlr_transient_seat_manager_v1 *transient_seat_manager;
++	struct sway_hands *hands;
+ 
+ 	struct wl_listener new_input;
+ 	struct wl_listener inhibit_activate;
+@@ -39,6 +40,9 @@
+ 
+ struct sway_input_manager *input_manager_create(struct sway_server *server);
+ 
++// INTENTIC OS: takes up a device that a program plays on this wl_seat.
++void input_manager_add_virtual_device(struct wl_resource *on, struct wlr_input_device *device);
++
+ void input_manager_finish(struct sway_input_manager *input);
+ 
+ bool input_manager_has_focus(struct sway_node *node);
+--- a/protocols/intentic-hands-v1.xml
++++ b/protocols/intentic-hands-v1.xml
+@@ -0,0 +1,81 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<protocol name="intentic_hands_v1">
++  <description summary="fingers for a program, and word of what the pointer is in the middle of">
++    What an agent lacks beside a virtual pointer: a touchscreen and a touchpad's pinch. What is still down when an object of
++    these goes, or its program does, is let go of. And what it cannot see: whether the person at the computer holds a button
++    of a real mouse, in the middle of which nobody else may press one, and whether what is dragged would be taken.
++  </description>
++
++  <interface name="intentic_hands_manager_v1" version="1">
++    <request name="destroy" type="destructor"/>
++    <request name="create_touch">
++      <arg name="seat" type="object" interface="wl_seat"/>
++      <arg name="id" type="new_id" interface="intentic_touch_v1"/>
++    </request>
++    <request name="create_touchpad">
++      <arg name="seat" type="object" interface="wl_seat"/>
++      <arg name="id" type="new_id" interface="intentic_touchpad_v1"/>
++    </request>
++    <request name="ask_carried">
++      <arg name="seat" type="object" interface="wl_seat"/>
++    </request>
++    <event name="held">
++      <description summary="how many buttons of real mice are down, at first and when that changes"/>
++      <arg name="buttons" type="uint"/>
++    </event>
++    <event name="carried">
++      <description summary="the answer to ask_carried">
++        0 while nothing is dragged from one place to another, 1 when nobody would take it if it were let go of now, 2 when it
++        would be taken.
++      </description>
++      <arg name="state" type="uint"/>
++    </event>
++  </interface>
++
++  <interface name="intentic_touch_v1" version="1">
++    <request name="destroy" type="destructor"/>
++    <request name="down">
++      <description summary="a finger comes down at x of x_extent and y of y_extent of the whole layout"/>
++      <arg name="time" type="uint"/>
++      <arg name="finger" type="int"/>
++      <arg name="x" type="uint"/>
++      <arg name="y" type="uint"/>
++      <arg name="x_extent" type="uint"/>
++      <arg name="y_extent" type="uint"/>
++    </request>
++    <request name="motion">
++      <arg name="time" type="uint"/>
++      <arg name="finger" type="int"/>
++      <arg name="x" type="uint"/>
++      <arg name="y" type="uint"/>
++      <arg name="x_extent" type="uint"/>
++      <arg name="y_extent" type="uint"/>
++    </request>
++    <request name="up">
++      <arg name="time" type="uint"/>
++      <arg name="finger" type="int"/>
++    </request>
++    <request name="frame">
++      <description summary="what was said since the last one happened at once"/>
++    </request>
++  </interface>
++
++  <interface name="intentic_touchpad_v1" version="1">
++    <request name="destroy" type="destructor"/>
++    <request name="pinch_begin">
++      <arg name="time" type="uint"/>
++      <arg name="fingers" type="uint"/>
++    </request>
++    <request name="pinch_update">
++      <description summary="scale is of where the fingers began, rotation in degrees since the last update"/>
++      <arg name="time" type="uint"/>
++      <arg name="dx" type="fixed"/>
++      <arg name="dy" type="fixed"/>
++      <arg name="scale" type="fixed"/>
++      <arg name="rotation" type="fixed"/>
++    </request>
++    <request name="pinch_end">
++      <arg name="time" type="uint"/>
++    </request>
++  </interface>
++</protocol>
+--- a/protocols/meson.build
++++ b/protocols/meson.build
+@@ -11,6 +11,7 @@
+ 	wl_protocol_dir / 'stable/xdg-shell/xdg-shell.xml',
+ 	wl_protocol_dir / 'staging/cursor-shape/cursor-shape-v1.xml',
+ 	wl_protocol_dir / 'unstable/xdg-output/xdg-output-unstable-v1.xml',
++	'intentic-hands-v1.xml',
+ 	'wlr-layer-shell-unstable-v1.xml',
+ 	'wlr-output-power-management-unstable-v1.xml',
+ ]
+--- a/sway/input/cursor.c
++++ b/sway/input/cursor.c
+@@ -20,6 +20,7 @@
+ #include "util.h"
+ #include "sway/commands.h"
+ #include "sway/input/cursor.h"
++#include "sway/input/hands.h"
+ #include "sway/input/keyboard.h"
+ #include "sway/input/tablet.h"
+ #include "sway/layers.h"
+@@ -372,6 +373,11 @@
+ 			sway_log(SWAY_ERROR, "Pressed button count was wrong");
+ 		}
+ 	}
++	// INTENTIC OS: an agent's press in the middle of a person's would be lost and let go of theirs.
++	struct sway_input_device *from = event->pointer->base.data;
++	if (from && !from->is_virtual) {
++		sway_hands_notice_button(server.input->hands, event->state == WL_POINTER_BUTTON_STATE_PRESSED);
++	}
+ 
+ 	cursor_handle_activity_from_device(cursor, &event->pointer->base);
+ 	dispatch_cursor_button(cursor, &event->pointer->base,
+--- a/sway/input/hands.c
++++ b/sway/input/hands.c
+@@ -0,0 +1,239 @@
++#include <stdlib.h>
++#include <wlr/interfaces/wlr_pointer.h>
++#include <wlr/interfaces/wlr_touch.h>
++#include <wlr/types/wlr_data_device.h>
++#include <wlr/types/wlr_pointer.h>
++#include <wlr/types/wlr_seat.h>
++#include <wlr/types/wlr_touch.h>
++#include <time.h>
++#include "sway/input/hands.h"
++#include "sway/input/input-manager.h"
++#include "intentic-hands-v1-protocol.h"
++
++// As many as a person has.
++#define FINGERS 10
++
++struct hands_touch {
++	struct wlr_touch touch;
++	int32_t down[FINGERS];
++	size_t count;
++};
++
++struct hands_touchpad {
++	struct wlr_pointer pointer;
++	// How many fingers are in the pinch under way, 0 for none.
++	uint32_t fingers;
++};
++
++static const struct wlr_touch_impl touch_impl = { .name = "intentic-hands-touch" };
++static const struct wlr_pointer_impl touchpad_impl = { .name = "intentic-hands-touchpad" };
++
++static void handle_destroy(struct wl_client *client, struct wl_resource *resource) {
++	wl_resource_destroy(resource);
++}
++
++static uint32_t now_msec(void) {
++	struct timespec now;
++	clock_gettime(CLOCK_MONOTONIC, &now);
++	return now.tv_sec * 1000 + now.tv_nsec / 1000000;
++}
++
++// Where the finger is among those that are down, or their number.
++static size_t finger_at(struct hands_touch *t, int32_t finger) {
++	size_t i = 0;
++	while (i < t->count && t->down[i] != finger) {
++		++i;
++	}
++	return i;
++}
++
++static void touch_down(struct wl_client *client, struct wl_resource *resource, uint32_t time,
++		int32_t finger, uint32_t x, uint32_t y, uint32_t x_extent, uint32_t y_extent) {
++	struct hands_touch *t = wl_resource_get_user_data(resource);
++	if (!x_extent || !y_extent || t->count == FINGERS || finger_at(t, finger) < t->count) {
++		return;
++	}
++	t->down[t->count++] = finger;
++	struct wlr_touch_down_event event = { .touch = &t->touch, .time_msec = time, .touch_id = finger,
++		.x = (double)x / x_extent, .y = (double)y / y_extent };
++	wl_signal_emit_mutable(&t->touch.events.down, &event);
++}
++
++static void touch_motion(struct wl_client *client, struct wl_resource *resource, uint32_t time,
++		int32_t finger, uint32_t x, uint32_t y, uint32_t x_extent, uint32_t y_extent) {
++	struct hands_touch *t = wl_resource_get_user_data(resource);
++	if (!x_extent || !y_extent || finger_at(t, finger) == t->count) {
++		return;
++	}
++	struct wlr_touch_motion_event event = { .touch = &t->touch, .time_msec = time, .touch_id = finger,
++		.x = (double)x / x_extent, .y = (double)y / y_extent };
++	wl_signal_emit_mutable(&t->touch.events.motion, &event);
++}
++
++static void touch_up(struct wl_client *client, struct wl_resource *resource, uint32_t time, int32_t finger) {
++	struct hands_touch *t = wl_resource_get_user_data(resource);
++	size_t i = finger_at(t, finger);
++	if (i == t->count) {
++		return;
++	}
++	t->down[i] = t->down[--t->count];
++	struct wlr_touch_up_event event = { .touch = &t->touch, .time_msec = time, .touch_id = finger };
++	wl_signal_emit_mutable(&t->touch.events.up, &event);
++}
++
++static void touch_frame(struct wl_client *client, struct wl_resource *resource) {
++	struct hands_touch *t = wl_resource_get_user_data(resource);
++	wl_signal_emit_mutable(&t->touch.events.frame, NULL);
++}
++
++static const struct intentic_touch_v1_interface touch_interface = {
++	.destroy = handle_destroy, .down = touch_down, .motion = touch_motion, .up = touch_up, .frame = touch_frame,
++};
++
++// A program that died with a finger down did not mean to tap with it.
++static void touch_gone(struct wl_resource *resource) {
++	struct hands_touch *t = wl_resource_get_user_data(resource);
++	if (t->count > 0) {
++		while (t->count > 0) {
++			struct wlr_touch_cancel_event event = { .touch = &t->touch, .time_msec = now_msec(), .touch_id = t->down[--t->count] };
++			wl_signal_emit_mutable(&t->touch.events.cancel, &event);
++		}
++		wl_signal_emit_mutable(&t->touch.events.frame, NULL);
++	}
++	wlr_touch_finish(&t->touch);
++	free(t);
++}
++
++static void pinch_begin(struct wl_client *client, struct wl_resource *resource, uint32_t time, uint32_t fingers) {
++	struct hands_touchpad *t = wl_resource_get_user_data(resource);
++	if (t->fingers || fingers == 0) {
++		return;
++	}
++	t->fingers = fingers;
++	struct wlr_pointer_pinch_begin_event event = { .pointer = &t->pointer, .time_msec = time, .fingers = fingers };
++	wl_signal_emit_mutable(&t->pointer.events.pinch_begin, &event);
++}
++
++static void pinch_update(struct wl_client *client, struct wl_resource *resource, uint32_t time,
++		wl_fixed_t dx, wl_fixed_t dy, wl_fixed_t scale, wl_fixed_t rotation) {
++	struct hands_touchpad *t = wl_resource_get_user_data(resource);
++	if (!t->fingers) {
++		return;
++	}
++	struct wlr_pointer_pinch_update_event event = { .pointer = &t->pointer, .time_msec = time, .fingers = t->fingers,
++		.dx = wl_fixed_to_double(dx), .dy = wl_fixed_to_double(dy),
++		.scale = wl_fixed_to_double(scale), .rotation = wl_fixed_to_double(rotation) };
++	wl_signal_emit_mutable(&t->pointer.events.pinch_update, &event);
++}
++
++static void end_pinch(struct hands_touchpad *t, uint32_t time, bool cancelled) {
++	if (t->fingers) {
++		t->fingers = 0;
++		struct wlr_pointer_pinch_end_event event = { .pointer = &t->pointer, .time_msec = time, .cancelled = cancelled };
++		wl_signal_emit_mutable(&t->pointer.events.pinch_end, &event);
++	}
++}
++
++static void pinch_end(struct wl_client *client, struct wl_resource *resource, uint32_t time) {
++	end_pinch(wl_resource_get_user_data(resource), time, false);
++}
++
++static const struct intentic_touchpad_v1_interface touchpad_interface = {
++	.destroy = handle_destroy, .pinch_begin = pinch_begin, .pinch_update = pinch_update, .pinch_end = pinch_end,
++};
++
++static void touchpad_gone(struct wl_resource *resource) {
++	struct hands_touchpad *t = wl_resource_get_user_data(resource);
++	end_pinch(t, now_msec(), true);
++	wlr_pointer_finish(&t->pointer);
++	free(t);
++}
++
++static void create_touch(struct wl_client *client, struct wl_resource *manager, struct wl_resource *seat, uint32_t id) {
++	struct wl_resource *resource = wl_resource_create(client, &intentic_touch_v1_interface, 1, id);
++	struct hands_touch *t = calloc(1, sizeof(*t));
++	if (!resource || !t) {
++		free(t);
++		wl_client_post_no_memory(client);
++		return;
++	}
++	wlr_touch_init(&t->touch, &touch_impl, "intentic-hands-touch");
++	wl_resource_set_implementation(resource, &touch_interface, t, touch_gone);
++	input_manager_add_virtual_device(seat, &t->touch.base);
++}
++
++static void create_touchpad(struct wl_client *client, struct wl_resource *manager, struct wl_resource *seat, uint32_t id) {
++	struct wl_resource *resource = wl_resource_create(client, &intentic_touchpad_v1_interface, 1, id);
++	struct hands_touchpad *t = calloc(1, sizeof(*t));
++	if (!resource || !t) {
++		free(t);
++		wl_client_post_no_memory(client);
++		return;
++	}
++	wlr_pointer_init(&t->pointer, &touchpad_impl, "intentic-hands-touchpad");
++	wl_resource_set_implementation(resource, &touchpad_interface, t, touchpad_gone);
++	input_manager_add_virtual_device(seat, &t->pointer.base);
++}
++
++// As wlroots judges it when the button is let go of.
++static void ask_carried(struct wl_client *client, struct wl_resource *manager, struct wl_resource *seat) {
++	struct wlr_seat_client *of = wlr_seat_client_from_resource(seat);
++	struct wlr_drag *drag = of ? of->seat->drag : NULL;
++	struct wlr_data_source *source = drag ? drag->source : NULL;
++	bool taken = source && drag->focus_client && source->accepted && source->current_dnd_action;
++	intentic_hands_manager_v1_send_carried(manager, !source ? 0 : taken ? 2 : 1);
++}
++
++static const struct intentic_hands_manager_v1_interface manager_interface = {
++	.destroy = handle_destroy, .create_touch = create_touch, .create_touchpad = create_touchpad, .ask_carried = ask_carried,
++};
++
++static void manager_gone(struct wl_resource *resource) {
++	wl_list_remove(wl_resource_get_link(resource));
++}
++
++static void bind_manager(struct wl_client *client, void *data, uint32_t version, uint32_t id) {
++	struct sway_hands *hands = data;
++	struct wl_resource *resource = wl_resource_create(client, &intentic_hands_manager_v1_interface, version, id);
++	if (!resource) {
++		wl_client_post_no_memory(client);
++		return;
++	}
++	wl_resource_set_implementation(resource, &manager_interface, hands, manager_gone);
++	wl_list_insert(&hands->resources, wl_resource_get_link(resource));
++	intentic_hands_manager_v1_send_held(resource, hands->held);
++}
++
++void sway_hands_notice_button(struct sway_hands *hands, bool down) {
++	if (!down && hands->held == 0) {
++		return;
++	}
++	hands->held += down ? 1 : -1;
++	struct wl_resource *resource;
++	wl_resource_for_each(resource, &hands->resources) {
++		intentic_hands_manager_v1_send_held(resource, hands->held);
++	}
++}
++
++static void handle_display_destroy(struct wl_listener *listener, void *data) {
++	struct sway_hands *hands = wl_container_of(listener, hands, display_destroy);
++	wl_list_remove(&hands->display_destroy.link);
++	wl_global_destroy(hands->global);
++	free(hands);
++}
++
++struct sway_hands *sway_hands_create(struct wl_display *display) {
++	struct sway_hands *hands = calloc(1, sizeof(*hands));
++	if (!hands) {
++		return NULL;
++	}
++	wl_list_init(&hands->resources);
++	hands->global = wl_global_create(display, &intentic_hands_manager_v1_interface, 1, hands, bind_manager);
++	if (!hands->global) {
++		free(hands);
++		return NULL;
++	}
++	hands->display_destroy.notify = handle_display_destroy;
++	wl_display_add_destroy_listener(display, &hands->display_destroy);
++	return hands;
++}
+--- a/sway/input/input-manager.c
++++ b/sway/input/input-manager.c
+@@ -10,6 +10,7 @@
+ #include <wlr/types/wlr_virtual_pointer_v1.h>
+ #include "sway/config.h"
+ #include "sway/input/cursor.h"
++#include "sway/input/hands.h"
+ #include "sway/input/input-manager.h"
+ #include "sway/input/keyboard.h"
+ #include "sway/input/libinput.h"
+@@ -432,6 +433,24 @@
+ 	}
+ }
+ 
++void input_manager_add_virtual_device(struct wl_resource *on, struct wlr_input_device *device) {
++	struct wlr_seat_client *client = wlr_seat_client_from_resource(on);
++	struct sway_seat *seat = client ? input_manager_sway_seat_from_wlr_seat(client->seat) :
++		input_manager_get_default_seat();
++	struct sway_input_device *input_device = calloc(1, sizeof(struct sway_input_device));
++	if (!sway_assert(input_device, "could not allocate input device")) {
++		return;
++	}
++	device->data = input_device;
++	input_device->is_virtual = true;
++	input_device->wlr_device = device;
++	input_device->identifier = input_device_get_identifier(device);
++	wl_list_insert(&server.input->devices, &input_device->link);
++	wl_signal_add(&device->events.destroy, &input_device->device_destroy);
++	input_device->device_destroy.notify = handle_device_destroy;
++	seat_add_device(seat, input_device);
++}
++
+ static void handle_transient_seat_manager_create_seat(
+ 		struct wl_listener *listener, void *data) {
+ 	struct wlr_transient_seat_v1 *transient_seat = data;
+@@ -481,6 +500,9 @@
+ 
+ 	input->pointer_gestures = wlr_pointer_gestures_v1_create(server->wl_display);
+ 
++	input->hands = sway_hands_create(server->wl_display);
++	assert(input->hands);
++
+ 	input->transient_seat_manager =
+ 		wlr_transient_seat_manager_v1_create(server->wl_display);
+ 	assert(input->transient_seat_manager);
+--- a/sway/meson.build
++++ b/sway/meson.build
+@@ -25,6 +25,7 @@
+ 
+ 	'input/input-manager.c',
+ 	'input/cursor.c',
++	'input/hands.c',
+ 	'input/keyboard.c',
+ 	'input/seat.c',
+ 	'input/seatop_default.c',
+--- a/sway/server.c
++++ b/sway/server.c
+@@ -58,6 +58,7 @@
+ #include "log.h"
+ #include "sway/config.h"
+ #include "sway/desktop/idle_inhibit_v1.h"
++#include "sway/input/hands.h"
+ #include "sway/input/input-manager.h"
+ #include "sway/output.h"
+ #include "sway/server.h"
+@@ -125,6 +126,7 @@
+ 		global == server.input->keyboard_shortcuts_inhibit->global ||
+ 		global == server.input->virtual_keyboard->global ||
+ 		global == server.input->virtual_pointer->global ||
++		global == server.input->hands->global ||
+ 		global == server.input->transient_seat_manager->global ||
+ 		global == server.xdg_output_manager_v1->global ||
+ 		global == server.workspace_manager_v1->global;

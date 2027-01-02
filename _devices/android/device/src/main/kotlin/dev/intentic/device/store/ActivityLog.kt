@@ -1,6 +1,7 @@
 package dev.intentic.device.store
 
 import dev.intentic.device.protocol.ToolAudit
+import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.File
@@ -125,14 +126,21 @@ class ActivityLog(private val file: File, private val now: () -> Long = System::
         private const val OTHER_CHARS = 200
         private val TYPED_KEYS = setOf("text", "content")
 
-        /** The arguments as the log keeps them: `text` and `content` cut to 40 characters, any other string to 200. */
+        /** The arguments as the log keeps them: `text` and `content` cut to 40 characters, any other string to 200, in a call's further steps too. */
         fun redact(args: JSONObject): JSONObject {
             val kept = JSONObject()
             val keys = args.keys()
             while (keys.hasNext()) {
                 val key = keys.next()
                 val value = args.get(key)
-                kept.put(key, if (value is String) cut(value, if (key in TYPED_KEYS) TYPED_CHARS else OTHER_CHARS) else value)
+                kept.put(
+                    key,
+                    when (value) {
+                        is String -> cut(value, if (key in TYPED_KEYS) TYPED_CHARS else OTHER_CHARS)
+                        is JSONArray -> JSONArray((0 until value.length()).map { index -> value.get(index).let { if (it is JSONObject) redact(it) else it } })
+                        else -> value
+                    },
+                )
             }
             return kept
         }

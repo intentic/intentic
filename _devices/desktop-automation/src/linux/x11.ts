@@ -3,11 +3,13 @@ import { connect, type Socket } from "node:net";
 import { homedir, hostname } from "node:os";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
-import { setTimeout as sleep } from "node:timers/promises";
+import { errorMessage } from "@intentic/base/errors";
+import type { Modifier } from "../keys.js";
 import { downscaleBgrx, type Pixels } from "../png.js";
+import { notchesOf, type PointerAct, withoutDrop } from "../pointer-acts.js";
 import { environment } from "../run.js";
 import type { SettleOutcome } from "../settle.js";
-import type { ChangeWatch, DisplayInfo, MouseButton, Point, Rect, ScreenFrame, ScrollDirection, Size, WindowInfo } from "../types.js";
+import { type ChangeWatch, DesktopError, type DisplayInfo, type MouseButton, type Point, type Rect, type ScreenFrame, type ScrollDirection, type Size, type WindowInfo } from "../types.js";
 import {
     ATOM_CARDINAL,
     ATOM_STRING,
@@ -27,18 +29,22 @@ import {
     getGeometryRequest,
     getImageRequest,
     getInputFocusRequest,
+    getModifierMappingRequest,
     getPropertyRequest,
     helloMessage,
     internAtomRequest,
     isFastBgrxFormat,
+    parseButtonHeld,
     parseDamageEvent,
     parseDisplay,
     parseErrorPacket,
     parseExtensionReply,
+    parseGenericEvent,
     parseGeometryReply,
     parseGetAtomNameReply,
     parseGetPropertyReply,
     parseInternAtomReply,
+    parseModifierMapping,
     parsePropertyNotifyEvent,
     parsePropertyU32List,
     parseRandrMonitorsReply,
@@ -49,6 +55,7 @@ import {
     PROPERTY_CHANGE_MASK,
     type PropertyNotifyEvent,
     queryExtensionRequest,
+    queryPointerRequest,
     randrGetMonitorsRequest,
     randrQueryVersionRequest,
     readXAuthorityCookie,
@@ -60,8 +67,13 @@ import {
     translateCoordinatesRequest,
     type X11Setup,
     type XAuthCookie,
+    XINPUT_RAW_BUTTON_RELEASE,
+    xinputHearReleasesRequest,
+    xinputQueryVersionRequest,
     XTEST_BUTTON_PRESS,
     XTEST_BUTTON_RELEASE,
+    XTEST_KEY_PRESS,
+    XTEST_KEY_RELEASE,
     XTEST_MOTION,
 } from "./x11-wire.js";
 
@@ -69,7 +81,7 @@ import {
    One persistent connection per DISPLAY+XAUTHORITY serves:
    - GetGeometry (frame size, ~0.03 ms vs spawning xdotool),
    - GetImage (raw RGB pixels with server-side crop and direct BGRX->shrunk RGB downscale, skipping PNG round-trips),
-   - XTEST FakeInput (pointer move/click/double-click/drag/scroll, ~0.09 ms vs ~110 ms per xdotool spawn),
+   - XTEST FakeInput (everything the pointer does, ~0.09 ms for a click vs ~110 ms per xdotool spawn),
    - XDamage (event-driven, region-filtered settle armed BEFORE an action runs so fast paints are never missed),
    - EWMH window listing & focus (_NET_CLIENT_LIST + TranslateCoordinates + _NET_ACTIVE_WINDOW, ~0.5 ms vs ~230 ms),
    - RandR 1.5 active monitor listing (RRGetMonitors, ~0.1 ms vs spawning xrandr).
@@ -81,13 +93,8 @@ const REQUEST_TIMEOUT_MS = 5_000;
 // A 4K 32-bit GetImage reply is ~33 MiB; cap above 8K RGBA so a corrupt stream cannot exhaust memory.
 const MAX_REPLY_BYTES = 128 * 1024 * 1024;
 const MAX_SETUP_BYTES = 512 * 1024;
-const MAX_SCROLL_NOTCHES = 50;
 const I16_MIN = -32_768;
 const I16_MAX = 32_767;
-const DOUBLE_CLICK_DELAY_MS = 40;
-// Paced steps while button 1 is held: toolkits (GTK, Qt, Chromium) ignore zero-delay teleports as drags.
-const DRAG_STEPS = 8;
-const DRAG_STEP_MS = 12;
 
 const BUTTON = { left: 1, middle: 2, right: 3 } satisfies Record<MouseButton, number>;
 const WHEEL = { up: 4, down: 5, left: 6, right: 7 } satisfies Record<ScrollDirection, number>;
@@ -315,6 +322,7 @@ class X11Session {
     xtest: ExtensionInfo | undefined;
     damage: ExtensionInfo | undefined;
     randrMonitors: ExtensionInfo | undefined;
+    xinput: ExtensionInfo | undefined;
 
     readonly #socket: Socket;
     readonly #queue = new ChunkQueue();
@@ -322,6 +330,7 @@ class X11Session {
     readonly #pending: PendingReply[] = [];
     readonly #damageListeners = new Map<number, (area: Rect) => void>();
     readonly #propertyListeners = new Set<(event: PropertyNotifyEvent) => void>();
+    readonly #releaseListeners = new Set<() => void>();
     readonly #closeListeners = new Set<() => void>();
     readonly #idShift: number;
     readonly #idLimit: number;
@@ -381,6 +390,7 @@ class X11Session {
         }
         this.#damageListeners.clear();
         this.#propertyListeners.clear();
+        this.#releaseListeners.clear();
         const closeListeners = Array.from(this.#closeListeners);
         this.#closeListeners.clear();
         for (const listener of closeListeners) {
@@ -563,6 +573,12 @@ class X11Session {
                 return;
             }
             this.#skipBytes = extra;
+            const { extension, kind: event } = parseGenericEvent(this.#head);
+            if (extension === this.xinput?.major && event === XINPUT_RAW_BUTTON_RELEASE) {
+                for (const listener of this.#releaseListeners) {
+                    listener();
+                }
+            }
             return;
         }
         if (eventCode === 28 && this.#propertyListeners.size > 0) {
@@ -623,10 +639,13 @@ class X11Session {
     }
 
     async initExtensions(): Promise<void> {
-        const [xtestReply, damageReply, randrReply] = await Promise.all(
-            this.#sendPipelined([queryExtensionRequest("XTEST"), queryExtensionRequest("DAMAGE"), queryExtensionRequest("RANDR")], REQUEST_TIMEOUT_MS),
+        const [xtestReply, damageReply, randrReply, xinputReply] = await Promise.all(
+            this.#sendPipelined(
+                [queryExtensionRequest("XTEST"), queryExtensionRequest("DAMAGE"), queryExtensionRequest("RANDR"), queryExtensionRequest("XInputExtension")],
+                REQUEST_TIMEOUT_MS,
+            ),
         );
-        if (xtestReply === undefined || damageReply === undefined || randrReply === undefined) {
+        if (xtestReply === undefined || damageReply === undefined || randrReply === undefined || xinputReply === undefined) {
             return;
         }
         const xtest = parseExtensionReply(xtestReply.head);
@@ -635,9 +654,11 @@ class X11Session {
         }
         const damage = parseExtensionReply(damageReply.head);
         const randr = parseExtensionReply(randrReply.head);
+        const xinput = parseExtensionReply(xinputReply.head);
         const versionRequests: Buffer[] = [];
         let damageIdx = -1;
         let randrIdx = -1;
+        let xinputIdx = -1;
         if (damage.present) {
             // DamageQueryVersion is required by the XDamage spec before creating any Damage resource.
             damageIdx = versionRequests.length;
@@ -647,12 +668,20 @@ class X11Session {
             randrIdx = versionRequests.length;
             versionRequests.push(randrQueryVersionRequest(randr.major, 1, 5));
         }
+        if (xinput.present) {
+            xinputIdx = versionRequests.length;
+            versionRequests.push(xinputQueryVersionRequest(xinput.major, 2, 1));
+        }
         if (versionRequests.length === 0) {
             return;
         }
         const settled = await Promise.allSettled(this.#sendPipelined(versionRequests, REQUEST_TIMEOUT_MS));
         if (damageIdx >= 0 && settled[damageIdx]?.status === "fulfilled") {
             this.damage = damage;
+        }
+        // A server of XInput 1 alone has no such request, and answers with an error.
+        if (xinputIdx >= 0 && settled[xinputIdx]?.status === "fulfilled") {
+            this.xinput = xinput;
         }
         if (randrIdx >= 0) {
             const randrVer = settled[randrIdx];
@@ -719,8 +748,61 @@ class X11Session {
         await this.#sendRaw([], getInputFocusRequest(), REQUEST_TIMEOUT_MS);
     }
 
-    async batch(requests: readonly Buffer[]): Promise<void> {
-        await this.#sendRaw(requests, getInputFocusRequest(), REQUEST_TIMEOUT_MS);
+    /** `restMs` is how long the requests themselves make the server wait. */
+    async batch(requests: readonly Buffer[], restMs = 0): Promise<void> {
+        await this.#sendRaw(requests, getInputFocusRequest(), REQUEST_TIMEOUT_MS + restMs);
+    }
+
+    // What another program held by XTEST when it was killed stays down for everybody, the person's own mouse included. A
+    // button nobody holds that way is let go of without a word to anyone.
+    async letGo(): Promise<void> {
+        const { xtest } = this;
+        if (xtest !== undefined) {
+            await this.batch(Object.values(BUTTON).map((button) => fakeInputRequest(xtest.major, XTEST_BUTTON_RELEASE, button, this.setup.root, 0, 0)));
+        }
+    }
+
+    async buttonHeld(): Promise<boolean> {
+        const { head } = await this.#sendRaw([], queryPointerRequest(this.setup.root), REQUEST_TIMEOUT_MS);
+        return parseButtonHeld(head);
+    }
+
+    /** Waits until nobody holds a mouse button, and says whether somebody still does after `mostMs`. */
+    async heldAfter(mostMs: number): Promise<boolean> {
+        if (!(await this.buttonHeld())) {
+            return false;
+        }
+        const { xinput } = this;
+        const hear = (on: boolean): void => {
+            if (xinput !== undefined) {
+                this.#fire(xinputHearReleasesRequest(xinput.major, this.setup.root, on));
+            }
+        };
+        return await new Promise<boolean>((resolve) => {
+            const finish = (held: boolean): void => {
+                clearTimeout(timer);
+                this.#closeListeners.delete(gone);
+                if (this.#releaseListeners.delete(look) && this.#releaseListeners.size === 0) {
+                    hear(false);
+                }
+                resolve(held);
+            };
+            const gone = (): void => finish(false);
+            const look = (): void => {
+                this.buttonHeld().then((held) => (held ? undefined : finish(false)), gone);
+            };
+            const timer = setTimeout(() => finish(true), mostMs);
+            this.#closeListeners.add(gone);
+            this.#releaseListeners.add(look);
+            hear(true);
+            // It may have been let go of before the server was asked to say so.
+            look();
+        });
+    }
+
+    async modifierKeys(): Promise<Readonly<Record<Modifier, number>>> {
+        const { head, body } = await this.#sendRaw([], getModifierMappingRequest(), REQUEST_TIMEOUT_MS);
+        return parseModifierMapping(head, body);
     }
 
     async grabImageRaw(x: number, y: number, width: number, height: number): Promise<Buffer> {
@@ -1133,6 +1215,7 @@ const sessionFor = async (): Promise<X11Session | undefined> => {
             const { setup, leftover } = await handshake(socket, address.screen, cookie);
             const session = new X11Session(socket, setup, leftover, evict);
             await session.initExtensions();
+            await session.letGo();
             return session;
         } catch {
             socket?.destroy();
@@ -1297,125 +1380,99 @@ export const x11WatchChanges = async (region?: Rect): Promise<ChangeWatch | unde
     return await session.watchDamage(region);
 };
 
-export const x11Move = async (to: Point): Promise<boolean> => {
-    const at = pointI16(to);
-    const session = at === undefined ? undefined : await sessionFor();
-    if (at === undefined || session?.xtest === undefined) {
-        return false;
-    }
-    try {
-        await session.batch([fakeInputRequest(session.xtest.major, XTEST_MOTION, 0, session.setup.root, at[0], at[1])]);
-        return true;
-    } catch {
-        return false;
-    }
-};
-
-export const x11Click = async (at: Point, button: MouseButton): Promise<boolean> => {
-    const point = pointI16(at);
-    const session = point === undefined ? undefined : await sessionFor();
-    if (point === undefined || session?.xtest === undefined) {
-        return false;
-    }
-    const { major } = session.xtest;
-    const { root } = session.setup;
-    const code = BUTTON[button];
-    try {
-        await session.batch([
-            fakeInputRequest(major, XTEST_MOTION, 0, root, point[0], point[1]),
-            fakeInputRequest(major, XTEST_BUTTON_PRESS, code, root, 0, 0),
-            fakeInputRequest(major, XTEST_BUTTON_RELEASE, code, root, 0, 0),
-        ]);
-        return true;
-    } catch {
-        return false;
-    }
-};
-
-export const x11DoubleClick = async (at: Point): Promise<boolean> => {
-    const point = pointI16(at);
-    const session = point === undefined ? undefined : await sessionFor();
-    if (point === undefined || session?.xtest === undefined) {
-        return false;
-    }
-    const { major } = session.xtest;
-    const { root } = session.setup;
-    try {
-        await session.batch([
-            fakeInputRequest(major, XTEST_MOTION, 0, root, point[0], point[1]),
-            fakeInputRequest(major, XTEST_BUTTON_PRESS, 1, root, 0, 0),
-            fakeInputRequest(major, XTEST_BUTTON_RELEASE, 1, root, 0, 0),
-        ]);
-        await sleep(DOUBLE_CLICK_DELAY_MS);
-        await session.batch([
-            fakeInputRequest(major, XTEST_BUTTON_PRESS, 1, root, 0, 0),
-            fakeInputRequest(major, XTEST_BUTTON_RELEASE, 1, root, 0, 0),
-        ]);
-        return true;
-    } catch {
-        return false;
-    }
-};
-
-export const x11Drag = async (from: Point, to: Point): Promise<boolean> => {
-    const start = pointI16(from);
-    const end = pointI16(to);
-    const session = start === undefined || end === undefined ? undefined : await sessionFor();
-    if (start === undefined || end === undefined || session?.xtest === undefined) {
-        return false;
-    }
-    const { major } = session.xtest;
-    const { root } = session.setup;
-    try {
-        await session.batch([
-            fakeInputRequest(major, XTEST_MOTION, 0, root, start[0], start[1]),
-            fakeInputRequest(major, XTEST_BUTTON_PRESS, 1, root, 0, 0),
-        ]);
-    } catch {
-        return false;
-    }
-    try {
-        // allow(product-polling): a drag's motion paced in steps so toolkits see motion with the button down; waits for nothing
-        for (let step = 1; step <= DRAG_STEPS; step += 1) {
-            await sleep(DRAG_STEP_MS);
-            const x = Math.round(start[0] + ((end[0] - start[0]) * step) / DRAG_STEPS);
-            const y = Math.round(start[1] + ((end[1] - start[1]) * step) / DRAG_STEPS);
-            await session.batch([fakeInputRequest(major, XTEST_MOTION, 0, root, x, y)]);
+// The acts as requests, each waiting out the rests before it; undefined for a place X11 has no number for.
+const xtestRequests = (
+    acts: readonly PointerAct[],
+    { major, root }: { readonly major: number; readonly root: number },
+    keys: Readonly<Record<Modifier, number>> | undefined,
+): { readonly requests: readonly Buffer[]; readonly restMs: number } | undefined => {
+    const requests: Buffer[] = [];
+    let restMs = 0;
+    let before = 0;
+    const fake = (kind: number, detail: number, at: readonly [number, number] = [0, 0]): void => {
+        requests.push(fakeInputRequest(major, kind, detail, root, at[0], at[1], before));
+        before = 0;
+    };
+    for (const act of acts) {
+        switch (act[0]) {
+            case "move": {
+                const at = pointI16(act[1]);
+                if (at === undefined) {
+                    return undefined;
+                }
+                fake(XTEST_MOTION, 0, at);
+                break;
+            }
+            case "press":
+                fake(XTEST_BUTTON_PRESS, BUTTON[act[1]]);
+                break;
+            case "release":
+            case "drop":
+                fake(XTEST_BUTTON_RELEASE, BUTTON[act[1]]);
+                break;
+            case "key": {
+                const code = keys?.[act[1]] ?? 0;
+                if (code === 0) {
+                    throw new DesktopError(`The keyboard of this desktop has no ${act[1]} key.`);
+                }
+                fake(act[2] === "down" ? XTEST_KEY_PRESS : XTEST_KEY_RELEASE, code);
+                break;
+            }
+            case "scroll":
+                // X11's core has no scroll axis: the wheel is buttons 4 to 7, a notch a click.
+                for (let notch = 0; notch < notchesOf(act[2]); notch += 1) {
+                    fake(XTEST_BUTTON_PRESS, WHEEL[act[1]]);
+                    fake(XTEST_BUTTON_RELEASE, WHEEL[act[1]]);
+                }
+                break;
+            case "rest":
+                before += Math.round(act[1]);
+                restMs += Math.round(act[1]);
+                break;
         }
-        return true;
-    } catch {
-        return false;
-    } finally {
-        // Always release button 1 so a failed step never leaves the mouse button stuck down.
-        await session.batch([fakeInputRequest(major, XTEST_BUTTON_RELEASE, 1, root, 0, 0)]).catch(() => undefined);
+    }
+    return { requests, restMs };
+};
+
+// How long the person at the screen is waited for while they hold a mouse button: a press in the middle of theirs is lost, and
+// any move pulls what they drag away from them.
+const PERSON_MOST_MS = 3_000;
+
+/** Waits until nobody holds a mouse button. */
+export const x11AwaitPerson = async (): Promise<void> => {
+    const session = await sessionFor();
+    // best effort: a server that does not say has its pointer used as before
+    if (session === undefined || !(await session.heldAfter(PERSON_MOST_MS).catch(() => false))) {
+        return;
+    }
+    // Not a hand, maybe, but a program that was killed with the button down: nobody else could let go of that one.
+    await session.letGo().catch(() => undefined);
+    if (await session.buttonHeld().catch(() => false)) {
+        throw new DesktopError("The person at this computer is holding a mouse button, so the pointer was left alone. Try again in a moment.");
     }
 };
 
-export const x11Scroll = async (at: Point, direction: ScrollDirection, amount: number): Promise<boolean> => {
-    const point = pointI16(at);
-    if (point === undefined || !Number.isFinite(amount)) {
-        return false;
-    }
-    const notches = Math.max(1, Math.round(amount));
-    if (notches > MAX_SCROLL_NOTCHES) {
-        return false;
-    }
+/** What the pointer does, or false where this server takes no input from a program over this connection. All of it goes in one
+    write, the pauses too, which the server waits out itself. */
+export const x11Point = async (acts: readonly PointerAct[]): Promise<boolean> => {
     const session = await sessionFor();
     if (session?.xtest === undefined) {
         return false;
     }
-    const { major } = session.xtest;
-    const { root } = session.setup;
-    const wheel = WHEEL[direction];
-    const requests: Buffer[] = [fakeInputRequest(major, XTEST_MOTION, 0, root, point[0], point[1])];
-    for (let i = 0; i < notches; i += 1) {
-        requests.push(fakeInputRequest(major, XTEST_BUTTON_PRESS, wheel, root, 0, 0));
-        requests.push(fakeInputRequest(major, XTEST_BUTTON_RELEASE, wheel, root, 0, 0));
-    }
     try {
-        await session.batch(requests);
+        const keys = acts.some(([kind]) => kind === "key") ? await session.modifierKeys() : undefined;
+        const asked = xtestRequests(withoutDrop(acts), { major: session.xtest.major, root: session.setup.root }, keys);
+        if (asked === undefined) {
+            return false;
+        }
+        await session.batch(asked.requests, asked.restMs);
         return true;
-    } catch {
-        return false;
+    } catch (error) {
+        // A server that is gone did nothing, and the tools find out themselves. One that answered with a failure may have done
+        // some of it, and a click done again is a second click.
+        if (session.closed) {
+            return false;
+        }
+        throw error instanceof DesktopError ? error : new DesktopError(`This desktop did not take the pointer's input (${errorMessage(error)}).`);
     }
 };

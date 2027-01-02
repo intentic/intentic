@@ -2,7 +2,8 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { stubEnv, unstubAllEnvs } from "@intentic/testing/bun";
 import { fakeSway, fakeTools, stubWayland } from "../fake-tools.testing.js";
-import { linuxInput, unknownKeyIn } from "./input-linux.js";
+import { clickActs, scrollActs } from "../pointer-acts.js";
+import { linuxInput, portalPointing, unknownKeyIn } from "./input-linux.js";
 import { closeRemoteDesktops } from "./portal.js";
 
 /* Which way Wayland input goes when the Remote Desktop portal is not there: a PATH of fake tools that log how they
@@ -33,10 +34,54 @@ test("on GNOME wtype is passed over, since Mutter has no virtual keyboard, and y
     const calls = withTools("wtype", "ydotool");
     await linuxInput().scroll({ x: 10.4, y: 20.6 }, "down", 3);
     expect(await calls()).toEqual(["ydotool mousemove --absolute -x 10 -y 21", "ydotool mousemove --wheel -x 0 -y -3"]);
+    await linuxInput().click({ x: 1, y: 2 }, "right", { times: 2, holdMs: 1 });
+    expect((await calls()).slice(-5)).toEqual([
+        "ydotool mousemove --absolute -x 1 -y 2",
+        "ydotool click 0x41",
+        "ydotool click 0x81",
+        "ydotool click 0x41",
+        "ydotool click 0x81",
+    ]);
+    await linuxInput().click({ x: 1, y: 2 }, "middle");
+    expect((await calls()).at(-1)).toBe("ydotool click 0xC2");
     expect(await linuxInput().type("hi")).toBeUndefined();
     expect((await calls()).at(-1)).toBe("ydotool type -- hi");
     // ydotool presses US key positions: what it cannot press is said, not passed off as typed.
     expect(await linuxInput().type("zażółć")).toMatch(/^Typed with ydotool, .* no key for "ż", "ó", "ł", "ć": check on screen/);
+});
+
+/* A portal that writes down what it is asked, and stops answering at the step named. */
+const portal = (failsAt = "") => {
+    const asked: string[] = [];
+    const ask = (name: string) => async (...args: readonly unknown[]): Promise<void> => {
+        const said = `${name} ${args.filter((arg) => typeof arg !== "object").join(" ")}`.trim();
+        asked.push(said);
+        if (said === failsAt) {
+            throw new Error("the person took it back");
+        }
+    };
+    return { asked, motion: ask("motion"), button: ask("button"), keysym: ask("keysym"), scroll: ask("scroll"), scrollSmoothly: ask("smoothly") };
+};
+const SCREEN = { width: 100, height: 100, origin: { x: 0, y: 0 } };
+
+test("through the portal whole notches go as a wheel's and a part of one as a touchpad's", async () => {
+    const whole = portal();
+    await portalPointing(whole, scrollActs({ x: 1, y: 2 }, "down", 2), SCREEN);
+    expect(whole.asked).toEqual(["motion", "scroll 0 2"]);
+    const part = portal();
+    await portalPointing(part, scrollActs({ x: 1, y: 2 }, "left", 0.5), SCREEN);
+    expect(part.asked).toEqual(["motion", "smoothly 1 -7.5"]);
+});
+
+test("through the portal a click with a key held lets go of both, and does so when it is cut short", async () => {
+    const CTRL = 0xffe3;
+    const click = clickActs({ x: 1, y: 2 }, "left", { holding: ["ctrl"] }, 0);
+    const done = portal();
+    await portalPointing(done, click, SCREEN);
+    expect(done.asked).toEqual(["motion", `keysym ${CTRL} true`, "button left true", "button left false", `keysym ${CTRL} false`]);
+    const cut = portal("button left true");
+    await expect(portalPointing(cut, click, SCREEN)).rejects.toThrow("the person took it back");
+    expect(cut.asked.slice(-2).toSorted()).toEqual(["button left false", `keysym ${CTRL} false`]);
 });
 
 // xdotool answers an unknown key name on stderr and exits 0, so a press of it looked like it worked.
@@ -65,9 +110,16 @@ test("on sway the pointer goes through its own socket, in its layout's units", a
         "seat - cursor press button5",
         "seat - cursor release button5",
     ]);
-    await linuxInput().drag({ x: 1920, y: 0 }, { x: 2080, y: 0 });
+    await linuxInput().drag([{ x: 1920, y: 0 }, { x: 2080, y: 0 }]);
     const drag = sway.trips.slice(2);
     expect(drag[0]).toEqual(["seat - cursor set 960.00 0.00", "seat - cursor press button1"]);
-    expect(drag.slice(-2)).toEqual([["seat - cursor set 1040.00 0.00"], ["seat - cursor release button1"]]);
+    // Over its end it moves to and fro by a pixel, for a program to hear of it, and lets go on the place itself.
+    expect(drag.slice(-3)).toEqual([["seat - cursor set 1040.00 0.00"], ["seat - cursor set 1039.50 0.00"], ["seat - cursor set 1040.00 0.00", "seat - cursor release button1"]]);
+    const before = sway.trips.length;
+    await expect(linuxInput().click({ x: 0, y: 0 }, "left", { holding: ["ctrl"] })).rejects.toThrow("hold no key while it clicks");
+    await expect(linuxInput().touch([{ x: 0, y: 0 }], 60)).rejects.toThrow("takes no touch");
+    // Where there is a helper and it does not run, that is what is said, and not that the desktop takes no touch.
+    await expect(linuxInput({ hands: ["no-such-helper"] }).pinch({ x: 0, y: 0 }, 2)).rejects.toThrow(/^The helper that lends fingers did not start \(.*no-such-helper.*\)\. Use the mouse/);
+    expect(sway.trips).toHaveLength(before);
     sway.close();
 });

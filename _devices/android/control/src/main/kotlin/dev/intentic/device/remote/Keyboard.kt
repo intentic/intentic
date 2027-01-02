@@ -1,6 +1,5 @@
 package dev.intentic.device.remote
 
-import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.accessibilityservice.InputMethod
 import android.os.Build
@@ -13,20 +12,20 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
 import android.view.inputmethod.EditorInfo
 import androidx.annotation.RequiresApi
+import dev.intentic.device.touch.TouchService
 
 /**
  * Typing into the field that has the cursor. From Android 13 the touch service may write there as a keyboard does, beside the
  * phone's own; before it, or where a field takes no such writing, the field's text is replaced whole.
  */
-internal class Keyboard(private val service: () -> AccessibilityService?) {
+internal class Keyboard(private val service: () -> TouchService?) {
     /** Asked for only while somebody who may type is here: an accessibility service need not hold a keyboard's place otherwise. */
     fun attach(on: Boolean) {
         val held = service()?.takeIf { Build.VERSION.SDK_INT >= 33 } ?: return
-        val info = held.serviceInfo ?: return
         val flag = AccessibilityServiceInfo.FLAG_INPUT_METHOD_EDITOR
-        val flags = if (on) info.flags or flag else info.flags and flag.inv()
-        if (flags != info.flags) {
-            held.serviceInfo = info.apply { this.flags = flags }
+        val has = (held.serviceInfo ?: return).flags and flag != 0
+        if (has != on) {
+            held.adjust { flags = if (on) flags or flag else flags and flag.inv() }
         }
     }
 

@@ -16,6 +16,7 @@ import dev.intentic.device.tools.FrameMath
 import dev.intentic.device.tools.Schema
 import dev.intentic.device.tools.Schemas
 import dev.intentic.device.tools.ToolFailed
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -104,6 +105,22 @@ class SchemaTest {
         assertTrue(Schema.check(schema, JSONObject().put("folder", 5))!!.contains("must be a string"))
         assertTrue(Schema.check(schema, JSONObject().put("folder", "x").put("offset", 1.5))!!.contains("must be an integer"))
     }
+
+    @Test
+    fun `the further steps of a call are held to what one is, each named by its place`() {
+        val one = Schemas.obj("action" to Schemas.choice("a", "tap", "wait"), "frame" to Schemas.string("f"), required = listOf("action"))
+        val steps = Schemas.obj("next" to Schemas.steps(one))
+        fun check(vararg next: Any): String? = Schema.check(steps, JSONObject().put("next", JSONArray(next.toList())))
+        val tap = JSONObject().put("action", "tap")
+        assertNull(check(tap, JSONObject().put("action", "wait")))
+        assertTrue(check(tap, JSONObject().put("action", "fly"))!!.contains("\"action\" must be one of \"tap\", \"wait\" in next[1]"))
+        assertTrue(check(JSONObject())!!.contains("\"action\" is required in next[0]"))
+        // The screenshot they are read in is the call's.
+        assertTrue(check(JSONObject().put("action", "tap").put("frame", "f1"))!!.contains("\"frame\" is not an argument"))
+        assertTrue(check("tap")!!.contains("\"next\" must hold objects"))
+        assertTrue(check(*Array(16) { tap })!!.contains("between 0 and 15 items"))
+        assertTrue("one step keeps what it had", one.getJSONObject("properties").has("frame"))
+    }
 }
 
 class StoresTest {
@@ -118,6 +135,9 @@ class StoresTest {
         assertEquals(5, redacted.getInt("limit"))
         assertEquals("ok", redacted.getString("short"))
         assertEquals("c".repeat(40), ActivityLog.redact(JSONObject().put("text", "c".repeat(40))).getString("text"))
+        val steps = ActivityLog.redact(JSONObject().put("to", JSONArray(listOf(3, 4))).put("next", JSONArray(listOf(JSONObject().put("text", "d".repeat(50))))))
+        assertEquals("d".repeat(40) + "...", steps.getJSONArray("next").getJSONObject(0).getString("text"))
+        assertEquals("[3,4]", steps.getJSONArray("to").toString())
     }
 
     @Test

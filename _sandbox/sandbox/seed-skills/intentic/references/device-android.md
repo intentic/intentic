@@ -17,7 +17,7 @@ The loop:
 2. `android_ui_elements`: the screen's controls, each with a ref like `e4`. Tap by ref (`android_act` with `element`),
    not by coordinates: a ref is the element's own centre, a coordinate is a guess read off a shrunk image. Refs hold
    until the next listing, so list again after anything that changes the screen.
-3. `android_act`: tap, type, press a key, go back or home, scroll.
+3. `android_act`: tap, double tap, long press, swipe, drag, type, press a key, go back or home, scroll.
 4. Read the screenshot the action answers with before the next step. `android_screenshot` takes one on its own, with
    an id like `phone-k2-4`. Coordinates you give `android_act` are pixels in the newest one, passed with its id as
    `frame`. A desktop screenshot's id is refused there: it is another screen.

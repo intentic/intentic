@@ -67,7 +67,7 @@ const INPUTS: readonly (readonly [DeviceInput, string])[] = [
     [{ action: "left_click", coordinate: [3, 4] }, "click left 3,4"],
     [{ action: "right_click", coordinate: [5, 6] }, "click right 5,6"],
     [{ action: "middle_click", coordinate: [7, 8] }, "click middle 7,8"],
-    [{ action: "double_click", coordinate: [9, 10] }, "double 9,10"],
+    [{ action: "double_click", coordinate: [9, 10] }, "click left 9,10 x2"],
     [{ action: "left_click_drag", coordinate: [1, 1], to: [2, 2] }, "drag 1,1->2,2"],
     [{ action: "type", text: "hi" }, "type hi"],
     [{ action: "key", text: "ctrl+c" }, "key ctrl+c"],

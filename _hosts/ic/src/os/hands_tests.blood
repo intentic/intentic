@@ -23,7 +23,7 @@ fn asks(line: str) needs { ic.os.events.Happenings } {
 fn answers() -> Vec<str> needs { std.sys.Stdio.CaptureControl } fails { std.Malformed } {
     let text = std.sys.Stdio.CaptureControl.stdout_text()?
     let all = [line.clone() for line in text.lines()]
-    assert all[0] == r#"{"ready":true,"speaks":1}"#
+    assert all[0] == r#"{"ready":true,"speaks":2}"#
     [all[i].clone() for i in 1..all.len()]
 }
 
@@ -119,7 +119,8 @@ test "the pointer moves, presses and turns its wheel a notch at a time" {
         assert std.sys.Clock.now() - before == TAKE_UP.ns.to_u64() + 15 * 1_000_000
         assert answers()? == [r#"{"id":1}"#, r#"{"id":2}"#]
         assert did() == [
-            "move 20,10 of 200x100", "frame",
+            // The middle of its pixel.
+            "move 41,21 of 400x200", "frame",
             "button 272 1", "frame",
             "button 272 0", "frame",
             "source 0", "notch 0 3840 1", "frame",
@@ -129,6 +130,115 @@ test "the pointer moves, presses and turns its wheel a notch at a time" {
             // Its input ended with the button down.
             "button 273 0", "frame",
         ]
+    }
+}
+
+/// What a drag from 20,10 to 30,10 of 200x100 does once it is over the place it goes to, and its answer.
+fn dropped(carries: [u32]) -> (str, Vec<str>, u64)
+    needs { ic.os.events.Events, ic.os.events.Happenings, session.Session, session.Stand, std.sys.Clock, std.sys.Stdio, std.sys.Stdio.CaptureControl }
+    fails { ic.Fail, std.Malformed }
+{
+    session.Stand.has_pointer()
+    session.Stand.carries(carries)
+    asks(r#"{"id":1,"do":"pointer","size":[200,100],"acts":[["move",20,10],["press",272],["move",30,10],["drop",272]]}"#)
+    let before = std.sys.Clock.now()
+    serve()?
+    let all = did()
+    (answers()?[0].clone(), [all[i].clone() for i in 6..all.len()], (std.sys.Clock.now() - before) / 1_000_000)
+}
+
+const ASIDE: str = "move 59,21 of 400x200"
+const OVER: str = "move 61,21 of 400x200"
+
+test "what is dragged is let go of as soon as it would be taken, in one go with the move to where it goes" {
+    provide { Scripted } {
+        let (answer, acts, spent) = dropped([0, 1, 2])?
+        assert answer == r#"{"id":1,"taken":true}"#
+        assert acts == [ASIDE, "frame", OVER, "frame", ASIDE, "frame", OVER, "frame", "button 272 0", "frame"]
+        assert spent == 48
+    }
+    // Nobody takes it: it is let go of all the same, and said.
+    provide { Scripted } {
+        let (answer, _, spent) = dropped([1])?
+        assert answer == r#"{"id":1,"taken":false}"#
+        assert spent >= 1000 && spent < 1020
+    }
+    // A slider or a selection is dragged without anything being carried.
+    provide { Scripted } {
+        let (answer, _, spent) = dropped([0])?
+        assert answer == r#"{"id":1}"#
+        assert spent >= 160 && spent < 180
+    }
+}
+
+test "a click waits for the button the person holds, and is not made when they go on" {
+    provide { Scripted } {
+        session.Stand.has_pointer()
+        session.Stand.holds_buttons(std.time.millis(0), 1)
+        session.Stand.holds_buttons(std.time.millis(400), 0)
+        asks(r#"{"id":1,"do":"pointer","size":[200,100],"acts":[["press",272],["release",272]]}"#)
+        let before = std.sys.Clock.now()
+        serve()?
+        assert answers()? == [r#"{"id":1}"#]
+        assert std.sys.Clock.now() - before >= 400_000_000
+        assert did().len() == 4
+    }
+    provide { Scripted } {
+        session.Stand.has_pointer()
+        session.Stand.holds_buttons(std.time.millis(0), 1)
+        asks(r#"{"id":1,"do":"pointer","size":[200,100],"acts":[["move",1,1],["press",272],["release",272]]}"#)
+        serve()?
+        assert answers()?[0].contains("is holding a mouse button")
+        let nothing: Vec<str> = []
+        assert did() == nothing
+    }
+}
+
+test "modifiers are held for a click, and a scroll may be finer than a notch" {
+    provide { Scripted } {
+        asks(r#"{"id":1,"do":"pointer","size":[200,100],"acts":[["key",29,1,4],["press",272],["release",272],["key",29,0,0],["scroll",0,-7.5],["key",42,1,1]]}"#)
+        serve()?
+        assert did() == [
+            "modifiers 4", "key 29 1",
+            "button 272 1", "frame",
+            "button 272 0", "frame",
+            "modifiers 0", "key 29 0",
+            "source 2", "axis 0 -1920", "frame",
+            // Nobody let go of this one, and no modifier outlasts its request.
+            "modifiers 1", "key 42 1", "modifiers 0",
+            "key 42 0",
+        ]
+    }
+}
+
+test "fingers come down, move and go up at once, and the touchscreen goes with them" {
+    provide { Scripted } {
+        asks(r#"{"id":1,"do":"pointer","size":[200,100],"acts":[["fingers",[[1,2],[3,4]]],["fingers",[[5,6]]]]}"#)
+        asks(r#"{"id":2,"do":"pointer","size":[200,100],"acts":[["fingers",[]],["pinch",2,32]]}"#)
+        serve()?
+        assert answers()? == [r#"{"id":1}"#, r#"{"id":2}"#]
+        assert did() == [
+            "touchscreen 1",
+            "finger 0 down 3,5 of 400x200", "finger 1 down 7,9 of 400x200", "fingers",
+            "finger 0 to 11,13 of 400x200", "finger 1 up", "fingers",
+            "finger 0 up", "fingers", "touchscreen 0",
+            "pinch 2", "pinched 384", "pinched 512", "pinch over",
+        ]
+    }
+}
+
+test "an older sway takes no fingers and is otherwise worked as before" {
+    provide { Scripted } {
+        session.Stand.is_older()
+        asks(r#"{"id":1,"do":"pointer","size":[9,9],"acts":[["move",1,1],["fingers",[[1,1]]]]}"#)
+        asks(r#"{"id":2,"do":"pointer","size":[9,9],"acts":[["move",1,1],["press",272],["drop",272]]}"#)
+        serve()?
+        assert answers()? == [
+            r#"{"error":"This Intentic OS takes no touch and no pinch from a program yet; a newer one does.","id":1}"#,
+            r#"{"id":2}"#,
+        ]
+        let all = did()
+        assert all[all.len() - 2] == "button 272 0"
     }
 }
 

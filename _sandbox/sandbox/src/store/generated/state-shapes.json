@@ -2560,7 +2560,7 @@
     },
     {
       "type": "{ device?: { audio?: number; canvas?: number; gpu: number; machine: number; screen?: number } }",
-      "since": "unreleased"
+      "since": "v1.510.0"
     }
   ],
   "workspace:.intentic/local/browser/<owner>.passkeys.json": [

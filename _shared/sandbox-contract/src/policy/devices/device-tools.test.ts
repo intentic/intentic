@@ -24,6 +24,13 @@ describe("the audit record, a file on the machine anyone at it can read", () => 
     test("shows a key combination, which holds nothing to leak, and nothing else in its field", () => {
         expect(detail("device", { action: "key", text: "ctrl+c" })).toEqual({ action: "key", text: "ctrl+c" });
         expect(detail("device", { action: "type", text: "hunter22" })).toEqual({ action: "type", text: "<8 characters>" });
+        // Each further step of a call is shown as a call of its own.
+        expect(detail("device", { action: "left_click", coordinate: [1, 2], next: [{ action: "type", text: "hunter22" }, { action: "key", text: "Return" }, 7] })).toEqual({
+            action: "left_click",
+            coordinate: [1, 2],
+            next: [{ action: "type", text: "<8 characters>" }, { action: "key", text: "Return" }, "<1 characters>"],
+        });
+        expect(detail("device", { action: "left_click", next: "hunter22" })).toEqual({ action: "left_click", next: "<8 characters>" });
         expect(detail("android_act", { action: "tpye", text: "hunter22" })).toEqual({ action: "tpye", text: "<8 characters>" });
     });
 

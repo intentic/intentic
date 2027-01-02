@@ -13,6 +13,7 @@ Used by the [machine agent](../machine) on your computer and by the sandbox on i
 - Agent-chosen text reaches PowerShell as base64, and window ids are checked before they reach any command.
 - Under Wayland never try X11 capture tools: they return a black frame and succeed.
 - On Intentic OS keys, pointer and quick looks go through `ic os hands`, which stays running: a program started per action costs more than the action.
+- What a click, a drag or a scroll is made of is worked out once, in `pointer-acts.ts`. A backend only carries the steps out, waits while the person holds a mouse button, and never leaves one down when it is stopped.
 - macOS needs [cua-driver](https://github.com/trycua/cua). The pinned release is in `cua-pin.ts`, and the sandbox image must match it.
 
 ## Key files
@@ -20,6 +21,7 @@ Used by the [machine agent](../machine) on your computer and by the sandbox on i
 - [src/index.ts](src/index.ts): `desktop()`, the backend per platform.
 - [src/types.ts](src/types.ts): the `Desktop` interface.
 - [src/screen-tools.ts](src/screen-tools.ts): the tools an agent uses.
+- [src/pointer-acts.ts](src/pointer-acts.ts): the steps of each thing a mouse does, and how a drag is paced.
 - [src/frames.ts](src/frames.ts): screenshot sizing and point mapping.
 - [src/linux/x11.ts](src/linux/x11.ts): direct X11 wire capture (`GetImage`), geometry, XTEST pointer, XDamage settle, EWMH windows/focus and RandR 1.5 monitors.
 - [src/linux/portal.ts](src/linux/portal.ts): Wayland input and the person's consent.

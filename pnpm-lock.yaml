@@ -4179,6 +4179,9 @@ importers:
       '@intentic/constants':
         specifier: workspace:*
         version: link:../constants
+      '@intentic/desktop-automation':
+        specifier: workspace:*
+        version: link:../../_devices/desktop-automation
       '@intentic/sandbox-contract':
         specifier: workspace:*
         version: link:../../_shared/sandbox-contract

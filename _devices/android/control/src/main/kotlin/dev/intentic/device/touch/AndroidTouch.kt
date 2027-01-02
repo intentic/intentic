@@ -2,8 +2,12 @@ package dev.intentic.device.touch
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.accessibilityservice.GestureDescription.StrokeDescription
 import android.content.pm.PackageManager
 import android.graphics.Path
+import android.os.Build
+import android.util.TypedValue
+import android.view.ViewConfiguration
 import android.view.accessibility.AccessibilityNodeInfo
 import dev.intentic.device.platform.ScreenMetrics
 import dev.intentic.device.tools.FrameMath
@@ -32,16 +36,11 @@ object AndroidTouch : TouchPort {
     override fun focusedInput(): UiNode? = service?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.let(::NodeAdapter)
 
     override fun touch(x: Int, y: Int, holdMs: Long): Boolean {
-        val path = Path().apply { moveTo(x.toFloat(), y.toFloat()) }
-        return dispatch(path, holdMs)
+        return dispatch(StrokeDescription(still(x, y), 0, holdMs.coerceAtLeast(1)))
     }
 
     override fun swipe(fromX: Int, fromY: Int, toX: Int, toY: Int, durationMs: Long): Boolean {
-        val path = Path().apply {
-            moveTo(fromX.toFloat(), fromY.toFloat())
-            lineTo(toX.toFloat(), toY.toFloat())
-        }
-        return dispatch(path, durationMs)
+        return dispatch(StrokeDescription(line(fromX, fromY, toX, toY), 0, durationMs.coerceAtLeast(1)))
     }
 
     override fun navigate(nav: Nav): Boolean {
@@ -55,10 +54,46 @@ object AndroidTouch : TouchPort {
         return service?.performGlobalAction(action) ?: false
     }
 
-    /** Puts one gesture on the screen and waits for Android to say it finished. */
-    private fun dispatch(path: Path, durationMs: Long): Boolean {
+    override fun doubleTouch(x: Int, y: Int): Boolean =
+        dispatch(StrokeDescription(still(x, y), 0, TOUCH_MS), StrokeDescription(still(x, y), TOUCH_MS + BETWEEN_MS, TOUCH_MS))
+
+    // One finger in three parts, each begun where the last one left it: a single stroke moves all the time it is down. The first
+    // goes by a pixel, for Android calls a stroke done with its last event, and a finger that is still has none after it came down.
+    override fun drag(fromX: Int, fromY: Int, toX: Int, toY: Int, durationMs: Long): Boolean {
+        val held = StrokeDescription(line(fromX, fromY, fromX + 1, fromY), 0, PICKS_UP_MS, true)
+        if (!dispatch(held)) {
+            return false
+        }
+        val carried = held.continueStroke(line(fromX + 1, fromY, toX, toY), 0, durationMs.coerceAtLeast(1), true)
+        return dispatch(carried) && dispatch(carried.continueStroke(still(toX, toY), 0, OVER_IT_MS, false))
+    }
+
+    override fun pinchAt(x: Int, y: Int, scale: Double): Pinch? {
+        val s = service ?: return null
+        val feel = ViewConfiguration.get(s)
+        val least = if (Build.VERSION.SDK_INT >= 29) feel.scaledMinimumScalingSpan else TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_MM, LEAST_APART_MM, s.resources.displayMetrics).toInt()
+        return Pinch.around(FrameMath.Point(x, y), screenSize(), scale, least, 2 * feel.scaledTouchSlop)
+    }
+
+    override fun pinch(x: Int, y: Int, pinch: Pinch, durationMs: Long): Boolean {
+        fun finger(side: Int): StrokeDescription {
+            val from = side * pinch.from / 2
+            val to = side * pinch.to / 2
+            return StrokeDescription(if (pinch.upright) line(x, y + from, x, y + to) else line(x + from, y, x + to, y), 0, durationMs.coerceAtLeast(1))
+        }
+        return dispatch(finger(-1), finger(1))
+    }
+
+    override fun <T> settledAfter(act: () -> T): T = service?.settledAfter(act) ?: act()
+
+    private fun still(x: Int, y: Int): Path = Path().apply { moveTo(x.toFloat(), y.toFloat()) }
+
+    private fun line(fromX: Int, fromY: Int, toX: Int, toY: Int): Path = still(fromX, fromY).apply { lineTo(toX.toFloat(), toY.toFloat()) }
+
+    /** Puts one gesture on the screen, of a stroke for each finger or touch, and waits for Android to say it finished. */
+    private fun dispatch(vararg strokes: StrokeDescription): Boolean {
         val s = service ?: return false
-        val gesture = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, durationMs.coerceAtLeast(1))).build()
+        val gesture = GestureDescription.Builder().apply { strokes.forEach(::addStroke) }.build()
         val done = CountDownLatch(1)
         var completed = false
         val accepted = s.dispatchGesture(
@@ -78,7 +113,7 @@ object AndroidTouch : TouchPort {
         if (!accepted) {
             return false
         }
-        done.await(durationMs + GESTURE_GRACE_MS, TimeUnit.MILLISECONDS)
+        done.await(strokes.maxOf { it.startTime + it.duration } + GESTURE_GRACE_MS, TimeUnit.MILLISECONDS)
         return completed
     }
 
@@ -91,4 +126,17 @@ object AndroidTouch : TouchPort {
         }
 
     private const val GESTURE_GRACE_MS = 3_000L
+    private const val TOUCH_MS = 50L
+
+    /** Android takes a second touch 40 to 300 ms after the first for a double tap, and a sooner one for a shaky finger. */
+    private const val BETWEEN_MS = 100L
+
+    /** Android calls it a long press after 400 to 500 ms, by the phone's own setting. */
+    private const val PICKS_UP_MS = 700L
+
+    /** What is dropped is taken by what it has been over for a moment, and a list stops rolling under it. */
+    private const val OVER_IT_MS = 250L
+
+    /** What Android itself starts from (config_minScalingSpan), and says from version 10 on. */
+    private const val LEAST_APART_MM = 27f
 }

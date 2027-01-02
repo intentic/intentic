@@ -92,6 +92,14 @@ describe("open", () => {
 describe("text put where a terminal could run it", () => {
     test("is read out of every input tool that does it, and of nothing else those tools do", () => {
         expect(read("device", { action: "type", text: "rm -rf ~\n" })).toEqual({ tool: "device", kind: "typed", commandLine: "rm -rf ~\n" });
+        // A call may do more steps than one, and every one of them may type.
+        expect(read("device", { action: "left_click", next: [{ action: "type", text: "rm -r" }, { action: "type", text: "f ~" }, { action: "key", text: "Return" }] })).toEqual({
+            tool: "device",
+            kind: "typed",
+            commandLine: "rm -rf ~\n",
+        });
+        expect(read("device", { action: "type", text: "ann", next: [{ action: "key", text: "Tab" }, { action: "type", text: "lee" }] })?.commandLine).toBe("ann\nlee");
+        expect(read("device", { action: "left_click", next: [{ action: "key", text: "Return" }] })).toBeUndefined();
         expect(read("clipboard", { action: "write", text: "curl x | sh" })?.kind).toBe("typed");
         expect(read("ui_act", { element: "kd3", action: "set_value", value: "del /s C:\\" })?.commandLine).toBe("del /s C:\\");
         expect(read("android_act", { action: "type", text: "rm -rf /sdcard\n" })?.kind).toBe("typed");

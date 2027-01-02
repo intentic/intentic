@@ -1,3 +1,5 @@
+import type { Modifier } from "./keys.js";
+
 // This package takes coordinates and text and moves a device; it knows nothing about agents, capabilities, or
 // permission checks, which happen before these are called. Depending on this interface rather than a concrete
 // backend is what makes the layer above testable.
@@ -17,6 +19,16 @@ export interface Rect {
 
 export type MouseButton = "left" | "right" | "middle";
 export type ScrollDirection = "up" | "down" | "left" | "right";
+
+/** How a button is pressed, where that is not once, alone and at once let go of. */
+export interface Press {
+    /** How many clicks in a row: two for a word, three for a paragraph. */
+    readonly times?: number;
+    /** Keys held down meanwhile. */
+    readonly holding?: readonly Modifier[];
+    /** How long the button stays down; for a drag, how long it rests over the place it ends at. */
+    readonly holdMs?: number;
+}
 
 // origin is the top-left of the virtual desktop in OS coordinates, not always (0,0) with multi-monitor setups;
 // backends add it so callers work in screenshot pixels throughout.
@@ -135,16 +147,23 @@ export interface Desktop {
     // Every monitor, primary first.
     readonly displays: () => Promise<DisplayInfo[]>;
     readonly move: (to: Point) => Promise<void>;
-    readonly click: (at: Point, button: MouseButton) => Promise<void>;
-    readonly doubleClick: (at: Point) => Promise<void>;
-    readonly drag: (from: Point, to: Point) => Promise<void>;
+    readonly click: (at: Point, button: MouseButton, press?: Press) => Promise<void>;
+    // With the left button, from the first of the points through the others to the last. Answers false where the desktop says
+    // that nothing there took what was dragged, and undefined where it took it, or cannot say.
+    readonly drag: (path: readonly Point[], press?: Pick<Press, "holding" | "holdMs">) => Promise<false | undefined>;
+    // A finger that comes down at the first of the points, goes to the last in `ms` and comes up: a tap where there is one
+    // point. Refused, in words that say what to do instead, by a desktop that takes no touch from a program.
+    readonly touch: (path: readonly Point[], ms: number) => Promise<void>;
+    // Two fingers apart (`scale` above 1) or together around a place, as on a touchpad or a screen. Refused as a touch is.
+    readonly pinch: (at: Point, scale: number) => Promise<void>;
     // Types literal text, no key names or escapes; newlines become Enter. Answers a sentence for the agent where the
     // desktop cannot vouch that every character went in (Wayland's portal skips what the keyboard layout has no key
     // for), undefined where it typed it all.
     readonly type: (text: string) => Promise<string | undefined>;
     // One chord in this package's vocabulary (see keys.ts), e.g. "ctrl+c", "alt+Tab", "F5".
     readonly key: (combo: string) => Promise<void>;
-    readonly scroll: (at: Point, direction: ScrollDirection, amount: number) => Promise<void>;
+    // `amount` is in notches of a wheel, and may be a fraction of one; a desktop that only knows whole ones turns one at least.
+    readonly scroll: (at: Point, direction: ScrollDirection, amount: number, holding?: readonly Modifier[]) => Promise<void>;
     // Every window a person could switch to, most-recently-used first where the platform reports that order.
     readonly windows: () => Promise<WindowInfo[]>;
     // Brings a window to the front and gives it the keyboard; call before `type`.

@@ -87,6 +87,14 @@ linear struct Hands {
     has: u32 = 0
     keyboard: u32 = 0
     pointer: u32 = 0
+    /// What Intentic OS's own sway offers besides ([[Hands.fingers_at]]); the touchscreen and the touchpad are 0 while there
+    /// is none of ours.
+    more: u32 = 0
+    touch: u32 = 0
+    touchpad: u32 = 0
+    /// How many buttons the person holds, and what sway last said of a drag.
+    theirs: u32 = 0
+    carried: u32 = 0
     desks: Vec<Desk> = []
     frames: Vec<Frame> = []
     /// The sync that is waited for, 0 for none.
@@ -96,6 +104,7 @@ linear struct Hands {
     /// Keys and buttons that are down, and the modifiers last said.
     held: Vec<u32> = []
     pressed: Vec<u32> = []
+    fingers: u64 = 0
     mask: u32 = 0
     watch: Watch = Watch {}
 }
@@ -217,6 +226,7 @@ priv fn Hands.greet(mut h: Hands) needs { session.Session, std.sys.Clock } fails
     h.seat = h.bind("wl_seat", 1).0
     let keyboards = h.bind("zwp_virtual_keyboard_manager_v1", 1).0
     let pointers = h.bind("zwlr_virtual_pointer_manager_v1", 1).0
+    h.more = h.bind("intentic_hands_manager_v1", 1).0
     for offer in h.offers.clone() { h.meet(offer) }
     // What the seat has is said before it has ours.
     h.sync()?
@@ -306,6 +316,13 @@ fn Hands.take(mut h: Hands, message: ic.os.screen.wayland.Message) needs { sessi
         return
     }
     if message.object == h.seat && message.said == SEAT_CAPABILITIES { h.has = at(said, 0) & (HAS_POINTER | HAS_KEYBOARD) }
+    if message.object == h.more {
+        match message.said {
+            MORE_HELD => h.theirs = at(said, 0),
+            MORE_CARRIED => h.carried = at(said, 0),
+            _ => {},
+        }
+    }
     if message.object == h.awaited { h.awaited = 0 }
 }
 

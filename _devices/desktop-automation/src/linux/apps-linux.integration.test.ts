@@ -88,6 +88,8 @@ _NET_WM_NAME = "ONLYOFFICE"' ;;
     stubEnv("WAYLAND_DISPLAY", undefined);
     stubEnv("XDG_SESSION_TYPE", "x11");
     stubEnv("DISPLAY", ":99");
+    // A machine may have a real screen there, which would answer before the fakes are asked.
+    stubEnv("INTENTIC_X11_DIRECT", "0");
     stubEnv("PATH", dir);
     expect(await linuxApps.windows()).toEqual([
         { id: "0x0040002a", title: "ONLYOFFICE", app: "ONLYOFFICE", pid: 3052, focused: true, bounds: { x: 0, y: 0, width: 1280, height: 800 } },

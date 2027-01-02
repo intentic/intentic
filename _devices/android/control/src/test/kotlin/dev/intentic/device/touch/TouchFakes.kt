@@ -41,6 +41,9 @@ class FakeNode : UiNode {
     var focusWorks = true
     var scrollWorks = true
 
+    /** Runs when the keyboard goes to this node, so a test can change something between two steps. */
+    var onFocus: () -> Unit = {}
+
     fun add(vararg nodes: FakeNode): FakeNode {
         for (node in nodes) {
             node.parent = this
@@ -73,6 +76,7 @@ class FakeNode : UiNode {
     override fun requestFocus(): Boolean {
         performed += "focus"
         if (focusWorks) isFocused = true
+        onFocus()
         return focusWorks
     }
 
@@ -135,6 +139,33 @@ class FakeTouchPort : TouchPort {
         swipes += listOf(fromX, fromY, toX, toY, durationMs.toInt())
         return gesturesWork
     }
+
+    val doubles = ArrayList<Pair<Int, Int>>()
+    val drags = ArrayList<List<Int>>()
+    val pinches = ArrayList<List<Int>>()
+
+    /** How often an act was waited for. */
+    var settled = 0
+
+    override fun doubleTouch(x: Int, y: Int): Boolean {
+        doubles += x to y
+        return gesturesWork
+    }
+
+    override fun drag(fromX: Int, fromY: Int, toX: Int, toY: Int, durationMs: Long): Boolean {
+        drags += listOf(fromX, fromY, toX, toY, durationMs.toInt())
+        return gesturesWork
+    }
+
+    // As a phone of 440 dots an inch has it.
+    override fun pinchAt(x: Int, y: Int, scale: Double): Pinch? = Pinch.around(FrameMath.Point(x, y), size, scale, 467, 44)
+
+    override fun pinch(x: Int, y: Int, pinch: Pinch, durationMs: Long): Boolean {
+        pinches += listOf(x, y, pinch.from, pinch.to, durationMs.toInt())
+        return gesturesWork
+    }
+
+    override fun <T> settledAfter(act: () -> T): T = act().also { settled += 1 }
 
     override fun navigate(nav: Nav): Boolean {
         navigations += nav

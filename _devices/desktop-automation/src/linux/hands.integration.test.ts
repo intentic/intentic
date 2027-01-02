@@ -16,7 +16,7 @@ const HELPER = `
 import { appendFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 const said = (answer) => process.stdout.write(JSON.stringify(answer) + "\\n");
-said({ ready: true, speaks: 1 });
+said({ ready: true, speaks: 2 });
 // allow(timing-hazards): the loop hears one request after another; its one pause parts a picture in two, as a pipe does
 for await (const line of createInterface({ input: process.stdin })) {
     const { id, ...asked } = JSON.parse(line);
@@ -31,7 +31,8 @@ for await (const line of createInterface({ input: process.stdin })) {
     } else if (asked.do === "keys" && asked.keys.some(([code]) => code === 1)) {
         said({ id, error: "the compositor took the keyboard away" });
     } else {
-        said({ id, ...(asked.do === "settle" ? { outcome: "settled" } : {}) });
+        const dropped = (asked.acts ?? []).findLast(([act]) => act === "drop") === undefined ? {} : { taken: asked.acts[0][1] !== 1 };
+        said({ id, ...dropped, ...(asked.do === "settle" ? { outcome: "settled" } : {}) });
     }
 }
 `;
@@ -80,6 +81,31 @@ test("the pointer, the keys and a look go to the helper, in pixels of the whole 
     expect(look).toEqual({ do: "look", scale: 2, region: [3840, 0, 3840, 2160], to: [1429, 804] });
     // Nothing went through sway's own pointer.
     expect(sway.trips).toEqual([]);
+    sway.close();
+});
+
+test("modifiers, finer scrolling, drags and fingers go in one request each, and what nobody took is said", async () => {
+    const { screen, asked, sway } = await withHelper();
+    await screen.click({ x: 5, y: 6 }, "left", { times: 2, holding: ["ctrl", "shift"], holdMs: 30 });
+    await screen.scroll({ x: 1, y: 2 }, "up", 0.2, ["ctrl"]);
+    expect(await screen.drag([{ x: 0, y: 0 }, { x: 80, y: 0 }], { holding: ["alt"], holdMs: 200 })).toBeUndefined();
+    expect(await screen.drag([{ x: 1, y: 0 }, { x: 5, y: 0 }, { x: 5, y: 8 }])).toBe(false);
+    await screen.touch([{ x: 7, y: 8 }], 60);
+    await screen.touch([{ x: 0, y: 0 }, { x: 40, y: 0 }], 32);
+    await screen.pinch({ x: 3, y: 4 }, 2);
+    const [click, scroll, drag, short, tap, swipe, pinch] = (await asked()).map(({ acts }) => acts as unknown[][]);
+    const press = [["press", 272], ["rest", 30], ["release", 272]];
+    expect(click).toEqual([["move", 5, 6], ["key", 29, 1, 4], ["key", 42, 1, 5], ...press, ...press, ["key", 42, 0, 4], ["key", 29, 0, 0]]);
+    expect(scroll).toEqual([["move", 1, 2], ["key", 29, 1, 4], ["scroll", 0, -3], ["key", 29, 0, 0]]);
+    // It starts with two short moves, and holds over its end before it lets go.
+    expect(drag?.slice(0, 7)).toEqual([["move", 0, 0], ["key", 56, 1, 8], ["press", 272], ["rest", 8], ["move", 6, 0], ["rest", 8], ["move", 12, 0]]);
+    expect(drag?.slice(-4)).toEqual([["move", 80, 0], ["rest", 200], ["drop", 272], ["key", 56, 0, 0]]);
+    // It goes by way of the corner.
+    expect(short?.filter(([act]) => act === "move")).toContainEqual(["move", 5, 0]);
+    expect(short?.slice(-2)).toEqual([["move", 5, 8], ["drop", 272]]);
+    expect(tap).toEqual([["fingers", [[7, 8]]], ["rest", 60], ["fingers", [[7, 8]]], ["fingers", []]]);
+    expect(swipe).toEqual([["fingers", [[0, 0]]], ["rest", 16], ["fingers", [[20, 0]]], ["rest", 16], ["fingers", [[40, 0]]], ["fingers", []]]);
+    expect(pinch).toEqual([["move", 3, 4], ["pinch", 2, 300]]);
     sway.close();
 });
 

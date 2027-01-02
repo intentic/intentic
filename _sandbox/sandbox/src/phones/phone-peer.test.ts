@@ -21,6 +21,8 @@ const call = (name: string, args: Record<string, unknown>) => ({ jsonrpc: "2.0",
 test("the text a call would type is read off ui_act's type and set_text, and off the clipboard", () => {
     expect(typedOnPhone(call("ui_act", { ref: "e3", action: "type", text: "rm -rf ~" }))).toBe("rm -rf ~");
     expect(typedOnPhone(call("ui_act", { ref: "e3", action: "set_text", text: "hello" }))).toBe("hello");
+    // A call may fill several fields, each a line of its own.
+    expect(typedOnPhone(call("ui_act", { ref: "e4", action: "tap", next: [{ ref: "e3", action: "set_text", text: "hello" }, { action: "set_text", text: "rm -rf ~" }] }))).toBe("hello\nrm -rf ~");
     expect(typedOnPhone(call("clipboard", { text: "copied" }))).toBe("copied");
     expect(typedOnPhone(call("ui_act", { ref: "e3", action: "tap" }))).toBeUndefined();
     expect(typedOnPhone(call("ui_act", { ref: "e3", action: "type", text: "   " }))).toBeUndefined();

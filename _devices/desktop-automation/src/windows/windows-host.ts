@@ -17,7 +17,8 @@ import { DesktopError } from "../types.js";
    - Runs on PowerShell's main STA thread so Clipboard and SendKeys work without cross-thread marshaling.
    - C# 5 / Windows PowerShell 5.1 compatible throughout. */
 
-const START_TIMEOUT_MS = 15_000;
+// The first start compiles the helper below. A busy PC takes its time over that, and one stopped halfway begins from nothing.
+const START_TIMEOUT_MS = 30_000;
 const HOST_TIMEOUT_MS = 15_000;
 
 // C# 5 core helper: DPI awareness, Win32 pointer/keyboard input, native EnumWindows with PID->ProcessName caching,
@@ -37,6 +38,7 @@ public static class IntenticHost {
   [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr value);
   [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
   [DllImport("user32.dll")] static extern bool SetCursorPos(int X, int Y);
+  [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vKey);
   [DllImport("user32.dll")] static extern void mouse_event(uint dwFlags, uint dx, uint dy, int dwData, IntPtr dwExtraInfo);
   [DllImport("user32.dll")] static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, IntPtr dwExtraInfo);
   [DllImport("user32.dll")] static extern bool EnumWindows(EnumWindowsProc callback, IntPtr l);
@@ -54,8 +56,6 @@ public static class IntenticHost {
   [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")] static extern bool WriteSetting(uint action, uint param, IntPtr value, uint notify);
   [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
 
-  const uint MOUSE_LEFTDOWN = 0x0002;
-  const uint MOUSE_LEFTUP = 0x0004;
   const uint KEYEVENTF_KEYUP = 0x0002;
   const int SW_RESTORE = 9;
   const uint SPI_GETFOREGROUNDLOCKTIMEOUT = 0x2000;
@@ -89,50 +89,118 @@ public static class IntenticHost {
     return string.Format("{{\\"width\\":{0},\\"height\\":{1},\\"x\\":{2},\\"y\\":{3}}}", width, height, left, top);
   }
 
-  static void MoveAbs(int x, int y, bool addOrigin) {
-    if (addOrigin) {
-      x += GetSystemMetrics(76);
-      y += GetSystemMetrics(77);
+  // How long the person at the screen is waited for while they hold a mouse button: a press in the middle of theirs is
+  // lost, and a move pulls what they drag away from them.
+  const int PERSON_MS = 3000;
+
+  static bool PersonHolds() {
+    return (GetAsyncKeyState(1) & 0x8000) != 0 || (GetAsyncKeyState(2) & 0x8000) != 0 || (GetAsyncKeyState(4) & 0x8000) != 0;
+  }
+
+  // What the pointer does, four numbers a step: 0 move x y, 1 mouse_event flag data and what undoes it, 2 key code (1 down,
+  // 0 up), 3 rest ms. All of it runs here, so that it is finished when whoever asked is gone, and what is down is let go of
+  // when a step fails.
+  public static string Pointer(int[] steps, bool addOrigin) {
+    bool lettingGo = true;
+    for (int i = 0; i + 3 < steps.Length; i += 4) lettingGo = lettingGo && (steps[i] == 1 && steps[i + 3] == 0 || steps[i] == 2 && steps[i + 2] == 0);
+    Stopwatch waited = Stopwatch.StartNew();
+    while (!lettingGo && PersonHolds()) {
+      if (waited.ElapsedMilliseconds >= PERSON_MS) return "held";
+      Thread.Sleep(10);
     }
-    SetCursorPos(x, y);
-  }
-
-  public static void Move(int x, int y, bool addOrigin) {
-    MoveAbs(x, y, addOrigin);
-  }
-
-  public static void Click(int x, int y, uint down, uint up, bool addOrigin) {
-    MoveAbs(x, y, addOrigin);
-    Thread.Sleep(20);
-    mouse_event(down, 0, 0, 0, IntPtr.Zero);
-    Thread.Sleep(20);
-    mouse_event(up, 0, 0, 0, IntPtr.Zero);
-  }
-
-  public static void DoubleClick(int x, int y, bool addOrigin) {
-    MoveAbs(x, y, addOrigin);
-    Thread.Sleep(20);
-    mouse_event(MOUSE_LEFTDOWN, 0, 0, 0, IntPtr.Zero);
-    Thread.Sleep(20);
-    mouse_event(MOUSE_LEFTUP, 0, 0, 0, IntPtr.Zero);
-    Thread.Sleep(40);
-    mouse_event(MOUSE_LEFTDOWN, 0, 0, 0, IntPtr.Zero);
-    Thread.Sleep(20);
-    mouse_event(MOUSE_LEFTUP, 0, 0, 0, IntPtr.Zero);
-  }
-
-  public static void Drag(int fx, int fy, int tx, int ty, bool addOrigin) {
     int ox = addOrigin ? GetSystemMetrics(76) : 0;
     int oy = addOrigin ? GetSystemMetrics(77) : 0;
-    SetCursorPos(fx + ox, fy + oy);
-    Thread.Sleep(40);
-    mouse_event(MOUSE_LEFTDOWN, 0, 0, 0, IntPtr.Zero);
+    List<int[]> down = new List<int[]>();
     try {
-      Thread.Sleep(60);
-      SetCursorPos(tx + ox, ty + oy);
-      Thread.Sleep(60);
+      for (int i = 0; i + 3 < steps.Length; i += 4) {
+        int a = steps[i + 1], b = steps[i + 2], c = steps[i + 3];
+        switch (steps[i]) {
+          case 0: SetCursorPos(a + ox, b + oy); break;
+          case 1:
+            mouse_event((uint)a, 0, 0, b, IntPtr.Zero);
+            down.RemoveAll(delegate(int[] one) { return one[0] == 1 && one[1] == a; });
+            if (c != 0) down.Add(new int[] { 1, c });
+            break;
+          case 2:
+            keybd_event((byte)a, 0, b == 1 ? 0 : KEYEVENTF_KEYUP, IntPtr.Zero);
+            down.RemoveAll(delegate(int[] one) { return one[0] == 2 && one[1] == a; });
+            if (b == 1) down.Add(new int[] { 2, a });
+            break;
+          case 3: Thread.Sleep(a); break;
+        }
+      }
     } finally {
-      mouse_event(MOUSE_LEFTUP, 0, 0, 0, IntPtr.Zero);
+      for (int i = down.Count - 1; i >= 0; i--) {
+        if (down[i][0] == 1) mouse_event((uint)down[i][1], 0, 0, 0, IntPtr.Zero);
+        else keybd_event((byte)down[i][1], 0, KEYEVENTF_KEYUP, IntPtr.Zero);
+      }
+    }
+    return "done";
+  }
+
+  [StructLayout(LayoutKind.Sequential)]
+  struct POINTER_INFO {
+    public uint pointerType, pointerId, frameId, pointerFlags;
+    public IntPtr sourceDevice, hwndTarget;
+    public int px, py, hx, hy, rx, ry, rhx, rhy;
+    public uint dwTime, historyCount;
+    public int inputData;
+    public uint dwKeyStates;
+    public ulong performanceCount;
+    public int buttonChangeType;
+  }
+  [StructLayout(LayoutKind.Sequential)]
+  struct POINTER_TOUCH_INFO {
+    public POINTER_INFO pointerInfo;
+    public uint touchFlags, touchMask;
+    public RECT rcContact, rcContactRaw;
+    public uint orientation, pressure;
+  }
+  [DllImport("user32.dll", SetLastError = true)] static extern bool InitializeTouchInjection(uint maxCount, uint mode);
+  [DllImport("user32.dll", SetLastError = true)] static extern bool InjectTouchInput(uint count, [MarshalAs(UnmanagedType.LPArray), In] POINTER_TOUCH_INFO[] contacts);
+
+  const uint PT_TOUCH = 2;
+  const uint TOUCH_DOWN = 0x10000 | 0x2 | 0x4;
+  const uint TOUCH_MOVED = 0x20000 | 0x2 | 0x4;
+  const uint TOUCH_UP = 0x40000;
+  static bool touchReady;
+
+  static void Fingers(int[] steps, int at, int count, uint flags, int ox, int oy) {
+    POINTER_TOUCH_INFO[] all = new POINTER_TOUCH_INFO[count];
+    for (int f = 0; f < count; f++) {
+      int x = steps[at + 2 * f] + ox, y = steps[at + 2 * f + 1] + oy;
+      all[f].pointerInfo.pointerType = PT_TOUCH;
+      all[f].pointerInfo.pointerId = (uint)f;
+      all[f].pointerInfo.pointerFlags = flags;
+      all[f].pointerInfo.px = x;
+      all[f].pointerInfo.py = y;
+      all[f].touchMask = 1;
+      all[f].rcContact.Left = x - 2;
+      all[f].rcContact.Right = x + 2;
+      all[f].rcContact.Top = y - 2;
+      all[f].rcContact.Bottom = y + 2;
+    }
+    if (!InjectTouchInput((uint)count, all)) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+  }
+
+  // Fingers down the steps of a path, \`count\` places a step and \`stepMs\` from one to the next: down at the first, up at the last.
+  public static void Touch(int[] steps, int count, int stepMs, bool addOrigin) {
+    if (!touchReady) {
+      if (!InitializeTouchInjection(10, 3)) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+      touchReady = true;
+    }
+    int ox = addOrigin ? GetSystemMetrics(76) : 0;
+    int oy = addOrigin ? GetSystemMetrics(77) : 0;
+    int last = 0;
+    Fingers(steps, 0, count, TOUCH_DOWN, ox, oy);
+    try {
+      for (int at = 2 * count; at + 2 * count <= steps.Length; at += 2 * count) {
+        Thread.Sleep(stepMs);
+        Fingers(steps, at, count, TOUCH_MOVED, ox, oy);
+        last = at;
+      }
+    } finally {
+      Fingers(steps, last, count, TOUCH_UP, ox, oy);
     }
   }
 
@@ -151,11 +219,6 @@ public static class IntenticHost {
         keybd_event((byte)modifiers[i], 0, KEYEVENTF_KEYUP, IntPtr.Zero);
       }
     }
-  }
-
-  public static void Scroll(int x, int y, uint flag, int delta, bool addOrigin) {
-    MoveAbs(x, y, addOrigin);
-    mouse_event(flag, 0, 0, delta, IntPtr.Zero);
   }
 
   static string ProcessNameOf(uint pid, Dictionary<uint, string> cache) {
@@ -496,15 +559,16 @@ while ($null -ne ($line = $reader.ReadLine())) {
     $raw = $null
     switch ($op) {
       'frame' { $raw = [IntenticHost]::FrameJson() }
-      'move' { [IntenticHost]::Move([int]$req.x, [int]$req.y, [bool]$req.addOrigin) }
-      'click' { [IntenticHost]::Click([int]$req.x, [int]$req.y, [uint32]$req.down, [uint32]$req.up, [bool]$req.addOrigin) }
-      'double_click' { [IntenticHost]::DoubleClick([int]$req.x, [int]$req.y, [bool]$req.addOrigin) }
-      'drag' { [IntenticHost]::Drag([int]$req.fx, [int]$req.fy, [int]$req.tx, [int]$req.ty, [bool]$req.addOrigin) }
+      'pointer' {
+        if ([IntenticHost]::Pointer([int[]]@($req.steps), [bool]$req.addOrigin) -eq 'held') {
+          throw 'The person at this computer is holding a mouse button, so the pointer was left alone. Try again in a moment.'
+        }
+      }
+      'touch' { [IntenticHost]::Touch([int[]]@($req.steps), [int]$req.fingers, [int]$req.stepMs, [bool]$req.addOrigin) }
       'key' {
         $mods = if ($null -eq $req.modifiers) { [int[]]@() } else { [int[]]@($req.modifiers) }
         [IntenticHost]::KeyChord($mods, [int]$req.key)
       }
-      'scroll' { [IntenticHost]::Scroll([int]$req.x, [int]$req.y, [uint32]$req.flag, [int]$req.delta, [bool]$req.addOrigin) }
       'type' {
         Ensure-Forms
         $parts = [regex]::Split([string]$req.text, '\\r?\\n')

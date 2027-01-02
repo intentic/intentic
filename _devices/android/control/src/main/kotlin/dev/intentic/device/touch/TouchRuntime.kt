@@ -46,7 +46,7 @@ object TouchRuntime {
     private fun question(act: PlannedAct, reason: String, app: String): Pair<String, String> {
         val context = Graph.appContext()
         val named = when (act.action) {
-            "tap" -> R.string.device_act_tap
+            "tap", "double_tap" -> R.string.device_act_tap
             "long_press" -> R.string.device_act_hold
             "type", "set_text" -> R.string.device_act_type
             "clear" -> R.string.device_act_clear
@@ -54,7 +54,7 @@ object TouchRuntime {
         }
         val title = when {
             named != null && act.targetLabel.isNotBlank() -> context.getString(named, act.targetLabel)
-            act.action == "tap" || act.action == "long_press" -> context.getString(R.string.device_act_tap_point)
+            act.action in setOf("tap", "double_tap", "long_press") -> context.getString(R.string.device_act_tap_point)
             named != null -> context.getString(R.string.device_act_type_field)
             else -> context.getString(R.string.device_act_move)
         }

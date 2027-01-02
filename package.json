@@ -63,7 +63,8 @@
         "perf:browser": "turbo run build --filter=@intentic/perf... --output-logs=errors-only && pnpm --filter @intentic/perf perf:browser",
         "perf:sandbox": "turbo run build --filter=@intentic/constants --output-logs=errors-only && pnpm --filter @intentic/perf perf:sandbox",
         "perf:mobile": "turbo run build --filter=@intentic/perf... --output-logs=errors-only && pnpm --filter @intentic/perf perf:mobile",
-        "perf:chat": "turbo run build --filter=@intentic/perf... --output-logs=errors-only && pnpm --filter @intentic/perf perf:chat"
+        "perf:chat": "turbo run build --filter=@intentic/perf... --output-logs=errors-only && pnpm --filter @intentic/perf perf:chat",
+        "perf:pointer": "pnpm --filter @intentic/perf perf:pointer"
     },
     "devDependencies": {
         "@intentic/constants": "workspace:*",

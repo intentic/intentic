@@ -10,6 +10,7 @@ import {
     type ProgramReading,
     shellCommand,
     startedProgram,
+    typedInSteps,
     typedText,
 } from "../device-programs.js";
 import type { ServerProvenance } from "../reserved-servers.js";
@@ -72,8 +73,9 @@ export interface OwnDeadline {
     readonly applies?: (args: DeadlineArguments) => boolean;
 }
 
-/** An argument the audit shows as it was sent; with an action, only in a call of that action. */
-type ShownArgument = string | { readonly argument: string; readonly inAction: string };
+/** An argument the audit shows as it was sent; with an action, only in a call of that action; `steps` holds more calls of the
+    same tool, each shown as one. */
+type ShownArgument = string | { readonly argument: string; readonly inAction: string } | { readonly steps: string };
 
 interface PeerToolRow {
     readonly provenance: ToolProvenance;
@@ -205,9 +207,9 @@ export const DEVICE_TOOLS = {
     device: {
         effect: "destructive",
         provenance: "outside",
-        program: typedText("text", "type"),
+        program: typedInSteps,
         deadline: "quick",
-        shows: ["action", "coordinate", "element", "frame", "to", { argument: "text", inAction: "key" }, "direction", "amount", "ms"],
+        shows: ["action", "coordinate", "element", "frame", "to", "via", "holding", { argument: "text", inAction: "key" }, "direction", "amount", "scale", "ms", { steps: "next" }],
     },
     screenshot: { effect: "read", provenance: "outside", deadline: "quick", shows: ["display", "window", "region", "marks"] },
     ui_elements: { effect: "read", provenance: "outside", deadline: "quick", shows: ["window", "query"] },
@@ -445,7 +447,7 @@ const PHONE_TOOLS = {
     read_file: { provenance: "outside" },
     notifications: { provenance: "outside" },
     ui_elements: { provenance: "outside" },
-    ui_act: { provenance: "outside", program: typedText("text", "type", "set_text") },
+    ui_act: { provenance: "outside", program: typedInSteps },
     device: { provenance: "outside" },
     // The app's own name and package, a crash and a log are words of whatever was installed.
     install_app: { provenance: "outside" },
@@ -550,7 +552,16 @@ const sizeOf = (value: unknown): string =>
 /** One call's arguments as the computer's audit log records them: what the tool's row shows as it was sent, the rest as how much of it there was. */
 export const auditDetail = (tool: string, args: Readonly<Record<string, unknown>>): string => {
     const shows = deviceRowOf(tool)?.shows ?? [];
-    const shown = (argument: string): boolean =>
-        shows.some((each) => (typeof each === "string" ? each === argument : each.argument === argument && each.inAction === args["action"]));
-    return JSON.stringify(Object.fromEntries(Object.entries(args).map(([name, value]) => [name, shown(name) ? value : sizeOf(value)]))).slice(0, 500);
+    const shownOf = (call: Readonly<Record<string, unknown>>): Record<string, unknown> =>
+        Object.fromEntries(
+            Object.entries(call).map(([name, value]) => {
+                const as = shows.find((each) => (typeof each === "string" ? each === name : "steps" in each ? each.steps === name : each.argument === name && each.inAction === call["action"]));
+                if (as === undefined) {
+                    return [name, sizeOf(value)];
+                }
+                const steps = typeof as !== "string" && "steps" in as;
+                return [name, steps ? (Array.isArray(value) ? value.map((step) => (isRecord(step) ? shownOf(step) : sizeOf(step))) : sizeOf(value)) : value];
+            }),
+        );
+    return JSON.stringify(shownOf(args)).slice(0, 500);
 };

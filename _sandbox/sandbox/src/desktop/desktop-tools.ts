@@ -86,7 +86,7 @@ const toolsFor = (seat: DesktopSeat): readonly McpTool<undefined>[] => {
         tool({
             name: "input",
             description:
-                "Use the sandbox desktop's mouse and keyboard: click, type into the focused window, press a key combination, scroll, drag. Coordinates are PIXELS IN THE LATEST SCREENSHOT (take one first) and its id goes in `frame`, so a click read off an older one is refused rather than landing where the screen used to be. Better still, point at a control by its ref from ui_elements or a marked screenshot (`element`), which needs no coordinate at all. Every action answers with a fresh screenshot of the same part of the screen, or says the screen did not change. Refused while the owner is driving the desktop from their view.",
+                "Use the sandbox desktop's mouse and keyboard: click (twice, three times, with keys held, or held down for `ms`), type into the focused window, press a key combination, scroll, drag. One call can do several steps in a row (`next`). It has no touch screen: tap, swipe and pinch are refused. Coordinates are PIXELS IN THE LATEST SCREENSHOT (take one first) and its id goes in `frame`, so a click read off an older one is refused rather than landing where the screen used to be. Better still, point at a control by its ref from ui_elements or a marked screenshot (`element`), which needs no coordinate at all. Every action answers with a fresh screenshot of the same part of the screen, or says the screen did not change. Refused while the owner is driving the desktop from their view.",
             effect: "write",
             ...screen.pointer,
         }),

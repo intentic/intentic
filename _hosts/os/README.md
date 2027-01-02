@@ -242,6 +242,7 @@ Most docks with a plain USB plug are no graphics card: the computer packs every 
 - A picture drawn late in a refresh has a newer pointer in it, but one that is late misses the refresh. [nix/sway-pace.patch](nix/sway-pace.patch) adds `max_render_time auto`, which takes the latest start that the screen's own pictures are quick enough for: 8, 12, 16 or 24 ms before the refresh. `swaymsg -t get_outputs` shows which holds right now, 0 for none. Above 111 Hz it is always off.
 - A laptop's HDMI port is often on the other graphics card than the one that draws. NVIDIA's shows a pointer of its own only from plain memory, which wlroots does not try, so each move of the hand copied a whole 4K picture. [nix/wlroots-second-card.patch](nix/wlroots-second-card.patch) tries it, and copies only what changed ([measured](test/measured.md#a-tv)).
 - Nothing in sway may wait for a graphics card: a picture's fence says when it is done. NVIDIA's driver waited all the same each time sway left its context, which halved a 4K TV's pictures. [nix/wlroots-leave.patch](nix/wlroots-leave.patch) asks it not to.
+- An agent's pointer is `ic os hands` ([point.blood](../ic/src/os/hands/point.blood)). [nix/sway-hands.patch](nix/sway-hands.patch) gives it fingers and a touchpad's pinch, tells it when the person holds a mouse button, so that its click waits, and whether what it drags would be taken. When sway is updated, `pnpm perf:pointer` in a headless one says whether all of it still works.
 
 ## Sound
 

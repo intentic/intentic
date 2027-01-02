@@ -250,6 +250,8 @@ test("the screen's elements are listed with refs, placed in screenshot pixels, a
     expect(sent(phone).at(-1)).toBe(`-s ${SERIAL} shell input tap 970 460`);
     await phone.android.act({ action: "long_press", element: "e2" }, grantWith("agent", { screen: "off" }));
     expect(sent(phone).at(-1)).toBe(`-s ${SERIAL} shell input swipe 540 300 540 300 800`);
+    await phone.android.act({ action: "double_tap", element: "e2" }, grantWith("agent", { screen: "off" }));
+    expect(sent(phone).at(-1)).toBe(`-s ${SERIAL} shell input tap 540 300 & sleep 0.1; input tap 540 300 && wait $!`);
     await expect(phone.android.act({ action: "tap", element: "e99" }, grantWith("agent"))).rejects.toThrow(/"e99" is not in the latest list .* \(e1 to e6\)/);
     // Once a screenshot is taken, positions name it.
     const id = frameIdOf(await phone.android.screenshot(undefined, grantWith("agent")));
@@ -426,6 +428,10 @@ test("a scroll drags the content the other way, in the screen's middle band; a s
     expect(sent(phone).at(-1)).toBe(`-s ${SERIAL} shell input swipe 540 1740 540 660 400 && input swipe 540 1740 540 660 400`);
     await phone.android.act({ action: "swipe", coordinate: [100, 1000], to: [100, 200], frame: id }, grantWith("agent", { screen: "off" }));
     expect(sent(phone).at(-1)).toBe(`-s ${SERIAL} shell input swipe 165 1649 165 330 300`);
+    // A drag holds first, which is what picks a thing up; it needs somewhere to go as a swipe does.
+    await phone.android.act({ action: "drag", coordinate: [100, 1000], to: [100, 200], frame: id }, grantWith("agent", { screen: "off" }));
+    expect(sent(phone).at(-1)).toBe(`-s ${SERIAL} shell input draganddrop 165 1649 165 330 600`);
+    await expect(phone.android.act({ action: "drag", coordinate: [100, 1000], frame: id }, grantWith("agent"))).rejects.toThrow(/drag needs `to`/);
 });
 
 test("android_shell runs on the phone, and refuses what would lose something unless the destructive switch is on", async () => {

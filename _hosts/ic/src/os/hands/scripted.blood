@@ -33,15 +33,23 @@ pub shareable service Stand {
     fn ends(for_good: bool);
     /// The seat has a pointer besides.
     fn has_pointer();
+    /// It is the sway of an Intentic OS from before there were fingers.
+    fn is_older();
+    /// The person holds this many mouse buttons, this long from now.
+    fn holds_buttons(after: std.time.Duration, count: u32);
+    /// What is dragged: 0 nothing, 1 what nobody would take, 2 what would be taken. Each is said once, the last from then on.
+    fn carries(states: [u32]);
     /// What it was told to do, oldest first: `keymap <text>`, `key <key> <1 or 0>`, `modifiers <mask>`, `move <x>,<y> of
-    /// <width>x<height>`, `button <button> <1 or 0>`, `source <n>`, `notch <axis> <256ths> <notches>`, `frame`.
+    /// <width>x<height>`, `button <button> <1 or 0>`, `source <n>`, `notch <axis> <256ths> <notches>`, `axis <axis> <256ths>`,
+    /// `frame`, `touchscreen <1 or 0>`, `finger <n> down|to <x>,<y> of <width>x<height>`, `finger <n> up`, `fingers`, `pinch
+    /// <fingers>`, `pinched <256ths>`, `pinch over`.
     fn did() -> Vec<str>;
     /// The copies of its screens that are asked for and not let go of, and the pieces of memory that are held.
     fn holds() -> (u64, u64);
 }
 
 @derive(Copy, Eq, Show)
-priv enum Thing { Memory, Pool(i32), Buffer { fd: i32, size: u64 }, Copier, Places, Place(u32), Output(u32), Seat, Keyboards, Keyboard, Pointers, Pointer, Copy }
+priv enum Thing { Memory, Pool(i32), Buffer { fd: i32, size: u64 }, Copier, Places, Place(u32), Output(u32), Seat, Keyboards, Keyboard, Pointers, Pointer, Copy, More, Touch, Touchpad }
 
 /// A copy that waits for a change.
 @derive(Copy, Eq, Show)
@@ -62,6 +70,9 @@ priv struct Stage {
     /// What changed on a screen and was told to nobody.
     changed: Vec<(u32, [u32; 4])> = []
     coming: Vec<Coming> = []
+    older: bool = false
+    holding: Vec<(u64, u32)> = []
+    carried: Vec<u32> = []
     shared: Vec<Option<Vec<u8>>> = []
     did: Vec<str> = []
     connected: bool = false
@@ -69,14 +80,16 @@ priv struct Stage {
     gone: bool = false
 }
 
-priv const GLOBALS: [(u32, str, u32); 6] = [
+priv const GLOBALS: [(u32, str, u32); 7] = [
     (1, "wl_shm", 1),
     (2, "zwlr_screencopy_manager_v1", 3),
     (3, "zxdg_output_manager_v1", 3),
     (4, "wl_seat", 9),
     (5, "zwp_virtual_keyboard_manager_v1", 1),
     (6, "zwlr_virtual_pointer_manager_v1", 2),
+    (MORE, "intentic_hands_manager_v1", 1),
 ]
+priv const MORE: u32 = 7
 
 pub layer Session.Scripted: Session, Stand needs { std.sys.Clock } {
     let stage: std.sync.Shared<std.sync.Mutex<Stage>> = std.sync.Shared.new_mutex<Stage>(Stage {})
@@ -94,6 +107,12 @@ pub layer Session.Scripted: Session, Stand needs { std.sys.Clock } {
         }
     }
     fn has_pointer() { stage.with_mutex { mut s => s.pointer = true } }
+    fn is_older() { stage.with_mutex { mut s => s.older = true } }
+    fn holds_buttons(after: std.time.Duration, count: u32) {
+        let at = std.sys.Clock.now() + after.ns.to_u64()
+        stage.with_mutex { mut s => s.holding.push((at, count)) }
+    }
+    fn carries(states: [u32]) { stage.with_mutex { mut s => s.carried = states.to_vec() } }
     fn did() -> Vec<str> { stage.with_mutex { s => s.did.clone() } }
     fn holds() -> (u64, u64) {
         stage.with_mutex { s =>
@@ -295,7 +314,7 @@ priv fn Stage.one(mut s: Stage, m: ic.os.screen.wayland.Message, fd: i32) -> Opt
             s.say(ic.os.screen.wayland.DISPLAY, ic.os.screen.wayland.DISPLAY_DELETE_ID, words([arg(m, 0)]))
             return .None
         }
-        for global in GLOBALS { s.offer(global.0, global.1, global.2) }
+        for global in GLOBALS { if global.0 != MORE || !s.older { s.offer(global.0, global.1, global.2) } }
         for screen in s.screens.clone() { s.offer(screen.0, "wl_output", 4) }
         return .None
     }
@@ -339,9 +358,32 @@ priv fn Stage.one(mut s: Stage, m: ic.os.screen.wayland.Message, fd: i32) -> Opt
         (.Keyboard, _) => s.did("modifiers ${arg(m, 0)}"),
         (.Pointer, 1) => s.did("move ${arg(m, 1)},${arg(m, 2)} of ${arg(m, 3)}x${arg(m, 4)}"),
         (.Pointer, 2) => s.did("button ${arg(m, 1)} ${arg(m, 2)}"),
+        (.Pointer, 3) => s.did("axis ${arg(m, 1)} ${minus(arg(m, 2))}"),
         (.Pointer, 4) => s.did("frame"),
         (.Pointer, 5) => s.did("source ${arg(m, 0)}"),
         (.Pointer, _) => s.did("notch ${arg(m, 1)} ${minus(arg(m, 2))} ${minus(arg(m, 3))}"),
+        (.More, 1) => {
+            s.did("touchscreen 1")
+            s.makes(arg(m, 1), .Touch)
+        },
+        (.More, 2) => s.makes(arg(m, 1), .Touchpad),
+        (.More, 3) => {
+            let state = if s.carried.is_empty() { 0 } else { s.carried[0] }
+            if s.carried.len() > 1 { let _said = try s.carried.remove(0) }
+            s.say(m.object, 1, words([state]))
+            .None
+        },
+        (.Touch, 0) => {
+            s.did("touchscreen 0")
+            s.ends(m.object)
+        },
+        (.Touch, 1) => s.did("finger ${arg(m, 1)} down ${arg(m, 2)},${arg(m, 3)} of ${arg(m, 4)}x${arg(m, 5)}"),
+        (.Touch, 2) => s.did("finger ${arg(m, 1)} to ${arg(m, 2)},${arg(m, 3)} of ${arg(m, 4)}x${arg(m, 5)}"),
+        (.Touch, 3) => s.did("finger ${arg(m, 1)} up"),
+        (.Touch, _) => s.did("fingers"),
+        (.Touchpad, 1) => s.did("pinch ${arg(m, 1)}"),
+        (.Touchpad, 2) => s.did("pinched ${arg(m, 3)}"),
+        (.Touchpad, 3) => s.did("pinch over"),
         // What is left lets go of itself.
         _ => s.ends(m.object),
     }
@@ -374,6 +416,10 @@ priv fn Stage.bound(mut s: Stage, m: ic.os.screen.wayland.Message) -> Option<str
         },
         5 => s.makes(number, .Keyboards),
         6 => s.makes(number, .Pointers),
+        MORE => {
+            s.say(number, 0, words([0]))
+            s.makes(number, .More)
+        },
         _ => .Some("invalid global $name"),
     }
 }
@@ -453,6 +499,9 @@ priv fn Stage.happen(mut s: Stage, now: u64) {
         for screen in s.screens.clone() { if screen.1.called == one.called { s.changed.push((screen.0, one.part)) } }
     }
     s.coming.retain({ one => one.at > now })
+    let hands = s.number_of(.More)
+    for one in s.holding.clone() { if one.0 <= now && hands != 0 { s.say(hands, 0, words([one.1])) } }
+    s.holding.retain({ one => one.0 > now || hands == 0 })
     s.serve()
 }
 
@@ -460,5 +509,6 @@ priv fn Stage.happen(mut s: Stage, now: u64) {
 priv fn Stage.next_change(s: Stage) -> u64 {
     let next = u64.MAX
     for one in s.coming { next = std.num.min(next, one.at) }
+    for one in s.holding { next = std.num.min(next, one.0) }
     next
 }

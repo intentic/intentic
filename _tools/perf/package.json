@@ -13,12 +13,14 @@
         "perf:browser": "node dist/browser/perf-browser.js",
         "perf:sandbox": "bun src/sandbox/perf-sandbox.ts",
         "perf:mobile": "node dist/mobile/perf-mobile.js",
-        "perf:chat": "node dist/chat/perf-chat.js"
+        "perf:chat": "node dist/chat/perf-chat.js",
+        "perf:pointer": "bun --conditions=@intentic/src src/os/pointer/perf-pointer.ts"
     },
     "dependencies": {
         "@intentic/base": "workspace:*",
         "@intentic/code-read": "workspace:*",
         "@intentic/constants": "workspace:*",
+        "@intentic/desktop-automation": "workspace:*",
         "@intentic/sandbox-contract": "workspace:*",
         "@intentic/workspace-ignore": "workspace:*",
         "playwright": "catalog:"

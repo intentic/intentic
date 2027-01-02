@@ -1,17 +1,21 @@
 import {
     decodeImagePixels,
+    fakeInputRequest,
     getAtomNameRequest,
     getPropertyRequest,
     helloMessage,
     internAtomRequest,
+    parseButtonHeld,
     parseDamageEvent,
     parseDisplay,
     parseErrorPacket,
     parseExtensionReply,
+    parseGenericEvent,
     parseGeometryReply,
     parseGetAtomNameReply,
     parseGetPropertyReply,
     parseInternAtomReply,
+    parseModifierMapping,
     parsePropertyNotifyEvent,
     parsePropertyU32List,
     parseRandrMonitorsReply,
@@ -27,6 +31,9 @@ import {
     setupReplyLength,
     translateCoordinatesRequest,
     type VisualFormat,
+    XINPUT_RAW_BUTTON_RELEASE,
+    xinputHearReleasesRequest,
+    XTEST_BUTTON_RELEASE,
 } from "./x11-wire.js";
 
 /* Pure X11 wire codec tests: display parsing, .Xauthority cookies, setup visual masks, pixel decoding across formats,
@@ -276,4 +283,41 @@ test("EWMH and RandR 1.5 wire codecs encode and parse atoms, properties, coordin
     expect(parseWmClass(Buffer.from("chromium-browser (/tmp/profile)\0Chromium-browser\0"))).toBe("Chromium-browser");
     expect(parseWmClass(Buffer.from("solo\0"))).toBe("solo");
     expect(parseWmClass(Buffer.alloc(0))).toBe("unknown");
+});
+
+test("a faked event carries how long the server waits before it", () => {
+    const release = fakeInputRequest(132, XTEST_BUTTON_RELEASE, 1, 0x1234, 10, -5, 250);
+    expect([release[0], release[1], release.readUInt16LE(2), release[4], release[5]]).toEqual([132, 2, 9, XTEST_BUTTON_RELEASE, 1]);
+    expect([release.readUInt32LE(8), release.readUInt32LE(12), release.readInt16LE(24), release.readInt16LE(26)]).toEqual([250, 0x1234, 10, -5]);
+});
+
+test("a button is held where the left, the middle or the right one is down, and not for a key or the wheel", () => {
+    const reply = (mask: number): Buffer => {
+        const head = Buffer.alloc(32);
+        head.writeUInt16LE(mask, 24);
+        return head;
+    };
+    expect([0x0100, 0x0200, 0x0400, 0x0501].map((mask) => parseButtonHeld(reply(mask)))).toEqual([true, true, true, true]);
+    // Shift with Num Lock, and the wheel turned either way.
+    expect([0x0000, 0x0011, 0x0800, 0x1000].map((mask) => parseButtonHeld(reply(mask)))).toEqual([false, false, false, false]);
+});
+
+test("a button let go of is asked for by its bit in the mask, and known by its extension and its number", () => {
+    const hear = xinputHearReleasesRequest(131, 0x1234, true);
+    expect([hear[0], hear[1], hear.readUInt16LE(2), hear.readUInt32LE(4), hear.readUInt16LE(8)]).toEqual([131, 46, hear.length / 4, 0x1234, 1]);
+    expect([...hear.subarray(16)]).toEqual([0, 0, 1, 0]);
+    expect([...xinputHearReleasesRequest(131, 0x1234, false).subarray(16)]).toEqual([0, 0, 0, 0]);
+    const event = Buffer.alloc(32);
+    event[0] = 35;
+    event[1] = 131;
+    event.writeUInt16LE(XINPUT_RAW_BUTTON_RELEASE, 8);
+    expect(parseGenericEvent(event)).toEqual({ extension: 131, kind: XINPUT_RAW_BUTTON_RELEASE });
+});
+
+test("each modifier is the first key its row names, and 0 where the keyboard has none", () => {
+    const head = Buffer.alloc(32);
+    head[1] = 2; // keycodes per modifier
+    //                       Shift   Lock   Control Mod1   Mod2   Mod3  Mod4   Mod5
+    const body = Buffer.from([50, 62, 66, 0, 0, 105, 64, 0, 77, 0, 0, 0, 0, 0, 92, 0]);
+    expect(parseModifierMapping(head, body)).toEqual({ shift: 50, ctrl: 105, alt: 64, super: 0 });
 });

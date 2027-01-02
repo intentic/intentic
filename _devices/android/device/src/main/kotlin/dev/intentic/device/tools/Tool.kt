@@ -52,6 +52,17 @@ interface Tool {
     fun call(args: JSONObject): ToolResult
 }
 
+/** A tool that may do several things in one call, one after another (`next`), and shows the screen once, at the end. */
+interface SteppedTool : Tool {
+    /** Does one of them and says what it did. */
+    fun step(args: JSONObject): String
+
+    /** Answers with [message] and the screen as it is now. */
+    fun shown(message: String): ToolResult
+
+    override fun call(args: JSONObject): ToolResult = shown(step(args))
+}
+
 /** `tools/list`'s annotations for an effect: both hints always spelled out, since an absent destructiveHint reads as true. */
 fun Effect.annotations(): JSONObject = JSONObject().put("readOnlyHint", this == Effect.READ).put("destructiveHint", this == Effect.DESTRUCTIVE)
 
@@ -74,10 +85,25 @@ object Schemas {
     fun integer(description: String, minimum: Int = 1): JSONObject =
         JSONObject().put("type", "integer").put("minimum", minimum).put("description", description)
 
+    fun number(description: String): JSONObject = JSONObject().put("type", "number").put("description", description)
+
     /** An `[x, y]` pair of whole numbers, as the desktop agent's tools spell a point. */
     fun point(description: String): JSONObject =
         JSONObject().put("type", "array").put("items", JSONObject().put("type", "integer")).put("minItems", 2).put("maxItems", 2).put("description", description)
 
     fun choice(description: String, vararg values: String): JSONObject =
         JSONObject().put("type", "string").put("enum", JSONArray(values.toList())).put("description", description)
+
+    /** The `next` of a [SteppedTool] whose other arguments are [one]'s: each further step has them all but `frame`, which is the call's. */
+    fun steps(one: JSONObject): JSONObject {
+        val step = JSONObject(one.toString())
+        step.getJSONObject("properties").remove("frame")
+        return JSONObject().put("type", "array").put("maxItems", MAX_STEPS - 1).put("items", step).put(
+            "description",
+            "More steps done right after this one in the same call, each with the fields above and read in the same screenshot. " +
+                "The screen is waited for between them. It stops at the first that fails and says which.",
+        )
+    }
+
+    private const val MAX_STEPS = 16
 }

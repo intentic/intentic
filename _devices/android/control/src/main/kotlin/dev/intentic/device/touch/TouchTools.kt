@@ -10,6 +10,7 @@ import dev.intentic.device.tools.FrameLog
 import dev.intentic.device.tools.FrameMath
 import dev.intentic.device.tools.ScreenPort
 import dev.intentic.device.tools.Schemas
+import dev.intentic.device.tools.SteppedTool
 import dev.intentic.device.tools.Tool
 import dev.intentic.device.tools.ToolFailed
 import dev.intentic.device.tools.ToolRefused
@@ -40,7 +41,22 @@ interface TouchPort {
 
     fun swipe(fromX: Int, fromY: Int, toX: Int, toY: Int, durationMs: Long): Boolean
 
+    /** Two short touches in one place, close enough together to be one double tap. */
+    fun doubleTouch(x: Int, y: Int): Boolean
+
+    /** A finger that holds still until what is under it is picked up, takes it along, and holds still again before it lets go. */
+    fun drag(fromX: Int, fromY: Int, toX: Int, toY: Int, durationMs: Long): Boolean
+
+    /** How a pinch by [scale] around a point goes on this screen, or null where there is no room for it. */
+    fun pinchAt(x: Int, y: Int, scale: Double): Pinch?
+
+    /** Two fingers on either side of a point, as far apart as [pinch] says. */
+    fun pinch(x: Int, y: Int, pinch: Pinch, durationMs: Long): Boolean
+
     fun navigate(nav: Nav): Boolean
+
+    /** Runs [act], then waits until the screen has shown what came of it. */
+    fun <T> settledAfter(act: () -> T): T
 }
 
 /** What the three touch tools share: the service, the person's rules, the frames, and a clock a test can fake. */
@@ -53,7 +69,6 @@ class TouchEnv(
     val screen: ScreenPort,
     val refs: RefTable = RefTable(),
     val sleep: (Long) -> Unit = { Thread.sleep(it) },
-    val settleMs: Long = SETTLE_MS,
     /** Somebody manages this phone, so the person holding it is not who is asked before an act. */
     val managed: () -> Boolean = { false },
     /** The question before an act, as its title and text: what it is, why it is asked, and the app it happens in. */
@@ -134,14 +149,8 @@ class TouchEnv(
     /** What is at a phone pixel, from a fresh reading of the tree; null when the tree cannot be read or nothing is there. */
     fun elementAt(x: Int, y: Int): Element? = listing()?.let { Elements.hitTest(it, x, y) }
 
-    /**
-     * Lets the screen settle (unless the caller just waited), then answers with [message] and, when the person allows looking
-     * and one can be taken without asking anyone, a fresh frame.
-     */
-    fun settled(message: String, settle: Boolean = true): ToolResult {
-        if (settle) {
-            sleep(settleMs)
-        }
+    /** Answers with [message] and, when the person allows looking and one can be taken without asking anyone, a fresh frame. */
+    fun shown(message: String): ToolResult {
         if (scopes()?.allows(Switch.SCREEN) != true) {
             return ToolResult.text("$message The screen switch is off, so no screenshot is attached.")
         }
@@ -159,10 +168,6 @@ class TouchEnv(
                 ToolResult.textBlock(FrameMath.caption(frame)),
             ),
         )
-    }
-
-    companion object {
-        const val SETTLE_MS = 600L
     }
 }
 
@@ -194,32 +199,35 @@ class UiElementsTool(private val env: TouchEnv) : Tool {
 }
 
 /** `ui_act`: one action on one element, or at one point. */
-class UiActTool(private val env: TouchEnv) : Tool {
+class UiActTool(private val env: TouchEnv) : SteppedTool {
     override val name = "ui_act"
     override val description =
-        "Act on the phone's screen: tap, long_press, type (adds to a field), set_text (replaces it), clear, scroll_up, scroll_down, scroll_left, " +
+        "Act on the phone's screen: tap, double_tap, long_press, type (adds to a field), set_text (replaces it), clear, scroll_up, scroll_down, scroll_left, " +
             "scroll_right or focus. Name the target by `ref` from ui_elements (best), or by `x`,`y` in the newest screenshot (pass its id as `frame`). " +
             "It works only in an app the person allowed you to act in, never in this app, the home screen, Settings or Android's own permission and " +
             "install screens. The person's phone may ask them first (before every action, or before typing a password and before paying, buying, " +
             "sending money, deleting, removing or transferring, depending on their setting); a no, or no answer for a minute, means nothing happened. " +
-            "Answers with what happened and a fresh screenshot when one can be taken."
-    override val inputSchema = Schemas.obj(
+            "Answers with what happened and a fresh screenshot when one can be taken. `next` does several in one call: fill each field of a form, then tap its button."
+    private val one = Schemas.obj(
         "ref" to Schemas.string("An element ref from ui_elements, like e4."),
         "x" to Schemas.integer("Horizontal pixel in the screenshot named by `frame`.", 0),
         "y" to Schemas.integer("Vertical pixel in the screenshot named by `frame`.", 0),
         "frame" to Schemas.string("The screenshot x and y are read in, like f3. Defaults to the newest; an older one is refused."),
         "action" to Schemas.choice(
-            "What to do.", "tap", "long_press", "type", "set_text", "clear", "scroll_up", "scroll_down", "scroll_left", "scroll_right", "focus",
+            "What to do.", "tap", "double_tap", "long_press", "type", "set_text", "clear", "scroll_up", "scroll_down", "scroll_left", "scroll_right", "focus",
         ),
         "text" to Schemas.string("The text for type and set_text."),
         required = listOf("action"),
     )
+    override val inputSchema = JSONObject(one.toString()).apply { getJSONObject("properties").put("next", Schemas.steps(one)) }
     override val effect = Effect.DESTRUCTIVE
     override val needs = Switch.CONTROL
 
     private class Target(val node: UiNode?, val label: String, val password: Boolean, val point: FrameMath.Point?, val frame: FrameMath.Frame?, val ref: String?)
 
-    override fun call(args: JSONObject): ToolResult {
+    override fun shown(message: String): ToolResult = env.shown(message)
+
+    override fun step(args: JSONObject): String {
         env.requireBound()
         val action = args.getString("action")
         val text = args.stringOrNull("text")
@@ -246,8 +254,7 @@ class UiActTool(private val env: TouchEnv) : Tool {
         if (target.node != null && !target.node.refresh()) {
             throw ToolFailed("That element is gone from the screen. Call ui_elements again.")
         }
-        val done = perform(action, text, target)
-        return env.settled(done)
+        return env.port.settledAfter { perform(action, text, target) }
     }
 
     private fun passwordHasFocus(): Boolean = env.port.focusedInput()?.isPassword == true
@@ -333,6 +340,7 @@ class UiActTool(private val env: TouchEnv) : Tool {
         }
         when (action) {
             "tap" -> tap(target, long = false)
+            "double_tap" -> doubleTap(target)
             "long_press" -> tap(target, long = true)
             "type" -> {
                 val field = fieldOf(target)
@@ -369,6 +377,7 @@ class UiActTool(private val env: TouchEnv) : Tool {
         }
         val past = when (action) {
             "tap" -> "Tapped"
+            "double_tap" -> "Double-tapped"
             "long_press" -> "Pressed and held"
             "type" -> "Typed ${text!!.length} characters into"
             "set_text" -> "Set the text of"
@@ -390,6 +399,19 @@ class UiActTool(private val env: TouchEnv) : Tool {
     private fun focus(field: UiNode) {
         if (!field.isFocused) {
             field.requestFocus()
+        }
+    }
+
+    // Android has no such action of a node's own, so it is always two touches.
+    private fun doubleTap(target: Target) {
+        val bounds = target.node?.bounds
+        val x = target.point?.x ?: bounds?.centerX
+        val y = target.point?.y ?: bounds?.centerY
+        if (x == null || y == null) {
+            throw ToolFailed("Name what to tap twice with \"ref\" or \"x\" and \"y\".")
+        }
+        if (!env.port.doubleTouch(x, y)) {
+            throw ToolFailed("Android would not make those touches. The screen may be locked or the app may block gestures.")
         }
     }
 
@@ -445,7 +467,7 @@ class UiActTool(private val env: TouchEnv) : Tool {
         val TEXT_ACTIONS = setOf("type", "set_text")
         val FIELD_ACTIONS = setOf("type", "set_text", "clear", "focus")
         val SCROLL_ACTIONS = setOf("scroll_up", "scroll_down", "scroll_left", "scroll_right")
-        val TOUCH_ACTIONS = setOf("tap", "long_press")
+        val TOUCH_ACTIONS = setOf("tap", "double_tap", "long_press")
         const val TAP_MS = 60L
         const val LONG_PRESS_MS = 700L
         const val SWIPE_MS = 300L
@@ -454,66 +476,98 @@ class UiActTool(private val env: TouchEnv) : Tool {
 }
 
 /** `device`: the phone's navigation, and touches and swipes at a point. */
-class DeviceTool(private val env: TouchEnv) : Tool {
+class DeviceTool(private val env: TouchEnv) : SteppedTool {
     override val name = "device"
     override val description =
-        "Navigate the phone: back, home, recents, notifications (pull the shade down), quick_settings; tap at x,y or swipe from x,y to `to` " +
+        "Navigate the phone: back, home, recents, notifications (pull the shade down), quick_settings; tap or double_tap at x,y; swipe from x,y to `to`; " +
+            "drag from x,y to `to`, which picks up what is there with a long press and drops it; pinch at x,y by `scale` " +
             "(coordinates in the newest screenshot; pass its id as `frame`); or wait `ms` milliseconds (default 1000, at most 10000). Navigation needs " +
-            "no app allowed. A tap or swipe works only in an app the person allowed you to act in, and may be asked of them first. Locking the " +
+            "no app allowed. A touch works only in an app the person allowed you to act in, and may be asked of them first. Locking the " +
             "screen and the power menu are not offered. Answers with what happened and a fresh screenshot when one can be taken. Prefer ui_act on a " +
             "ref: a coordinate is a guess about where something was drawn."
-    override val inputSchema = Schemas.obj(
-        "action" to Schemas.choice("What to do.", "back", "home", "recents", "notifications", "quick_settings", "tap", "swipe", "wait"),
+    private val one = Schemas.obj(
+        "action" to Schemas.choice("What to do.", "back", "home", "recents", "notifications", "quick_settings", "tap", "double_tap", "swipe", "drag", "pinch", "wait"),
         "x" to Schemas.integer("Horizontal pixel in the screenshot named by `frame`.", 0),
         "y" to Schemas.integer("Vertical pixel in the screenshot named by `frame`.", 0),
-        "to" to Schemas.point("[x, y] where a swipe ends, in the same screenshot."),
+        "to" to Schemas.point("[x, y] where a swipe or a drag ends, in the same screenshot."),
+        "scale" to Schemas.number("How far a pinch goes: 2 is twice as large, 0.5 half."),
         "frame" to Schemas.string("The screenshot the coordinates are read in, like f3. Defaults to the newest; an older one is refused."),
-        "ms" to Schemas.integer("Milliseconds to wait, or how long a swipe lasts (default 300).", 1),
+        "ms" to Schemas.integer("Milliseconds to wait, or how long a swipe (default 300), a drag's way (default 500) or a pinch (default 300) lasts.", 1),
         required = listOf("action"),
     )
+    override val inputSchema = JSONObject(one.toString()).apply { getJSONObject("properties").put("next", Schemas.steps(one)) }
     override val effect = Effect.DESTRUCTIVE
     override val needs = Switch.CONTROL
 
-    override fun call(args: JSONObject): ToolResult {
+    override fun shown(message: String): ToolResult = env.shown(message)
+
+    override fun step(args: JSONObject): String {
         val action = args.getString("action")
         Navigation.refusal(action)?.let { throw ToolRefused(it) }
         if (action == "wait") {
             val ms = (args.intOrNull("ms") ?: DEFAULT_WAIT_MS).coerceIn(MIN_WAIT_MS, MAX_WAIT_MS)
             env.sleep(ms.toLong())
-            return env.settled("Waited $ms ms.", settle = false)
+            return "Waited $ms ms."
         }
         env.requireBound()
         Navigation.of(action)?.let { nav ->
-            if (!env.port.navigate(nav)) {
-                throw ToolFailed("Android would not do \"$action\" now.")
+            return env.port.settledAfter {
+                if (!env.port.navigate(nav)) {
+                    throw ToolFailed("Android would not do \"$action\" now.")
+                }
+                "Pressed $action."
             }
-            return env.settled("Pressed $action.")
         }
-        if (action != "tap" && action != "swipe") {
+        if (action !in TOUCHES) {
             throw ToolFailed("\"$action\" is not something the device tool does.")
         }
         if (args.intOrNull("x") == null || args.intOrNull("y") == null) {
             throw ToolFailed("\"$action\" needs \"x\" and \"y\" in the newest screenshot.")
         }
         val toPair = args.optJSONArray("to")
-        if (action == "swipe" && toPair == null) {
-            throw ToolFailed("A swipe needs \"to\": [x, y] where it ends.")
+        if (action in GOES && toPair == null) {
+            throw ToolFailed("A $action needs \"to\": [x, y] where it ends.")
+        }
+        val scale = args.optDouble("scale")
+        if (action == "pinch" && !(scale >= 1 / MAX_SCALE && scale <= MAX_SCALE)) {
+            throw ToolFailed("A pinch needs \"scale\": 2 for twice as large, 0.5 for half, from ${1 / MAX_SCALE} to $MAX_SCALE.")
         }
         val guarded = env.guard(AppMode.ACT)
         val frame = env.frameFor(args)
         val from = env.pointOf(args, "x", "y", frame)
-        val to = if (action == "swipe") FrameMath.toPhone(frame, toPair!!.getInt(0), toPair.getInt(1)) else null
+        val to = if (action in GOES) FrameMath.toPhone(frame, toPair!!.getInt(0), toPair.getInt(1)) else null
         val hit = env.elementAt(from.x, from.y)
-        env.confirm(guarded, PlannedAct(action, hit?.label.orEmpty(), hit?.password == true, env.port.focusedInput()?.isPassword == true))
-        val done = if (to == null) {
-            env.port.touch(from.x, from.y, TAP_MS)
-        } else {
-            env.port.swipe(from.x, from.y, to.x, to.y, (args.intOrNull("ms") ?: SWIPE_MS.toInt()).coerceIn(50, 3_000).toLong())
+        // What is dragged onto something is done to by it as much as by a tap: a bin that deletes, a field that sends.
+        val onto = if (action == "drag" && to != null) env.elementAt(to.x, to.y) else null
+        val label = onto?.label?.takeIf(ConfirmRules::risky) ?: hit?.label.orEmpty()
+        env.confirm(guarded, PlannedAct(action, label, hit?.password == true, env.port.focusedInput()?.isPassword == true))
+        return env.port.settledAfter {
+            if (!touch(action, from, to, scale, args.intOrNull("ms"))) {
+                throw ToolFailed("Android would not make that ${if (action in GOES || action == "pinch") action else "touch"}. The screen may be locked or the app may block gestures.")
+            }
+            when (action) {
+                "swipe" -> "Swiped from (${from.x}, ${from.y}) to (${to!!.x}, ${to.y}) in f${frame.id}."
+                "drag" -> "Dragged from (${from.x}, ${from.y}) to (${to!!.x}, ${to.y}) in f${frame.id}."
+                "pinch" -> "Pinched to $scale× at (${from.x}, ${from.y}) in f${frame.id}."
+                "double_tap" -> "Double-tapped at (${from.x}, ${from.y}) in f${frame.id}."
+                else -> "Tapped at (${from.x}, ${from.y}) in f${frame.id}."
+            }
         }
-        if (!done) {
-            throw ToolFailed("Android would not make that ${if (to == null) "touch" else "swipe"}. The screen may be locked or the app may block gestures.")
+    }
+
+    private fun touch(action: String, from: FrameMath.Point, to: FrameMath.Point?, scale: Double, ms: Int?): Boolean {
+        fun lasting(usual: Long): Long = (ms?.toLong() ?: usual).coerceIn(50, 3_000)
+        return when (action) {
+            "swipe" -> env.port.swipe(from.x, from.y, to!!.x, to.y, lasting(SWIPE_MS))
+            "drag" -> env.port.drag(from.x, from.y, to!!.x, to.y, lasting(DRAG_MS))
+            "pinch" -> {
+                val pinch = env.port.pinchAt(from.x, from.y, scale)
+                    ?: throw ToolFailed("There is no room on the screen for two fingers that far apart around that point. Pinch nearer the middle, or by a smaller scale and then again.")
+                env.port.pinch(from.x, from.y, pinch, lasting(SWIPE_MS))
+            }
+            "double_tap" -> env.port.doubleTouch(from.x, from.y)
+            else -> env.port.touch(from.x, from.y, TAP_MS)
         }
-        return env.settled(if (to == null) "Tapped at (${from.x}, ${from.y}) in f${frame.id}." else "Swiped from (${from.x}, ${from.y}) to (${to.x}, ${to.y}) in f${frame.id}.")
     }
 
     private companion object {
@@ -522,5 +576,11 @@ class DeviceTool(private val env: TouchEnv) : Tool {
         const val MAX_WAIT_MS = 10_000
         const val TAP_MS = 60L
         const val SWIPE_MS = 300L
+        const val DRAG_MS = 500L
+        const val MAX_SCALE = 8.0
+
+        /** What goes from one place to another. */
+        val GOES = setOf("swipe", "drag")
+        val TOUCHES = GOES + setOf("tap", "double_tap", "pinch")
     }
 }

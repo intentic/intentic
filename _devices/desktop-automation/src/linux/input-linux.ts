@@ -1,15 +1,16 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { errorMessage } from "@intentic/base/errors";
 import { wtypeArgs, xdotoolChord } from "../keys.js";
+import { carryOut, clickActs, dragActs, everythingUp, lettingGo, moveActs, notchesOf, type PointerAct, restsHolding, scrollActs, scrollAxis, withoutDrop } from "../pointer-acts.js";
 import { environment, has, run, runOutput } from "../run.js";
 import { frame, isWayland } from "../screen.js";
-import { type Desktop, DesktopError, type MouseButton, type Point, type ScrollDirection } from "../types.js";
-import { type Hands, handsOf, pointerActs } from "./hands.js";
-import { chordKeysyms, textKeysyms } from "./keysyms.js";
+import { type Desktop, DesktopError, type MouseButton, type Point, type ScreenFrame, type ScrollDirection } from "../types.js";
+import { type Hands, handsOf } from "./hands.js";
+import { chordKeysyms, MODIFIER_KEYSYM, textKeysyms } from "./keysyms.js";
 import { portalTypingCaveat, ydotoolTypingCaveat } from "./layouts.js";
 import { type RemoteDesktop, remoteDesktop } from "./portal.js";
 import { cursorTo, swayCommands, swayLayout, swayRunning } from "./sway.js";
-import { x11Click, x11DoubleClick, x11Drag, x11Move, x11Scroll } from "./x11.js";
+import { x11AwaitPerson, x11Point } from "./x11.js";
 
 /* Linux input. On X11 any client may synthesise input, and xdotool does it all. Wayland lets no client do that on its
    own, so there it goes, in order, through:
@@ -28,10 +29,7 @@ export const XDOTOOL_INSTALL = "sudo apt install xdotool  (or your distro's pack
 const WTYPE_INSTALL = "sudo apt install wtype";
 
 const XDOTOOL_BUTTON = { left: "1", middle: "2", right: "3" } satisfies Record<MouseButton, string>;
-// ydotool bitmask: 0x40 press, 0x80 release; 0xC0/0xC1/0xC2 = full click for left/right/middle.
-const YDOTOOL_BUTTON = { left: "0xC0", right: "0xC1", middle: "0xC2" } satisfies Record<MouseButton, string>;
-
-const round = (at: Point): [string, string] => [String(Math.round(at.x)), String(Math.round(at.y))];
+const YDOTOOL_BUTTON = { left: 0, right: 1, middle: 2 } satisfies Record<MouseButton, number>;
 
 const xdotool = (args: readonly string[]): Promise<string> => run("xdotool", args, XDOTOOL_INSTALL);
 
@@ -39,35 +37,58 @@ const xdotool = (args: readonly string[]): Promise<string> => run("xdotool", arg
 // this the press of it is reported as done.
 export const unknownKeyIn = (stderr: string): string | undefined => /No such key name '([^']*)'/.exec(stderr)?.[1];
 
-type InputMethods = Pick<Desktop, "move" | "click" | "doubleClick" | "drag" | "type" | "key" | "scroll">;
+// Everything the pointer does goes through one door per way in, which takes the steps worked out in pointer-acts.ts. False
+// when the desktop says that nothing took what was dragged.
+type Pointing = (acts: readonly PointerAct[]) => Promise<false | undefined>;
 
-// Pointer actions go straight over the X11 wire with XTEST (~0.09 ms vs ~110 ms per xdotool spawn); typing and key
-// chords stay on xdotool for layout/Unicode remapping, per-key pacing and X11 keysym name validation.
-const x11Input: InputMethods = {
-    move: async (to) => {
-        if (!(await x11Move(to))) {
-            await xdotool(["mousemove", ...round(to)]);
+const spot = (at: Point): [string, string] => [String(Math.round(at.x)), String(Math.round(at.y))];
+
+// X11 has no scroll axis: the wheel is buttons 4/5 (vertical) and 6/7 (horizontal).
+const XDOTOOL_WHEEL = { up: "4", down: "5", left: "6", right: "7" } satisfies Record<ScrollDirection, string>;
+
+const xdotoolWords = (act: PointerAct): string[] => {
+    switch (act[0]) {
+        case "move":
+            return ["mousemove", ...spot(act[1])];
+        case "press":
+            return ["mousedown", XDOTOOL_BUTTON[act[1]]];
+        case "release":
+        case "drop":
+            return ["mouseup", XDOTOOL_BUTTON[act[1]]];
+        case "key":
+            return [act[2] === "down" ? "keydown" : "keyup", act[1]];
+        case "scroll":
+            return ["click", "--repeat", String(notchesOf(act[2])), XDOTOOL_WHEEL[act[1]]];
+        case "rest":
+            return ["sleep", String(act[1] / 1_000)];
+    }
+};
+
+// 40 ms between two clicks of one double click, so that toolkits register both, as xdotool's own --delay 40 had it.
+const X11_CLICK_GAP_MS = 40;
+
+// Pointer actions go straight over the X11 wire with XTEST (~0.09 ms vs ~110 ms per xdotool spawn). One that holds a button
+// for a while goes as one chain of one xdotool where there is one: it finishes whatever becomes of this process, where the
+// server drops the rest of what a closed connection asked for and leaves the button down (Xvfb, 2027-01-02).
+const x11Pointing: Pointing = async (acts) => {
+    await x11AwaitPerson();
+    const outlives = restsHolding(acts) && (await has("xdotool"));
+    if (outlives || !(await x11Point(acts))) {
+        try {
+            await xdotool(withoutDrop(acts).flatMap(xdotoolWords));
+        } catch (error) {
+            // best effort: it may have been stopped while it held something, and its own failure is the answer
+            await x11Point(everythingUp(acts)).catch(() => undefined);
+            throw error;
         }
-    },
-    click: async (at, button) => {
-        if (!(await x11Click(at, button))) {
-            await xdotool(["mousemove", ...round(at), "click", XDOTOOL_BUTTON[button]]);
-        }
-    },
-    // 40 ms between the two presses so toolkits register one double-click, matching xdotool's --delay 40.
-    doubleClick: async (at) => {
-        if (!(await x11DoubleClick(at))) {
-            await xdotool(["mousemove", ...round(at), "click", "--repeat", "2", "--delay", "40", XDOTOOL_BUTTON.left]);
-        }
-    },
-    drag: async (from, to) => {
-        if (await x11Drag(from, to)) {
-            return;
-        }
-        await xdotool(["mousemove", ...round(from), "mousedown", "1"]);
-        await xdotool(["mousemove", ...round(to)]);
-        await xdotool(["mouseup", "1"]);
-    },
+    }
+    return undefined;
+};
+
+type KeyboardMethods = Pick<Desktop, "type" | "key">;
+
+// Typing and key chords stay on xdotool for layout/Unicode remapping, per-key pacing and X11 keysym name validation.
+const x11Keyboard: KeyboardMethods = {
     // Per-key delay: xdotool's default fires faster than some toolkits accept, dropping characters.
     type: async (text) => void (await xdotool(["type", "--delay", "12", "--", text])),
     key: async (combo) => {
@@ -79,17 +100,7 @@ const x11Input: InputMethods = {
             );
         }
     },
-    scroll: async (at, direction, amount) => {
-        if (await x11Scroll(at, direction, amount)) {
-            return;
-        }
-        // X11 has no scroll axis: the wheel is buttons 4/5 (vertical) and 6/7 (horizontal).
-        const button = { up: "4", down: "5", left: "6", right: "7" }[direction];
-        await xdotool(["mousemove", ...round(at), "click", "--repeat", String(notches(amount)), button]);
-    },
 };
-
-const notches = (amount: number): number => Math.max(1, Math.round(amount));
 
 const ownDesktop = (): string => (environment()["XDG_CURRENT_DESKTOP"] ?? "").toUpperCase();
 const gnomeOrKde = (): boolean => /GNOME|KDE/.test(ownDesktop());
@@ -122,7 +133,7 @@ export interface InputOptions {
 }
 
 // The portal or the helper where one of them runs, else why neither does.
-const openRoute = async ({ tokenFile, hands: command }: InputOptions): Promise<Extract<Route, { via: "portal" | "hands" }> | { readonly via: "neither"; readonly why: string }> => {
+const openRoute = async ({ tokenFile, hands: command }: InputOptions): Promise<Extract<Route, { via: "portal" | "hands" }> | { readonly via: "neither"; readonly why: string; readonly helper?: string }> => {
     const portal = remoteDesktop(environment(), tokenFile);
     const why = await portal.unavailable();
     if (why === undefined) {
@@ -133,7 +144,7 @@ const openRoute = async ({ tokenFile, hands: command }: InputOptions): Promise<E
     if (hands !== undefined && without === undefined) {
         return { via: "hands", hands };
     }
-    return { via: "neither", why: without === undefined ? why : `${why}; the keyboard and pointer of its own did not start (${without})` };
+    return without === undefined ? { via: "neither", why } : { via: "neither", why: `${why}; the keyboard and pointer of its own did not start (${without})`, helper: without };
 };
 
 // How this Wayland desktop takes keys: the portal, the helper, else wtype where the compositor has the protocol, else ydotool.
@@ -169,12 +180,53 @@ const pointerRoute = async (options: InputOptions): Promise<Exclude<Route, { via
 const SWAY_BUTTON = { left: "button1", middle: "button2", right: "button3" } satisfies Record<MouseButton, string>;
 const SWAY_WHEEL = { up: "button4", down: "button5", left: "button6", right: "button7" } satisfies Record<ScrollDirection, string>;
 
-// `-` is the seat in use.
-const swayPress = (button: string, times: number): string[] =>
-    Array.from({ length: times }, () => [`seat - cursor press ${button}`, `seat - cursor release ${button}`]).flat();
+// A way in that has a pointer and no keyboard cannot hold a key for a click.
+const withoutKeys = (acts: readonly PointerAct[], why: string): readonly Exclude<PointerAct, readonly ["key", ...unknown[]]>[] =>
+    acts.map((act) => {
+        if (act[0] === "key") {
+            throw new DesktopError(`This desktop lets the agent hold no key while it clicks (${why}), so nothing was clicked.`);
+        }
+        return act;
+    });
 
-// The pointer at a pixel of the picture, then `then`, in one round trip.
-const swayAt = async (to: Point, then: readonly string[] = []): Promise<void> => await swayCommands(cursorTo(await swayLayout(), to), ...then);
+// Sway's own socket, with everything between two rests in one round trip. `-` is the seat in use.
+const swayPointing = async (acts: readonly PointerAct[]): Promise<undefined> => {
+    const steps = withoutKeys(withoutDrop(acts), "the helper that has a keyboard did not start");
+    const layout = await swayLayout();
+    const words = (act: PointerAct): string[] => {
+        switch (act[0]) {
+            case "move":
+                return [cursorTo(layout, act[1])];
+            case "press":
+            case "release":
+                return [`seat - cursor ${act[0]} ${SWAY_BUTTON[act[1]]}`];
+            case "scroll":
+                return Array.from({ length: notchesOf(act[2]) }, () => [`seat - cursor press ${SWAY_WHEEL[act[1]]}`, `seat - cursor release ${SWAY_WHEEL[act[1]]}`]).flat();
+            default:
+                return [];
+        }
+    };
+    const done: PointerAct[] = [];
+    let next: string[] = [];
+    try {
+        for (const act of steps) {
+            if (act[0] === "rest") {
+                await swayCommands(...next);
+                next = [];
+                await sleep(act[1]);
+            } else {
+                done.push(act);
+                next.push(...words(act));
+            }
+        }
+        await swayCommands(...next);
+    } catch (error) {
+        // best effort: the failure itself is the answer
+        await swayCommands(...lettingGo(done).flatMap(words)).catch(() => undefined);
+        throw error;
+    }
+    return undefined;
+};
 
 // ydotool as the last way in: a failure (no ydotoold, no access to /dev/uinput) is said with what to do about it.
 const ydotool = async (args: readonly string[], why: string): Promise<void> => {
@@ -209,121 +261,95 @@ const portalChord = async (portal: RemoteDesktop, combo: string): Promise<void> 
     }
 };
 
-const portalMove = async (portal: RemoteDesktop, to: Point): Promise<void> => await portal.motion(to, await frame());
+// The portal takes a part of a notch as the smooth scrolling of a touchpad, in the desktop's units.
+const PORTAL_NOTCH = 15;
 
-const portalClick = async (portal: RemoteDesktop, at: Point, button: MouseButton, times: number): Promise<void> => {
-    await portalMove(portal, at);
-    for (let click = 0; click < times; click++) {
-        await portal.button(button, true);
-        await portal.button(button, false);
-    }
+export const portalPointing = async (
+    portal: Pick<RemoteDesktop, "motion" | "button" | "keysym" | "scroll" | "scrollSmoothly">,
+    acts: readonly PointerAct[],
+    // Read once for all of it, rather than before every move.
+    screen: ScreenFrame,
+): Promise<undefined> => {
+    await carryOut(
+        withoutDrop(acts),
+        async (act) => {
+            switch (act[0]) {
+                case "move":
+                    return await portal.motion(act[1], screen);
+                case "press":
+                    return await portal.button(act[1], true);
+                case "release":
+                case "drop":
+                    return await portal.button(act[1], false);
+                case "key":
+                    return await portal.keysym(MODIFIER_KEYSYM[act[1]], act[2] === "down");
+                case "scroll": {
+                    const { axis, sign } = scrollAxis(act[1]);
+                    return await (Number.isInteger(act[2]) ? portal.scroll(axis, sign * act[2]) : portal.scrollSmoothly(axis, sign * act[2] * PORTAL_NOTCH));
+                }
+            }
+        },
+        sleep,
+    );
+    return undefined;
 };
 
-// A drag moves in steps while held: a toolkit starts a drag only once it sees motion with the button down.
-const DRAG_STEPS = 8;
-
-const portalDrag = async (portal: RemoteDesktop, from: Point, to: Point): Promise<void> => {
-    // Read screen geometry once before the drag rather than 9 times across the steps.
-    const screen = await frame();
-    await portal.motion(from, screen);
-    await portal.button("left", true);
-    try {
-        // allow(product-polling): a drag's motion paced in steps so a toolkit sees motion with the button down; it waits for nothing
-        for (let step = 1; step <= DRAG_STEPS; step++) {
-            await sleep(15);
-            await portal.motion({ x: from.x + ((to.x - from.x) * step) / DRAG_STEPS, y: from.y + ((to.y - from.y) * step) / DRAG_STEPS }, screen);
+// A program per step, and a click as one: 0x40 presses, 0x80 lets go, 0xC0 is both. The wheel's `-y` is REL_WHEEL (positive
+// scrolls up), its `-x` REL_HWHEEL (positive scrolls right).
+const ydotoolPointing = async (acts: readonly PointerAct[], why: string): Promise<undefined> => {
+    const steps = withoutKeys(withoutDrop(acts), "ydotool, the only tool here, presses no key by name");
+    const at = (index: number): PointerAct | undefined => steps[index];
+    const isClick = (index: number): boolean => at(index)?.[0] === "press" && at(index + 1)?.[0] === "release";
+    const words = (act: PointerAct, index: number): string[] => {
+        switch (act[0]) {
+            case "move": {
+                const [x, y] = spot(act[1]);
+                return ["mousemove", "--absolute", "-x", x, "-y", y];
+            }
+            case "press":
+                return ["click", `0x${((isClick(index) ? 0xc0 : 0x40) + YDOTOOL_BUTTON[act[1]]).toString(16).toUpperCase()}`];
+            case "release":
+                return isClick(index - 1) ? [] : ["click", `0x${(0x80 + YDOTOOL_BUTTON[act[1]]).toString(16).toUpperCase()}`];
+            case "scroll": {
+                const { axis, sign } = scrollAxis(act[1]);
+                const turned = sign * notchesOf(act[2]);
+                return ["mousemove", "--wheel", "-x", String(axis === 1 ? turned : 0), "-y", String(axis === 0 ? -turned : 0)];
+            }
+            default:
+                return [];
         }
-    } finally {
-        await portal.button("left", false);
-    }
+    };
+    const planned = new Map(steps.map((act, index) => [act as PointerAct, words(act, index)]));
+    await carryOut(
+        steps,
+        async (act) => {
+            const args = planned.get(act) ?? words(act, -1);
+            if (args.length > 0) {
+                await ydotool(args, why);
+            }
+        },
+        sleep,
+    );
+    return undefined;
 };
 
-const swayDrag = async (from: Point, to: Point): Promise<void> => {
-    const layout = await swayLayout();
-    await swayCommands(cursorTo(layout, from), `seat - cursor press ${SWAY_BUTTON.left}`);
-    try {
-        // allow(product-polling): a drag's motion paced in steps so a toolkit sees motion with the button down; it waits for nothing
-        for (let step = 1; step <= DRAG_STEPS; step++) {
-            await sleep(15);
-            await swayCommands(cursorTo(layout, { x: from.x + ((to.x - from.x) * step) / DRAG_STEPS, y: from.y + ((to.y - from.y) * step) / DRAG_STEPS }));
-        }
-    } finally {
-        await swayCommands(`seat - cursor release ${SWAY_BUTTON.left}`);
-    }
-};
-
-// ydotool's wheel: `-y` is REL_WHEEL (positive scrolls up), `-x` REL_HWHEEL (positive scrolls right).
-const ydotoolScrollArgs = (direction: ScrollDirection, amount: number): string[] => {
-    const clicks = notches(amount);
-    const vertical = direction === "up" ? clicks : direction === "down" ? -clicks : 0;
-    const horizontal = direction === "right" ? clicks : direction === "left" ? -clicks : 0;
-    return ["mousemove", "--wheel", "-x", String(horizontal), "-y", String(vertical)];
-};
-
-const ydotoolMove = async (to: Point, why: string): Promise<void> => {
-    const [x, y] = round(to);
-    await ydotool(["mousemove", "--absolute", "-x", x, "-y", y], why);
-};
-
-const waylandInput = (options: InputOptions): InputMethods => ({
-    move: async (to) => {
+const waylandPointing =
+    (options: InputOptions): Pointing =>
+    async (acts) => {
         const route = await pointerRoute(options);
-        if (route.via === "portal") {
-            return await portalMove(route.portal, to);
+        switch (route.via) {
+            case "portal":
+                return await portalPointing(route.portal, acts, await frame());
+            case "hands":
+                return await route.hands.point(await frame(), acts);
+            case "sway":
+                return await swayPointing(acts);
+            case "ydotool":
+                return await ydotoolPointing(acts, route.why);
         }
-        if (route.via === "hands") {
-            return await route.hands.pointer(await frame(), pointerActs.move(to));
-        }
-        await (route.via === "sway" ? swayAt(to) : ydotoolMove(to, route.why));
-    },
-    click: async (at, button) => {
-        const route = await pointerRoute(options);
-        if (route.via === "portal") {
-            return await portalClick(route.portal, at, button, 1);
-        }
-        if (route.via === "hands") {
-            return await route.hands.pointer(await frame(), pointerActs.click(at, button, 1));
-        }
-        if (route.via === "sway") {
-            return await swayAt(at, swayPress(SWAY_BUTTON[button], 1));
-        }
-        const { why } = route;
-        await ydotoolMove(at, why);
-        await ydotool(["click", YDOTOOL_BUTTON[button]], why);
-    },
-    doubleClick: async (at) => {
-        const route = await pointerRoute(options);
-        if (route.via === "portal") {
-            return await portalClick(route.portal, at, "left", 2);
-        }
-        if (route.via === "hands") {
-            return await route.hands.pointer(await frame(), pointerActs.click(at, "left", 2));
-        }
-        if (route.via === "sway") {
-            return await swayAt(at, swayPress(SWAY_BUTTON.left, 2));
-        }
-        const { why } = route;
-        await ydotoolMove(at, why);
-        await ydotool(["click", "--repeat", "2", "--next-delay", "40", YDOTOOL_BUTTON.left], why);
-    },
-    drag: async (from, to) => {
-        const route = await pointerRoute(options);
-        if (route.via === "portal") {
-            return await portalDrag(route.portal, from, to);
-        }
-        if (route.via === "hands") {
-            return await route.hands.pointer(await frame(), pointerActs.drag(from, to));
-        }
-        if (route.via === "sway") {
-            return await swayDrag(from, to);
-        }
-        const { why } = route;
-        await ydotoolMove(from, why);
-        // 0x40 presses without releasing, 0x80 releases: the two halves of a drag.
-        await ydotool(["click", "0x40"], why);
-        await ydotoolMove(to, why);
-        await ydotool(["click", "0x80"], why);
-    },
+    };
+
+const waylandKeyboard = (options: InputOptions): KeyboardMethods => ({
     // The helper and wtype hand the compositor a keymap with every character the text needs; the portal and ydotool press
     // the keys a layout has, so what they may have skipped is said (layouts.ts).
     type: async (text) => {
@@ -357,37 +383,35 @@ const waylandInput = (options: InputOptions): InputMethods => ({
         // ydotool's `key` wants evdev keycodes, not names, so this reports the gap rather than mistranslating it.
         throw new DesktopError(noInputMessage("press key combinations", desktopName(), `${route.why}; ydotool, the only tool here, cannot press keys by name`));
     },
-    scroll: async (at, direction, amount) => {
-        const route = await pointerRoute(options);
-        if (route.via === "portal") {
-            await portalMove(route.portal, at);
-            const steps = direction === "up" || direction === "left" ? -notches(amount) : notches(amount);
-            return await route.portal.scroll(direction === "up" || direction === "down" ? 0 : 1, steps);
-        }
-        if (route.via === "hands") {
-            return await route.hands.pointer(await frame(), pointerActs.scroll(at, direction, notches(amount)));
-        }
-        if (route.via === "sway") {
-            return await swayAt(at, swayPress(SWAY_WHEEL[direction], notches(amount)));
-        }
-        const { why } = route;
-        await ydotoolMove(at, why);
-        await ydotool(ydotoolScrollArgs(direction, amount), why);
-    },
 });
+
+// What takes fingers from a program: the helper on Intentic OS, and nothing else on Linux.
+const fingersOf = async (options: InputOptions): Promise<Hands> => {
+    const route = isWayland() ? await openRoute(options) : undefined;
+    if (route?.via !== "hands") {
+        const why =
+            route?.via === "neither" && route.helper !== undefined
+                ? `The helper that lends fingers did not start (${route.helper}).`
+                : `${isWayland() ? desktopName() : "An X11 desktop"} takes no touch and no pinch from a program.`;
+        throw new DesktopError(`${why} Use the mouse: left_click for a tap, scroll for a swipe, and scroll with \`holding: ["ctrl"]\` to zoom.`);
+    }
+    return route.hands;
+};
 
 /* Every input method, each choosing X11 or Wayland as it is called (one process may serve both, through
    `desktop({ env })`). */
-export const linuxInput = (options: InputOptions = {}): InputMethods => {
-    const wayland = waylandInput(options);
-    const pick = (): InputMethods => (isWayland() ? wayland : x11Input);
+export const linuxInput = (options: InputOptions = {}): Pick<Desktop, "move" | "click" | "drag" | "touch" | "pinch" | "type" | "key" | "scroll"> => {
+    const wayland = { point: waylandPointing(options), gapMs: 0, ...waylandKeyboard(options) };
+    const x11 = { point: x11Pointing, gapMs: X11_CLICK_GAP_MS, ...x11Keyboard };
+    const pick = (): typeof wayland => (isWayland() ? wayland : x11);
     return {
-        move: async (to) => await pick().move(to),
-        click: async (at, button) => await pick().click(at, button),
-        doubleClick: async (at) => await pick().doubleClick(at),
-        drag: async (from, to) => await pick().drag(from, to),
+        move: async (to) => void (await pick().point(moveActs(to))),
+        click: async (at, button, press) => void (await pick().point(clickActs(at, button, press, pick().gapMs))),
+        drag: async (path, press) => await pick().point(dragActs(path, press)),
+        scroll: async (at, direction, amount, holding) => void (await pick().point(scrollActs(at, direction, amount, holding))),
+        touch: async (path, ms) => await (await fingersOf(options)).touch(await frame(), path, ms),
+        pinch: async (at, scale) => await (await fingersOf(options)).pinch(await frame(), at, scale),
         type: async (text) => await pick().type(text),
         key: async (combo) => await pick().key(combo),
-        scroll: async (at, direction, amount) => await pick().scroll(at, direction, amount),
     };
 };

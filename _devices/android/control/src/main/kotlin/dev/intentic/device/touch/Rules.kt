@@ -122,7 +122,7 @@ object ConfirmRules {
     )
 
     private val TYPING = setOf("type", "set_text")
-    private val TOUCHING = setOf("tap", "long_press", "swipe")
+    private val TOUCHING = setOf("tap", "double_tap", "long_press", "swipe", "drag", "pinch")
 
     fun risky(label: String): Boolean = RISKY.containsMatchIn(label)
 
@@ -150,6 +150,7 @@ object ConfirmRules {
             "type", "set_text" -> "type into${if (on.isEmpty()) " a field" else on}"
             "clear" -> "clear${if (on.isEmpty()) " a field" else on}"
             "swipe" -> "swipe the screen"
+            "pinch" -> "pinch the screen"
             "focus" -> "select${if (on.isEmpty()) " a field" else on}"
             else -> "${act.action.replace('_', ' ')}$on"
         }

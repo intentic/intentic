@@ -7,11 +7,16 @@ import kotlin.math.floor
 /**
  * Checks a call's arguments against the tool's own `inputSchema`, so what `tools/list` says and what a call is held to
  * cannot drift. It reads the subset the tools use: object properties, `required`, `additionalProperties: false`, and
- * per property `type` (string, integer, number, boolean, array of integers), `enum`, `minimum`, `minItems` and `maxItems`. Answers null when valid, otherwise one
- * line a model can read to fix its call.
+ * per property `type` (string, integer, number, boolean, array of integers or of objects like this one), `enum`, `minimum`,
+ * `minItems` and `maxItems`. Answers null when valid, otherwise one line a model can read to fix its call.
  */
 object Schema {
     fun check(schema: JSONObject, args: JSONObject): String? {
+        val problems = problemsIn(schema, args)
+        return if (problems.isEmpty()) null else "Invalid arguments: ${problems.joinToString("; ")}."
+    }
+
+    private fun problemsIn(schema: JSONObject, args: JSONObject): List<String> {
         val problems = mutableListOf<String>()
         val properties = schema.optJSONObject("properties") ?: JSONObject()
         val required = schema.optJSONArray("required")
@@ -38,7 +43,7 @@ object Schema {
             }
             problems += problemsOf(key, property, args.get(key))
         }
-        return if (problems.isEmpty()) null else "Invalid arguments: ${problems.joinToString("; ")}."
+        return problems
     }
 
     private fun arrayProblems(key: String, property: JSONObject, value: JSONArray): List<String> {
@@ -48,7 +53,14 @@ object Schema {
         if (value.length() < min || value.length() > max) {
             problems += if (min == max) "\"$key\" must have exactly $min items" else "\"$key\" must have between $min and $max items"
         }
-        if (property.optJSONObject("items")?.optString("type") == "integer") {
+        val items = property.optJSONObject("items")
+        if (items?.optString("type") == "object") {
+            for (index in 0 until value.length()) {
+                val item = value.optJSONObject(index)
+                problems += if (item == null) listOf("\"$key\" must hold objects") else problemsIn(items, item).map { "$it in $key[$index]" }
+            }
+        }
+        if (items?.optString("type") == "integer") {
             for (index in 0 until value.length()) {
                 val item = value.get(index)
                 if (!(item is Number && item.toDouble() == floor(item.toDouble()))) {

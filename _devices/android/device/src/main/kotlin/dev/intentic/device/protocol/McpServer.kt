@@ -2,6 +2,7 @@ package dev.intentic.device.protocol
 
 import dev.intentic.device.policy.Gate
 import dev.intentic.device.tools.Schema
+import dev.intentic.device.tools.SteppedTool
 import dev.intentic.device.tools.Tool
 import dev.intentic.device.tools.ToolFailed
 import dev.intentic.device.tools.ToolRefused
@@ -28,6 +29,7 @@ class McpServer(
     private val gate: Gate,
     private val audit: ToolAudit,
     private val serverVersion: String,
+    private val now: () -> Long = System::currentTimeMillis,
     /** Told of every `tools/call`, refused or not: the "On demand" linger counts it as the agent still being here. */
     private val onToolCall: () -> Unit = {},
 ) {
@@ -92,20 +94,56 @@ class McpServer(
             audit.record(name, args, "error: $invalid")
             return ToolResult.text(invalid, isError = true)
         }
+        val next = if (tool is SteppedTool) args.optJSONArray("next") else null
+        return if (tool is SteppedTool && next != null && next.length() > 0) callSteps(tool, args, next) else attempted(name, args) { tool.call(args) }
+    }
+
+    /**
+     * The call's steps one after another, each past the gate and into the activity log as a call of its own: the person may
+     * pause the agent between two of them. The screen is shown once, at the end or where a step failed.
+     */
+    private fun callSteps(tool: SteppedTool, args: JSONObject, next: JSONArray): ToolResult {
+        val first = JSONObject(args.toString()).apply { remove("next") }
+        // Every one of them reads its point in the screenshot the call names.
+        val steps = listOf(first) + (0 until next.length()).map { next.getJSONObject(it).apply { if (args.has("frame")) put("frame", args.get("frame")) } }
+        val started = now()
+        val done = ArrayList<String>()
+        for ((index, step) in steps.withIndex()) {
+            val result = attempted(tool.name, step) {
+                gate.refusal(tool)?.let { throw ToolRefused(it) }
+                val spent = now() - started
+                if (spent > STEPS_WITHIN_MS) {
+                    throw ToolFailed("The steps before it took ${spent / 1_000} s, and no more is begun after that.")
+                }
+                ToolResult.text(tool.step(step))
+            }
+            val said = result.content.first().getString("text")
+            if (!result.isError) {
+                done += said
+                continue
+            }
+            if (index == 0) {
+                return result
+            }
+            val rest = if (index == steps.lastIndex) "" else " Nothing after it was done."
+            val shown = attempted(null, step) { tool.shown("Step ${index + 1} of ${steps.size} (${step.getString("action")}) failed: $said$rest Before it: ${done.joinToString(" ")}") }
+            return ToolResult(shown.content, isError = true, outcome = result.outcome)
+        }
+        return attempted(null, args) { tool.shown(done.joinToString(" ")) }
+    }
+
+    /** What came of [act], a failure as words the agent can act on; into the activity log under [logged], where there is one. */
+    private fun attempted(logged: String?, args: JSONObject, act: () -> ToolResult): ToolResult {
+        fun ended(result: ToolResult, outcome: String): ToolResult = result.also { if (logged != null) audit.record(logged, args, outcome) }
         return try {
-            val result = tool.call(args)
-            audit.record(name, args, result.outcome)
-            result
+            act().let { ended(it, it.outcome) }
         } catch (error: ToolRefused) {
-            audit.record(name, args, "refused: ${error.message}")
-            ToolResult.text(error.message ?: "Refused.", isError = true, outcome = "refused")
+            ended(ToolResult.text(error.message ?: "Refused.", isError = true, outcome = "refused"), "refused: ${error.message}")
         } catch (error: ToolFailed) {
-            audit.record(name, args, "error: ${error.message}")
-            ToolResult.text(error.message ?: "That failed.", isError = true)
+            ended(ToolResult.text(error.message ?: "That failed.", isError = true), "error: ${error.message}")
         } catch (error: Exception) {
             val said = error.message ?: error.javaClass.simpleName
-            audit.record(name, args, "error: $said")
-            ToolResult.text("The phone could not do that: $said", isError = true)
+            ended(ToolResult.text("The phone could not do that: $said", isError = true), "error: $said")
         }
     }
 
@@ -113,5 +151,8 @@ class McpServer(
         /** The MCP version every peer announces (peer-mcp-server.ts MCP_PROTOCOL_VERSION). */
         const val PROTOCOL_VERSION = "2025-06-18"
         const val SERVER_NAME = "intentic-device"
+
+        // No step is begun later than this: whoever asked waits for no more than the two minutes of a call.
+        private const val STEPS_WITHIN_MS = 60_000L
     }
 }

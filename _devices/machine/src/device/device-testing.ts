@@ -2,9 +2,11 @@ import {
     type Desktop,
     type DisplayInfo,
     encodePng,
+    type Modifier,
     type MouseButton,
     type NoticeEvents,
     type Point,
+    type Press,
     type Rect,
     type ScrollDirection,
     type UiElement,
@@ -89,14 +91,22 @@ const screenMethods = (state: FakeState): Pick<Desktop, "frame" | "capture" | "d
     displays: async () => [...FAKE_DISPLAYS],
 });
 
-const inputMethods = ({ calls }: FakeState): Pick<Desktop, "move" | "click" | "doubleClick" | "drag" | "type" | "key" | "scroll"> => ({
+const heldBy = ({ holding, holdMs }: Press): string => `${holding === undefined ? "" : ` ${holding.join("+")}`}${holdMs === undefined ? "" : ` ${holdMs}ms`}`;
+
+const inputMethods = ({ calls }: FakeState): Pick<Desktop, "move" | "click" | "drag" | "touch" | "pinch" | "type" | "key" | "scroll"> => ({
     move: async (to: Point) => void calls.push(`move ${to.x},${to.y}`),
-    click: async (at: Point, button: MouseButton) => void calls.push(`click ${button} ${at.x},${at.y}`),
-    doubleClick: async (at: Point) => void calls.push(`double ${at.x},${at.y}`),
-    drag: async (from: Point, to: Point) => void calls.push(`drag ${from.x},${from.y}->${to.x},${to.y}`),
+    click: async (at: Point, button: MouseButton, press: Press = {}) =>
+        void calls.push(`click ${button} ${at.x},${at.y}${press.times === undefined ? "" : ` x${press.times}`}${heldBy(press)}`),
+    drag: async (path: readonly Point[], press: Press = {}) => {
+        calls.push(`drag ${path.map(({ x, y }) => `${x},${y}`).join("->")}${heldBy(press)}`);
+        return undefined;
+    },
+    touch: async (path: readonly Point[], ms: number) => void calls.push(`touch ${path.map(({ x, y }) => `${x},${y}`).join("->")} ${ms}ms`),
+    pinch: async (at: Point, scale: number) => void calls.push(`pinch ${scale} @${at.x},${at.y}`),
     type: async (text: string) => void calls.push(`type ${text}`),
     key: async (combo: string) => void calls.push(`key ${combo}`),
-    scroll: async (at: Point, direction: ScrollDirection, amount: number) => void calls.push(`scroll ${direction} ${amount} @${at.x},${at.y}`),
+    scroll: async (at: Point, direction: ScrollDirection, amount: number, holding?: readonly Modifier[]) =>
+        void calls.push(`scroll ${direction} ${amount} @${at.x},${at.y}${heldBy(holding === undefined ? {} : { holding })}`),
 });
 
 const appMethods = (state: FakeState): Pick<Desktop, "windows" | "focusWindow" | "launch" | "readClipboard" | "writeClipboard"> => ({

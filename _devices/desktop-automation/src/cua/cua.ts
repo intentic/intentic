@@ -5,8 +5,9 @@ import { z } from "zod";
 import { CALL_TIMEOUT_MS, type CuaClient, CuaToolError, imageOf, length, structured, type ToolArgs, type ToolResult } from "./cua-client.js";
 import { isTextId, misattributed, parseCuaElements } from "./cua-elements.js";
 import { CUA_DRIVER_MAC_APP, intenticCuaDriverPath } from "./cua-pin.js";
-import { parseChord } from "../keys.js";
+import { type Modifier, parseChord } from "../keys.js";
 import { looksLikeUrl } from "../parse.js";
+import { notchesOf } from "../pointer-acts.js";
 import { environment } from "../run.js";
 import { type Desktop, DesktopError, type DisplayInfo, type ElementAction, type ElementTree, type MouseButton, type Point, type ScreenFrame, type ScrollDirection, type UiElement, type WindowInfo } from "../types.js";
 
@@ -363,6 +364,17 @@ const elementReader = (client: CuaClient, call: Call, windows: () => Promise<Win
     };
 };
 
+// What the driver's pointer tools have no word for is refused before anything is pressed.
+const assertPlain = (holding: readonly Modifier[] | undefined, holdMs: number | undefined): void => {
+    if ((holding?.length ?? 0) > 0 || (holdMs ?? 0) > 0) {
+        throw new DesktopError("cua-driver, which drives this desktop, holds no key and no button down while it points, so nothing was pressed.");
+    }
+};
+
+const noFingers = async (): Promise<never> => {
+    throw new DesktopError("cua-driver, which drives this desktop, makes no touch and no pinch. Use the mouse: left_click for a tap, scroll for a swipe.");
+};
+
 // The cua-driver half of a Desktop: everything an agent needs, through the driver alone.
 export const cuaDesktop = (client: CuaClient): Desktop & { readonly elementsOf: (listed: WindowInfo) => Promise<ElementTree> } => {
     const call = permittedCalls(client);
@@ -383,13 +395,27 @@ export const cuaDesktop = (client: CuaClient): Desktop & { readonly elementsOf: 
         },
         // scope "desktop" moves the real pointer; without it 0.69 may move only the cursor it draws for the agent.
         move: async (to) => await act("move_cursor", { ...at(to), scope: "desktop" }),
-        click: async (point, button: MouseButton) => await act("click", { ...at(point), button }),
-        doubleClick: async (point) => await act("click", { ...at(point), count: 2 }),
-        drag: async (from, to) => await act("drag", { from_x: Math.round(from.x), from_y: Math.round(from.y), to_x: Math.round(to.x), to_y: Math.round(to.y) }),
+        click: async (point, button: MouseButton, press) => {
+            assertPlain(press?.holding, press?.holdMs);
+            await act("click", { ...at(point), button, ...(press?.times === undefined || press.times === 1 ? {} : { count: press.times }) });
+        },
+        drag: async (path, press) => {
+            assertPlain(press?.holding, press?.holdMs);
+            const [from, to, ...more] = path;
+            if (from === undefined || to === undefined || more.length > 0) {
+                throw new DesktopError("cua-driver, which drives this desktop, drags from one place straight to another. Leave `via` out.");
+            }
+            await act("drag", { from_x: Math.round(from.x), from_y: Math.round(from.y), to_x: Math.round(to.x), to_y: Math.round(to.y) });
+            return undefined;
+        },
+        touch: noFingers,
+        pinch: noFingers,
         type: async (text) => void (await act("type_text", { text })),
         key: async (combo) => await act("press_key", cuaKey(combo)),
-        scroll: async (point, direction: ScrollDirection, amount) =>
-            await act("scroll", { ...at(point), direction, by: "line", amount: Math.min(50, Math.max(1, Math.round(amount))) }),
+        scroll: async (point, direction: ScrollDirection, amount, holding) => {
+            assertPlain(holding, undefined);
+            await act("scroll", { ...at(point), direction, by: "line", amount: Math.min(50, notchesOf(amount)) });
+        },
         windows,
         focusWindow: async (id) => void (await call("bring_to_front", windowArgs(id))),
         launch: async (target) =>

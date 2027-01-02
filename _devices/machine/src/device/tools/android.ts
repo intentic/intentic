@@ -454,7 +454,7 @@ const listElements = async (
 
 // --- acting on the screen ------------------------------------------------------------------------------------------------
 
-type AndroidAction = "tap" | "long_press" | "swipe" | "type" | "key" | "back" | "home" | "recents" | "scroll";
+type AndroidAction = "tap" | "double_tap" | "long_press" | "swipe" | "drag" | "type" | "key" | "back" | "home" | "recents" | "scroll";
 type ScrollDirection = "up" | "down" | "left" | "right";
 
 interface AndroidActInput {
@@ -495,6 +495,8 @@ const SCROLL_MS = 400;
 const MAX_SCROLLS = 10;
 const LONG_PRESS_MS = 800;
 const SWIPE_MS = 300;
+const DRAG_MS = 600;
+const DOUBLE_TAP_APART_S = 0.1;
 
 // The swipe that scrolls `direction` at `at`: the finger moves against it (scrolling down drags the content up), kept
 // inside the screen's middle band so it starts on the content and not on a system bar.
@@ -566,19 +568,34 @@ const requiredPoint = (phone: Phone, input: AndroidActInput): { readonly at: Poi
     return point;
 };
 
-// A tap, a long press or a swipe: each starts on an element or a coordinate.
+// Two taps the phone reads as one double tap: 40 to 300 ms from the first's end to the second's start. Each `input` is a
+// program of its own, and on an older Android it starts a virtual machine that takes longer than that, so the second sets
+// out a moment after the first instead of waiting for it.
+const doubleTap = ({ x, y }: Point): string => `input tap ${x} ${y} & sleep ${DOUBLE_TAP_APART_S}; input tap ${x} ${y} && wait $!`;
+
+// A tap, a double tap, a long press, a swipe or a drag: each starts on an element or a coordinate.
 const pointerInput = (phone: Phone, input: AndroidActInput): PhoneInput => {
     const { at, where } = requiredPoint(phone, input);
     if (input.action === "tap") {
         return { command: `input tap ${at.x} ${at.y}`, said: `Tapped ${where}.` };
     }
+    if (input.action === "double_tap") {
+        return { command: doubleTap(at), said: `Double-tapped ${where}.` };
+    }
     if (input.action === "long_press") {
         return { command: `input swipe ${at.x} ${at.y} ${at.x} ${at.y} ${Math.round(input.ms ?? LONG_PRESS_MS)}`, said: `Long-pressed ${where}.` };
     }
     if (input.to === undefined) {
-        throw new AndroidError(`swipe needs \`to\`: [x, y] in the newest phone screenshot where the finger lifts.`);
+        throw new AndroidError(`${input.action} needs \`to\`: [x, y] in the newest phone screenshot where the finger lifts.`);
     }
     const end = toDesktop(frameFor(phone, input.frame), { x: input.to[0], y: input.to[1] });
+    if (input.action === "drag") {
+        // `draganddrop` holds the finger still for the phone's own long press before it moves, which is what picks a thing up.
+        return {
+            command: `input draganddrop ${at.x} ${at.y} ${end.x} ${end.y} ${Math.round(input.ms ?? DRAG_MS)}`,
+            said: `Held ${where} and dragged it to (${input.to.join(", ")}).`,
+        };
+    }
     return {
         command: `input swipe ${at.x} ${at.y} ${end.x} ${end.y} ${Math.round(input.ms ?? SWIPE_MS)}`,
         said: `Swiped from ${where} to (${input.to.join(", ")}).`,

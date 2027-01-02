@@ -15,7 +15,8 @@ import { capture, frame } from "../screen.js";
 import { screenTools } from "../screen-tools.js";
 import { ElementRefs } from "../view.js";
 import { desktop } from "../index.js";
-import { closeX11, x11CapturePixels, x11Click, x11Displays, x11DoubleClick, x11Drag, x11FocusWindow, x11Frame, x11Look, x11Move, x11Scroll, x11WatchChanges, x11Windows } from "./x11.js";
+import { clickActs, dragActs, moveActs, scrollActs } from "../pointer-acts.js";
+import { closeX11, x11CapturePixels, x11Displays, x11FocusWindow, x11Frame, x11Look, x11Point, x11WatchChanges, x11Windows } from "./x11.js";
 import { helloMessage, parseSetupReply, setupReplyLength } from "./x11-wire.js";
 
 /* Direct X11 wire client against a real Xvfb: geometry, full and cropped GetImage pixel fidelity, XTEST pointer input,
@@ -96,6 +97,8 @@ const startXvfb = async (number: number, extraArgs: readonly string[] = [], auth
 interface ProbeClient {
     readonly paint: (x: number, y: number, width: number, height: number, rgb: number) => Promise<void>;
     readonly pointer: () => Promise<{ readonly x: number; readonly y: number }>;
+    /** Whether the left button is down, whoever pressed it. */
+    readonly pressed: () => Promise<boolean>;
     readonly close: () => void;
 }
 
@@ -149,6 +152,15 @@ const openProbe = async (displayNumber: number): Promise<ProbeClient> => {
         }
     };
 
+    const queryPointer = async (): Promise<Buffer> => {
+        const query = Buffer.alloc(8);
+        query[0] = 38; // QueryPointer
+        query.writeUInt16LE(2, 2);
+        query.writeUInt32LE(setup.root, 4);
+        sock.write(query);
+        return await readReply();
+    };
+
     return {
         paint: async (x, y, width, height, rgb) => {
             const fg = Buffer.alloc(16);
@@ -173,14 +185,10 @@ const openProbe = async (displayNumber: number): Promise<ProbeClient> => {
             await readReply();
         },
         pointer: async () => {
-            const query = Buffer.alloc(8);
-            query[0] = 38; // QueryPointer
-            query.writeUInt16LE(2, 2);
-            query.writeUInt32LE(setup.root, 4);
-            sock.write(query);
-            const rep = await readReply();
-            return { x: rep.readInt16LE(16), y: rep.readInt16LE(18) };
+            const reply = await queryPointer();
+            return { x: reply.readInt16LE(16), y: reply.readInt16LE(18) };
         },
+        pressed: async () => ((await queryPointer()).readUInt16LE(24) & 0x100) !== 0,
         close: () => sock.destroy(),
     };
 };
@@ -254,16 +262,94 @@ test.skipIf(!x11Env.runs)(x11Env.title("direct X11 reads geometry, grabs full an
         expect([png.data[at], png.data[at + 1], png.data[at + 2]]).toEqual([0x20, 0x40, 0xff]);
 
         // XTEST pointer actions move the real cursor in-process.
-        expect(await x11Move({ x: 123, y: 234 })).toBe(true);
+        expect(await x11Point(moveActs({ x: 123, y: 234 }))).toBe(true);
         expect(await painter.pointer()).toEqual({ x: 123, y: 234 });
-        expect(await x11Click({ x: 300, y: 400 }, "left")).toBe(true);
+        expect(await x11Point(clickActs({ x: 300, y: 400 }, "left", { holding: ["ctrl", "super"] }))).toBe(true);
         expect(await painter.pointer()).toEqual({ x: 300, y: 400 });
-        expect(await x11DoubleClick({ x: 310, y: 410 })).toBe(true);
+        expect(await x11Point(clickActs({ x: 310, y: 410 }, "left", { times: 2 }, 40))).toBe(true);
         expect(await painter.pointer()).toEqual({ x: 310, y: 410 });
-        expect(await x11Drag({ x: 100, y: 100 }, { x: 250, y: 220 })).toBe(true);
+        expect(await x11Point(dragActs([{ x: 100, y: 100 }, { x: 250, y: 220 }]))).toBe(true);
         expect(await painter.pointer()).toEqual({ x: 250, y: 220 });
-        expect(await x11Scroll({ x: 50, y: 70 }, "down", 3)).toBe(true);
+        expect(await x11Point(scrollActs({ x: 50, y: 70 }, "down", 3))).toBe(true);
         expect(await painter.pointer()).toEqual({ x: 50, y: 70 });
+    });
+});
+
+/* Whoever asked for a drag may be killed in the middle of it, and a button left down drags whatever the person touches next.
+   With xdotool the drag goes on without them; without it, the next agent to connect lets go of the button. */
+describe("an agent killed in the middle of a drag", () => {
+    const xdotoolToo = requires(process.platform === "linux" && onPath("Xvfb") && onPath("xdotool"), "Xvfb and xdotool on Linux", {
+        absentOnCi: "the unit test lane runs without Xvfb",
+    });
+
+    const killedInTheMiddle = async (env: NodeJS.ProcessEnv): Promise<ProbeClient> => {
+        const watcher = probe;
+        if (watcher === undefined) {
+            throw new Error("live Xvfb was not started");
+        }
+        const module = JSON.stringify(new URL("../index.ts", import.meta.url).href);
+        const script = `const { desktop } = await import(${module}); await desktop().drag([{ x: 200, y: 200 }, { x: 600, y: 500 }], { holdMs: 400 });`;
+        const agent = spawn(process.execPath, ["--conditions=@intentic/src", "-e", script], { env, stdio: ["ignore", "ignore", "inherit"] });
+        await eventually(watcher, true).finally(() => agent.kill("SIGKILL"));
+        return watcher;
+    };
+    const eventually = async (watcher: ProbeClient, down: boolean): Promise<void> =>
+        await waitFor(async () => expect(await watcher.pressed()).toBe(down), { timeout: 10_000, interval: 5 });
+
+    test.skipIf(!xdotoolToo.runs)(xdotoolToo.title("has its drag finished for it"), async () => {
+        const watcher = await killedInTheMiddle(display?.env ?? {});
+        await eventually(watcher, false);
+        expect(await watcher.pointer()).toEqual({ x: 600, y: 500 });
+    });
+
+    test.skipIf(!x11Env.runs)(x11Env.title("leaves nothing down once another connects, where there is no xdotool"), async () => {
+        const env = { ...display?.env, PATH: scratchDir };
+        const watcher = await killedInTheMiddle(env);
+        closeX11();
+        await withEnvironment(env, async () => expect(await x11Point(moveActs({ x: 5, y: 6 }))).toBe(true));
+        expect(await watcher.pressed()).toBe(false);
+    });
+});
+
+/* A press while a button is down already is no press to the server, and the release after it lets go of what the person drags. */
+describe("a button somebody holds", () => {
+    const xdotoolToo = requires(process.platform === "linux" && onPath("Xvfb") && onPath("xdotool"), "Xvfb and xdotool on Linux", {
+        absentOnCi: "the unit test lane runs without Xvfb",
+    });
+    const another = (env: NodeJS.ProcessEnv, ...words: readonly string[]): void => {
+        expect(spawnSync("xdotool", words, { env, stdio: "ignore" }).status).toBe(0);
+    };
+
+    test.skipIf(!xdotoolToo.runs)(xdotoolToo.title("is waited for, and the click comes after it"), async () => {
+        const { env, watcher } = { env: display?.env ?? {}, watcher: probe };
+        const desk = desktop({ env });
+        await desk.move({ x: 20, y: 20 });
+        another(env, "mousedown", "1");
+        let done = false;
+        const click = desk.click({ x: 700, y: 300 }, "left").then(() => (done = true));
+        await waitFor(async () => expect(await watcher?.pressed()).toBe(true));
+        // allow(timing-hazards): what must not happen meanwhile has no end to wait for
+        await new Promise((resolve) => setTimeout(resolve, 150));
+        expect(done).toBe(false);
+        expect(await watcher?.pointer()).toEqual({ x: 20, y: 20 });
+        another(env, "mouseup", "1");
+        const letGoAt = performance.now();
+        await click;
+        // It heard of the release, and did not wait out the three seconds it gives a person.
+        // allow(timing-hazards): hearing takes a millisecond and not hearing almost three seconds, and the end is the same
+        expect(performance.now() - letGoAt).toBeLessThan(1_000);
+        expect(await watcher?.pointer()).toEqual({ x: 700, y: 300 });
+        expect(await watcher?.pressed()).toBe(false);
+    });
+
+    test.skipIf(!xdotoolToo.runs)(xdotoolToo.title("is let go of where the program that held it is gone"), async () => {
+        const { env, watcher } = { env: display?.env ?? {}, watcher: probe };
+        const desk = desktop({ env });
+        await desk.move({ x: 20, y: 20 });
+        another(env, "mousedown", "1");
+        await desk.click({ x: 640, y: 320 }, "left");
+        expect(await watcher?.pointer()).toEqual({ x: 640, y: 320 });
+        expect(await watcher?.pressed()).toBe(false);
     });
 });
 
@@ -521,6 +607,6 @@ test.skipIf(!x11Env.runs)(x11Env.title("INTENTIC_X11_DIRECT=0 disables direct X1
         expect(await x11Windows()).toBeUndefined();
         expect(await x11FocusWindow("0x1")).toBe(false);
         expect(await x11WatchChanges()).toBeUndefined();
-        expect(await x11Click({ x: 10, y: 10 }, "left")).toBe(false);
+        expect(await x11Point(clickActs({ x: 10, y: 10 }, "left"))).toBe(false);
     });
 });

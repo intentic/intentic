@@ -6,8 +6,9 @@ import { z } from "zod";
 import type { Pixels } from "../png.js";
 import { environment } from "../run.js";
 import type { SettleOutcome } from "../settle.js";
-import { DesktopError, type MouseButton, type Point, type Rect, type ScrollDirection } from "../types.js";
-import { chordPlan, type KeyPlan, typingPlans } from "./key-plan.js";
+import { DesktopError, type MouseButton, type Point, type Rect, type Size } from "../types.js";
+import { alongPath, type PointerAct, scrollAxis } from "../pointer-acts.js";
+import { chordPlan, type KeyPlan, modifierKey, typingPlans } from "./key-plan.js";
 
 /* THE HANDS AND EYES A wlroots COMPOSITOR LENDS A PROGRAM (2026-12-31), through one that stays: `ic os hands`, which speaks
    Wayland because this package cannot (a keymap and a picture's memory are handed over as open files, which no socket of
@@ -15,7 +16,7 @@ import { chordPlan, type KeyPlan, typingPlans } from "./key-plan.js";
    agent is shown, and hears from the compositor when what is drawn changes. Requests are JSON lines answered in order; a
    picture's bytes follow its answer. Kept for the process's life: starting it is the slow part. */
 
-const SPEAKS = 1;
+const SPEAKS = 2;
 const STARTS_WITHIN_MS = 5_000;
 const ANSWERS_WITHIN_MS = 10_000;
 // An `ic` from before the helper refuses it, and is replaced by a newer one behind this process's back.
@@ -33,6 +34,7 @@ const AnswerSchema = z.object({
     height: z.number().optional(),
     bytes: z.number().int().nonnegative().optional(),
     outcome: z.enum(["settled", "unchanged", "moving"]).optional(),
+    taken: z.boolean().optional(),
 });
 type Answer = z.infer<typeof AnswerSchema>;
 
@@ -47,8 +49,15 @@ interface Pending {
     readonly timer: ReturnType<typeof setTimeout>;
 }
 
-/** What the pointer does, in pixels of the picture `size` is the size of. */
-export type PointerAct = readonly ["move", number, number] | readonly ["press" | "release", number] | readonly ["wheel", 0 | 1, number] | readonly ["rest", number];
+/** What the pointer and fingers do, as the helper is told it: in pixels of the whole picture, and by Linux's numbers. */
+type HandsAct =
+    | readonly ["move", number, number]
+    | readonly ["press" | "release" | "drop", number]
+    | readonly ["key", number, 0 | 1, number]
+    | readonly ["wheel" | "scroll", 0 | 1, number]
+    | readonly ["fingers", readonly (readonly [number, number])[]]
+    | readonly ["pinch", number, number]
+    | readonly ["rest", number];
 
 interface Quiet {
     /** How long nothing may be drawn before the screen counts as still. */
@@ -285,8 +294,24 @@ export class Hands {
         await this.#press([chordPlan(combo)]);
     }
 
-    async pointer(size: { readonly width: number; readonly height: number }, acts: readonly PointerAct[]): Promise<void> {
-        await this.#ask({ do: "pointer", size: [size.width, size.height], acts });
+    async #act(size: Size, acts: readonly HandsAct[]): Promise<Heard> {
+        return await this.#ask({ do: "pointer", size: [size.width, size.height], acts });
+    }
+
+    /** False when nothing took what was dragged; undefined when it was taken, or nothing was dragged from one place to another. */
+    async point(size: Size, acts: readonly PointerAct[]): Promise<false | undefined> {
+        const { answer } = await this.#act(size, wireActs(acts));
+        return answer.taken === false ? false : undefined;
+    }
+
+    /** A finger down the path, in `ms`. */
+    async touch(size: Size, path: readonly Point[], ms: number): Promise<void> {
+        await this.#act(size, touchActs(path, ms));
+    }
+
+    /** Two fingers on a touchpad over a place, until they are `scale` times as far apart. */
+    async pinch(size: Size, at: Point, scale: number): Promise<void> {
+        await this.#act(size, [moveTo(at), ["pinch", scale, PINCH_MS]]);
     }
 
     async look(scale: number, region: Rect, to: { readonly width: number; readonly height: number }): Promise<Pixels> {
@@ -311,33 +336,55 @@ export class Hands {
 
 const corners = ({ x, y, width, height }: Rect): number[] => [x, y, width, height];
 
-const at = ({ x, y }: Point): PointerAct => ["move", Math.round(x), Math.round(y)];
+const moveTo = ({ x, y }: Point): HandsAct => ["move", Math.round(x), Math.round(y)];
 
-// How a drag is paced: a toolkit starts one only once it sees motion with the button down.
-const DRAG_STEPS = 8;
-const DRAG_STEP_MS = 8;
+// How far a notch of a wheel scrolls, in the helper's units: what less than one is a part of.
+const NOTCH = 15;
 
-/** What the pointer does for each thing a mouse is used for. */
-export const pointerActs = {
-    move: (to: Point): PointerAct[] => [at(to)],
-    click: (to: Point, button: MouseButton, times: number): PointerAct[] => [
-        at(to),
-        ...Array.from({ length: times }, (): PointerAct[] => [["press", BUTTON[button]], ["release", BUTTON[button]]]).flat(),
-    ],
-    drag: (from: Point, to: Point): PointerAct[] => [
-        at(from),
-        ["press", BUTTON.left],
-        ...Array.from({ length: DRAG_STEPS }, (_, step): PointerAct[] => {
-            const along = (step + 1) / DRAG_STEPS;
-            return [["rest", DRAG_STEP_MS], at({ x: from.x + (to.x - from.x) * along, y: from.y + (to.y - from.y) * along })];
-        }).flat(),
-        ["release", BUTTON.left],
-    ],
-    scroll: (to: Point, direction: ScrollDirection, notches: number): PointerAct[] => [
-        at(to),
-        ["wheel", direction === "up" || direction === "down" ? 0 : 1, direction === "up" || direction === "left" ? -notches : notches],
-    ],
-} as const;
+// One act as the helper takes it; `mask` is which modifiers are down once it is done.
+const wireAct = (act: PointerAct, mask: number): HandsAct => {
+    switch (act[0]) {
+        case "move":
+            return moveTo(act[1]);
+        case "press":
+        case "release":
+        case "drop":
+            return [act[0], BUTTON[act[1]]];
+        case "key":
+            return ["key", modifierKey(act[1]).code, act[2] === "down" ? 1 : 0, mask];
+        case "scroll": {
+            const { axis, sign } = scrollAxis(act[1]);
+            return Number.isInteger(act[2]) ? ["wheel", axis, sign * act[2]] : ["scroll", axis, sign * act[2] * NOTCH];
+        }
+        case "rest":
+            return ["rest", Math.round(act[1])];
+    }
+};
+
+const wireActs = (acts: readonly PointerAct[]): HandsAct[] => {
+    let mask = 0;
+    return acts.map((act) => {
+        if (act[0] === "key") {
+            const { mask: bit } = modifierKey(act[1]);
+            mask = act[2] === "down" ? mask | bit : mask & ~bit;
+        }
+        return wireAct(act, mask);
+    });
+};
+
+// Two fingers drawn apart take a person about this long.
+const PINCH_MS = 300;
+// A finger is heard of about this often.
+const TOUCH_STEP_MS = 16;
+
+const touchActs = (path: readonly Point[], ms: number): HandsAct[] => {
+    const finger = (part: number): HandsAct => {
+        const { x, y } = alongPath(path, part);
+        return ["fingers", [[Math.round(x), Math.round(y)]]];
+    };
+    const steps = path.length < 2 ? 1 : Math.max(1, Math.round(ms / TOUCH_STEP_MS));
+    return [finger(0), ...Array.from({ length: steps }, (_, step): HandsAct[] => [["rest", Math.round(ms / steps)], finger((step + 1) / steps)]).flat(), ["fingers", []]];
+};
 
 // One helper per command and session, for the process's life: `desktop()` is asked for per tool call.
 const running = new Map<string, Hands>();

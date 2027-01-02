@@ -36,7 +36,7 @@ test("the machine serves exactly the contract's catalogue, and a row shows only 
     expect(new Set(served.keys())).toEqual(new Set(Object.keys(DEVICE_TOOLS)));
     for (const [name, row] of Object.entries(DEVICE_TOOLS)) {
         const takes = Object.keys(served.get(name)?.inputSchema["properties"] ?? {});
-        const shows = row.shows.map((each) => (typeof each === "string" ? each : each.argument));
+        const shows = row.shows.map((each) => (typeof each === "string" ? each : "steps" in each ? each.steps : each.argument));
         expect(shows.filter((argument) => !takes.includes(argument)), name).toEqual([]);
     }
 });

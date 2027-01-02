@@ -6,15 +6,24 @@ namespace ic.os.hands
 @derive(Copy, Eq, Show)
 struct Stroke { key: u32, down: bool, mask: u32 }
 
-/// One thing the pointer does.
-@derive(Copy, Eq, Show)
+/// One thing the pointer does, or fingers, or a key held meanwhile.
+@derive(Eq, Show)
 enum Act {
     /// To this pixel of the picture the request gives the size of.
     Move { x: u32, y: u32 },
     Press(u32),
     Release(u32),
+    /// Lets go of a button once what is dragged with it would be taken, or soon where nothing is.
+    Drop(u32),
     /// This many notches: down or right, and up or left below zero.
     Wheel { sideways: bool, notches: i32 },
+    /// As far as a touchpad would, in sway's units: a notch of a wheel is [[NOTCH]] of them.
+    Scroll { sideways: bool, far: f64 },
+    Key(Stroke),
+    /// As many fingers on the screen as there are places, each at its own.
+    Fingers(Vec<(u32, u32)>),
+    /// Two fingers on a touchpad, until they are `scale` times as far apart as they began.
+    Pinch { scale: f64, ms: u64 },
     /// Nothing, for this many milliseconds.
     Rest(u64),
 }
@@ -27,7 +36,7 @@ struct Scene { scale: f64, x: u64, y: u64, width: u64, height: u64 }
 enum Ask {
     Keymap { text: str },
     Keys { strokes: Vec<Stroke> },
-    Pointer { width: u32, height: u32, acts: Vec<Act> },
+    Pointer { size: Size, acts: Vec<Act> },
     Look { scene: Scene, width: u64, height: u64 },
     Arm { scene: Scene },
     /// In nanoseconds, as the clock counts.
@@ -49,11 +58,15 @@ const KEYS_MOST: u64 = 50_000
 const KEY_MOST: i64 = 0x2ff
 const ACTS_MOST: u64 = 1000
 const NOTCHES_MOST: i64 = 50
+/// The furthest one scroll goes, in sway's units.
+const FAR_MOST: f64 = 2000.0
+const FINGERS_MOST: u64 = 5
+/// The most a pinch spreads, and its inverse the most it closes.
+const SCALE_PINCHED: f64 = 20.0
 /// The mouse's buttons in Linux's list.
 const BUTTONS: (i64, i64) = (0x110, 0x117)
-/// The longest one rest, and all of a request's.
-const REST_MOST: i64 = 100
-const RESTS_MOST: u64 = 2000
+/// The longest a request may rest, in all: nothing else is answered meanwhile.
+const RESTS_MOST: i64 = 5000
 /// The longest a settling may be waited for.
 const WAIT_MOST: i64 = 60_000
 
@@ -77,8 +90,8 @@ priv fn ask_of(asked: std.json.Value) -> Ask fails { ic.Fail } {
         "keys" => .Keys { strokes: strokes_of(asked)? },
         "pointer" => {
             let size = whole_all(asked, "size", 2, 1, PLACE_MOST)?
-            let (width, height) = (size[0].to_u32(), size[1].to_u32())
-            .Pointer { width, height, acts: acts_of(asked, width, height)? }
+            let size = Size { width: size[0].to_u32(), height: size[1].to_u32() }
+            .Pointer { size, acts: acts_of(asked, size)? }
         },
         "look" => {
             let scene = scene_of(asked)?
@@ -148,44 +161,89 @@ priv fn strokes_of(asked: std.json.Value) -> Vec<Stroke> fails { ic.Fail } {
 priv fn stroke_of(value: std.json.Value) -> Option<Stroke> {
     let .List { items } = value else { return .None }
     if items.len() != 3 { return .None }
-    let (key, down, mask) = (whole(items.get(0), 1, KEY_MOST)?, whole(items.get(1), 0, 1)?, whole(items.get(2), 0, 255)?)
+    stroke_at(items.get(0), items.get(1), items.get(2))
+}
+
+priv fn stroke_at(key: std.json.Value, down: std.json.Value, mask: std.json.Value) -> Option<Stroke> {
+    let (key, down, mask) = (whole(key, 1, KEY_MOST)?, whole(down, 0, 1)?, whole(mask, 0, 255)?)
     .Some(Stroke { key: key.to_u32(), down: down == 1, mask: mask.to_u32() })
 }
 
-priv fn acts_of(asked: std.json.Value, width: u32, height: u32) -> Vec<Act> fails { ic.Fail } {
+/// What the acts are, for a request that has another.
+const ACTS: str = "[\"move\", x, y] inside `size`, [\"press\", \"release\" or \"drop\", a button from ${BUTTONS.0} to ${BUTTONS.1}], [\"wheel\", 0 down or 1 right, notches up to $NOTCHES_MOST either way], [\"scroll\", 0 down or 1 right, how far up to $FAR_MOST either way], [\"key\", key, 1 down or 0 up, modifiers], [\"fingers\", up to $FINGERS_MOST places], [\"pinch\", scale up to $SCALE_PINCHED, milliseconds] or [\"rest\", milliseconds]"
+
+priv fn acts_of(asked: std.json.Value, size: Size) -> Vec<Act> fails { ic.Fail } {
     let given = ic.json.find(asked, "/acts")
     let .Some(.List { items }) = given else { fail wrong("acts", "a list") }
     if items.len() > ACTS_MOST { fail ic.Fail { said: "`acts` is more than $ACTS_MOST at once; send the rest in another request." } }
     let all: Vec<Act> = []
     let rests: u64 = 0
     for i in 0..items.len() {
-        let .Some(act) = act_of(items.get(i), width.to_i64(), height.to_i64()) else {
-            fail ic.Fail {
-                said: "`acts` has ${jsonx.encode(items.get(i))} at $i; each is [\"move\", x, y] inside `size`, [\"press\" or \"release\", a button from ${BUTTONS.0} to ${BUTTONS.1}], [\"wheel\", 0 down or 1 right, notches up to $NOTCHES_MOST either way] or [\"rest\", milliseconds up to $REST_MOST].",
-            }
+        let .Some(act) = act_of(items.get(i), size) else {
+            fail ic.Fail { said: "`acts` has ${jsonx.encode(items.get(i))} at $i; each is $ACTS." }
         }
-        if act is .Rest(ms) { rests += ms }
+        match act {
+            .Rest(ms) | .Pinch { ms, .. } => rests += ms,
+            _ => {},
+        }
         all.push(act)
     }
-    if rests > RESTS_MOST { fail ic.Fail { said: "`acts` rests for more than $RESTS_MOST ms in all." } }
+    if rests > RESTS_MOST.to_u64() { fail ic.Fail { said: "`acts` rests for more than $RESTS_MOST ms in all." } }
     all
 }
 
-priv fn act_of(value: std.json.Value, width: i64, height: i64) -> Option<Act> {
+priv fn act_of(value: std.json.Value, size: Size) -> Option<Act> {
     let .List { items } = value else { return .None }
     if items.len() < 2 { return .None }
     let name = items.get(0).as_str()?
-    let two = name == "move" || name == "wheel"
-    if items.len() != if two { 3 } else { 2 } { return .None }
+    let more = match name {
+        "move" | "wheel" | "scroll" | "pinch" => 2u64,
+        "key" => 3,
+        _ => 1,
+    }
+    if items.len() != 1 + more { return .None }
     match name {
-        "move" => .Some(.Move { x: whole(items.get(1), 0, width - 1)?.to_u32(), y: whole(items.get(2), 0, height - 1)?.to_u32() }),
-        "press" => .Some(.Press(whole(items.get(1), BUTTONS.0, BUTTONS.1)?.to_u32())),
-        "release" => .Some(.Release(whole(items.get(1), BUTTONS.0, BUTTONS.1)?.to_u32())),
+        "move" => {
+            let (x, y) = place_of(items.get(1), items.get(2), size)?
+            .Some(.Move { x, y })
+        },
+        "press" => .Some(.Press(button_of(items.get(1))?)),
+        "release" => .Some(.Release(button_of(items.get(1))?)),
+        "drop" => .Some(.Drop(button_of(items.get(1))?)),
         "wheel" => .Some(.Wheel {
             sideways: whole(items.get(1), 0, 1)? == 1,
             notches: whole(items.get(2), -NOTCHES_MOST, NOTCHES_MOST)?.to_i32(),
         }),
-        "rest" => .Some(.Rest(whole(items.get(1), 0, REST_MOST)?.to_u64())),
+        "scroll" => .Some(.Scroll { sideways: whole(items.get(1), 0, 1)? == 1, far: within(items.get(2), -FAR_MOST, FAR_MOST)? }),
+        "key" => .Some(.Key(stroke_at(items.get(1), items.get(2), items.get(3))?)),
+        "fingers" => {
+            let .List { items: given } = items.get(1) else { return .None }
+            if given.len() > FINGERS_MOST { return .None }
+            let places: Vec<(u32, u32)> = []
+            for i in 0..given.len() {
+                let .List { items: pair } = given.get(i) else { return .None }
+                if pair.len() != 2 { return .None }
+                places.push(place_of(pair.get(0), pair.get(1), size)?)
+            }
+            .Some(.Fingers(places))
+        },
+        "pinch" => .Some(.Pinch {
+            scale: within(items.get(1), 1.0 / SCALE_PINCHED, SCALE_PINCHED)?,
+            ms: whole(items.get(2), 0, RESTS_MOST)?.to_u64(),
+        }),
+        "rest" => .Some(.Rest(whole(items.get(1), 0, RESTS_MOST)?.to_u64())),
         _ => .None,
     }
+}
+
+priv fn place_of(x: std.json.Value, y: std.json.Value, size: Size) -> Option<(u32, u32)> {
+    .Some((whole(x, 0, size.width.to_i64() - 1)?.to_u32(), whole(y, 0, size.height.to_i64() - 1)?.to_u32()))
+}
+
+priv fn button_of(value: std.json.Value) -> Option<u32> { .Some(whole(value, BUTTONS.0, BUTTONS.1)?.to_u32()) }
+
+/// The number `value` when it is one from `lo` to `hi`, with a fraction or without.
+priv fn within(value: std.json.Value, lo: f64, hi: f64) -> Option<f64> {
+    let number = value.as_f64()?
+    if number >= lo && number <= hi { .Some(number) } else { .None }
 }

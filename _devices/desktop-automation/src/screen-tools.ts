@@ -1,11 +1,13 @@
+import { sleep } from "@intentic/base/async";
+import { errorMessage } from "@intentic/base/errors";
 import { z } from "zod";
-import { describeInput, type InputCall, keyboardText, perform } from "./actions.js";
+import { describeInput, INPUT_ACTIONS, type InputCall, keyboardText, perform } from "./actions.js";
 import { actOnElement, assertActValue, assertWindowId, listElements } from "./elements.js";
 import { defaultFrame, type FrameLog, keepPicture, type Shot, type ShotPixels, shoot, shootPixels, toImage } from "./frames.js";
 import { markedShot } from "./marks.js";
 import { encodePng } from "./png.js";
 import { pictureOnceSettled, settlePicture } from "./settle.js";
-import type { ChangeWatch, Desktop, DisplayInfo, Rect } from "./types.js";
+import { type ChangeWatch, type Desktop, DesktopError, type DisplayInfo, type Rect } from "./types.js";
 import { describeDisplays, describeShot, type ElementRefs, frameName, pointingFor, regionFor, reshootPixels, reshootRegion, type ScreenshotTarget, viewFrame } from "./view.js";
 
 /* THE SCREEN TOOLS an agent drives a desktop with: screenshot, the window list, focus, the clipboard, a window's controls,
@@ -262,22 +264,50 @@ const elementTools = <Ctx>(seat: ScreenSeat, gate: ScreenGate<Ctx>) => ({
     ),
 });
 
+// One thing the pointer or the keyboard does.
+const inputStep = {
+    action: z.enum(INPUT_ACTIONS),
+    coordinate: point.optional(),
+    element: required.optional(),
+    to: point.optional(),
+    via: z.array(point).max(20).optional(),
+    holding: z.array(z.enum(["ctrl", "shift", "alt", "super"])).optional(),
+    text: z.string().optional(),
+    direction: z.enum(["up", "down", "left", "right"]).optional(),
+    amount: z.number().positive().optional(),
+    scale: z.number().positive().optional(),
+    ms: z.number().optional(),
+};
+
+// The most one call does: what goes wrong in the middle of it is seen no sooner than at its end.
+const MAX_STEPS = 16;
+
 const pointerInput = z.object({
-    action: z.enum(["mouse_move", "left_click", "right_click", "middle_click", "double_click", "left_click_drag", "type", "key", "scroll", "wait"]),
-    coordinate: point.optional().describe("[x, y] in pixels of the latest screenshot; every pointer action needs this or `element`."),
-    element: required
-        .optional()
-        .describe("An element ref from ui_elements or a marked screenshot, pointed at instead of a coordinate: exact, wherever the element now is."),
+    ...inputStep,
+    coordinate: inputStep.coordinate.describe("[x, y] in pixels of the latest screenshot; every pointer action needs this or `element`."),
+    element: inputStep.element.describe("An element ref from ui_elements or a marked screenshot, pointed at instead of a coordinate: exact, wherever the element now is."),
     frame: required
         .optional()
         .describe(
             "The id of the screenshot the coordinate was read off. Refused if a newer one was taken since, rather than clicking where the screen used to be.",
         ),
-    to: point.optional().describe("[x, y] the drag ends at (left_click_drag)."),
-    text: z.string().optional().describe('The text to type, or the key combination to press: "Return", "ctrl+c", "alt+Tab", "super+e".'),
-    direction: z.enum(["up", "down", "left", "right"]).optional().describe("Scroll direction. Default down."),
-    amount: z.number().optional().describe("Wheel notches to scroll. Default 3."),
-    ms: z.number().optional().describe('How long to wait (action "wait"). Default 400, maximum 10000.'),
+    to: inputStep.to.describe("[x, y] a left_click_drag or a swipe ends at."),
+    via: inputStep.via.describe("Places a drag or a swipe goes through on its way to `to`."),
+    holding: inputStep.holding.describe('Keys held during a click, a drag or a scroll: ["ctrl"] adds to a selection, and zooms with a scroll.'),
+    text: inputStep.text.describe('The text to type, or the key combination to press: "Return", "ctrl+c", "alt+Tab", "super+e".'),
+    direction: inputStep.direction.describe("Scroll direction. Default down."),
+    amount: inputStep.amount.describe("Wheel notches to scroll, or a part of one, like 0.2. Default 3."),
+    scale: inputStep.scale.describe("How far a pinch goes: 2 is twice as large, 0.5 half."),
+    ms: inputStep.ms.describe(
+        "How long: a wait (default 400, maximum 10000), a button or a finger held down (a long press is about 800), a drag held over its end, a swipe (default 250).",
+    ),
+    next: z
+        .array(z.object(inputStep))
+        .max(MAX_STEPS - 1)
+        .optional()
+        .describe(
+            "More steps done right after this one in the same call, each with the fields above and read in the same screenshot: click a field, type, Tab, type, Return. The screen is given a moment to react between them. It stops at the first that fails and says which.",
+        ),
 });
 
 // What the gate is asked before a pointer or keyboard call; which coordinate the action needs, and whether it is on the
@@ -295,25 +325,79 @@ const judged = async <Ctx>(gate: ScreenGate<Ctx>, input: InputCall, ctx: Ctx): P
     }
 };
 
+// What a screen is given to react to one step before the next: a menu opens within a frame or two, and a step that changes
+// nothing (a key that only moves the focus somewhere unseen) costs the first of them whole.
+const REACTS_WITHIN_MS = 250;
+const REACTED_QUIET_MS = 50;
+// Where the desktop does not say what is drawn.
+const REACTS_BLIND_MS = 150;
+// No step is begun later than this: whoever asked waits for no more than the two minutes of a call.
+const STEPS_WITHIN_MS = 60_000;
+
+interface Doing {
+    readonly unseen: string | undefined;
+    readonly acting: () => Promise<void>;
+    readonly perform: (step: InputCall) => Promise<string | undefined>;
+}
+
+// Does the steps one after another, and looks once, at the end or where one of them failed.
+const takeSteps = async (seat: ScreenSeat, opened: Opened, steps: readonly InputCall[], { unseen, acting, perform: act }: Doing): Promise<Answer> => {
+    const started = Date.now();
+    const done: string[] = [];
+    for (const [index, step] of steps.entries()) {
+        const last = index === steps.length - 1;
+        if (step.action === "wait") {
+            await act(step);
+            done.push(describeInput(step));
+            if (last) {
+                return await confirmingLook(seat, opened, done.join(" "), unseen, NOTHING_DONE);
+            }
+            continue;
+        }
+        let armed: ArmedWatch | undefined;
+        try {
+            try {
+                if (Date.now() - started > STEPS_WITHIN_MS) {
+                    throw new DesktopError(`the steps before it took ${Math.round((Date.now() - started) / 1_000)} s, and no more is begun after that.`);
+                }
+                await acting();
+                armed = await armWatch(opened.screen, seat.frames, unseen);
+                const caveat = await act(step);
+                done.push([describeInput(step), ...(caveat === undefined ? [] : [caveat])].join(" "));
+            } catch (error) {
+                if (index === 0) {
+                    throw error;
+                }
+                const failed = `Step ${index + 1} of ${steps.length} (${step.action}) failed: ${errorMessage(error)}${last ? "" : " Nothing after it was done."} Before it: ${done.join(" ")}`;
+                return { ...(await confirmingLook(seat, opened, failed, unseen, NOTHING_DONE)), isError: true };
+            }
+            if (last) {
+                return await confirmingLook(seat, opened, done.join(" "), unseen, armed);
+            }
+            await (armed.watch === undefined ? sleep(REACTS_BLIND_MS) : armed.watch.wait(REACTS_WITHIN_MS, REACTED_QUIET_MS).catch(() => undefined));
+        } finally {
+            armed?.watch?.close();
+        }
+    }
+    throw new DesktopError("There is no step to do.");
+};
+
 // The desktop's hands: its pointer and keyboard, its windows' focus, its clipboard.
 const handTools = <Ctx>(seat: ScreenSeat, gate: ScreenGate<Ctx>) => ({
-    pointer: screenTool(pointerInput, async ({ frame, ...input }, ctx: Ctx) => {
-        await judged(gate, input, ctx);
+    pointer: screenTool(pointerInput, async ({ frame, next = [], ...first }, ctx: Ctx) => {
+        const steps: readonly InputCall[] = [first, ...next];
+        // All of them before any is done: what is refused in the middle would leave the rest of it half done.
+        for (const step of steps) {
+            await judged(gate, step, ctx);
+        }
         const opened = await seat.open();
         const unseen = gate.unseen?.(ctx);
         const pointing = pointingFor(opened.screen, seat.frames, frame, seat.refs);
-        if (input.action === "wait") {
-            await perform(opened.screen, input, pointing);
-            return await confirmingLook(seat, opened, describeInput(input), unseen, NOTHING_DONE);
-        }
-        await gate.acting?.();
-        const armed = await armWatch(opened.screen, seat.frames, unseen);
-        try {
-            const caveat = await perform(opened.screen, input, pointing);
-            return await confirmingLook(seat, opened, [describeInput(input), ...(caveat === undefined ? [] : [caveat])].join(" "), unseen, armed);
-        } finally {
-            armed.watch?.close();
-        }
+        return await takeSteps(seat, opened, steps, {
+            unseen,
+            acting: async () => await gate.acting?.(),
+            perform: async (step) => await perform(opened.screen, step, pointing),
+        });
     }),
     // Focus is the precondition for typing, so this reports what it left focused rather than answering "ok": a focus that
     // silently did not take is the most confusing way for a GUI sequence to go wrong.

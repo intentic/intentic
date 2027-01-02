@@ -1,3 +1,4 @@
+import type { Modifier } from "../keys.js";
 import { bgrxToRgb, type Pixels } from "../png.js";
 import type { Rect } from "../types.js";
 
@@ -236,6 +237,8 @@ export const parseSetupReply = (reply: Buffer, screenIndex: number): X11Setup =>
 
 // --- Requests ----------------------------------------------------------------------------------------------------------
 
+export const XTEST_KEY_PRESS = 2;
+export const XTEST_KEY_RELEASE = 3;
 export const XTEST_BUTTON_PRESS = 4;
 export const XTEST_BUTTON_RELEASE = 5;
 export const XTEST_MOTION = 6;
@@ -381,6 +384,49 @@ export const getInputFocusRequest = (): Buffer => {
     return req;
 };
 
+export const queryPointerRequest = (window: number): Buffer => {
+    const req = Buffer.alloc(8);
+    req[0] = 38; // QueryPointer
+    req.writeUInt16LE(2, 2);
+    req.writeUInt32LE(window >>> 0, 4);
+    return req;
+};
+
+// Buttons 1 to 3; the wheel is 4 and 5.
+const BUTTONS_MASK = 0x0700;
+
+/** Whether the left, middle or right button is down, whichever mouse or program it belongs to. */
+export const parseButtonHeld = (reply: Buffer): boolean => (reply.readUInt16LE(24) & BUTTONS_MASK) !== 0;
+
+/** What a client says it speaks before it may ask for XInput's events; from 2.1 on they come while another program grabs the pointer. */
+export const xinputQueryVersionRequest = (xinputMajor: number, major: number, minor: number): Buffer => {
+    const req = Buffer.alloc(8);
+    req[0] = xinputMajor;
+    req[1] = 47; // XIQueryVersion
+    req.writeUInt16LE(2, 2);
+    req.writeUInt16LE(major, 4);
+    req.writeUInt16LE(minor, 6);
+    return req;
+};
+
+/** XInput's word that a button of any mouse was let go of. */
+export const XINPUT_RAW_BUTTON_RELEASE = 16;
+const XINPUT_ALL_MASTER_DEVICES = 1;
+
+/** Has that word sent to this connection, wherever the pointer is, or no longer. */
+export const xinputHearReleasesRequest = (xinputMajor: number, root: number, hear: boolean): Buffer => {
+    const req = Buffer.alloc(20);
+    req[0] = xinputMajor;
+    req[1] = 46; // XISelectEvents
+    req.writeUInt16LE(5, 2);
+    req.writeUInt32LE(root >>> 0, 4);
+    req.writeUInt16LE(1, 8); // one mask
+    req.writeUInt16LE(XINPUT_ALL_MASTER_DEVICES, 12);
+    req.writeUInt16LE(1, 14); // of four bytes
+    req.writeUInt32LE(hear ? 1 << XINPUT_RAW_BUTTON_RELEASE : 0, 16);
+    return req;
+};
+
 export const getImageRequest = (drawable: number, x: number, y: number, width: number, height: number): Buffer => {
     const req = Buffer.alloc(20);
     req[0] = 73;
@@ -395,17 +441,37 @@ export const getImageRequest = (drawable: number, x: number, y: number, width: n
     return req;
 };
 
-export const fakeInputRequest = (xtestMajor: number, kind: number, detail: number, root: number, x: number, y: number): Buffer => {
+/** `delayMs` is waited out by the server itself before it does this, with everything this connection asked after it. */
+export const fakeInputRequest = (xtestMajor: number, kind: number, detail: number, root: number, x: number, y: number, delayMs = 0): Buffer => {
     const req = Buffer.alloc(36);
     req[0] = xtestMajor;
     req[1] = 2; // XTestFakeInput
     req.writeUInt16LE(9, 2);
     req[4] = kind;
     req[5] = detail;
+    req.writeUInt32LE(delayMs >>> 0, 8);
     req.writeUInt32LE(root >>> 0, 12);
     req.writeInt16LE(x, 24);
     req.writeInt16LE(y, 26);
     return req;
+};
+
+export const getModifierMappingRequest = (): Buffer => {
+    const req = Buffer.alloc(4);
+    req[0] = 119; // GetModifierMapping
+    req.writeUInt16LE(1, 2);
+    return req;
+};
+
+// The eight modifiers in the protocol's order: Shift, Lock, Control, Mod1 to Mod5. Alt is Mod1 and Super Mod4 on every
+// keyboard XKB makes.
+const MODIFIER_ROW = { shift: 0, ctrl: 2, alt: 3, super: 6 } satisfies Record<Modifier, number>;
+
+/** The keycode that is each modifier on this server's keyboard; 0 for one it has no key for. */
+export const parseModifierMapping = (head: Buffer, body: Buffer): Readonly<Record<Modifier, number>> => {
+    const each = head[1] ?? 0;
+    const first = (row: number): number => body.subarray(row * each, (row + 1) * each).find((code) => code !== 0) ?? 0;
+    return { shift: first(MODIFIER_ROW.shift), ctrl: first(MODIFIER_ROW.ctrl), alt: first(MODIFIER_ROW.alt), super: first(MODIFIER_ROW.super) };
 };
 
 export const damageQueryVersionRequest = (damageMajor: number, major: number, minor: number): Buffer => {
@@ -451,6 +517,9 @@ export const parseExtensionReply = (reply: Buffer): ExtensionInfo => ({
     major: reply[9] ?? 0,
     firstEvent: reply[10] ?? 0,
 });
+
+/** Which extension sent a generic event, by its opcode, and which of its events it is. */
+export const parseGenericEvent = (packet: Buffer): { readonly extension: number; readonly kind: number } => ({ extension: packet[1] ?? 0, kind: packet.readUInt16LE(8) });
 
 export const parseGeometryReply = (reply: Buffer): Rect => ({
     x: reply.readInt16LE(12),

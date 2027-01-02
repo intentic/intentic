@@ -597,6 +597,11 @@ export class RemoteDesktop {
         await this.#notify(POINTER, "NotifyPointerAxisDiscrete", "oa{sv}ui", (grant) => [grant.session, new Map(), axis, steps]);
     }
 
+    // As far as a touchpad scrolls, in the desktop's units. `finish` ends it there: nothing rolls on.
+    async scrollSmoothly(axis: 0 | 1, far: number): Promise<void> {
+        await this.#notify(POINTER, "NotifyPointerAxis", "oa{sv}dd", (grant) => [grant.session, new Map([["finish", new Variant("b", true)]]), axis === 1 ? far : 0, axis === 0 ? far : 0]);
+    }
+
     // Ends the session and the connection; the token stays, so the next session needs no dialog.
     close(): void {
         clearTimeout(this.#idle);

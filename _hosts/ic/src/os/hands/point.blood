@@ -1,0 +1,214 @@
+/// The pointer of the hands' own, the fingers, and the two things sway knows and nobody else: whether the person at the
+/// screen holds a mouse button, and whether what is dragged would be taken where it is.
+namespace ic.os.hands
+
+// zwlr_virtual_pointer_v1's words, by their number.
+const POINTER_MOVE_TO: u32 = 1
+const POINTER_BUTTON: u32 = 2
+const POINTER_AXIS: u32 = 3
+const POINTER_FRAME: u32 = 4
+const POINTER_SOURCE: u32 = 5
+const POINTER_NOTCH: u32 = 7
+
+// Those of our own protocol, and what it says (the OS's nix/sway-hands.patch).
+const MORE_CREATE_TOUCH: u32 = 1
+const MORE_CREATE_TOUCHPAD: u32 = 2
+const MORE_ASK_CARRIED: u32 = 3
+const MORE_HELD: u32 = 0
+const MORE_CARRIED: u32 = 1
+const TOUCH_DESTROY: u32 = 0
+const TOUCH_DOWN: u32 = 1
+const TOUCH_MOTION: u32 = 2
+const TOUCH_UP: u32 = 3
+const TOUCH_FRAME: u32 = 4
+const TOUCHPAD_BEGIN: u32 = 1
+const TOUCHPAD_UPDATE: u32 = 2
+const TOUCHPAD_END: u32 = 3
+
+/// `wl_pointer`'s names for what scrolls: a wheel, and what scrolls by any length and is not let go of as a finger is.
+const WHEEL: u32 = 0
+const CONTINUOUS: u32 = 2
+/// How far one notch of a wheel scrolls: sway's own, and libinput's, for a mouse that says no other.
+const NOTCH: i32 = 15
+/// A number with a fraction, as the wire has it: in 256ths.
+const FIXED: i32 = 256
+
+/// How long the person at the screen is waited for while they hold a button. A press of ours in the middle of theirs is
+/// lost, and any move of ours pulls what they drag away from them.
+const PERSON_MOST: std.time.Duration = std.time.seconds(3)
+
+/// Between two moves of what is held still over a place, and between two steps of a pinch: a frame of most screens.
+const BEAT: std.time.Duration = std.time.millis(16)
+/// How long a held button is given to turn out to drag something. A program starts that itself, once it has seen motion.
+const CARRY_WITHIN: std.time.Duration = std.time.millis(160)
+/// How long a place is given to say that it takes what is dragged over it.
+const TAKE_WITHIN: std.time.Duration = std.time.seconds(1)
+
+const CARRIES_NOTHING: u32 = 0
+const WOULD_BE_TAKEN: u32 = 2
+
+/// A number of either sign in a word.
+priv fn unsigned(number: i32) -> u32 { (number.to_i64() & 0xffff_ffff).to_u32() }
+
+priv fn fixed(number: f64) -> u32 { unsigned((number * FIXED.to_f64()).round().to_i32()) }
+
+/// The size of the picture that places are in.
+@derive(Copy, Eq, Show)
+struct Size { width: u32, height: u32 }
+
+/// A place in the layout, as sway takes one: a part of its width and of its height. It is the middle of its pixel, since the
+/// edge of one is as near to the pixel before it, which is where a program that rounds down would have it.
+priv fn place(at: (u32, u32), size: Size) -> (u32, u32, u32, u32) { (2 * at.0 + 1, 2 * at.1 + 1, 2 * size.width, 2 * size.height) }
+
+/// Does all of it, in order, unless the person holds a button. Whether what was dragged was taken where it was let go of;
+/// `.None` when nothing was dragged from one place to another.
+fn Hands.point(mut h: Hands, size: Size, acts: [Act]) -> Option<bool>
+    needs { session.Session, std.sys.Clock } fails { session.Gone, ic.Fail }
+{
+    if h.pointer == 0 { fail ic.Fail { said: "This compositor takes no pointer from a program." } }
+    if h.more == 0 && acts.any({ act => act is .Fingers(_) || act is .Pinch { .. } }) {
+        fail ic.Fail { said: "This Intentic OS takes no touch and no pinch from a program yet; a newer one does." }
+    }
+    h.await_person()?
+    let at: Option<(u32, u32)> = .None
+    let taken: Option<bool> = .None
+    for act in acts {
+        match act {
+            .Move { x, y } => {
+                h.move_to((x, y), size)
+                at = .Some((x, y))
+            },
+            .Press(button) => h.button(button, true),
+            .Release(button) => h.button(button, false),
+            .Drop(button) => {
+                if at is .Some(over) { taken = h.hold_over(over, size)? }
+                h.button(button, false)
+            },
+            .Wheel { sideways, notches } => h.wheel(sideways, notches),
+            .Scroll { sideways, far } => {
+                h.ask(h.pointer, POINTER_SOURCE, [CONTINUOUS])
+                h.ask(h.pointer, POINTER_AXIS, [stamp(), if sideways { 1 } else { 0 }, fixed(far)])
+                h.ask(h.pointer, POINTER_FRAME, [])
+            },
+            .Key(stroke) => h.stroke(stroke),
+            .Fingers(places) => h.fingers_at(places, size)?,
+            .Pinch { scale, ms } => h.pinch(scale, ms)?,
+            .Rest(ms) => h.rest(std.time.millis(ms.to_i64()))?,
+        }
+    }
+    h.lift()
+    if h.keyboard != 0 { h.mask_to(0) }
+    h.sync()?
+    taken
+}
+
+priv fn Hands.rest(mut h: Hands, long: std.time.Duration) needs { session.Session, std.sys.Clock } fails { session.Gone } {
+    h.send()?
+    std.sys.Clock.sleep(long)
+}
+
+/// Waits until the person holds no button, for as long as one is waited for.
+priv fn Hands.await_person(mut h: Hands) needs { session.Session, std.sys.Clock } fails { session.Gone, ic.Fail } {
+    if h.more == 0 { return }
+    h.sync()?
+    let end = std.sys.Clock.now() + PERSON_MOST.ns.to_u64()
+    while h.theirs > 0 {
+        if std.sys.Clock.now() >= end {
+            fail ic.Fail { said: "The person at this computer is holding a mouse button, so the pointer was left alone. Try again in a moment." }
+        }
+        let _came = h.hear(end)?
+    }
+}
+
+priv fn Hands.move_to(mut h: Hands, at: (u32, u32), size: Size) needs { std.sys.Clock } {
+    let (x, y, across, down) = place(at, size)
+    h.ask(h.pointer, POINTER_MOVE_TO, [stamp(), x, y, across, down])
+    h.ask(h.pointer, POINTER_FRAME, [])
+}
+
+fn Hands.button(mut h: Hands, button: u32, down: bool) needs { std.sys.Clock } {
+    h.ask(h.pointer, POINTER_BUTTON, [stamp(), button, if down { 1 } else { 0 }])
+    h.ask(h.pointer, POINTER_FRAME, [])
+    note(mut h.pressed, button, down)
+}
+
+/// A notch at a time, as a wheel turns: a program may take a jump of many for one.
+priv fn Hands.wheel(mut h: Hands, sideways: bool, notches: i32) needs { std.sys.Clock } {
+    let way: i32 = if notches < 0 { -1 } else { 1 }
+    for _ in 0..(notches * way) {
+        h.ask(h.pointer, POINTER_SOURCE, [WHEEL])
+        h.ask(h.pointer, POINTER_NOTCH, [stamp(), if sideways { 1 } else { 0 }, unsigned(way * NOTCH * FIXED), unsigned(way)])
+        h.ask(h.pointer, POINTER_FRAME, [])
+    }
+}
+
+/// Moves to and fro over a place by a pixel until what is dragged would be taken there, and ends on the place. A program is
+/// asked whether it takes it only when the pointer moves, and a drag that began after the last move was never over anything.
+priv fn Hands.hold_over(mut h: Hands, at: (u32, u32), size: Size) -> Option<bool>
+    needs { session.Session, std.sys.Clock } fails { session.Gone }
+{
+    let aside = (if at.0 > 0 { at.0 - 1 } else { at.0 + 1 }, at.1)
+    let began = std.sys.Clock.now()
+    let state = CARRIES_NOTHING
+    let nudged = false
+    while true {
+        nudged = !nudged
+        h.move_to(if nudged { aside } else { at }, size)
+        h.rest(BEAT)?
+        if h.more != 0 {
+            h.ask(h.more, MORE_ASK_CARRIED, [h.seat])
+            h.sync()?
+            state = h.carried
+        }
+        let spent = std.sys.Clock.now() - began
+        if state == WOULD_BE_TAKEN || spent >= (if state == CARRIES_NOTHING { CARRY_WITHIN } else { TAKE_WITHIN }).ns.to_u64() { break }
+    }
+    h.move_to(at, size)
+    if state == CARRIES_NOTHING { .None } else { .Some(state == WOULD_BE_TAKEN) }
+}
+
+/// Has as many fingers on the screen as there are places, each where its place is: what is new comes down, what is there no
+/// more goes up, and the rest move. A touchscreen is there only meanwhile, because a page that hears of one may lay itself
+/// out for fingers.
+priv fn Hands.fingers_at(mut h: Hands, places: [(u32, u32)], size: Size) needs { session.Session, std.sys.Clock } fails { session.Gone } {
+    if h.touch == 0 {
+        if places.is_empty() { return }
+        h.touch = h.link.numbers.give()
+        h.ask(h.more, MORE_CREATE_TOUCH, [h.seat, h.touch])
+        h.sync()?
+        std.sys.Clock.sleep(TAKE_UP)
+    }
+    for i in 0..places.len() {
+        let (x, y, across, down) = place(places[i], size)
+        h.ask(h.touch, if i < h.fingers { TOUCH_MOTION } else { TOUCH_DOWN }, [stamp(), i.to_u32(), x, y, across, down])
+    }
+    for i in places.len()..h.fingers { h.ask(h.touch, TOUCH_UP, [stamp(), i.to_u32()]) }
+    h.ask(h.touch, TOUCH_FRAME, [])
+    h.fingers = places.len()
+}
+
+/// Takes the fingers and the touchscreen away.
+fn Hands.lift(mut h: Hands) needs { std.sys.Clock } {
+    if h.touch == 0 { return }
+    for i in 0..h.fingers { h.ask(h.touch, TOUCH_UP, [stamp(), i.to_u32()]) }
+    if h.fingers > 0 { h.ask(h.touch, TOUCH_FRAME, []) }
+    h.ask(h.touch, TOUCH_DESTROY, [])
+    h.fingers = 0
+    h.touch = 0
+}
+
+/// Two fingers on a touchpad, apart or together until they are `scale` times as far from each other as they began.
+priv fn Hands.pinch(mut h: Hands, scale: f64, ms: u64) needs { session.Session, std.sys.Clock } fails { session.Gone } {
+    if h.touchpad == 0 {
+        h.touchpad = h.link.numbers.give()
+        h.ask(h.more, MORE_CREATE_TOUCHPAD, [h.seat, h.touchpad])
+    }
+    let steps = std.num.max(1, ms * 1_000_000 / BEAT.ns.to_u64())
+    h.ask(h.touchpad, TOUCHPAD_BEGIN, [stamp(), 2])
+    for i in 1..steps + 1 {
+        h.rest(BEAT)?
+        let now = 1.0 + (scale - 1.0) * i.to_f64() / steps.to_f64()
+        h.ask(h.touchpad, TOUCHPAD_UPDATE, [stamp(), 0, 0, fixed(now), 0])
+    }
+    h.ask(h.touchpad, TOUCHPAD_END, [stamp()])
+}

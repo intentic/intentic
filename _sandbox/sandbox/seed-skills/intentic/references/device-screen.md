@@ -57,7 +57,25 @@ device { action: "type", text: "hello world" }
 device { action: "key", text: "ctrl+s" }
 device { action: "scroll", coordinate: [800, 600], direction: "down", amount: 3 }
 device { action: "left_click_drag", coordinate: [100, 200], to: [400, 200] }
+device { action: "left_click", coordinate: [300, 420], holding: ["ctrl"] }       # adds to a selection
+device { action: "left_click", coordinate: [300, 420], ms: 800 }                  # a long press
+device { action: "scroll", coordinate: [800, 600], amount: 1, holding: ["ctrl"] } # zooms
 ```
+
+Steps whose places you already know go in one call, which looks once, at the end:
+
+```
+device { action: "left_click", coordinate: [840, 512], next: [
+    { action: "type", text: "ann" }, { action: "key", text: "Tab" },
+    { action: "type", text: "lee" }, { action: "key", text: "Return" } ] }
+```
+
+Every step is judged before the first is done, so one that is refused leaves nothing half filled in. The first that fails
+ends the call, and the answer names it.
+
+`tap`, `swipe` and `pinch` are fingers, for a page or an app made for a touch screen. Intentic OS and Windows take them from
+a program; X11, macOS and the other Linux desktops do not. On those two a click while the person holds a mouse button waits up
+to 3 seconds for them, and is refused after that. On Intentic OS a drag also says when nothing took what was dropped.
 
 Key names are the same everywhere, whatever the OS: `Return`, `Escape`, `Tab`, `BackSpace`, `Delete`,
 `Page_Up`, `Up`/`Down`/`Left`/`Right`, `F1`–`F12`, with `ctrl`, `alt`, `shift` and `super` as modifiers
