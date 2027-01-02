@@ -18,7 +18,7 @@ import type { TurnStream } from "../../automations/fire/fire-options.js";
 import { opt } from "../../opt.js";
 import type { Services } from "../../composition.js";
 import type { AppEnv } from "../../app-env.js";
-import { callingExtension, type ExtensionGrant } from "../../auth/grants.js";
+import type { ExtensionGrant } from "../../auth/grants.js";
 import { readBoundedJson } from "../../http/bounded-body.js";
 import { personAwaited } from "../../push/notifications.js";
 import { OPERATORS } from "../../push/push-audience.js";
@@ -49,9 +49,11 @@ const IDENTITY_BODY_MAX = 16_384;
 
 type ListenerContext = Context<AppEnv, "/listeners/:provider">;
 
-// The calling extension when it owns this provider's listener; a Response refusing it otherwise.
+// The calling extension when it owns this provider's listener; a Response refusing it otherwise. The panel-named
+// fallback is the old gateway protocol: it still resolves only as an extension token, never as the panel credential.
 const listenerCaller = async (services: Services, c: ListenerContext): Promise<ExtensionGrant | Response> => {
-    const caller = callingExtension(services.extensionBackend.verifyExtensionToken, (name) => c.req.header(name));
+    const presented = c.req.header("x-intentic-extension") ?? c.req.header("x-intentic-panel");
+    const caller = presented === undefined ? undefined : services.extensionBackend.verifyExtensionToken(presented);
     if (caller === undefined) {
         return c.json({ error: "the listener routes answer an extension's own token only" }, 403);
     }

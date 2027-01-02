@@ -119,6 +119,15 @@ const postJson = (app: Hono, path: string, body: unknown, token = "discord-token
 const getState = (app: Hono, provider: string, token?: string) =>
     app.request(`/listeners/${provider}/state`, { headers: token === undefined ? {} : { "x-intentic-extension": token } });
 
+test("a gateway published before the extension-token rename keeps its provider-scoped access", async () => {
+    const app = appFor(fakeServices(), fakeWake([]));
+    const state = (token: string) => app.request("/listeners/discord/state", { headers: { "x-intentic-panel": token } });
+    expect((await state("discord-token")).status).toBe(200);
+    expect((await state("slack-token")).status).toBe(403);
+    expect((await state("impostor-token")).status).toBe(403);
+    expect((await state("panel-secret")).status).toBe(403);
+});
+
 test("a message whose provider is not the route's, or that is no message, is refused", async () => {
     const app = appFor(fakeServices(), fakeWake([]));
     expect((await postJson(app, "/listeners/discord/dispatch", message({ provider: "slack" }))).status).toBe(400);

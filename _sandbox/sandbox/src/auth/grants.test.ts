@@ -94,6 +94,20 @@ describe("the extension grant", () => {
         expect(await reach(token, method, path)).toBe(answer);
     });
 
+    test("an old listener gateway's panel-named header still carries only its own extension token", async () => {
+        const legacy = async (token: string, method: string, path: string) => {
+            const answer = await admit({ "x-intentic-panel": token }, method, path, { verifyExtension: (presented) => EXTENSIONS[presented] });
+            return answer?.admitted === false ? answer.status : answer?.admitted;
+        };
+        expect(await legacy("discord", "GET", "/listeners/discord/state")).toBe(true);
+        expect(await legacy("discord", "POST", "/listeners/discord/dispatch")).toBe(true);
+        expect(await legacy("discord", "GET", "/listeners/cloudflare/state")).toBe(403);
+        expect(await legacy("discord", "GET", "/ports")).toBe(401);
+        expect(await legacy("tool", "GET", "/listeners/discord/state")).toBe(403);
+        // The real panel credential does not become a listener credential through the compatibility path.
+        expect(await legacy("panel", "GET", "/listeners/discord/state")).toBe(403);
+    });
+
     // 2026-12-02, the guardrails audit: an agent can write a workspace extension, and Comfort runs it unasked, so no
     // manifest reaches a route that decides what stops for a person.
     test("is refused the owner's guardrails whatever it declares, and told why", async () => {

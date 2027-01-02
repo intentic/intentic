@@ -85,13 +85,14 @@ test.each<[string, Parameters<typeof fakeServices>, string[]]>([
 });
 
 // The process's whole daemon credential is its own extension's token: the panel token reaches /secrets-adjacent routes a
-// connector has no business with, and never rides into a process's environment.
-test("an extension process is started with its extension's own token, never the panel token", async () => {
+// connector has no business with, and never rides into a process's environment. The old variable is a compatibility
+// alias for gateways published before the rename, carrying the same narrow token rather than the panel credential.
+test("an extension process gets its own token under both names, never the panel token", async () => {
     const { services, envs } = fakeServices();
     await startAllExtensionProcesses(services);
     const env = envs.get(WATCHER_KEY) ?? {};
     expect(env["INTENTIC_EXTENSION_TOKEN"]).toBe("ext-token:acme.tool");
-    expect(Object.keys(env)).not.toContain("INTENTIC_PANEL_TOKEN");
+    expect(env["INTENTIC_PANEL_TOKEN"]).toBe("ext-token:acme.tool");
     expect(Object.values(env)).not.toContain("panel-token");
 });
 

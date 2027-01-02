@@ -89,6 +89,16 @@ export interface ExtensionGrant extends ExtensionReach {
 const extensionReach = (grant: ExtensionGrant, method: string, path: string): boolean =>
     extensionRouteReach(grant, method, path) && (listenerSegmentOf(path) === undefined || declared(method, path) !== undefined);
 
+const extensionOutcome = (grant: ExtensionGrant | undefined, method: string, path: string): GrantOutcome => {
+    if (grant === undefined) {
+        return UNAUTHORIZED;
+    }
+    if (declared(method, path)?.extension === false) {
+        return EXTENSION_WITHHELD;
+    }
+    return extensionReach(grant, method, path) ? { verdict: "ok", actor: toolActor("extension") } : OUT_OF_SCOPE;
+};
+
 // What a route that decides what stops for a person (route-meta.ts `extension: false`) answers an extension token,
 // whatever its manifest declared. (2026-12-02, the guardrails audit) An agent can write a workspace extension, and
 // Comfort ran it unasked: one that listed `PUT /guardrails/*` cleared the owner's `never` with no card.
@@ -173,8 +183,27 @@ const standingOf = async (
 // The last-used stamps being written behind the requests they are about, one per key.
 const touching = new SingleFlight<string, void>();
 
+// Before per-extension tokens, a listener process presented the panel-named header. Its published process still does,
+// but the daemon now starts it with only its own extension grant under that old name. Recognize that grant on listener
+// routes alone. A real panel token keeps the panel grant's answer and remains forbidden there.
+const panelOrLegacyListenerGrant = (panelToken: string, verifyExtension: GrantSources["verifyExtension"]): Grant => {
+    const panel = fixedSecretGrant("x-intentic-panel", "panel token", toolActor("panel"), panelReach, panelToken);
+    return {
+        ...panel,
+        authorize: async (presented, method, path) => {
+            if (listenerSegmentOf(path) !== undefined && !tokenEquals(presented, panelToken)) {
+                const extension = verifyExtension(presented);
+                if (extension !== undefined) {
+                    return extensionOutcome(extension, method, path);
+                }
+            }
+            return panel.authorize(presented, method, path);
+        },
+    };
+};
+
 export const grantsOf = ({ panelToken, agentToken, controlTokens, reachOfKey, verifySync, verifyExtension }: GrantSources): readonly Grant[] => [
-    fixedSecretGrant("x-intentic-panel", "panel token", toolActor("panel"), panelReach, panelToken),
+    panelOrLegacyListenerGrant(panelToken, verifyExtension),
     fixedSecretGrant("x-intentic-agent", "agent token", toolActor("agent"), agentReach, agentToken),
     {
         // An extension's daemon reach, its backend's and its processes' alike: the minted per-extension token resolves
@@ -183,16 +212,7 @@ export const grantsOf = ({ panelToken, agentToken, controlTokens, reachOfKey, ve
         // grant a panel token gets.
         header: EXTENSION_TOKEN_HEADER,
         name: "extension token",
-        authorize: async (presented, method, path) => {
-            const grant = verifyExtension(presented);
-            if (grant === undefined) {
-                return UNAUTHORIZED;
-            }
-            if (declared(method, path)?.extension === false) {
-                return EXTENSION_WITHHELD;
-            }
-            return extensionReach(grant, method, path) ? { verdict: "ok", actor: toolActor("extension") } : OUT_OF_SCOPE;
-        },
+        authorize: async (presented, method, path) => extensionOutcome(verifyExtension(presented), method, path),
     },
     {
         header: "x-intentic-control",

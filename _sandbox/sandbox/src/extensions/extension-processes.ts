@@ -17,6 +17,7 @@ const processCwd = (extension: InstalledExtension, process: ProcessContribution)
 export const startExtensionProcess = async (services: Services, extension: InstalledExtension, process: ProcessContribution): Promise<void> => {
     const key = extensionProcessKey(extension.id, process.name);
     const dirs = await prepareExtensionDirs(services.workspace.root, extension.manifest);
+    const token = services.extensionBackend.grantFor(extension);
     await services.serviceProcesses.start(key, {
         command: process.command,
         cwd: processCwd(extension, process),
@@ -29,7 +30,10 @@ export const startExtensionProcess = async (services: Services, extension: Insta
         // routes), never the panel token's; the workspace root lets it write into the workspace.
         env: {
             [EXTENSION_PROCESS_ENV.daemon]: `http://127.0.0.1:${services.config.sandbox.port}`,
-            [EXTENSION_PROCESS_ENV.token]: services.extensionBackend.grantFor(extension),
+            [EXTENSION_PROCESS_ENV.token]: token,
+            // Gateways published before the per-extension-token rename still read this name. It carries the same narrow
+            // grant, never the real panel token; listener routes accept its old header under the same ownership checks.
+            INTENTIC_PANEL_TOKEN: token,
             [EXTENSION_PROCESS_ENV.id]: extension.id,
             [EXTENSION_PROCESS_ENV.workspace]: services.workspace.root,
             [EXTENSION_PROCESS_ENV.dir]: extension.dir,
