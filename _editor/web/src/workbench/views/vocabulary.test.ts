@@ -24,6 +24,18 @@ describe(`the vocabulary table`, () => {
         }
     });
 
+    it(`calls hands-off work threads while developer mode keeps agents`, () => {
+        expect(vocabularyFor(`developer`)).toMatchObject({ agents: `Agents`, newAgent: `New agent` });
+        expect(vocabularyFor(`maker`)).toMatchObject({
+            agents: `Threads`,
+            newAgent: `New thread`,
+            searchAgents: `Search all threads…`,
+            renameAgent: `Rename thread`,
+            archiveAgent: `Archive thread`,
+            untitledAgent: `Untitled thread`,
+        });
+    });
+
     it(`follows the sandbox's mode as it changes`, () => {
         const words = useVocabulary();
 

@@ -9,6 +9,7 @@ import { SearchBar, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, nextTick, useTemplateRef } from "vue";
 import { formatChord, isApplePlatform } from "../../../workbench/commands/keybindings";
+import { useVocabulary } from "../../../workbench/views/vocabulary";
 import type { useAgentFilter } from "./useAgentFilter";
 import { useLateAnswer } from "./view/lateAnswer";
 
@@ -35,6 +36,7 @@ const slow = useLateAnswer({ query, partial });
 const open = defineModel<boolean>("open", { default: false });
 
 const t = useT();
+const words = useVocabulary();
 const field = useTemplateRef<InstanceType<typeof SearchBar>>(`field`);
 const folded = computed(() => folds && !open.value && query.value === ``);
 const focus = async (select?: boolean): Promise<void> => {
@@ -61,7 +63,7 @@ const tallyTip = computed(() => ({
         v-if="folded"
         type="button"
         :class="ui.iconButton({}, `shrink-0`)"
-        :aria-label="t(`agents.agentsView.filterAgentsByMessages`)"
+        :aria-label="words.searchAgentsHint"
         v-tooltip.bottom="t(`ui.action.filter`)"
         @click="focus()"
     >
@@ -76,8 +78,8 @@ const tallyTip = computed(() => ({
         :dense="dense"
         clearable
         :busy="slow"
-        :aria-label="t(`agents.agentsView.filterAgentsByMessages`)"
-        :placeholder="t(`agents.words.filterByMessages`)"
+        :aria-label="words.searchAgentsHint"
+        :placeholder="words.searchAgents"
         :class="folds ? 'min-w-0 flex-1' : fieldClass"
         @keydown.enter="(event: KeyboardEvent) => emit(`step`, event, event.shiftKey ? -1 : 1)"
         @keydown.down="(event: KeyboardEvent) => emit(`step`, event, 1)"

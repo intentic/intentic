@@ -2,6 +2,7 @@ import { useT } from "@intentic/ui/i18n";
 import type { Ref } from "vue";
 import type { ownerSegments } from "../../../../models/fleet/board/boardScope";
 import { type BarControl, focusBarField, useBarControls } from "../../../../workbench/bar/barControls";
+import { useVocabulary } from "../../../../workbench/views/vocabulary";
 import type { useAgentFilter } from "../useAgentFilter";
 import { useLateAnswer } from "./lateAnswer";
 
@@ -31,17 +32,18 @@ const FILTER = `filter`;
 
 export const useBoardBar = (host: BoardBarHost) => {
     const t = useT();
+    const words = useVocabulary();
     const { query, matchCase } = host.filter;
     const late = useLateAnswer(host.filter);
 
     const filterControl = (): BarControl => ({
         id: FILTER,
         icon: `search`,
-        label: t(`agents.agentsView.filterAgentsByMessages`),
+        label: words.value.searchAgentsHint,
         centre: true,
         field: {
             text: query.value,
-            hint: t(`agents.words.filterByMessages`),
+            hint: words.value.searchAgents,
             tally: host.tally.value,
             busy: late.value,
             toggles: [{ id: `case`, label: t(`ui.searchBar.aa`), title: t(`ui.searchBar.matchCase`), on: matchCase.value }],

@@ -58,7 +58,7 @@ class CardMenu(private val activity: Activity, private val host: MenuHost) {
             sheet.row(activity.getString(words.land), R.drawable.ic_check) { confirmLand(card) }
         }
         if (!card.archived) {
-            sheet.row(activity.getString(R.string.ui_action_rename), R.drawable.ic_board_pencil) { rename(card) }
+            sheet.row(activity.getString(words.renameAgent), R.drawable.ic_board_pencil) { rename(card) }
             sheet.row(activity.getString(R.string.agents_agent_reactions_add_reaction), R.drawable.ic_board_smile) { react(card) }
         }
         card.branch?.let { branch ->
@@ -83,7 +83,7 @@ class CardMenu(private val activity: Activity, private val host: MenuHost) {
         } else if (card.canArchive) {
             // Everything is kept but what would go by itself: said before the press, as the one thing it loses.
             val cancels = card.cancels?.toInt()?.let { activity.resources.getQuantityString(R.plurals.agents_agent_card_archive_cancels_scheduled, it, it) }
-            sheet.row(activity.getString(R.string.agents_agents_view_archive), R.drawable.ic_board_archive, cancels) { host.archiveCard(card) }
+            sheet.row(activity.getString(words.archiveAgent), R.drawable.ic_board_archive, cancels) { host.archiveCard(card) }
         }
         PageMenu.whole(card.id, draw = { rows -> sheet.fill(more) { for (one in rows) pageRow(card, title, one) } }, open = { sheet.show() })
     }

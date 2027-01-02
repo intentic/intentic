@@ -23,6 +23,7 @@ import dev.intentic.app.core.SandboxLogo
 import dev.intentic.app.core.WhenAway
 import dev.intentic.app.shell.AvatarFace
 import dev.intentic.app.shell.sandboxLogo
+import dev.intentic.app.state.Vocabulary
 import dev.intentic.app.ui.Ui
 import dev.intentic.app.ui.padForBars
 
@@ -123,13 +124,14 @@ class BoardHeader(
     }
 
     // The filter, in the bar's place while searching.
+    private var searchHint = context.getString(R.string.agents_agents_view_filter_agents_by_messages)
     private val input = EditText(context).apply {
         hint = context.getString(R.string.agents_words_filter_by_messages)
         // What it looks through, as the box's hint: said as its name, a screen reader would read that and never the words typed.
         accessibilityDelegate = object : AccessibilityDelegate() {
             override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
                 super.onInitializeAccessibilityNodeInfo(host, info)
-                info.hintText = context.getString(R.string.agents_agents_view_filter_agents_by_messages)
+                info.hintText = searchHint
             }
         }
         inputType = InputType.TYPE_CLASS_TEXT
@@ -284,6 +286,12 @@ class BoardHeader(
         moonWord.visibility = if (left) VISIBLE else GONE
         moon.setPadding(ui.dp(if (left) 10 else 14), 0, ui.dp(if (left) 10 else 14), 0)
         moon.contentDescription = context.getString(if (left) R.string.agents_board_away_left else R.string.agents_board_away_leave)
+    }
+
+    /** The sandbox's own words for its threads or agents. */
+    fun words(words: Vocabulary) {
+        input.hint = context.getString(words.searchAgents)
+        searchHint = context.getString(words.searchAgentsHint)
     }
 
     /** Search is offered while there is a board to filter. */

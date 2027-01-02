@@ -16451,7 +16451,7 @@
                 "sunset": "Sunset"
             },
             "plain": {
-                "wallpaper": "Wallpaper behind the assistants board"
+                "wallpaper": "Wallpaper behind the threads board"
             }
         },
         "hostedHours": {
@@ -18010,7 +18010,7 @@
             "standingInstructionsReadInto": "Every turn from here",
             "sync": "Sync",
             "throwAway": "Throw away",
-            "throwAwayAssistantsDraft": "Throw away the assistant's draft?",
+            "throwAwayAssistantsDraft": "Throw away the thread's draft?",
             "throwAwayDraft": "Throw away this draft",
             "worksOnOwnCopy": "It works on its own copy: nothing in your project changes unless it succeeds.",
             "whatChanged": "What changed",
@@ -18030,16 +18030,18 @@
             "neverOnPlatform": ": never on the platform."
         },
         "plain": {
-            "assistants": "Assistants",
-            "newConversation": "New conversation",
-            "renameConversation": "Rename conversation",
-            "archiveConversation": "Archive conversation",
-            "untitledConversation": "Untitled conversation",
-            "laneActiveEmpty": "No assistant is working right now. Start a conversation and hand it a task.",
+            "assistants": "Threads",
+            "newConversation": "New thread",
+            "renameConversation": "Rename thread",
+            "archiveConversation": "Archive thread",
+            "untitledConversation": "Untitled thread",
+            "searchAgents": "Search all threads…",
+            "searchAgentsHint": "Search all threads, archived ones too, by words or id",
+            "laneActiveEmpty": "Nothing is running right now. Start a thread and hand it a task.",
             "laneFinishedEmpty": "Finished work waits here until you look at it.",
             "laneFinishedFirst": "Finished work waits here for you to look at.",
-            "archiveEmptied": "Archive emptied. Finished conversations gather here again by themselves after a few quiet days.",
-            "archiveNothingYet": "Nothing archived yet. Finished conversations move here by themselves after a few quiet days."
+            "archiveEmptied": "Archive emptied. Finished threads gather here again by themselves after a few quiet days.",
+            "archiveNothingYet": "Nothing archived yet. Finished threads move here by themselves after a few quiet days."
         }
     },
     "workspace": {

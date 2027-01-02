@@ -872,10 +872,14 @@
     <string name="common_match_line_you">Vous :</string>
     <string name="common_match_line_agent">Agent :</string>
     <string name="common_match_line_more">+%1$s de plus</string>
-    <string name="views_plain_assistants">Assistants</string>
-    <string name="views_plain_new_conversation">Nouvelle conversation</string>
-    <string name="views_plain_untitled_conversation">Conversation sans titre</string>
-    <string name="views_plain_lane_active_empty">Aucun assistant ne travaille en ce moment. Commencez une conversation et confiez-lui une tâche.</string>
+    <string name="views_plain_assistants">Threads</string>
+    <string name="views_plain_new_conversation">Nouveau thread</string>
+    <string name="views_plain_rename_conversation">Renommer le thread</string>
+    <string name="views_plain_archive_conversation">Archiver le thread</string>
+    <string name="views_plain_untitled_conversation">Thread sans titre</string>
+    <string name="views_plain_search_agents">Rechercher dans tous les threads…</string>
+    <string name="views_plain_search_agents_hint">Rechercher dans tous les threads, archivés compris, par mots ou par id</string>
+    <string name="views_plain_lane_active_empty">Rien n\'est en cours d\'exécution pour le moment. Commencez un thread et confiez-lui une tâche.</string>
     <string name="views_vocabulary_accepting">Acceptation…</string>
     <string name="views_vocabulary_accepted">Accepté</string>
     <string name="views_vocabulary_ask_to_accept">Demander l\'acceptation</string>
@@ -887,7 +891,7 @@
     <string name="views_vocabulary_accept_anyway">Accepter quand même</string>
     <string name="views_vocabulary_throw_away">Jeter</string>
     <string name="views_vocabulary_throw_away_draft">Jeter ce brouillon</string>
-    <string name="views_vocabulary_throw_away_assistants_draft">Jeter le brouillon de l\'assistant ?</string>
+    <string name="views_vocabulary_throw_away_assistants_draft">Jeter le brouillon du thread ?</string>
     <string name="views_vocabulary_go">partent avec.</string>
     <string name="views_vocabulary_look">Regarder</string>
     <string name="views_vocabulary_what_changed">Ce qui a changé</string>

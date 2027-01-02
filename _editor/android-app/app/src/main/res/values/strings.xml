@@ -843,10 +843,14 @@
     <string name="common_match_line_you">You:</string>
     <string name="common_match_line_agent">Agent:</string>
     <string name="common_match_line_more">+%1$s more</string>
-    <string name="views_plain_assistants">Assistants</string>
-    <string name="views_plain_new_conversation">New conversation</string>
-    <string name="views_plain_untitled_conversation">Untitled conversation</string>
-    <string name="views_plain_lane_active_empty">No assistant is working right now. Start a conversation and hand it a task.</string>
+    <string name="views_plain_assistants">Threads</string>
+    <string name="views_plain_new_conversation">New thread</string>
+    <string name="views_plain_rename_conversation">Rename thread</string>
+    <string name="views_plain_archive_conversation">Archive thread</string>
+    <string name="views_plain_untitled_conversation">Untitled thread</string>
+    <string name="views_plain_search_agents">Search all threads…</string>
+    <string name="views_plain_search_agents_hint">Search all threads, archived ones too, by words or id</string>
+    <string name="views_plain_lane_active_empty">Nothing is running right now. Start a thread and hand it a task.</string>
     <string name="views_vocabulary_accepting">Accepting…</string>
     <string name="views_vocabulary_accepted">Accepted</string>
     <string name="views_vocabulary_ask_to_accept">Ask to accept</string>
@@ -858,7 +862,7 @@
     <string name="views_vocabulary_accept_anyway">Accept anyway</string>
     <string name="views_vocabulary_throw_away">Throw away</string>
     <string name="views_vocabulary_throw_away_draft">Throw away this draft</string>
-    <string name="views_vocabulary_throw_away_assistants_draft">Throw away the assistant\'s draft?</string>
+    <string name="views_vocabulary_throw_away_assistants_draft">Throw away the thread\'s draft?</string>
     <string name="views_vocabulary_go">go with it.</string>
     <string name="views_vocabulary_look">Look</string>
     <string name="views_vocabulary_what_changed">What changed</string>

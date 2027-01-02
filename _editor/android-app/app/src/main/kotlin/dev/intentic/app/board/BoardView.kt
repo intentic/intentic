@@ -389,6 +389,7 @@ class BoardView(
         val drafts = if (archiveOpen) emptyList() else snapshot.fresh.filter { it.agent !in discarded }
         val unsent = snapshot.unsent.associate { it.agent to it.said() }
         val said = snapshot.words
+        header.words(said)
         val paged = Beside(beside, told.faces, lines, piles) { card, row -> snapshot.open?.let { PageBoards.waits(it, card, row) } == true }
         val rows = if (archiveOpen) {
             archiveRows(archive.orEmpty(), filter, trays, purges = canShip)

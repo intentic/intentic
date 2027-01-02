@@ -843,10 +843,14 @@
     <string name="common_match_line_you">Sie:</string>
     <string name="common_match_line_agent">Agent:</string>
     <string name="common_match_line_more">+%1$s weitere</string>
-    <string name="views_plain_assistants">Assistenten</string>
-    <string name="views_plain_new_conversation">Neues Gespräch</string>
-    <string name="views_plain_untitled_conversation">Gespräch ohne Titel</string>
-    <string name="views_plain_lane_active_empty">Gerade arbeitet kein Assistent. Beginne ein Gespräch und gib ihm eine Aufgabe.</string>
+    <string name="views_plain_assistants">Threads</string>
+    <string name="views_plain_new_conversation">Neuer Thread</string>
+    <string name="views_plain_rename_conversation">Thread umbenennen</string>
+    <string name="views_plain_archive_conversation">Thread archivieren</string>
+    <string name="views_plain_untitled_conversation">Thread ohne Titel</string>
+    <string name="views_plain_search_agents">Alle Threads durchsuchen…</string>
+    <string name="views_plain_search_agents_hint">Alle Threads, auch archivierte, nach Wörtern oder ID durchsuchen</string>
+    <string name="views_plain_lane_active_empty">Gerade läuft nichts. Starte einen Thread und gib ihm eine Aufgabe.</string>
     <string name="views_vocabulary_accepting">Wird angenommen…</string>
     <string name="views_vocabulary_accepted">Übernommen</string>
     <string name="views_vocabulary_ask_to_accept">Um Annahme bitten</string>
@@ -858,7 +862,7 @@
     <string name="views_vocabulary_accept_anyway">Trotzdem annehmen</string>
     <string name="views_vocabulary_throw_away">Wegwerfen</string>
     <string name="views_vocabulary_throw_away_draft">Diesen Entwurf wegwerfen</string>
-    <string name="views_vocabulary_throw_away_assistants_draft">Den Entwurf des Assistenten wegwerfen?</string>
+    <string name="views_vocabulary_throw_away_assistants_draft">Den Entwurf des Threads wegwerfen?</string>
     <string name="views_vocabulary_go">gehen mit.</string>
     <string name="views_vocabulary_look">Ansehen</string>
     <string name="views_vocabulary_what_changed">Was sich geändert hat</string>

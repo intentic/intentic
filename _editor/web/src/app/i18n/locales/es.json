@@ -16451,7 +16451,7 @@
                 "sunset": "Atardecer"
             },
             "plain": {
-                "wallpaper": "Fondo del tablero de asistentes"
+                "wallpaper": "Fondo del tablero de hilos"
             }
         },
         "hostedHours": {
@@ -18010,7 +18010,7 @@
             "standingInstructionsReadInto": "Cada turno desde aquí",
             "sync": "Sincronizar",
             "throwAway": "Tirar",
-            "throwAwayAssistantsDraft": "¿Tirar el borrador del asistente?",
+            "throwAwayAssistantsDraft": "¿Tirar el borrador del hilo?",
             "throwAwayDraft": "Tirar este borrador",
             "worksOnOwnCopy": "Trabaja en su propia copia: nada de tu proyecto cambia si no sale bien.",
             "whatChanged": "Qué cambió",
@@ -18030,16 +18030,18 @@
             "neverOnPlatform": ": nunca en la plataforma."
         },
         "plain": {
-            "assistants": "Asistentes",
-            "newConversation": "Nueva conversación",
-            "renameConversation": "Cambiar el nombre de la conversación",
-            "archiveConversation": "Archivar la conversación",
-            "untitledConversation": "Conversación sin título",
-            "laneActiveEmpty": "Ningún asistente está trabajando ahora. Empieza una conversación y encárgale una tarea.",
+            "assistants": "Hilos",
+            "newConversation": "Nuevo hilo",
+            "renameConversation": "Cambiar el nombre del hilo",
+            "archiveConversation": "Archivar el hilo",
+            "untitledConversation": "Hilo sin título",
+            "searchAgents": "Buscar en todos los hilos…",
+            "searchAgentsHint": "Buscar en todos los hilos, también los archivados, por palabras o id",
+            "laneActiveEmpty": "No hay nada en ejecución ahora. Empieza un hilo y encárgale una tarea.",
             "laneFinishedEmpty": "El trabajo terminado espera aquí hasta que lo mires.",
             "laneFinishedFirst": "El trabajo terminado te espera aquí para que lo veas.",
-            "archiveEmptied": "Archivo vaciado. Las conversaciones terminadas volverán a reunirse aquí solas tras unos días tranquilos.",
-            "archiveNothingYet": "Aún no hay nada archivado. Las conversaciones terminadas llegan aquí solas tras unos días tranquilos."
+            "archiveEmptied": "Archivo vaciado. Los hilos terminados volverán a reunirse aquí solos tras unos días tranquilos.",
+            "archiveNothingYet": "Aún no hay nada archivado. Los hilos terminados llegan aquí solos tras unos días tranquilos."
         }
     },
     "workspace": {

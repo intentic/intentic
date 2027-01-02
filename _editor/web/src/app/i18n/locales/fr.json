@@ -16451,7 +16451,7 @@
                 "sunset": "Coucher de soleil"
             },
             "plain": {
-                "wallpaper": "Fond d'écran du tableau des assistants"
+                "wallpaper": "Fond d'écran du tableau des threads"
             }
         },
         "hostedHours": {
@@ -18010,7 +18010,7 @@
             "standingInstructionsReadInto": "Chaque tour à partir d'ici",
             "sync": "Synchroniser",
             "throwAway": "Jeter",
-            "throwAwayAssistantsDraft": "Jeter le brouillon de l'assistant ?",
+            "throwAwayAssistantsDraft": "Jeter le brouillon du thread ?",
             "throwAwayDraft": "Jeter ce brouillon",
             "worksOnOwnCopy": "Il travaille sur sa propre copie : rien ne change dans votre projet sauf si cela réussit.",
             "whatChanged": "Ce qui a changé",
@@ -18030,16 +18030,18 @@
             "neverOnPlatform": " : jamais sur la plateforme."
         },
         "plain": {
-            "assistants": "Assistants",
-            "newConversation": "Nouvelle conversation",
-            "renameConversation": "Renommer la conversation",
-            "archiveConversation": "Archiver la conversation",
-            "untitledConversation": "Conversation sans titre",
-            "laneActiveEmpty": "Aucun assistant ne travaille en ce moment. Commencez une conversation et confiez-lui une tâche.",
+            "assistants": "Threads",
+            "newConversation": "Nouveau thread",
+            "renameConversation": "Renommer le thread",
+            "archiveConversation": "Archiver le thread",
+            "untitledConversation": "Thread sans titre",
+            "searchAgents": "Rechercher dans tous les threads…",
+            "searchAgentsHint": "Rechercher dans tous les threads, archivés compris, par mots ou par id",
+            "laneActiveEmpty": "Rien n'est en cours d'exécution pour le moment. Commencez un thread et confiez-lui une tâche.",
             "laneFinishedEmpty": "Le travail terminé attend ici que vous le regardiez.",
             "laneFinishedFirst": "Le travail terminé vous attend ici, à regarder quand vous voulez.",
-            "archiveEmptied": "Archive vidée. Les conversations terminées s'y rassembleront d'elles-mêmes après quelques jours calmes.",
-            "archiveNothingYet": "Rien d'archivé pour l'instant. Les conversations terminées arrivent ici d'elles-mêmes après quelques jours calmes."
+            "archiveEmptied": "Archive vidée. Les threads terminés s'y rassembleront d'eux-mêmes après quelques jours calmes.",
+            "archiveNothingYet": "Rien d'archivé pour l'instant. Les threads terminés arrivent ici d'eux-mêmes après quelques jours calmes."
         }
     },
     "workspace": {

@@ -901,10 +901,14 @@
     <string name="common_match_line_you">Ty:</string>
     <string name="common_match_line_agent">Agent:</string>
     <string name="common_match_line_more">+%1$s więcej</string>
-    <string name="views_plain_assistants">Asystenci</string>
-    <string name="views_plain_new_conversation">Nowa rozmowa</string>
-    <string name="views_plain_untitled_conversation">Rozmowa bez tytułu</string>
-    <string name="views_plain_lane_active_empty">Żaden asystent teraz nie pracuje. Zacznij rozmowę i powierz mu zadanie.</string>
+    <string name="views_plain_assistants">Wątki</string>
+    <string name="views_plain_new_conversation">Nowy wątek</string>
+    <string name="views_plain_rename_conversation">Zmień nazwę wątku</string>
+    <string name="views_plain_archive_conversation">Zarchiwizuj wątek</string>
+    <string name="views_plain_untitled_conversation">Wątek bez tytułu</string>
+    <string name="views_plain_search_agents">Szukaj we wszystkich wątkach…</string>
+    <string name="views_plain_search_agents_hint">Szukaj we wszystkich wątkach, także zarchiwizowanych, po słowach lub id</string>
+    <string name="views_plain_lane_active_empty">Nic teraz nie działa. Zacznij wątek i powierz mu zadanie.</string>
     <string name="views_vocabulary_accepting">Przyjmowanie…</string>
     <string name="views_vocabulary_accepted">Przyjęte</string>
     <string name="views_vocabulary_ask_to_accept">Poproś o przyjęcie</string>
@@ -916,7 +920,7 @@
     <string name="views_vocabulary_accept_anyway">Przyjmij mimo to</string>
     <string name="views_vocabulary_throw_away">Wyrzuć</string>
     <string name="views_vocabulary_throw_away_draft">Wyrzuć ten szkic</string>
-    <string name="views_vocabulary_throw_away_assistants_draft">Wyrzucić szkic asystenta?</string>
+    <string name="views_vocabulary_throw_away_assistants_draft">Wyrzucić szkic wątku?</string>
     <string name="views_vocabulary_go">idą razem z tym.</string>
     <string name="views_vocabulary_look">Zobacz</string>
     <string name="views_vocabulary_what_changed">Co się zmieniło</string>

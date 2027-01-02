@@ -16451,7 +16451,7 @@
                 "sunset": "Sonnenuntergang"
             },
             "plain": {
-                "wallpaper": "Hintergrundbild der Assistententafel"
+                "wallpaper": "Hintergrundbild hinter dem Threads-Board"
             }
         },
         "hostedHours": {
@@ -18010,7 +18010,7 @@
             "standingInstructionsReadInto": "Jeder Zug ab hier",
             "sync": "Synchronisieren",
             "throwAway": "Wegwerfen",
-            "throwAwayAssistantsDraft": "Den Entwurf des Assistenten wegwerfen?",
+            "throwAwayAssistantsDraft": "Den Entwurf des Threads wegwerfen?",
             "throwAwayDraft": "Diesen Entwurf wegwerfen",
             "worksOnOwnCopy": "Er arbeitet auf seiner eigenen Kopie: an Ihrem Projekt ändert sich nichts, wenn es nicht gelingt.",
             "whatChanged": "Was sich geändert hat",
@@ -18030,16 +18030,18 @@
             "neverOnPlatform": ": nie auf der Plattform."
         },
         "plain": {
-            "assistants": "Assistenten",
-            "newConversation": "Neues Gespräch",
-            "renameConversation": "Gespräch umbenennen",
-            "archiveConversation": "Gespräch archivieren",
-            "untitledConversation": "Gespräch ohne Titel",
-            "laneActiveEmpty": "Gerade arbeitet kein Assistent. Beginne ein Gespräch und gib ihm eine Aufgabe.",
+            "assistants": "Threads",
+            "newConversation": "Neuer Thread",
+            "renameConversation": "Thread umbenennen",
+            "archiveConversation": "Thread archivieren",
+            "untitledConversation": "Thread ohne Titel",
+            "searchAgents": "Alle Threads durchsuchen…",
+            "searchAgentsHint": "Alle Threads, auch archivierte, nach Wörtern oder ID durchsuchen",
+            "laneActiveEmpty": "Gerade läuft nichts. Starte einen Thread und gib ihm eine Aufgabe.",
             "laneFinishedEmpty": "Fertige Arbeit wartet hier, bis du sie ansiehst.",
             "laneFinishedFirst": "Fertige Arbeit wartet hier, damit du sie dir ansehen kannst.",
-            "archiveEmptied": "Archiv geleert. Fertige Gespräche sammeln sich hier nach ein paar ruhigen Tagen von selbst wieder.",
-            "archiveNothingYet": "Noch nichts archiviert. Fertige Gespräche landen hier nach ein paar ruhigen Tagen von selbst."
+            "archiveEmptied": "Archiv geleert. Fertige Threads sammeln sich hier nach ein paar ruhigen Tagen von selbst wieder.",
+            "archiveNothingYet": "Noch nichts archiviert. Fertige Threads landen hier nach ein paar ruhigen Tagen von selbst."
         }
     },
     "workspace": {

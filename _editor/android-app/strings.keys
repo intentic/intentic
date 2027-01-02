@@ -816,7 +816,11 @@ common.matchLine.more
 # shares with other surfaces stand with those, above.
 views.plain.assistants
 views.plain.newConversation
+views.plain.renameConversation
+views.plain.archiveConversation
 views.plain.untitledConversation
+views.plain.searchAgents
+views.plain.searchAgentsHint
 views.plain.laneActiveEmpty
 views.vocabulary.accepting
 views.vocabulary.accepted

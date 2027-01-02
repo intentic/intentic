@@ -872,10 +872,14 @@
     <string name="common_match_line_you">Tú:</string>
     <string name="common_match_line_agent">Agente:</string>
     <string name="common_match_line_more">+%1$s más</string>
-    <string name="views_plain_assistants">Asistentes</string>
-    <string name="views_plain_new_conversation">Nueva conversación</string>
-    <string name="views_plain_untitled_conversation">Conversación sin título</string>
-    <string name="views_plain_lane_active_empty">Ningún asistente está trabajando ahora. Empieza una conversación y encárgale una tarea.</string>
+    <string name="views_plain_assistants">Hilos</string>
+    <string name="views_plain_new_conversation">Nuevo hilo</string>
+    <string name="views_plain_rename_conversation">Cambiar el nombre del hilo</string>
+    <string name="views_plain_archive_conversation">Archivar el hilo</string>
+    <string name="views_plain_untitled_conversation">Hilo sin título</string>
+    <string name="views_plain_search_agents">Buscar en todos los hilos…</string>
+    <string name="views_plain_search_agents_hint">Buscar en todos los hilos, también los archivados, por palabras o id</string>
+    <string name="views_plain_lane_active_empty">No hay nada en ejecución ahora. Empieza un hilo y encárgale una tarea.</string>
     <string name="views_vocabulary_accepting">Aceptando…</string>
     <string name="views_vocabulary_accepted">Aceptado</string>
     <string name="views_vocabulary_ask_to_accept">Pedir que se acepte</string>
@@ -887,7 +891,7 @@
     <string name="views_vocabulary_accept_anyway">Aceptar de todos modos</string>
     <string name="views_vocabulary_throw_away">Tirar</string>
     <string name="views_vocabulary_throw_away_draft">Tirar este borrador</string>
-    <string name="views_vocabulary_throw_away_assistants_draft">¿Tirar el borrador del asistente?</string>
+    <string name="views_vocabulary_throw_away_assistants_draft">¿Tirar el borrador del hilo?</string>
     <string name="views_vocabulary_go">se van con ello.</string>
     <string name="views_vocabulary_look">Mirar</string>
     <string name="views_vocabulary_what_changed">Qué cambió</string>

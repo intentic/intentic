@@ -15242,7 +15242,7 @@
                 "sunset": "Zachód słońca"
             },
             "plain": {
-                "wallpaper": "Tapeta za tablicą asystentów"
+                "wallpaper": "Tapeta za tablicą wątków"
             }
         },
         "hostedHours": {
@@ -16801,7 +16801,7 @@
             "standingInstructionsReadInto": "Każda tura stąd",
             "sync": "Synchronizuj",
             "throwAway": "Wyrzuć",
-            "throwAwayAssistantsDraft": "Wyrzucić szkic asystenta?",
+            "throwAwayAssistantsDraft": "Wyrzucić szkic wątku?",
             "throwAwayDraft": "Wyrzuć ten szkic",
             "worksOnOwnCopy": "Pracuje na własnej kopii: nic w Twoim projekcie się nie zmieni, jeśli się nie uda.",
             "whatChanged": "Co się zmieniło",
@@ -16821,16 +16821,18 @@
             "neverOnPlatform": ": nigdy na platformie."
         },
         "plain": {
-            "assistants": "Asystenci",
-            "newConversation": "Nowa rozmowa",
-            "renameConversation": "Zmień nazwę rozmowy",
-            "archiveConversation": "Zarchiwizuj rozmowę",
-            "untitledConversation": "Rozmowa bez tytułu",
-            "laneActiveEmpty": "Żaden asystent teraz nie pracuje. Zacznij rozmowę i powierz mu zadanie.",
+            "assistants": "Wątki",
+            "newConversation": "Nowy wątek",
+            "renameConversation": "Zmień nazwę wątku",
+            "archiveConversation": "Zarchiwizuj wątek",
+            "untitledConversation": "Wątek bez tytułu",
+            "searchAgents": "Szukaj we wszystkich wątkach…",
+            "searchAgentsHint": "Szukaj we wszystkich wątkach, także zarchiwizowanych, po słowach lub id",
+            "laneActiveEmpty": "Nic teraz nie działa. Zacznij wątek i powierz mu zadanie.",
             "laneFinishedEmpty": "Skończona praca czeka tutaj, aż na nią spojrzysz.",
             "laneFinishedFirst": "Skończona praca czeka tu, żeby można było ją obejrzeć.",
-            "archiveEmptied": "Archiwum opróżnione. Skończone rozmowy same trafią tu znowu po kilku spokojnych dniach.",
-            "archiveNothingYet": "Nic jeszcze nie zarchiwizowano. Skończone rozmowy same trafiają tu po kilku spokojnych dniach."
+            "archiveEmptied": "Archiwum opróżnione. Skończone wątki same trafią tu znowu po kilku spokojnych dniach.",
+            "archiveNothingYet": "Nic jeszcze nie zarchiwizowano. Skończone wątki same trafiają tu po kilku spokojnych dniach."
         }
     },
     "workspace": {
