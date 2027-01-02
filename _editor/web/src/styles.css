@@ -215,10 +215,13 @@
    appearance. A card wears no hatch, unlike a picked row or rail tile (`.ui-row-select-on`, utilities.css): across a
    card's whole face the fine lines read as noise under its words (2026-12-03, the owner). Until 2026-12-03 it was a 7%
    wash with a 3px capsule at its leading edge; until 2026-12-04 a flat 6% wash with a 16% hairline. */
-    .session-card.session-card-on {
+    .session-card:is(.session-card-on, .session-card-opening) {
         color: var(--color-content);
         --card-tint: color-mix(in oklab, var(--color-selection-edge) 9%, transparent);
         background-image: linear-gradient(var(--card-tint), var(--card-tint));
+    }
+    .session-card.session-card-opening {
+        scale: 0.992;
     }
 /* THE BLADE: a slanted band of the selection's hue sweeps across the card the moment it is selected, then every 8s, so the
    open session catches the eye where the click put it. The band is one fixed image, a strip 1.125 cards wide, which rests
@@ -227,7 +230,7 @@
     :root {
         --selection-blade: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1.125 1' preserveAspectRatio='none'%3E%3ClinearGradient id='b' gradientUnits='userSpaceOnUse' x1='.42' x2='1.02' y2='.25'%3E%3Cstop offset='0' stop-opacity='0'/%3E%3Cstop offset='.5'/%3E%3Cstop offset='1' stop-opacity='0'/%3E%3C/linearGradient%3E%3Crect width='1.125' height='1' fill='url(%23b)'/%3E%3C/svg%3E") -864% 0 / 112.5% 100% no-repeat;
     }
-    .session-card.session-card-on::before {
+    .session-card:is(.session-card-on, .session-card-opening)::before {
         content: "";
         position: absolute;
         inset: 0;
@@ -236,6 +239,10 @@
         pointer-events: none;
         background-color: color-mix(in oklab, var(--color-selection-edge) 15%, transparent);
         mask: var(--selection-blade);
+    }
+    /* Stronger band while a double-clicked card is waiting for its review page to arrive behind the board. */
+    .session-card.session-card-opening::before {
+        background-color: color-mix(in oklab, var(--color-selection-edge) 24%, transparent);
     }
 /* ONLY THE FOCUSED CARD SWEEPS. A running card says it is at work by the elapsed ticking in its corner, and the cards of
    other open columns wear the ring without the blade (the card's `still`): several sweeping at once was too much motion. */
@@ -257,9 +264,14 @@
     }
 /* Reduced motion: no blade; the wash and the edge still say which card is open. Nor while nobody watches the window
    (@intentic/ui motion.css): the sweep repaints the card on every frame it travels. */
-    :root[data-motion="reduced"] .session-card.session-card-on::before,
+    :root[data-motion="reduced"] .session-card.session-card-opening,
+    :root[data-motion-rest] .session-card.session-card-opening {
+        scale: none;
+        --card-ring: inset 0 0 0 1px color-mix(in oklab, var(--color-selection-edge) 55%, transparent);
+    }
+    :root[data-motion="reduced"] .session-card:is(.session-card-on, .session-card-opening)::before,
     :root[data-motion="reduced"] .chip-blade::before,
-    :root[data-motion-rest] .session-card.session-card-on::before,
+    :root[data-motion-rest] .session-card:is(.session-card-on, .session-card-opening)::before,
     :root[data-motion-rest] .chip-blade::before {
         content: none;
     }
@@ -361,10 +373,19 @@
     background-image: none;
     background-color: var(--card-fill);
 }
-/* A selected card keeps its ground's gradient under the wash, pointed at or not. */
-:is(.agents-board, .ground-card, .ground-canvas) .session-card.session-card-on {
+/* A selected or opening card keeps its ground's gradient under the wash, pointed at or not. */
+:is(.agents-board, .ground-card, .ground-canvas) .session-card:is(.session-card-on, .session-card-opening) {
     background-image: var(--session-card-paint);
     background-color: transparent;
+}
+:is(.agents-board, .ground-card, .ground-canvas) .session-card.session-card-opening {
+    transition:
+        color var(--motion-hover),
+        background-color var(--motion-hover),
+        background-image var(--motion-hover),
+        border-color var(--motion-hover),
+        box-shadow var(--motion-hover),
+        scale var(--motion-hover);
 }
 [data-skin|="sanctum"] :is(.agents-board, .ground-card, .ground-canvas) .session-card {
     background-image: var(--session-card-paint);
@@ -410,7 +431,7 @@
    the kit's soft drop, with the selection's wash over it. As one flat fill it read as a stain on the sheet and not as a
    card (2026-12-27, the owner). The light and the drop lift it, not the fill: much more fill and small type on it falls
    under 4.5:1 in Sunset. */
-.agents-board [data-lane] .ground-rows .session-card.session-card-on {
+.agents-board [data-lane] .ground-rows .session-card:is(.session-card-on, .session-card-opening) {
     --session-card-paint:
         linear-gradient(var(--card-tint), var(--card-tint)), var(--ui-face),
         linear-gradient(
@@ -486,7 +507,7 @@
 }
 /* Each row paints over the one above it, which cut the picked row's drop off at its foot: that row stands over the others.
    The row pointed at stands over them all, since its presses float across the row above it (CardHoverBar). */
-.agents-board .sheet-row:has(.session-card-on) {
+.agents-board .sheet-row:has(.session-card-on, .session-card-opening) {
     z-index: 1;
 }
 .agents-board .sheet-row:is(:hover, :focus-within) {

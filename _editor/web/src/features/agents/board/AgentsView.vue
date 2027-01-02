@@ -210,7 +210,7 @@ const focus = useCardFocus({
     strip: chatStrip,
     summon: summonChat,
 });
-const { focusAgent, focusSubagent, drillIn, reviewAgent, enterAgent, closeAgent, openSession } = focus;
+const { focusAgent, focusSubagent, drillIn, reviewAgent, enterAgent, closeAgent, openSession, openingId } = focus;
 // The chat a list's batches run in, which has no card of its own while one does.
 const openBatches = (id: string): void => {
     const agent = agents.agentById(id);
@@ -698,6 +698,7 @@ onMounted(() => markHinted(`board`, `visited`));
                                             :dragging="card.dragging"
                                             :pending="card.pending"
                                             :selected="card.ringed"
+                                            :opening="openingId === agent.id"
                                             :still="card.still"
                                             :found="card.found"
                                             :match="card.snippet"

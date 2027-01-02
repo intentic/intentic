@@ -222,6 +222,23 @@ export const useCardFocus = (host: FocusHost) => {
     let paneAnchor: string | undefined;
     // A selection this board made itself, so the reveal below stands down for the card already under the cursor.
     let selectedHere: string | undefined;
+    // The card whose review page is being opened right now, so it stays visibly active while the board holds over the load.
+    const openingId = ref<string | undefined>(undefined);
+    const leaveTo = (agent: FleetAgent, to: string): void => {
+        openingId.value = agent.id;
+        void Promise.resolve(router.push(to)).then(
+            (failure) => {
+                if (failure !== undefined && openingId.value === agent.id) {
+                    openingId.value = undefined;
+                }
+            },
+            () => {
+                if (openingId.value === agent.id) {
+                    openingId.value = undefined;
+                }
+            },
+        );
+    };
 
     const summonCards = (verb: `beside` | `panes`, cards: readonly FleetAgent[], focus: string): void => {
         summon({ kind: `reveal`, verb, entries: cards.map((card) => agentTabOf(agentSeed(card))), focus, caret: false });
@@ -259,15 +276,22 @@ export const useCardFocus = (host: FocusHost) => {
     const reviewAgent = (agent: FleetAgent): void => {
         // Another box's card mints no tab, which would file into the chat pointed at THIS daemon; its page reaches that box.
         if (isRemote(agent)) {
-            void router.push(remotePath(agent));
+            leaveTo(agent, remotePath(agent));
             return;
         }
         agents.open(agent);
         keepAgent(agent);
-        void router.push(agentPath(agent));
+        leaveTo(agent, agentPath(agent));
     };
     // Another box's card has no chat here, so its page, where its click went too.
-    const enterAgent = (agent: FleetAgent): void => (isRemote(agent) ? reviewAgent(agent) : enterChat(agent, agents.open, keepAgent));
+    const enterAgent = (agent: FleetAgent): void => {
+        if (isRemote(agent)) {
+            reviewAgent(agent);
+            return;
+        }
+        openingId.value = undefined;
+        enterChat(agent, agents.open, keepAgent);
+    };
     const lookFor = useLookFor(host);
     const focusAgent = (agent: FleetAgent, event?: MouseEvent): void => {
         if (host.drag.consumeSuppressedOpen()) {
@@ -278,6 +302,7 @@ export const useCardFocus = (host: FocusHost) => {
             reviewAgent(agent);
             return;
         }
+        openingId.value = undefined;
         // The reader is pointing the board somewhere themselves, so whatever a link was ringing is over.
         ring.flashId.value = undefined;
         selectedHere = agent.id;
@@ -377,5 +402,5 @@ export const useCardFocus = (host: FocusHost) => {
 
     followFocusLink(host);
 
-    return { focusAgent, focusSubagent, reviewAgent, enterAgent, drillIn, keepAgent, closeAgent, agentHref, openSession };
+    return { focusAgent, focusSubagent, reviewAgent, enterAgent, drillIn, keepAgent, closeAgent, agentHref, openSession, openingId };
 };

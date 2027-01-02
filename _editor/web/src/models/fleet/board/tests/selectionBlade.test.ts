@@ -6,6 +6,7 @@ import { vSelectionBlade } from "../selectionBlade";
 // sweeps or on a card that is gone, since an animation holding one value still draws every frame.
 interface Started {
     readonly frames: unknown;
+    readonly options: KeyframeAnimationOptions | undefined;
     readonly run: EventTarget & { cancel: () => void };
 }
 let started: Started[] = [];
@@ -16,9 +17,9 @@ beforeEach(() => {
     [started, cancelled] = [[], 0];
     Object.defineProperty(HTMLElement.prototype, `animate`, {
         configurable: true,
-        value: (frames: unknown) => {
+        value: (frames: unknown, options?: KeyframeAnimationOptions) => {
             const run = Object.assign(new EventTarget(), { cancel: () => (cancelled += 1) });
-            started.push({ frames, run });
+            started.push({ frames, options, run });
             return run;
         },
     });
@@ -66,4 +67,19 @@ test(`starts a card mounted selected with the frame that shows it, and not at al
     mount().unmount();
     await frame();
     expect(started).toHaveLength(1);
+});
+
+test(`starts an opening sweep immediately and tightens a running selection cycle`, async () => {
+    const mode = ref<boolean | `opening`>(`opening`);
+    const app = createApp({ render: () => withDirectives(h(`div`), [[vSelectionBlade, mode.value]]) });
+    app.mount(document.createElement(`div`));
+    expect([started.length, started[0]?.options?.duration, started[0]?.options?.endDelay]).toEqual([1, 500, 120]);
+    mode.value = true;
+    await nextTick();
+    expect([started.length, cancelled, started[1]?.options?.duration, started[1]?.options?.endDelay]).toEqual([2, 1, 1_520, 6_480]);
+    mode.value = `opening`;
+    await nextTick();
+    expect([started.length, cancelled, started[2]?.options?.duration, started[2]?.options?.endDelay]).toEqual([3, 2, 500, 120]);
+    app.unmount();
+    expect(cancelled).toBe(3);
 });

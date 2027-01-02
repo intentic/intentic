@@ -366,6 +366,13 @@ it(`offers the way off a watch while it is armed and nothing runs, in the archiv
     expect(offers(mount(card({ status: `idle` })), `Stop watching`)).toEqual([]);
 });
 
+it(`marks a card opening its review page with the opening state`, () => {
+    const el = face(mount(card({ status: `ready` }), { opening: true }));
+    expect([el.classList.contains(`session-card-opening`), el.getAttribute(`aria-busy`)]).toEqual([true, `true`]);
+    const idle = face(mount(card({ status: `ready` })));
+    expect([idle.classList.contains(`session-card-opening`), idle.getAttribute(`aria-busy`)]).toEqual([false, null]);
+});
+
 // A TURN A SPENT ALLOWANCE STRANDED: its one press sends it again, offered only while that is the reader's to make. While
 // the reset is ahead a re-run now is only refused again, so the press books it.
 describe(`a turn a spent allowance stranded`, () => {

@@ -21,51 +21,64 @@ import type { Directive } from "vue";
 
 const SWEEP_MS = 1_520;
 const STILL_MS = 6_480;
+// While a double-clicked card waits for its review page to arrive, the blade sweeps faster and pauses only briefly so the
+// wait reads as active work rather than a frozen board.
+const OPENING_SWEEP_MS = 500;
+const OPENING_STILL_MS = 120;
+
+export type SelectionBlade = boolean | `opening`;
 
 // Where the mask's strip stands at either end, in the percentages styles.css places it by: its band's leading edge just
 // on the card, then all of it past the far side.
 const ACROSS = [{ maskPosition: `816% 0` }, { maskPosition: `-864% 0` }];
 
 const running = new WeakMap<Element, Animation>();
+const modes = new WeakMap<Element, Exclude<SelectionBlade, false>>();
 // Cards just mounted selected, whose first sweep starts with the frame that shows them. Started in the mount itself it had
 // the browser style the page there and then, in the middle of a board being drawn (85ms of a slow laptop clearing a search,
 // 2026-12-27), and again for the frame.
 const mounting = new WeakSet<Element>();
 
-const sweep = (card: HTMLElement): void => {
+const sweep = (card: HTMLElement, mode: Exclude<SelectionBlade, false>): void => {
     if (!canAnimate(card)) {
         return;
     }
+    const [duration, endDelay] = mode === `opening` ? [OPENING_SWEEP_MS, OPENING_STILL_MS] : [SWEEP_MS, STILL_MS];
     const cycle =
         lessMotion() || document.documentElement.hasAttribute(REST_ATTRIBUTE)
-            ? card.animate(null, { delay: SWEEP_MS + STILL_MS })
-            : card.animate(ACROSS, { duration: SWEEP_MS, endDelay: STILL_MS, easing: `cubic-bezier(.15, .4, .3, 1)`, pseudoElement: `::before` });
-    cycle.addEventListener(`finish`, () => sweep(card));
+            ? card.animate(null, { delay: duration + endDelay })
+            : card.animate(ACROSS, { duration, endDelay, easing: `cubic-bezier(.15, .4, .3, 1)`, pseudoElement: `::before` });
+    cycle.addEventListener(`finish`, () => sweep(card, mode));
     running.set(card, cycle);
+    modes.set(card, mode);
 };
 
 const still = (card: HTMLElement): void => {
     mounting.delete(card);
     running.get(card)?.cancel();
     running.delete(card);
+    modes.delete(card);
 };
 
 /** Sweeps the selected card's blade now rather than on its next round: the reader was just brought to it. */
 export const sweepNow = (card: HTMLElement): void => {
-    if (running.has(card)) {
+    const mode = modes.get(card);
+    if (mode !== undefined) {
         still(card);
-        sweep(card);
+        sweep(card, mode);
     }
 };
 
-/** Sweeps the blade across a card from the moment its value turns true, and again every 8s until it no longer is. */
-export const vSelectionBlade: Directive<HTMLElement, boolean> = {
+/** Sweeps the blade across a card from the moment its value turns truthy (`"opening"` runs a tighter loop), until false. */
+export const vSelectionBlade: Directive<HTMLElement, SelectionBlade> = {
     mounted: (card, { value }) => {
-        if (value) {
+        if (value === `opening`) {
+            sweep(card, value);
+        } else if (value) {
             mounting.add(card);
             requestAnimationFrame(() => {
                 if (mounting.delete(card)) {
-                    sweep(card);
+                    sweep(card, true);
                 }
             });
         }
@@ -75,8 +88,8 @@ export const vSelectionBlade: Directive<HTMLElement, boolean> = {
             return;
         }
         still(card);
-        if (value) {
-            sweep(card);
+        if (value !== false) {
+            sweep(card, value);
         }
     },
     beforeUnmount: still,

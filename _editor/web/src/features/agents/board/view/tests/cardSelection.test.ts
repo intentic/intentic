@@ -248,6 +248,22 @@ describe(`a press on a card`, () => {
         ]);
         expect(board.agents.open.mock.calls).toEqual([[a1]]);
         expect(board.push.mock.calls).toEqual([[agentAt(`a1`)]]);
+        expect(board.focus.openingId.value).toBe(`a1`);
+    });
+
+    it(`clears openingId when leaving to a review is aborted or another card is focused`, async () => {
+        const board = boardOf([a1, a2]);
+        board.push.mockResolvedValueOnce(new Error(`cancelled`));
+        board.focus.reviewAgent(a1);
+        expect(board.focus.openingId.value).toBe(`a1`);
+        await nextTick();
+        await Promise.resolve();
+        expect(board.focus.openingId.value).toBeUndefined();
+
+        board.focus.reviewAgent(a1);
+        expect(board.focus.openingId.value).toBe(`a1`);
+        board.focus.focusAgent(a2);
+        expect(board.focus.openingId.value).toBeUndefined();
     });
 
     // A double-click on a card with no changes to read went nowhere (2026-11-05): it goes into the chat, kept, caret in it.

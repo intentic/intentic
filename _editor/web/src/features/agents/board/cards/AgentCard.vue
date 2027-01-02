@@ -53,7 +53,7 @@ import CardStamps from "../../../../parts/fleet/CardStamps.vue";
 import AutoApproveMark from "../../../../parts/fleet/AutoApproveMark.vue";
 import { autoApproveWorn } from "../../../../parts/fleet/autoApproveWorn";
 import { type PeekSubject, vPeek } from "../../../../models/fleet/board/peek";
-import { vSelectionBlade } from "../../../../models/fleet/board/selectionBlade";
+import { type SelectionBlade, vSelectionBlade } from "../../../../models/fleet/board/selectionBlade";
 import CardPermissionAsk from "../../../../parts/fleet/CardPermissionAsk.vue";
 import KeepWarmPanel from "../../../../parts/fleet/KeepWarmPanel.vue";
 import type { BoardSnippet } from "../useAgentFilter";
@@ -84,6 +84,8 @@ const props = defineProps<{
     pending?: PendingAction;
     // This agent's chat is on screen at one weight; `still` when another column has focus: the ring, no blade's sweep.
     selected?: boolean;
+    // The card's review page is opening behind the board: sweeps the blade faster so the wait reads as live work.
+    opening?: boolean;
     still?: boolean;
     // Evidence for why the board's filter matched (MatchEvidence); absent when the hit was the title, marked there instead.
     match?: BoardSnippet;
@@ -499,6 +501,7 @@ const pad = computed(() => {
 const retryable = computed(() => canShip.value && props.agent.archivedAt === undefined && retryLand(props.agent));
 // The compact card's clock, on a line of its own whatever it reads.
 const clockRow = computed(() => clock.row.value);
+const blade = computed<SelectionBlade>(() => (props.opening === true ? `opening` : props.selected === true && props.still !== true));
 const openPicker = (from: HTMLElement): void => reactionsStrip.value?.open(from);
 const reactQuick = (emoji: string): void => void reactionsStrip.value?.toggle(emoji);
 // What the board's menu offers on this card's behalf: renaming and reacting are the card's own, and so are their fields.
@@ -559,6 +562,7 @@ const grab = (event: PointerEvent): void => {
         role="group"
         data-turn-press
         :aria-label="displayTitle"
+        :aria-busy="opening === true ? true : undefined"
         class="session-card group relative flex w-full select-none flex-col rounded-2xl border text-left"
         :class="[
             /* A card has a title that wraps to two lines, a receipt's clips to one (see `live`). Both are 13px, a step over
@@ -567,11 +571,12 @@ const grab = (event: PointerEvent): void => {
             /* TWO STATES, TWO CHANNELS, AND NEITHER IS DRAWN HERE. */
             lane === 'attention' ? 'session-card-attention' : '',
             selected ? 'session-card-on' : '',
+            opening ? 'session-card-opening' : '',
             /* The halo is an outline, which `outline-none` (a utility, so it outranks any component rule) would erase. */
             idMatch?.exact === true ? 'session-card-found' : 'outline-none',
             dragging ? 'opacity-40' : '',
         ]"
-        v-selection-blade="selected === true && still !== true"
+        v-selection-blade="blade"
         @pointerdown="grab"
         @dragstart.prevent
         @click="openCard"
