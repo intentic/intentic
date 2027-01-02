@@ -1,0 +1,29 @@
+/// Tells the disk which of its blocks hold nothing any more.
+///
+/// A drive that never hears of it takes everything once written for something to keep: it copies that about, writes slower and
+/// wears sooner. Once a week is what other systems do. Told at every deletion, some drives stop for a moment each time.
+namespace base
+
+/// When the disk was last told, in seconds of the calendar: a PC that is off at night is never on for a week.
+const TRIMMED: str = "/var/lib/os/trimmed"
+const WEEK: u64 = 604_800
+
+/// A date still to come was written by a clock that was wrong.
+pub fn trim_is_due(told: u64, now: u64) -> bool { told > now || now - told >= WEEK }
+
+/// The file system goes on working meanwhile. A disk that cannot be told is asked again in a week.
+pub fn trim_weekly() needs { Kernel } {
+    if !exists("/var/lib/os") { return () }
+    let now = clock_ns(0) / 1_000_000_000
+    if !trim_is_due(number_in(TRIMMED), now) { return () }
+    let _ = try save_file(TRIMMED, "$now\n", 0o644)
+    try {
+        let fd = open(DATA, O_RDONLY, 0)?
+        defer close(fd)
+        // FITRIM over all of it. XFS does not say how much that was.
+        let range: [u8; 24] = [0; 24]
+        put64(mut range, 8, std.u64.MAX)
+        let _ = ioctl_buf(fd, 0xc018_5879, mut range)?
+        say("data", "told the disk what is free")
+    } catch { std.os.Errno { code } => if code != EOPNOTSUPP { warn("data", "the disk was not told what is free: ${errno_text(code)}") } }
+}

@@ -2028,7 +2028,7 @@ def test_usage():
         for name, found, expected in (("processor time, ms", ours["cpuMs"], spent), ("written, MB", ours.get("written", 0) / 1e6, 300 * 1.048576), ("received, MB", ours.get("received", 0) / 1e6, 200 * 1.048576 * FRAMED)):
             note(f"{name}: used {expected:.0f}, found", f"{found:.0f}")
             assert abs(found - expected) < expected * 0.05, (name, found, expected)
-        # Something else may be fetching too: the image of the machine's own sandbox is 2 GB. All of it is in some part.
+        # Whoever fetched it, all of it is in some part.
         fetched = sum(p.get("received", 0) for p in step["parts"])
         note("of what the machine received in some part", f"{fetched / machine['received'] * 100:.1f} %")
         assert abs(fetched - machine["received"]) < machine["received"] * 0.05, (fetched, machine["received"])
@@ -2039,9 +2039,10 @@ def test_usage():
             # The parts add up to the machine, but for what is rounded.
             assert abs(sum(p[what] for p in step["parts"]) - of) < of * 0.01, (what, step)
             assert abs(unexplained[what]) < of * 0.05, (what, unexplained, of)
-        cost = part(step, "telemetry")
-        note("the telemetry itself", f"{cost['cpuMs'] / step['seconds'] / 10:.2f} % of a processor, {cost['memory'] / 1e6:.0f} MB")
-        assert cost["cpuMs"] / step["seconds"] / 10 < 1 and cost["memory"] < 40e6, cost
+        # Work like this may have it take a closer look (base/telemetry/capture.blood): over a second of its own, and rare.
+        cost, looked = part(step, "telemetry"), [one["why"] for one in said["captures"]]
+        note("the telemetry itself", f"{cost['cpuMs'] / step['seconds'] / 10:.2f} % of a processor, {cost['memory'] / 1e6:.0f} MB, closer looks: {looked}")
+        assert cost["cpuMs"] / step["seconds"] / 10 < 1 + 2 * len(looked) and cost["memory"] < 40e6, (cost, looked)
         # Its own program, which is the image's, goes by its name, and what it was told to do is nowhere.
         assert any(p["part"] == "programs/another" and p["program"] == "busybox" for p in said["programs"]), said["programs"]
         vm.run(f"rm {at}/.config/autostart/secret-name.desktop {at}/secret-*")
@@ -4832,6 +4833,13 @@ def test_full_disk():
     with VM(folder, [("main", folder / "disk.img", "nvme")]) as vm:
         started(vm)
         engine(vm)
+        # What was deleted before the disk was last told of it, a week ago, is no longer on the disk once this start has worked.
+        vm.run("dd if=/dev/urandom of=/var/tmp/gone bs=1M count=300 2> /dev/null; sync")
+        held = gigabytes([folder / "disk.img"])
+        vm.run("rm /var/tmp/gone; sync; echo 1700000000 > /var/lib/os/trimmed")
+        vm.until("dmesg | grep -q 'data: told the disk what is free'", 90, 1)
+        freed = held - gigabytes([folder / "disk.img"])
+        assert freed > 0.25, (held, freed)
         vm.until("test -e /var/lib/os/kept-back", 90, 1)
         note("kept back", vm.run("du -m /var/lib/os/kept-back"))
         assert int(vm.run(full, 60)) < 2
@@ -4986,7 +4994,7 @@ def failing(name, patience):
         began = time.time()
         vm.os("restart")
         if name == "bad":
-            vm.restarted()
+            vm.restarted(patience)
             assert version(vm) != good
         else:
             time.sleep(1)
@@ -5349,10 +5357,36 @@ def test_dead():
     failing("dead", 420)
 
 
+# Those that run a released sandbox.
+REGISTRY = {"sandbox", "organisation", "windows", "rest", "battery"}
+# The folders whose disks a later test goes on with.
+GOES_ON = {"stick", "desktop", "windows", "recovery"}
+# What a test may still need when it begins. Without it a test fails of something else, and a hosted runner loses its log with it.
+ROOM = 12
+
+
+def gigabytes(files):
+    return sum(file.stat().st_blocks * 512 for file in files) / 1e9
+
+
+def tidy():
+    """Drops the disks nobody goes on with, of a test that failed too, and says what is left."""
+    disks = set(work.glob("*/*.img"))
+    over = {disk for disk in disks if disk.parent.name not in GOES_ON}
+    dropped = gigabytes(over)
+    for disk in over:
+        disk.unlink()
+    kept = ", ".join(f"{disk.parent.name}/{disk.name} {gigabytes([disk]):.1f}" for disk in sorted(disks - over))
+    print(f"    room: {shutil.disk_usage(work).free / 1e9:.0f} GB, {dropped:.1f} GB dropped, kept {kept or 'nothing'}", flush=True)
+
+
 tests = {k[5:]: v for k, v in list(globals().items()) if k.startswith("test_")}
 failed = []
 for name in sys.argv[3:] or tests:
     print(name, "-", tests[name].__doc__.strip(), flush=True)
+    if (room := shutil.disk_usage(work).free / 1e9) < ROOM:
+        sys.exit(f"stopped before {name}: {room:.1f} GB free at {work}, and a test may need {ROOM}")
+    VM.registry = name in REGISTRY
     began = time.monotonic()
     try:
         tests[name]()
@@ -5368,5 +5402,6 @@ for name in sys.argv[3:] or tests:
         for log in work.glob("*/*.log"):
             shutil.copy(log, work / f"failed-{name}-{log.parent.name}-{log.name}")
     note(f"total {name}", time.monotonic() - began)
+    tidy()
 (work / "numbers.json").write_text(json.dumps(numbers, indent=2))
 sys.exit(f"failed: {', '.join(failed)}" if failed else 0)

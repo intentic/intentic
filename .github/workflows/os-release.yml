@@ -73,6 +73,7 @@ jobs:
           sudo apt-get update -q && sudo apt-get install -yq nix-bin
           sudo usermod -aG nix-users "$USER"
           sudo install -d -o "$USER" "$OS_WORK"
+          df -h / "$OS_WORK"
 
       - name: ic, from this commit
         run: |
@@ -104,6 +105,7 @@ jobs:
           export OS_FIRMWARE=
           _hosts/os/test/make-images.sh "$OS_WORK/images" "desktop desktop-two"
           OS_EDITION=server _hosts/os/test/make-images.sh "$OS_WORK/images" "one two bad dead oldest"
+          df -h / "$OS_WORK"
 
       - name: The published image, by its keyboard and screen
         run: |

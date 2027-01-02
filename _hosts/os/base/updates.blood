@@ -16,6 +16,8 @@ pub fn updates_service() needs { Kernel } {
         }
         let code = exit_code(wait_for(f.pid))
         close(f.pidfd)
+        // A machine that is never off has no start to do it after (verdict.blood).
+        trim_weekly()
         // No network at that hour: again soon, rather than tomorrow.
         sleep_ms(if code == 0 { DAY_MS } else { 3_600_000 })
     }

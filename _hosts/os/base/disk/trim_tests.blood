@@ -1,0 +1,7 @@
+namespace base
+
+test "the disk is told once a week, and at once after a clock that was ahead" {
+    let now: u64 = 1_800_000_000
+    assert trim_is_due(0, now) && trim_is_due(now - 604_800, now) && trim_is_due(now + 60, now)
+    assert !trim_is_due(now, now) && !trim_is_due(now - 604_799, now)
+}

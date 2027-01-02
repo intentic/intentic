@@ -73,6 +73,7 @@ pub fn verdict_service() needs { Kernel } {
     starts_well()
     clear_old_engine()
     keep_room()
+    trim_weekly()
     older_works_in_time()
 }
 

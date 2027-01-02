@@ -83,6 +83,10 @@ class Port:
 
 
 class VM:
+    # Whether the machines find the sandbox image's registry. One that is not paired yet fetches that image ahead of its owner, 8 GB
+    # on the disk of each, which took the whole of a hosted runner's (2027-01-02) and the room the tests themselves need.
+    registry = False
+
     def __init__(self, folder, disks, memory=3072, cpus=4, args=(), vars_from=None, network=True, forward="", chip=True, order=True, sleeps=False):
         """`disks`: (name, file, kind) with kind nvme, virtio, sata or usb; a name starting with `~` keeps no changes.
         `chip`: with a security chip, whose memory is in the folder like the firmware's settings are.
@@ -181,6 +185,8 @@ class VM:
     def ready(self, timeout=60):
         """Waits for the shell. Answers how long after the firmware handed over it answered."""
         _, at = self.harness.wait(rb"<<here>>\r?\n", timeout, self.mark)
+        if not self.registry:
+            self.run("grep -q ghcr.io /etc/hosts || { (cat /etc/hosts; echo 0.0.0.0 ghcr.io) > /run/hosts; mount --bind /run/hosts /etc/hosts; }", check=False)
         starts = [m.start() for m in re.finditer(rb"BdsDxe: starting", self.console.data)]
         if not starts:
             return at - self.started

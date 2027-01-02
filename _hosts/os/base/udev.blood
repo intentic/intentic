@@ -43,6 +43,7 @@ pub fn pass_on(events: i32, raw: [u8], e: Uevent) needs { Kernel } {
         let _ = try unlink("$NOTES/${note_name(e.subsystem, name, field(raw, "MAJOR="), field(raw, "MINOR="))}")
     } else {
         facts = note_device(e.subsystem, name, at)
+        if e.subsystem == "drm" && e.action == "add" { wait_for_docks_card(at, field(raw, "DEVNAME=")) }
     }
     let body = std.bytes.Bytes.new()
     // The first string is the kernel's own headline; the fields follow it.
@@ -55,6 +56,18 @@ pub fn pass_on(events: i32, raw: [u8], e: Uevent) needs { Kernel } {
     put16(mut to, 0, AF_NETLINK)
     put32(mut to, 8, 2)
     let _ = try send_to(events, message, to)
+}
+
+/// The kernel tells of a graphics card a moment before it lets anybody open it. The compositor tries once, at once, and a dock's
+/// screen stayed dark for it. Only of docks: the first to open and close another card has the kernel draw on it again.
+priv fn wait_for_docks_card(at: str, node: str) needs { Kernel } {
+    if node == "" || !is_a_docks_card(at) { return () }
+    let until = now_ms() + 1000
+    while now_ms() < until {
+        let fd = open("/dev/$node", O_RDWR | O_NONBLOCK, 0) catch { std.os.Errno { code } => { if code != ENODEV { return () }; sleep_ms(1); continue } }
+        close(fd)
+        return ()
+    }
 }
 
 /// Writes what a device is and answers it, one `KEY=value` each.
