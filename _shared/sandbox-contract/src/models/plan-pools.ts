@@ -227,13 +227,13 @@ const outlivedBy = (judged: AccountUsage, refusal: ProviderRefusal, pinned: Usag
     return contradicted !== undefined && refusal.at > contradicted.at && gatesModel(pinned.gates, { id: contradicted.model }) ? rest : judged;
 };
 
-/**
- * Whether a reading says itself that its account runs no turn on this model: a family disabled for it
- * (`unavailableModels`), or a model the provider retired (`retiredModels`). Retired ones match by exact id, since a gate's
- * words would take `gemini-2.5-flash-lite` away with a retired `gemini-2.5-flash`.
- */
+// A plan can exclude a whole family or a specific model. An exact id keeps Flash Lite available when Flash is disabled.
+const disabledOnPlan = (usage: AccountUsage | undefined, model: ModelRef): boolean =>
+    gatesModel(usage?.unavailableModels ?? "none", model) || usage?.disabledModels?.includes(model.id) === true;
+
+/** Whether the account's plan excludes this model or the provider retired it. */
 export const ruledOut = (usage: AccountUsage | undefined, model: ModelRef): boolean =>
-    gatesModel(usage?.unavailableModels ?? "none", model) || usage?.retiredModels?.includes(model.id) === true;
+    disabledOnPlan(usage, model) || usage?.retiredModels?.includes(model.id) === true;
 
 // One limit refusal laid on a reading: the pool it was refused in (refusedIn) read full, since a polled reading freezes
 // the moment a pool actually empties, and reopening when the provider said to try again, where it said, over whatever
@@ -270,7 +270,7 @@ const pinRefusal = (usage: AccountUsage | undefined, refusal: ProviderRefusal, m
  */
 export const judgedReading = (usage: AccountUsage | undefined, standing: RefusalsOnFile, model?: ModelRef): AccountUsage | undefined =>
     standing
-        .filter((refusal) => refusal.kind === "limit" && (refusal.model === undefined || !gatesModel(usage?.unavailableModels ?? "none", { id: refusal.model })))
+        .filter((refusal) => refusal.kind === "limit" && (refusal.model === undefined || !disabledOnPlan(usage, { id: refusal.model })))
         .toSorted((left, right) => left.at - right.at)
         .reduce<AccountUsage | undefined>((reading, refusal) => pinRefusal(reading, refusal, model, usage), usage);
 
@@ -305,7 +305,7 @@ const stateOf = (facts: ServiceFacts, standing: RefusalsOnFile, model: ModelRef 
         return { kind: "blocked", fix: "admin", reason: newest.message };
     }
     const reading = judgedReading(facts.usage, standing, model);
-    const plan = inOrder(readingHeadroom(reading, model), reading, model, now);
+    const plan = inOrder(reading, model, now, facts.models);
     return facts.cooling === undefined ? plan : benched(facts.cooling, plan, now);
 };
 
@@ -324,13 +324,19 @@ const spendWindows = (usage: AccountUsage | undefined, model: ModelRef | undefin
             };
         });
 
-// A ready verdict with how its allowance stands in the order between accounts (spend-order.ts).
-const inOrder = (state: AccountState, usage: AccountUsage | undefined, model: ModelRef | undefined, now: number): AccountState => {
+// The verdict with the allowance's place in the spending order.
+const inOrder = (usage: AccountUsage | undefined, model: ModelRef | undefined, now: number, models: ServiceFacts["models"]): AccountState => {
+    const state = readingHeadroom(usage, model);
+    // Google sometimes omits a model's quota. Give an unmeasured free account priority only when its plan lists the model.
+    if (state.kind === "unknown" && usage?.freeTier === true && model !== undefined && models?.includes(model.id) === true) {
+        return { ...state, freeTier: true };
+    }
     if (state.kind !== "ready") {
         return state;
     }
     const spend = spendOf(spendWindows(usage, model, now), (window) => window.leftPoints >= PLENTY_LEFT);
-    return spend === undefined ? state : { ...state, spend };
+    const ordered = spend === undefined ? state : { ...state, spend };
+    return usage?.freeTier === true ? { ...ordered, freeTier: true } : ordered;
 };
 
 // A translator bench over the plan verdict. One the provider wants a person for: the account's owner confirms it on the
@@ -490,14 +496,14 @@ export const fleetCapacity = (accounts: readonly ServiceFacts[], refusals: Refus
         serviceStates(accounts, refusals, model, now),
     );
 
-// Worst last: proven room, no reading either way, a pool at the line (it may hold a sliver, or nothing), known spent,
-// and nothing a turn can run on.
+// Spend free Google allowances first, even when a subscription renews sooner or has more room. Within each tier,
+// proven room beats an unmeasured allowance. A pool at the line, spent or blocked gets no free-tier priority.
 const preference = (state: AccountState): number => {
     switch (state.kind) {
         case "ready":
-            return state.room > 0 ? 0 : 2;
+            return state.room > 0 ? (state.freeTier === true ? -2 : 0) : 2;
         case "unknown":
-            return 1;
+            return state.freeTier === true ? -1 : 1;
         case "spent":
             return 3;
         case "blocked":
@@ -551,7 +557,7 @@ const ranksAbove = (next: RankedAccount, best: RankedAccount): boolean => {
     return next.state.kind === "ready" && best.state.kind === "ready" && readyAbove(next.state, best.state);
 };
 
-/** Room at or below this, in points of the fullest pool, is an account nearly out: it ranks after every one with more. */
+/** An account at or below this many points ranks after others of its tier with more room. */
 export const NEARLY_OUT_ROOM = 10;
 
 /* BETWEEN TWO ACCOUNTS WITH ROOM, THE ONE TO SPEND FIRST (spend-order.ts), unless it is nearly out: an allowance about to
@@ -570,9 +576,9 @@ const readyAbove = (next: AccountState & { kind: "ready" }, best: AccountState &
 };
 
 /**
- * The account an unnamed turn runs on: ready, then unmeasured, then at the line, then spent, blocked only when that is
- * all there is; within each, a flapping account after the steady ones; among ready ones, the one to spend first of those
- * not nearly out, then the most room (readyAbove). Ties keep the caller's order.
+ * An unnamed turn tries free allowances first, then the rest. Each time it prefers ready accounts to unmeasured ones.
+ * Accounts at the line, spent and blocked come last. Within each rank, steady accounts come first, then readyAbove
+ * orders accounts with room. Ties keep the caller's order.
  */
 export const preferredAccount = <T extends RankedAccount>(entries: readonly T[]): T | undefined =>
     entries.reduce<T | undefined>((best, next) => (best === undefined || ranksAbove(next, best) ? next : best), undefined);

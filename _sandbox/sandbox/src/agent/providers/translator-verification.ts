@@ -106,7 +106,7 @@ export interface AccountVerification {
     // the newest page Google names, or dropped, and a bench the proxy still holds on the refusal that asked is lifted
     // with it. Never rejects: a check that could not be made, or a ledger that could not be written, leaves it as it was,
     // the first answered as `unanswered`.
-    readonly settle: (file: TranslatorAuthFile & { readonly name: string }) => Promise<TranslatorVerification["verification"]>;
+    readonly settle: (file: TranslatorAuthFile & { readonly name: string }) => Promise<TranslatorVerification & { readonly freeTier?: boolean }>;
     // Each bench the proxy holds for an owner's verification, kept: the proxy forgets it on its own clock and with every
     // restart. Only one not kept already is news; the page a later check or refusal named is the newer one.
     readonly keepProxyAsks: (files: readonly TranslatorAuthFile[], awaiting: VerificationLedgerContents) => Promise<void>;
@@ -132,12 +132,12 @@ export const createAccountVerification = (params: {
         settle: async (file) => {
             const verdict = await readGoogleVerification({ ...params, file });
             if (verdict === undefined) {
-                return "unanswered";
+                return { verification: "unanswered" };
             }
             if (verdict.wanted) {
                 // an ask that could not be kept is kept by the next read, or by the next refusal.
                 await ledger.want(file.name, verdict.url).catch(() => false);
-                return "wanted";
+                return { verification: "wanted" };
             }
             // The proxy's bench first: a listing read between the two would otherwise find it with no ask kept, and keep it.
             if (authFileCooling(file)?.verify !== undefined && file.auth_index !== undefined) {
@@ -145,7 +145,7 @@ export const createAccountVerification = (params: {
             }
             // an ask that could not be dropped is dropped by the next read.
             await ledger.clear(file.name).catch(() => false);
-            return "clear";
+            return { verification: "clear", freeTier: verdict.freeTier };
         },
         keepProxyAsks: async (files, awaiting) => {
             await Promise.all(

@@ -123,16 +123,22 @@ export const continueReading = (
                   window: { ...window, missingSince: window.missingSince ?? Math.floor(next.measuredAt / 1000) },
               }))
             : [];
-    const { uncovered: _stated, retiredModels: _listed, ...rest } = withWindows(placed, carried);
+    const { uncovered: _stated, retiredModels: _listed, disabledModels: _disabled, ...rest } = withWindows(placed, carried);
     const windows = windowsOf(rest);
     const uncovered = (whole ? next.uncovered : (next.uncovered ?? previous?.uncovered))?.filter(
         (id) => !windows.some((window) => gatesModel(window.gates, { id })),
     );
     const unavailableModels = next.unavailableModels ?? previous?.unavailableModels;
-    const retiredModels = next.retiredModels ?? previous?.retiredModels;
     const usage: AccountUsage = { ...rest };
-    if (retiredModels !== undefined && retiredModels.length > 0) {
-        usage.retiredModels = retiredModels;
+    // A failed tier check or a partial reading leaves the last known tier in force until Google reports a change.
+    if (next.freeTier === undefined && previous?.freeTier !== undefined) {
+        usage.freeTier = previous.freeTier;
+    }
+    for (const key of ["retiredModels", "disabledModels"] as const) {
+        const models = next[key] ?? previous?.[key];
+        if (models !== undefined && models.length > 0) {
+            usage[key] = models;
+        }
     }
     if (uncovered !== undefined && uncovered.length > 0) {
         usage.uncovered = uncovered;
@@ -205,16 +211,26 @@ export const sweptReadings = (deps: {
         const previous = target.whole === true ? (await deps.store.read())[target.key] : undefined;
         const { groups, unavailableModels: stated } = reading;
         const usage: AccountUsage = { groups: [...groups], measuredAt: now };
+        if (reading.freeTier !== undefined) {
+            usage.freeTier = reading.freeTier;
+        }
         if (stated !== undefined) {
             usage.unavailableModels = stated;
         }
-        if (reading.retiredModels !== undefined) {
-            usage.retiredModels = [...reading.retiredModels];
+        for (const key of ["retiredModels", "disabledModels"] as const) {
+            if (reading[key] !== undefined) {
+                usage[key] = [...reading[key]];
+            }
         }
         if (reading.paidCredits === true) {
             usage.paidCredits = true;
         }
-        const known: AccountUsage = { ...usage, unavailableModels: stated ?? previous?.unavailableModels, retiredModels: usage.retiredModels ?? previous?.retiredModels };
+        const known: AccountUsage = {
+            ...usage,
+            unavailableModels: stated ?? previous?.unavailableModels,
+            retiredModels: usage.retiredModels ?? previous?.retiredModels,
+            disabledModels: usage.disabledModels ?? previous?.disabledModels,
+        };
         const served = (await servedModels(target, deps.logger)).filter((model) => !ruledOut(known, model));
         const uncovered = uncoveredModels(windowsOf(usage), served);
         sayUncovered(target, uncovered);

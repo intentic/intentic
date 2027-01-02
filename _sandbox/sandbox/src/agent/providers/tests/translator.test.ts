@@ -418,6 +418,17 @@ describe("an account Google wants its owner to verify", () => {
         return { ...over, said, world, cooling: async () => (await over.client.accounts()).gemini[0]?.cooling, lifts: () => over.to("/routing/cooldown/reset") };
     };
 
+    test("the quota read gets the active Google tier from the same call that checks verification", async () => {
+        const { client, said, to } = google(googleFile(), CLEAR);
+        const [target] = await client.headroom.targets();
+        expect(await target!.read()).toMatchObject({ freeTier: true });
+        expect(to("/requests/api-call").filter((call) => String(call?.["url"]).endsWith(":loadCodeAssist"))).toHaveLength(1);
+        said.load = { currentTier: { id: "standard-tier" }, paidTier: { id: "g1-pro-tier" } };
+        expect(await target!.read()).toMatchObject({ freeTier: false });
+        said.load = undefined;
+        expect(await target!.read()).not.toHaveProperty("freeTier");
+    });
+
     test("keeps the Verify link on the row once the proxy's bench lapses", async () => {
         const { world, cooling } = google(benchedFile());
         expect(await cooling()).toEqual(ASKED);

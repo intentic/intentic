@@ -31,16 +31,18 @@ export {
 // key). `plan` is nobody: the plan lacks the model asked about, so another model runs on it, or another account runs it.
 export const AccountFixSchema = z.enum(["reconnect", "admin", "verify", "wait", "plan"]);
 export type AccountFix = z.infer<typeof AccountFixSchema>;
+const freeTier = z.literal(true).optional().describe("This model can use a free Google allowance before a subscription.");
 // Whether an account can serve a turn, judged by one rule (models/plan-pools.ts `serviceStates`) from every fact on file
 // about it: a revoked sign-in, a lost seat, a translator bench, every refusal still standing, and its plan limits. The
 // daemon and the editor run that rule on the same facts; nothing publishes or keeps a judged copy.
 export const AccountStateSchema = z.discriminatedUnion("kind", [
     z.object({
         kind: z.literal("ready"),
+        freeTier,
         room: z
             .number()
             .describe(
-                "How much of the fullest pool that gates the turn is left, in percent (0 up to 100). 0 is a rounded pool read at 100: at the line, tried after an unmeasured account, never a limit move's destination. An account nearly out (plan-pools.ts NEARLY_OUT_ROOM) ranks after every one with more.",
+                "How much of the fullest pool that gates the turn is left, in percent (0 up to 100). 0 is a rounded pool read at 100: at the line, tried after an unmeasured account, never a limit move's destination. Within a tier, an account nearly out (plan-pools.ts NEARLY_OUT_ROOM) ranks after every one with more.",
             ),
         renewsAt: z
             .number()
@@ -75,7 +77,7 @@ export const AccountStateSchema = z.discriminatedUnion("kind", [
         until: z.number().optional().describe("When waiting lifts it, in epoch seconds, for `wait` only."),
         url: z.string().optional().describe("The provider's page where the account's owner lifts it, for `verify` only."),
     }),
-    z.object({ kind: z.literal("unknown").describe("Nothing blocks it and nothing has been measured: usable, never read as room.") }),
+    z.object({ kind: z.literal("unknown").describe("Nothing blocks it and nothing has been measured: usable, never read as room."), freeTier }),
 ]);
 export type AccountState = z.infer<typeof AccountStateSchema>;
 // Anthropic's once-a-week reset of the session window only; the weekly allowance is untouched. The answer is entirely

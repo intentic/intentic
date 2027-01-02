@@ -62,8 +62,9 @@ const translator = (answer: (model: string | undefined) => Response) => {
 interface HarnessOptions {
     readonly seed?: readonly ProviderRefusal[];
     readonly covers?: (provider: string, account: string, model: string) => Promise<(other: string) => boolean>;
-    // The Google accounts connected, best first; two unless a test needs more.
+    // The Google accounts connected, in listing order.
     readonly accounts?: readonly string[];
+    readonly usage?: Readonly<Record<string, TranslatorAccount["usage"]>>;
     // The models the translator routes to each account, where a test names them (TranslatorAccount.models).
     readonly models?: Readonly<Record<string, readonly string[]>>;
     // The gateway's clock, where a test moves time.
@@ -97,7 +98,7 @@ const harness = (answer: (model: string | undefined) => Response, options: Harne
                 grok: [],
                 kimi: [],
                 gemini: (options.accounts ?? [A, B]).map((name) => {
-                    const row: TranslatorAccount = { name, label: `${name}@example.com` };
+                    const row: TranslatorAccount = { name, label: `${name}@example.com`, ...opt("usage", options.usage?.[name]) };
                     if (options.unverified?.includes(name) === true) {
                         row.cooling = { reason: "Verify your account to continue.", verify: "https://accounts.google.com/v3/signin/continue?plt=x" };
                     }
@@ -173,6 +174,21 @@ const harness = (answer: (model: string | undefined) => Response, options: Harne
         filed: async (): Promise<readonly ProviderRefusal[]> => (await ledger.onFile())["gemini"] ?? [],
     };
 };
+
+test("Google tries the free account first and falls back to paid for the same model once free quota runs out", async () => {
+    const reading = (freeTier: boolean, utilization: number): TranslatorAccount["usage"] => ({
+        freeTier,
+        measuredAt: Date.now(),
+        groups: [{ id: "gemini", gates: "all", windows: [{ id: "gemini:7d", gates: "all", utilization, periodSeconds: 604_800 }] }],
+    });
+    const { ask, asked } = harness((model) => (model === on(B) ? quota() : sse()), {
+        usage: { [A]: reading(false, 0), [B]: reading(true, 99) },
+    });
+    expect(await (await ask()).text()).toBe(STREAM);
+    expect(asked()).toEqual([on(B), on(A)]);
+    expect(await (await ask()).text()).toBe(STREAM);
+    expect(asked()).toEqual([on(B), on(A), on(A)]);
+});
 
 test("a spent account is filed under its own name, and the request is answered by the next", async () => {
     const { gateway, settled, reread, seen, ask, filed } = harness((model) => (model === on(A) ? quota() : sse()));

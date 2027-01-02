@@ -510,6 +510,20 @@ test("a summary naming both families still requires the account's model list", a
     });
 });
 
+test("Google can disable one model in an otherwise available family", async () => {
+    const models = {
+        "gemini-4-argon-high-disabled": { disabled: true },
+        "gemini-3.8-flash": { disabled: true },
+        "gemini-3.8-flash-lite": { quotaInfo: { remainingFraction: 1 } },
+        "gemini-3.8-flash-lite-disabled": { disabled: true },
+    };
+    const read = await readGoogle(proxiedGoogle({ fetchAvailableModels: { status: 200, body: { models } } }, []));
+    expect(read).toMatchObject({ usage: { disabledModels: ["gemini-3.8-flash", "gemini-4-argon-high"] } });
+    const disabled = { models: { "gemini-4-argon-high": { disabled: true } } };
+    const noQuota = await readGoogle(proxiedGoogle({ fetchAvailableModels: { status: 200, body: disabled } }, []));
+    expect(noQuota).toMatchObject({ usage: { groups: [], disabledModels: ["gemini-4-argon-high"] } });
+});
+
 test("Google's disabled Claude rows rule out the full third-party week and session reported for the account", async () => {
     const read = await readGoogle(proxiedGoogle({
             retrieveUserQuotaSummary: { status: 200, body: { groups: [

@@ -31,14 +31,17 @@ const verdict = (payload: unknown) => {
 
 const TIER = WAITING.ineligibleTiers[0];
 const ASKED = { wanted: true, url: PAGE } as const;
-const CLEAR = { wanted: false } as const;
+const FREE = { wanted: false, freeTier: true } as const;
+const PAID = { wanted: false, freeTier: false } as const;
 
 test.each<[string, unknown, ReturnType<typeof verdict>]>([
     ["ineligible for want of verification", WAITING, ASKED],
-    ["served on a current tier", SERVED, CLEAR],
+    ["served on the free tier", SERVED, FREE],
     ["an ask for the current tier", { ...SERVED, ...WAITING }, ASKED],
-    ["an ask for another tier beside the current one", PAID_SERVED, CLEAR],
-    ["another reason a tier is out of reach", { ...SERVED, ineligibleTiers: [{ reasonCode: "INELIGIBLE_ACCOUNT" }] }, CLEAR],
+    ["an ask for another tier beside the current one", PAID_SERVED, PAID],
+    ["a paid plan on a free base tier", { ...SERVED, paidTier: PAID_SERVED.paidTier }, PAID],
+    ["a free option beside an active standard tier", { ...SERVED, currentTier: PAID_SERVED.currentTier }, PAID],
+    ["another reason a tier is out of reach", { ...SERVED, ineligibleTiers: [{ reasonCode: "INELIGIBLE_ACCOUNT" }] }, FREE],
     ["neither said", { allowedTiers: [{ id: "free-tier" }] }, undefined],
     ["an ask with no page", { ineligibleTiers: [{ reasonCode: "VALIDATION_REQUIRED" }] }, undefined],
     [

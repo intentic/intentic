@@ -101,6 +101,15 @@ test("a reading within the freshness bound is not retaken, unless the caller say
     expect(reads).toEqual({ a: 2 });
 });
 
+test("Google's model restrictions reach the stored reading even when no quota figure came back", async () => {
+    const { store, recorded } = memoryStore();
+    const key = "gemini:g.json";
+    const reading = { groups: [], freeTier: true, disabledModels: ["gemini-4-argon-high"] };
+    const google = source([{ key, provider: "gemini", answer: async () => reading }]);
+    await serviceOf({ store, sources: [google.source] }).refresh();
+    expect(recorded[key]).toEqual({ ...reading, measuredAt: NOW });
+});
+
 test("two triggers landing together cost one read, and a failed read leaves the last snapshot standing", async () => {
     const known: AccountUsage = { groups: planWeek(98), measuredAt: 0 };
     const { store, recorded } = memoryStore({ a: known });

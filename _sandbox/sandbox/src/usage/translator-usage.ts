@@ -13,6 +13,7 @@ import {
     windowsOf,
 } from "@intentic/sandbox-contract/models/plan-pools";
 import {
+    disabledGoogleModels,
     GEMINI_GROUP,
     GOOGLE_THIRD_PARTY_GATES,
     GoogleModelsSchema,
@@ -568,9 +569,13 @@ const readGoogleUsage = async (read: GoogleRead): Promise<TranslatorUsageRead> =
         usage.unavailableModels = access ? "none" : GOOGLE_THIRD_PARTY_GATES;
     }
     if (models !== undefined) {
+        // An empty or unreadable list tells us nothing about earlier restrictions.
+        if (Object.values(models.models).some((entry) => entry !== undefined)) {
+            usage.disabledModels = disabledGoogleModels(models);
+        }
         usage.retiredModels = retiredGoogleModels(models);
     }
-    if (windowsOf(usage).length > 0 || usage.unavailableModels !== undefined) {
+    if (windowsOf(usage).length > 0 || usage.unavailableModels !== undefined || (usage.disabledModels?.length ?? 0) > 0) {
         return { usage };
     }
     return "failure" in summary ? summary : "failure" in modelList ? modelList : { failure: NO_POOLS };

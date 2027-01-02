@@ -279,6 +279,28 @@ describe("a cold conversation's re-placement", () => {
 });
 
 describe("a routed request's pin order", () => {
+    it("spends every eligible free Google allowance before a paid one, even with one percent left", async () => {
+        const shared = "gemini-3.8-flash-high";
+        const paidOnly = "gemini-4-argon-high";
+        const free = (name: string, used: number) => ({ name, label: name, models: [shared], usage: { ...weekly(used, 144), freeTier: true } });
+        const services = deps({
+            routed: {
+                gemini: [
+                    { name: "paid", label: "paid", models: [shared, paidOnly], usage: { ...weekly(0, 1), freeTier: false } },
+                    free("nearly-out", 99),
+                    free("spent", 100),
+                    { ...free("benched", 0), cooling: { until: NOW_S + 600 } },
+                    free("open", 60),
+                ],
+            },
+        });
+
+        expect(await pinOrder(services, "gemini", shared)).toEqual(["open", "nearly-out", "paid", "spent"]);
+        expect(await placementFor(services, "gemini", shared)).toBe("open");
+        expect(await pinOrder(services, "gemini", paidOnly)).toEqual(["paid"]);
+        expect(await placementFor(services, "gemini", shared, { allows: (id) => id === "paid" || id === "spent" })).toBe("paid");
+    });
+
     // 2026-11-13: a spent account left out of the order was never asked again, so its refusal was never settled.
     it("asks every account that can serve best first, then the spent ones refused longest ago, two at most", async () => {
         const reading = (used: number): AccountUsage => weekly(used, 48);

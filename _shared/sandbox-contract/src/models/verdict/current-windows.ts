@@ -41,9 +41,9 @@ const lapsedWindow = (window: UsageWindow, measuredAt: number): UsageWindow => {
  * a lapsed window (lapsedWindow): dropping it made a reading whose re-reads were failing lose its five-hour row within
  * hours while the weekly rows stayed, a partial card that reads as complete. The floor of 0 is what dropping it already
  * meant to every verdict (an absent window binds nothing). A reading with no window still current says nothing about
- * now and answers undefined, so the account reads as unmeasured. A window the provider stopped reporting
- * (`missingSince`) is dropped once its window closes. Idempotent, and the very reading it was given where nothing in it
- * has lapsed, so a surface comparing readings by identity sees no change.
+ * now and reads as unmeasured. Plan restrictions and a known free tier still apply when every window has lapsed.
+ * A window the provider stopped reporting (`missingSince`) is dropped once its window closes. Returns the same
+ * reading when nothing has lapsed, so a surface comparing readings by identity sees no change.
  */
 export const usageAt = (usage: AccountUsage | undefined, now: number): AccountUsage | undefined => {
     if (usage === undefined) {
@@ -51,7 +51,11 @@ export const usageAt = (usage: AccountUsage | undefined, now: number): AccountUs
     }
     const live = (window: UsageWindow): boolean => window.lapsedAt === undefined && windowLive(window, usage.measuredAt, now);
     if (!windowsOf(usage).some(live)) {
-        return usage.unavailableModels === undefined || usage.unavailableModels === "none" ? undefined : { ...usage, groups: [] };
+        const restricted = (usage.unavailableModels ?? "none") !== "none" || (usage.disabledModels?.length ?? 0) > 0;
+        if (!restricted && usage.freeTier !== true) {
+            return undefined;
+        }
+        return usage.groups.length === 0 ? usage : { ...usage, groups: [] };
     }
     return mapWindows(usage, (window) => {
         if (window.lapsedAt !== undefined || live(window)) {

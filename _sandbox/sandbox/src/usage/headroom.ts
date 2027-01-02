@@ -17,8 +17,12 @@ import { createFailureTracker } from "../retry/failure-backoff.js";
 export interface HeadroomReading {
     // The account's allowance groups as its reader placed them; empty where the read found no figure.
     readonly groups: readonly AllowanceGroup[];
+    // Google's active tier, from the verification check made alongside the quota read.
+    readonly freeTier?: boolean | undefined;
     // Models the provider explicitly disabled for this account. Retires their saved windows even without a new quota figure.
     readonly unavailableModels?: WindowGates | undefined;
+    // Individual models disabled on this account, by exact id. Empty clears the previous list.
+    readonly disabledModels?: readonly string[] | undefined;
     // Models the provider lists as retired (AccountUsage.retiredModels). Empty says none is; absent, that it was not read.
     readonly retiredModels?: readonly string[] | undefined;
     // Paid credits stand behind the plan, so a turn answered past it may have been billed (AccountUsage.paidCredits).
@@ -318,7 +322,7 @@ export const createHeadroomService = (deps: HeadroomDeps): HeadroomService => {
                     await readFailed(target, reading.failure ?? "the provider is rate-limiting reads", until);
                     return;
                 }
-                if (reading.groups.length > 0 || reading.unavailableModels !== undefined) {
+                if (reading.groups.length > 0 || reading.unavailableModels !== undefined || (reading.disabledModels?.length ?? 0) > 0) {
                     succeeded(target);
                     await record(target.provider, target.key, await swept(target, reading, watched), { whole: target.whole === true, pressed: watched });
                     return;

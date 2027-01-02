@@ -73,6 +73,21 @@ export const metersGoogleModel = (id: string): boolean => googleGates(id) !== "a
 /** The models Google lists as retired (`deprecatedModelIds`), which the translator goes on listing. */
 export const retiredGoogleModels = ({ deprecatedModelIds }: GoogleModels): string[] => Object.keys(deprecatedModelIds ?? {}).toSorted();
 
+// A paid-only model can share a quota with free ones. Google sometimes advertises it under "<id>-disabled".
+// An enabled row for the actual id takes precedence over that advertisement.
+export const disabledGoogleModels = ({ models }: GoogleModels): string[] => {
+    const disabled = new Set<string>();
+    for (const [id, model] of Object.entries(models)) {
+        if (model?.disabled === true) {
+            const bare = id.replace(/-disabled$/u, "");
+            if (models[bare] === undefined || models[bare].disabled === true) {
+                disabled.add(bare);
+            }
+        }
+    }
+    return [...disabled].toSorted();
+};
+
 export const isThirdPartyGooglePool = (gates: WindowGates): boolean => sameGates(gates, GOOGLE_THIRD_PARTY_GATES);
 
 export const thirdPartyGoogleAccess = ({ models }: GoogleModels): boolean | undefined => {

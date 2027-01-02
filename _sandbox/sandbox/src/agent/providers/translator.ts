@@ -686,7 +686,7 @@ export const createCliProxyClient = (params: {
                 whole: true,
                 served: async () => meteredModels(entry.provider, await credentialModels(fetchFn, managementUrl, auth, entry.name)),
                 read: async () => {
-                    const [read] = await Promise.all([
+                    const [read, account] = await Promise.all([
                         fetchTranslatorUsage({
                             fetchFn,
                             managementUrl,
@@ -704,7 +704,7 @@ export const createCliProxyClient = (params: {
                     if (stale !== undefined) {
                         await resetQuota(stale);
                     }
-                    return read.usage;
+                    return account?.freeTier === undefined ? read.usage : { ...read.usage, freeTier: account.freeTier };
                 },
             }));
         },
@@ -770,7 +770,7 @@ export const createCliProxyClient = (params: {
         checkVerification: async (provider, name) => {
             const file = providerFiles(await listFiles(), provider).find((entry) => entry.name === name);
             // Only Google asks an account's owner, so only it can be asked back.
-            return file === undefined ? undefined : provider === "gemini" ? verification.settle(file) : "unanswered";
+            return file === undefined ? undefined : provider === "gemini" ? (await verification.settle(file)).verification : "unanswered";
         },
         putEndpoints: endpointsPut(fetchFn, managementUrl, auth),
     };

@@ -672,6 +672,25 @@ describe("which account an unnamed turn takes", () => {
         const entries = Object.entries(states).map(([id, state]) => ({ id, state, flapping: flapping.includes(id) }));
         return [preferredAccount(entries)?.id, bestWithRoom(entries)?.id];
     };
+    test("Google's free tier only wins on models it serves, including a listed model awaiting a quota refresh", () => {
+        const flash = "gemini-2.5-flash";
+        const lite = "gemini-2.5-flash-lite";
+        const paid: ServiceFacts = { account: "paid", usage: usage(gemini(0), thirdParty(0)), models: [flash, lite, "claude-opus"] };
+        const free: AccountUsage = { ...usage(gemini(99)), freeTier: true, disabledModels: [flash], unavailableModels: { models: ["claude", "gpt"] } };
+        const selected = (id: string, reading: AccountUsage, models?: string[]) => {
+            const accounts = [paid, { account: "free", usage: reading, models }];
+            const states = serviceStates(accounts, [], { id }, SOON);
+            return preferredAccount(accounts.map(({ account }) => ({ account, state: states.get(account)! })))?.account;
+        };
+        expect(selected(lite, free)).toBe("free");
+        expect(selected(flash, free, [flash, lite])).toBe("paid");
+        expect(selected("claude-opus", free, ["claude-opus"])).toBe("paid");
+        expect(selected(lite, { ...free, freeTier: undefined })).toBe("paid");
+        expect(selected(lite, { ...usage(gemini(100)), freeTier: true })).toBe("paid");
+        expect(selected(lite, { ...usage(gemini(100, 1)), freeTier: true }, [lite])).toBe("free");
+        expect(selected(lite, { ...usage(gemini(100, 1)), freeTier: true })).toBe("paid");
+    });
+
     // The account a fresh turn takes, then the one a refused turn moves to, which needs proven room: two accounts at the line
     // would otherwise hand it back and forth.
     test.each<[string, Record<string, AccountState>, (string | undefined)[], string[]]>([

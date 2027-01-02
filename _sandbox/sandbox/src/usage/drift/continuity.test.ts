@@ -222,6 +222,21 @@ test("a swept reading keeps what the provider retired, counts none of it as unco
     expect(continueReading(kept, cleared, true, NOW)).not.toHaveProperty("retiredModels");
 });
 
+test("the sweep keeps Google's last known tier across a missing check and replaces it on upgrade", async () => {
+    const { logger } = capture();
+    const swept = sweptReadings({ store: { read: async () => ({}) }, logger });
+    const { groups } = reading([GEMINI]);
+    const free = await swept(target(), { groups, freeTier: true, disabledModels: ["gemini-pro"] });
+    expect(free.freeTier).toBe(true);
+    const unread = continueReading(free, await swept(target(), { groups }), true);
+    expect(unread.freeTier).toBe(true);
+    expect(unread.disabledModels).toEqual(["gemini-pro"]);
+    const upgraded = continueReading(unread, await swept(target(), { groups, freeTier: false, disabledModels: [] }), true);
+    expect(upgraded.freeTier).toBe(false);
+    expect(upgraded).not.toHaveProperty("disabledModels");
+    expect(onlyClockMoved(unread, upgraded)).toBe(false);
+});
+
 // 2026-12-23: the readers named the credits and the sweep dropped them, so no stored reading ever carried the mark.
 test("a swept reading keeps that paid credits stand behind the plan", async () => {
     const { logger } = capture();

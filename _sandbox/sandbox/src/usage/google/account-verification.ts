@@ -21,6 +21,8 @@ export const GoogleLoadSchema = z.object({
         .object({ id: z.string().min(1) })
         .optional()
         .catch(undefined),
+    // A paid plan can sit over a base tier. Its presence is enough to withhold free-tier priority.
+    paidTier: z.unknown().optional(),
     ineligibleTiers: z
         .array(z.object({ reasonCode: z.string().optional(), tierId: z.string().optional(), validationUrl: z.string().optional() }).catch({}))
         .optional()
@@ -28,8 +30,8 @@ export const GoogleLoadSchema = z.object({
 });
 export type GoogleLoad = z.infer<typeof GoogleLoadSchema>;
 
-/** Google's word on one account: its owner has to verify it at `url`, or it is clear. */
-export type GoogleVerification = { readonly wanted: true; readonly url: string } | { readonly wanted: false };
+/** Google's word on one account, including which allowance it serves on once clear. */
+export type GoogleVerification = { readonly wanted: true; readonly url: string } | { readonly wanted: false; readonly freeTier: boolean };
 
 // The answer read for that word; undefined where it says neither, which proves nothing either way. A wanted verification
 // with no page to send the owner to is no answer this sandbox can act on either. Google can name an active paid tier beside
@@ -44,7 +46,12 @@ export const verificationFromLoad = (load: GoogleLoad): GoogleVerification | und
     if (wanted !== undefined) {
         return wanted.validationUrl?.startsWith(`https://`) === true ? { wanted: true, url: wanted.validationUrl } : undefined;
     }
-    return load.currentTier === undefined ? undefined : { wanted: false };
+    if (load.currentTier === undefined) {
+        return undefined;
+    }
+    // Only the active tier counts. Google can list the free tier as an option on a paid account.
+    const freeTier = load.currentTier.id === "free-tier" && (load.paidTier === undefined || load.paidTier === null);
+    return { wanted: false, freeTier };
 };
 
 // Google's word on this account (verificationFromLoad), from the first of its hosts that gives one. Undefined where none
