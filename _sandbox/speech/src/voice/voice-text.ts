@@ -29,7 +29,8 @@ const phrasesFor = (language: string): Phrases =>
     language in PHRASES ? PHRASES[language as keyof typeof PHRASES] : PHRASES.en;
 
 // A path or a file reference as a person would say it: its last name, without a line number (`src/a/b.ts:12` → `b.ts`).
-const PATH = /(?:[\w@.-]+\/)+([\w@.-]+)(?::\d+(?::\d+)?)?/gu;
+// It starts only where a name does: tried from every letter, a long run with no `/` after it is rescanned to its end each time.
+const PATH = /(?<![\w@.-])(?:[\w@.-]+\/)+([\w@.-]+)(?::\d+(?::\d+)?)?/gu;
 const URL = /\bhttps?:\/\/([^/\s)]+)[^\s)]*/gu;
 
 // `![text](url)` (the `![` opener) or `[text](url)` to its text, as `/!\[([^\]]*)\]\([^)]*\)/gu` and

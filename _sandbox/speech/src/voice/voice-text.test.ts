@@ -29,6 +29,11 @@ describe("speakableInline", () => {
     test("says a path by its file name and a link by its words", () => {
         expect(speakableInline("see `src/a/b/LoginForm.vue:42:7` and [the docs](https://x.dev/a)")).toBe("see LoginForm.vue and the docs");
     });
+    // Rescanned from every dash, a run this long outlasts the runner's own timeout.
+    test("reads past a long run of dashes to the path after it", () => {
+        const run = "-".repeat(400_000);
+        expect(speakableInline(`${run} then src/a/b.ts:12`)).toBe(`${run} then b.ts`);
+    });
     test("says a bare URL by its host, and drops emphasis, arrows and emoji", () => {
         expect(speakableInline("**fixed** → at https://example.com/a/b?c=1 🎉")).toBe("fixed, at example.com");
     });
