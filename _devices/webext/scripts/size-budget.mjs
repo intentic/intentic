@@ -41,7 +41,12 @@ const BUDGETS = {
     // 2026-12-25: 361.7 kB (up 4.0 kB from 357.7, measured against main's sources) for web components in page reads: the
     // roles, slotted names and labels of controls in shadow DOM (@intentic/browser's in-page/page-actions.ts, 3.5 kB of
     // it) and the sensitive-button check across shadow roots (in-page/describing.ts). The ceiling leaves 1.8 kB.
-    "background.js": 363_500,
+    // 2027-01-02: 365.7 kB (up 8.7 kB from 357.0, measured against main's sources) for less work per wake and per page
+    // read: one storage read where there were several (store.ts, scripts/kept.ts, 2.0 kB), scripts left registered when
+    // nothing about them changed (scripts/runtime.ts, passwords/passwords.ts, 1.4 kB), and page reads and captures that
+    // stop at the first answer (@intentic/browser's page-actions.ts and files.ts, the ChatGPT kit's page-hands.ts,
+    // tools/fit-capture.ts, 2.9 kB); the rest is under 0.5 kB a file. The ceiling leaves 1.8 kB.
+    "background.js": 367_500,
     // Injected into the editor's pages (app.intentic.dev), so it stays a few constants and a listener. 374 bytes before
     // 2026-11-24, when it gained the app-origin check.
     "pair-bridge.js": 4_000,
