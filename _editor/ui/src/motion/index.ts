@@ -42,5 +42,5 @@ export {
 export { usePlateGlide } from "./plate.js";
 export { type Seen, useSeen } from "./scene.js";
 export { isStaged, withoutStage } from "./stage.js";
-export { leaveLook } from "./still.js";
+export { LEAVES, leaveLook, LEFT } from "./still.js";
 export { type Box, type Boxes, canTurn, type Cut, endTurn, isOpening, isTurning, type Move, type Parts, turn, TURN_AFTER, TURN_AS, TURN_LIVE, TURN_PANEL, turnDone, type TurnOptions, turnPressed } from "./turn.js";

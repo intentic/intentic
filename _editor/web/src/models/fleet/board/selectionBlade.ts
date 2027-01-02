@@ -1,4 +1,4 @@
-import { canAnimate, lessMotion, REST_ATTRIBUTE } from "@intentic/ui/motion";
+import { canAnimate, LEAVES, LEFT, lessMotion, REST_ATTRIBUTE } from "@intentic/ui/motion";
 import type { Directive } from "vue";
 
 // The blade a selected session card sweeps: `v-selection-blade` moves the mask that styles.css draws on its ::before
@@ -34,6 +34,8 @@ const ACROSS = [{ maskPosition: `816% 0` }, { maskPosition: `-864% 0` }];
 
 const running = new WeakMap<Element, Animation>();
 const modes = new WeakMap<Element, Exclude<SelectionBlade, false>>();
+// Cards kept alive while <Stage> holds a leaving board over a loading page; dropped on the first cycle end after removal.
+const leaving = new WeakSet<Element>();
 // Cards just mounted selected, whose first sweep starts with the frame that shows them. Started in the mount itself it had
 // the browser style the page there and then, in the middle of a board being drawn (85ms of a slow laptop clearing a search,
 // 2026-12-27), and again for the frame.
@@ -48,13 +50,20 @@ const sweep = (card: HTMLElement, mode: Exclude<SelectionBlade, false>): void =>
         lessMotion() || document.documentElement.hasAttribute(REST_ATTRIBUTE)
             ? card.animate(null, { delay: duration + endDelay })
             : card.animate(ACROSS, { duration, endDelay, easing: `cubic-bezier(.15, .4, .3, 1)`, pseudoElement: `::before` });
-    cycle.addEventListener(`finish`, () => sweep(card, mode));
+    cycle.addEventListener(`finish`, () => {
+        if (leaving.has(card) && !card.isConnected) {
+            still(card);
+            return;
+        }
+        sweep(card, mode);
+    });
     running.set(card, cycle);
     modes.set(card, mode);
 };
 
 const still = (card: HTMLElement): void => {
     mounting.delete(card);
+    leaving.delete(card);
     running.get(card)?.cancel();
     running.delete(card);
     modes.delete(card);
@@ -92,5 +101,12 @@ export const vSelectionBlade: Directive<HTMLElement, SelectionBlade> = {
             sweep(card, value);
         }
     },
-    beforeUnmount: still,
+    beforeUnmount: (card) => {
+        // Keep the opening blade sweeping while <Stage> holds the leaving board over the loading review page.
+        if (modes.get(card) === `opening` && card.closest(`[${LEAVES}], [${LEFT}]`) !== null) {
+            leaving.add(card);
+            return;
+        }
+        still(card);
+    },
 };

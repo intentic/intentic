@@ -470,7 +470,6 @@ export const turn = (change: () => unknown, { panel, way = panel === undefined ?
         asked = undefined;
         await Promise.resolve(change()).catch(() => undefined);
         for (const next of mineAsked) {
-            // oxlint-disable-next-line no-await-in-loop -- one after the other, as they were asked for
             await next().catch(() => undefined);
         }
     };
@@ -695,7 +694,13 @@ export const turnPressed = (change: () => unknown, options?: TurnOptions): Promi
 };
 
 /** Ends the turn under way, on the screen it was going to. */
-export const endTurn = (): void => turning?.skipTransition();
+export const endTurn = (): void => {
+    const release = letGo;
+    letGo = undefined;
+    opening = undefined;
+    turning?.skipTransition();
+    release?.();
+};
 pressThrough({
     isTurning: () => turning !== undefined,
     end: endTurn,

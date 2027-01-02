@@ -367,6 +367,7 @@ const cardIn = (lane: FleetLane, group: LaneGroup) => (agent: FleetAgent) => ({
     dragging: draggedId.value === agent.id && dragging.value,
     pending: pendingFor(agent),
     ringed: ringed(agent.id),
+    opening: openingId.value === agent.id,
     still: agent.id !== highlightId.value,
     found: foundAs(agent),
     snippet: snippetOf(agent),
@@ -698,7 +699,7 @@ onMounted(() => markHinted(`board`, `visited`));
                                             :dragging="card.dragging"
                                             :pending="card.pending"
                                             :selected="card.ringed"
-                                            :opening="openingId === agent.id"
+                                            :opening="card.opening"
                                             :still="card.still"
                                             :found="card.found"
                                             :match="card.snippet"

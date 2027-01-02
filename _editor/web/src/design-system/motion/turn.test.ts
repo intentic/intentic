@@ -3,7 +3,7 @@
 // the same turn, and nothing it wrote on the page outlives it. What is asked for while it plays has it arrive, never cut off. A screen opened for the first time is made ready under the
 // picture of the one left and seen once: whole, or with its placeholders up where it is not whole in time.
 import "@intentic/testing/dom";
-import { canTurn, isOpening, isTurning, turn, TURN_AS, type TurnOptions, turnPressed } from "@intentic/ui/motion";
+import { canTurn, endTurn, isOpening, isTurning, turn, TURN_AS, type TurnOptions, turnPressed } from "@intentic/ui/motion";
 import { standsFor } from "../../../../ui/src/motion/turn";
 import { regionWaits, type Waiting } from "../../../../ui/src/components/feedback/regionsOut";
 
@@ -274,6 +274,15 @@ describe(`a screen not seen before`, () => {
         captures.at(-1)?.end();
         await after();
         expect([away.firstElementChild === title, head.isConnected]).toEqual([true, false]);
+    });
+
+    it(`clears isOpening synchronously when endTurn cuts a held turn short`, async () => {
+        const page = waits();
+        await opens(page.begin, { hold: 60_000 });
+        expect(isOpening()).toBe(true);
+        endTurn();
+        expect(isOpening()).toBe(false);
+        page.answer();
     });
 
     it(`moves nothing to a page a second press has left again`, async () => {

@@ -154,3 +154,17 @@ it(`asks a new user for a task rather than a sign-in, and a starter fills the co
     expect(active.value.draft.value).toBe(buildPrompt(idea!.idea));
     expect(active.value.transcript.messages.value).toHaveLength(0);
 });
+
+it(`marks an already-selected card as opening when double-clicked to review`, async () => {
+    setAgents([landed(0, { branch: `agent/a0`, diff: { files: 1, insertions: 2, deletions: 0 } })], 100);
+    const board = await mountBoard();
+    const press = cardPress(board, `agent 0`);
+    const card = press.closest<HTMLElement>(`.session-card`)!;
+    press.click();
+    await settle();
+    expect([card.classList.contains(`session-card-on`), card.classList.contains(`session-card-opening`)]).toEqual([true, false]);
+
+    card.dispatchEvent(new MouseEvent(`dblclick`, { bubbles: true }));
+    await settle();
+    expect([card.classList.contains(`session-card-opening`), card.getAttribute(`aria-busy`)]).toEqual([true, `true`]);
+});

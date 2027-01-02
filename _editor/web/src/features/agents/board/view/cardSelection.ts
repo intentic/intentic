@@ -1,6 +1,6 @@
 import type { SubagentSession } from "@intentic/sandbox-contract/schemas/terminal";
 import type { WorkflowRun } from "@intentic/sandbox-contract/schemas/workflows";
-import { turnPressed } from "@intentic/ui/motion";
+import { endTurn, turnPressed } from "@intentic/ui/motion";
 import { computed, onScopeDispose, ref, type Ref, watch } from "vue";
 import type { LocationQuery, Router } from "vue-router";
 import { clickIntent, rangeSelect } from "../../../../lib/multiSelect";
@@ -274,6 +274,8 @@ export const useCardFocus = (host: FocusHost) => {
     const keepAgent = (agent: FleetAgent): void => summon({ kind: `keep`, conversationIds: [agent.id] });
     // The deliberate view change: points the chat at the agent and walks to its page, which makes the look a keep.
     const reviewAgent = (agent: FleetAgent): void => {
+        // End any click-triggered chat view transition so <Stage> keeps the live board (and its opening blade) over the load.
+        endTurn();
         // Another box's card mints no tab, which would file into the chat pointed at THIS daemon; its page reaches that box.
         if (isRemote(agent)) {
             leaveTo(agent, remotePath(agent));

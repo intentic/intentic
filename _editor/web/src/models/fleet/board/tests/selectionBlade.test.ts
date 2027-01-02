@@ -83,3 +83,38 @@ test(`starts an opening sweep immediately and tightens a running selection cycle
     app.unmount();
     expect(cancelled).toBe(3);
 });
+
+test(`keeps an opening sweep alive while a stage holds the leaving board, then stops once disconnected`, async () => {
+    const stage = document.createElement(`div`);
+    stage.setAttribute(`data-stage-leaves`, ``);
+    const host = document.createElement(`div`);
+    stage.append(host);
+    document.body.append(stage);
+
+    const mode = ref<boolean | `opening`>(`opening`);
+    const app = createApp({ render: () => withDirectives(h(`div`), [[vSelectionBlade, mode.value]]) });
+    app.mount(host);
+    expect([started.length, cancelled]).toEqual([1, 0]);
+    app.unmount();
+    // Still inside the leaving stage: must not cancel the sweep mid-hold.
+    expect(cancelled).toBe(0);
+
+    // Stage finishes fading and disconnects the board: next cycle completion drops it.
+    stage.remove();
+    finish();
+    expect([started.length, cancelled]).toEqual([1, 1]);
+
+    // A plain selected card still cancels on unmount even inside a leaving stage.
+    const plainStage = document.createElement(`div`);
+    plainStage.setAttribute(`data-stage-leaves`, ``);
+    const plainHost = document.createElement(`div`);
+    plainStage.append(plainHost);
+    document.body.append(plainStage);
+    const plainApp = createApp({ render: () => withDirectives(h(`div`), [[vSelectionBlade, true]]) });
+    plainApp.mount(plainHost);
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    expect(started.length).toBe(2);
+    plainApp.unmount();
+    expect(cancelled).toBe(2);
+    plainStage.remove();
+});

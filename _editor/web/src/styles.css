@@ -220,9 +220,6 @@
         --card-tint: color-mix(in oklab, var(--color-selection-edge) 9%, transparent);
         background-image: linear-gradient(var(--card-tint), var(--card-tint));
     }
-    .session-card.session-card-opening {
-        scale: 0.992;
-    }
 /* THE BLADE: a slanted band of the selection's hue sweeps across the card the moment it is selected, then every 8s, so the
    open session catches the eye where the click put it. The band is one fixed image, a strip 1.125 cards wide, which rests
    past the card's far side; `v-selection-blade` (models/fleet/board/selectionBlade.ts) moves it across, and without that
@@ -266,7 +263,6 @@
    (@intentic/ui motion.css): the sweep repaints the card on every frame it travels. */
     :root[data-motion="reduced"] .session-card.session-card-opening,
     :root[data-motion-rest] .session-card.session-card-opening {
-        scale: none;
         --card-ring: inset 0 0 0 1px color-mix(in oklab, var(--color-selection-edge) 55%, transparent);
     }
     :root[data-motion="reduced"] .session-card:is(.session-card-on, .session-card-opening)::before,
@@ -377,15 +373,6 @@
 :is(.agents-board, .ground-card, .ground-canvas) .session-card:is(.session-card-on, .session-card-opening) {
     background-image: var(--session-card-paint);
     background-color: transparent;
-}
-:is(.agents-board, .ground-card, .ground-canvas) .session-card.session-card-opening {
-    transition:
-        color var(--motion-hover),
-        background-color var(--motion-hover),
-        background-image var(--motion-hover),
-        border-color var(--motion-hover),
-        box-shadow var(--motion-hover),
-        scale var(--motion-hover);
 }
 [data-skin|="sanctum"] :is(.agents-board, .ground-card, .ground-canvas) .session-card {
     background-image: var(--session-card-paint);
