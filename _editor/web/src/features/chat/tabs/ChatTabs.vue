@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, ContextMenu, isOverlayTarget, menuGroups, quickRow, SearchBar, type Tip } from "@intentic/ui";
+import { Button, type IconName, isOverlayTarget, MenuQuickStrip, menuGroups, quickOf, quickRow, SearchBar, type Tip, ui } from "@intentic/ui";
 import { useVocabulary } from "../../../workbench/views/vocabulary";
 import { useSettled } from "@intentic/ui/async";
 import { formatDate, formatDayMonth } from "@intentic/ui/format";
@@ -214,12 +214,12 @@ const pastSessions = computed(() => {
     return sessions.value.filter((session) => !open.has(session.id));
 });
 
-// Right-click on the bar's chrome opens window-wide sweeps (Close Finished/All), not a pop-out on the spot. A card's own menu acts on that card; this one and the keyboard commands act on the active chat, whose Rename and
-// Share lead, since the bar is where a reader looks for them while reading that chat.
-const barMenu = ref<{ show: (event: Event) => void } | undefined>();
-// A chat this reader may drive, of this sandbox (the Share panel speaks to the sandbox it is opened in), that the sandbox
-// has on record: a draft nobody sent has nothing to share.
+// The bar's own verbs live inside the switcher menu it drops on left click, laid out as an agent card's menu is (a
+// labelled-glyph strip on top, the rows under it; models/fleet/presses/agentMenu.ts). They act on the chat being read or
+// on the whole bar's tabs, and close the sheet behind them — Rename's field stands on the bar underneath it.
 const shareable = computed(
+    // A chat this reader may drive, of this sandbox (the Share panel speaks to the sandbox it is opened in), that the sandbox
+    // has on record: a draft nobody sent has nothing to share.
     () => !readOnly.value && !computerAgents.value && active.value.box.value === undefined && shareableChat(agentById(active.value.conversationId)),
 );
 const shareActive = (): void => {
@@ -227,7 +227,7 @@ const shareActive = (): void => {
         void askConversationShare(active.value.conversationId, tabLabel(active.value));
     }
 };
-const barVerbs = (): MenuItem[] => {
+const panelMenuItems = computed<MenuItem[]>(() => {
     const finished = tabsInLane(`finished`);
     return menuGroups(
         quickRow([
@@ -253,20 +253,23 @@ const barVerbs = (): MenuItem[] => {
         // Folding it away has no press on the bar, so it is here; its own window has one, right beside (the corner).
         floats.value ? [] : [{ label: t(`chat.words.tuckChatAway`), icon: `chevron-right`, shortcut: commandShortcut(`chat.toggleTucked`), command: toggleChatTucked }],
     );
+});
+const runPanelVerb = (press: MenuItem, event: MouseEvent): void => {
+    if (press.disabled === true) {
+        return;
+    }
+    listOpen.value = false;
+    press.command?.({ originalEvent: event, item: press });
 };
 
-// One array for every closed menu, and the verbs above are read only while it is up: built unconditionally they
-// rebuild on every conversation change — a keystroke's worth — and a rebuilt model redraws the menu and its portal.
-const NO_ITEMS: MenuItem[] = [];
-const barMenuUp = ref(false);
-const barMenuItems = computed<MenuItem[]>(() => (barMenuUp.value ? barVerbs() : NO_ITEMS));
+// Right-click on the bar's chrome (or the glyph) opens that same menu rather than a second one; a text field keeps the
+// browser's editing menu (the rename box, the list's filter), and a card's own right-click stops before it reaches here.
 const onBarContextMenu = (event: MouseEvent): void => {
     if (event.target instanceof Element && event.target.closest(`input, textarea`) !== null) {
-        return; // A text field keeps the browser's own editing menu (the rename box, the list's filter).
+        return;
     }
     event.preventDefault();
-    barMenuUp.value = true;
-    barMenu.value?.show(event);
+    listOpen.value = true;
 };
 
 // Registered while this bar is mounted (desktop/mobile are exclusive): the three about the bar itself, its rename field, its
@@ -296,11 +299,12 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-    <!-- The chat's segment of the window's top bar (`.view-header`), blended, with the list on a sheet below it: its chats' glyph
-         at the left, the presses in the corner, and bare background between. Over one chat it lies on the transcript, and what
-         stands between the two is the chat's first message, then the one being answered (panel/line/barLine.css). Bare background
-         drags the window on desktop (windowGesture.ts); a right-click on what the bar draws opens its menu. What other chats are
-         doing is the board's to say and the tucked chat's bookmark (ChatTucked.vue), not a count beside this glyph. -->
+    <!-- The chat's segment of the window's top bar (`.view-header`), blended, with the list and the bar's verbs on a sheet
+         below it: its chats' glyph at the left, the presses in the corner, and bare background between. Over one chat it lies
+         on the transcript, and what stands between the two is the chat's first message, then the one being answered
+         (panel/line/barLine.css). Bare background drags the window on desktop (windowGesture.ts); a right-click on what the
+         bar draws opens the switcher's menu. What other chats are doing is the board's to say and the tucked chat's bookmark
+         (ChatTucked.vue), not a count beside this glyph. -->
     <!-- The right padding is the transcript's scrollbar and a hair; under the desktop window's buttons the bar is handed theirs
          instead (WindowControls.vue). The left one stands the glyph over the composer's edge, as the corner's stands. -->
     <header
@@ -410,9 +414,26 @@ onBeforeUnmount(() => {
                     </RailLane>
                 </template>
             </ChatTabList>
-        </div>
 
-        <!-- Right-click menu for the bar's own chrome; cards have their own, inside the list. -->
-        <ContextMenu ref="barMenu" :model="barMenuItems" :min-width="13" @hide="barMenuUp = false" />
+            <!-- The bar's verbs close the sheet under them, at its foot so a long list or a search never pushes them away and
+                 they never push the chats down; between them is the menu's own grammar (MenuQuickStrip, then its rows). -->
+            <div class="flex shrink-0 flex-col border-t border-line-subtle p-1.5" data-chat-bar-menu>
+                <template v-for="(item, at) in panelMenuItems" :key="item.separator === true ? `sep-${at}` : String(item.label)">
+                    <div v-if="item.separator === true" role="separator" class="mx-1 my-1 border-t border-line-subtle" />
+                    <MenuQuickStrip v-else-if="quickOf(item)" :presses="quickOf(item)!" @run="runPanelVerb" />
+                    <button
+                        v-else
+                        type="button"
+                        :class="ui.menuRow({ size: `md` })"
+                        :disabled="item.disabled === true"
+                        @click="runPanelVerb(item, $event)"
+                    >
+                        <Icon v-if="item.icon" :name="item.icon as IconName" class="shrink-0 text-sm text-muted" />
+                        <span class="min-w-0 flex-1 truncate">{{ item.label }}</span>
+                        <kbd v-if="item[`shortcut`]" class="ui-keycap shrink-0">{{ item["shortcut"] }}</kbd>
+                    </button>
+                </template>
+            </div>
+        </div>
     </header>
 </template>

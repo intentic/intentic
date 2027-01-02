@@ -8,6 +8,7 @@ import { useDevice } from "../../composables/useDevice.js";
 import { browserOwnsClick } from "../../lib/link.js";
 import Icon from "../primitives/Icon.vue";
 import ContextMenuSheet from "./ContextMenuSheet.vue";
+import MenuQuickStrip from "./MenuQuickStrip.vue";
 import { quickOf } from "./menuModel.js";
 import { aimIntoSubmenus } from "./submenuAim.js";
 
@@ -96,15 +97,12 @@ const onListKeydown = (event: KeyboardEvent): void => {
     event.preventDefault();
     event.stopImmediatePropagation();
 };
-const onQuick = (event: MouseEvent, press: MenuItem): void => {
+const onQuick = (press: MenuItem, event: MouseEvent): void => {
     onRowClick(event, press);
     if (press.disabled !== true && !event.cancelBubble) {
         press.command?.({ originalEvent: event, item: press });
     }
 };
-// A strip's glyph shows what there is no room to write: its chord, and what the press comes to.
-const quickTip = (press: MenuItem) =>
-    press[`shortcut`] === undefined && press[`hint`] === undefined ? undefined : { title: String(press.label), keys: press[`shortcut`], note: press[`hint`] };
 
 // One column for both marks: an item is never both checked and icon-bearing, and reserving two gutters for
 // the union would indent every label past a space nothing can occupy. Walks submenus too since one slot renders every level.
@@ -236,33 +234,14 @@ const onRowClick = (event: MouseEvent, item: MenuItem): void => {
         }"
     >
         <template #item="{ item, props }">
-            <div v-if="quickOf(item)" data-menu-quick role="group" class="flex gap-0.5" @click.self.stop>
-                <component
-                    :is="press.url === undefined ? `button` : `a`"
-                    v-for="(press, at) in quickOf(item)"
-                    :key="String(press.label)"
-                    :type="press.url === undefined ? `button` : undefined"
-                    :href="press.url"
-                    :target="press.target"
-                    :role="`checked` in press ? `menuitemcheckbox` : `menuitem`"
-                    :aria-checked="`checked` in press ? Boolean(press[`checked`]) : undefined"
-                    :disabled="press.url === undefined ? press.disabled === true : undefined"
-                    :id="`${quickId}-${at}`"
-                    :data-pc-section="at === quickAt ? `itemlink` : undefined"
-                    tabindex="-1"
-                    class="ui-off flex min-w-12 flex-auto cursor-pointer flex-col items-center gap-1 rounded px-1 pt-1.5 pb-1 transition-colors hover:bg-(--ui-menu-lit)"
-                    :class="[
-                        press[`danger`] === true ? `text-danger` : press[`checked`] === true ? `text-link` : `text-content`,
-                        at === quickAt && isLit(props.action) ? `bg-(--ui-menu-lit)` : ``,
-                    ]"
-                    v-tooltip.top="quickTip(press)"
-                    @mouseenter="quickAt = at"
-                    @click="onQuick($event, press)"
-                >
-                    <Icon v-if="press.icon" :name="press.icon as IconName" class="text-base" />
-                    <span class="max-w-full truncate text-2xs" :class="press[`danger`] === true ? `` : `text-muted`">{{ press.label }}</span>
-                </component>
-            </div>
+            <MenuQuickStrip
+                v-if="quickOf(item)"
+                v-model:active="quickAt"
+                :presses="quickOf(item)!"
+                :lit="isLit(props.action)"
+                :id-prefix="quickId"
+                @run="onQuick"
+            />
             <a
                 v-else
                 v-bind="props.action"

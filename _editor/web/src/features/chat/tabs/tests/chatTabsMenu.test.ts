@@ -62,14 +62,39 @@ beforeEach(async () => {
 
 const card = (id: string): HTMLElement => strip.querySelector<HTMLElement>(`[data-chat-tab="${id}"]`)!;
 const openIds = (): string[] => useChat().conversations.value.map((chat) => chat.conversationId);
-const rows = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>(`.p-contextmenu-item`)];
+// Card menus are <ContextMenu>s (teleported to the document); the switcher's own verbs sit inside the sheet, under
+// `data-chat-bar-menu`, and must not be mistaken for a card's menu rows while the sheet is open.
+const rows = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>(`.p-contextmenu .p-contextmenu-item`)];
 const labelOf = (item: HTMLElement): string => item.querySelector(`a > span.flex-1`)?.textContent?.trim() ?? ``;
 const row = (label: string): HTMLElement => rows().find((item) => labelOf(item) === label)!;
-// The strip's presses, each a button over the rows.
-const quick = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>(`[data-menu-quick] button`)];
+// The card menu's strip, each a button over its rows.
+const quick = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>(`.p-contextmenu [data-menu-quick] button`)];
 const offered = (): string[] => [...quick().map((press) => press.textContent?.trim() ?? ``), ...rows().map(labelOf).filter((label) => label !== ``)];
 const choose = async (label: string): Promise<void> => {
     (quick().find((press) => press.textContent?.trim() === label) ?? row(label).querySelector(`a`)!).click();
+    await flush();
+};
+
+// The switcher menu's foot: the strip of labelled glyphs first, then the action rows.
+const barMenuRoot = (): HTMLElement | null => strip.querySelector<HTMLElement>(`[data-chat-bar-menu]`);
+const barStrip = (): HTMLElement[] => [...(barMenuRoot()?.querySelectorAll<HTMLElement>(`[data-menu-quick] button`) ?? [])];
+const barRows = (): HTMLElement[] =>
+    [...(barMenuRoot()?.querySelectorAll<HTMLElement>(`button`) ?? [])].filter((button) => button.closest(`[data-menu-quick]`) === null);
+const barRowLabel = (button: HTMLElement): string => button.querySelector(`span`)?.textContent?.trim() ?? ``;
+const barOffered = (): string[] => [
+    ...barStrip().map((press) => press.textContent?.trim() ?? ``),
+    ...barRows().map(barRowLabel),
+];
+const openBarMenu = async (): Promise<void> => {
+    if (barMenuRoot() === null) {
+        strip.querySelector<HTMLElement>(`[data-chat-switcher]`)!.click();
+        await flush();
+    }
+};
+const chooseBar = async (label: string): Promise<void> => {
+    const target = barStrip().find((press) => press.textContent?.trim() === label) ?? barRows().find((button) => barRowLabel(button) === label);
+    expect(target).not.toBeUndefined();
+    target?.click();
     await flush();
 };
 // The rows behind another, which PrimeVue draws once it is opened.
@@ -85,7 +110,6 @@ const mouse = async (target: Element, type: string, more: MouseEventInit = {}): 
     return event;
 };
 const menuOn = (id: string): Promise<Event> => mouse(card(id), `contextmenu`);
-const barMenu = (): Promise<Event> => mouse(strip.querySelector(`header`)!, `contextmenu`);
 
 it.each([
     [`its ×`, (tab: HTMLElement) => mouse(tab.querySelector(`[aria-label="Close chat"]`)!, `click`)],
@@ -153,11 +177,12 @@ it(`closes every finished chat and leaves the working ones, and is no row when n
     runningTurn(chats[3]!.turn);
     await flush();
     expect(openIds()).toEqual([a, b, c, d]);
-    await barMenu();
-    await choose(`Close Finished`);
+    await openBarMenu();
+    await chooseBar(`Close Finished`);
     expect(openIds()).toEqual([b, d]);
-    await barMenu();
-    expect(offered()).not.toContain(`Close Finished`);
+    expect(barMenuRoot()).toBeNull(); // A verb pressed closes the sheet behind it.
+    await openBarMenu();
+    expect(barOffered()).not.toContain(`Close Finished`);
 });
 
 it(`reopens the chat closed last, words included, until nothing is left to reopen`, async () => {
@@ -166,50 +191,75 @@ it(`reopens the chat closed last, words included, until nothing is left to reope
     await menuOn(a);
     await choose(`Close`);
     expect(openIds()).toEqual([b]);
-    await barMenu();
-    await choose(`Reopen closed chat`);
+    await openBarMenu();
+    await chooseBar(`Reopen closed chat`);
     expect([useChat().activeId.value, useChat().active.value.draft.value]).toEqual([a, `words 0`]);
-    await barMenu();
-    expect(offered()).not.toContain(`Reopen closed chat`);
+    expect(barMenuRoot()).toBeNull();
+    await openBarMenu();
+    expect(barOffered()).not.toContain(`Reopen closed chat`);
 });
 
-// The right-click used to pop the chat out on the spot, and over the header's own buttons the browser's menu opened.
-it(`opens the bar's menu from anywhere on the header, and pops the chat out only from its button`, async () => {
+// The bar's verbs live in the switcher menu on left click; right-click on the bar's chrome opens that same one rather than
+// a second menu, and never pops the chat out (which is the corner button's alone).
+it(`opens one menu on left and right click of the switcher, and pops the chat out only from its button`, async () => {
     const ids = openDrafts(2);
     await flush();
-    const pressed = await mouse(strip.querySelector(`[aria-label="New agent"]`)!, `contextmenu`);
-    expect([pressed.defaultPrevented, popOut.mock.calls.length]).toEqual([true, 0]);
+    // beforeEach left the switcher open from its left click.
+    expect(barMenuRoot()).not.toBeNull();
+    await mouse(strip.querySelector(`[data-chat-switcher]`)!, `click`);
+    expect(barMenuRoot()).toBeNull();
+    const pressed = await mouse(strip.querySelector(`[data-chat-switcher]`)!, `contextmenu`);
+    expect([pressed.defaultPrevented, barMenuRoot() !== null]).toEqual([true, true]);
+    expect(document.querySelector(`.p-contextmenu`)).toBeNull();
+
     await mouse(strip.querySelector(`[aria-label="Move chat into new window"]`)!, `click`);
     expect(popOut).toHaveBeenCalledTimes(1);
-    await barMenu();
-    await choose(`Close All`);
+    await openBarMenu();
+    await chooseBar(`Close All`);
     // One fresh chat, never an empty bar.
     expect(openIds()).toHaveLength(1);
     expect(ids).not.toContain(openIds()[0]);
 });
 
-// The row offers what the agent's board card does (models/fleet/presses/agentMenu.ts), around the chat's own rename.
-it(`offers a ready agent's land from its chat, and shares the chat being read from the bar`, async () => {
+it(`lays the bar's verbs out like an agent menu: a strip of Rename and Share above rows with their chords`, async () => {
+    setAgents([agent(`ready-1`, { title: `ship the parser`, status: `ready`, branch: `agent/ready-1` })], 1_000_000);
+    open(`ready-1`);
+    await flush();
+    await openBarMenu();
+    expect(barStrip().map((press) => press.textContent?.trim())).toEqual([`Rename`, `Share`]);
+    expect(barOffered()).toEqual([`Rename`, `Share`, `Close All`, `Tuck chat away`]);
+    const closeAll = barRows().find((button) => barRowLabel(button) === `Close All`)!;
+    expect(closeAll.querySelector(`kbd`)?.textContent).toBe(`Ctrl+Shift+Backspace`);
+});
+
+// The row offers what the agent's board card does (models/fleet/presses/agentMenu.ts), and the switcher menu shares the chat
+// being read.
+it(`offers a ready agent's land from its chat, and shares the chat being read from the switcher menu`, async () => {
     setAgents([agent(`ready-1`, { title: `ship the parser`, status: `ready`, branch: `agent/ready-1`, diff: { files: 2, insertions: 10, deletions: 1 } })], 1_000_000);
     open(`ready-1`);
     await flush();
     await menuOn(`ready-1`);
     const order = [`Rename`, `Share`, `Copy name`, `Close`, `Apply now`];
     expect(offered().filter((label) => order.includes(label))).toEqual(order);
-    await barMenu();
-    await choose(`Share`);
+    // Dismiss the card's menu (and the sheet under it, which openBarMenu opens afresh).
+    await mouse(document.body, `pointerdown`);
+    expect(document.querySelector(`.p-contextmenu`)).toBeNull();
+    await openBarMenu();
+    await chooseBar(`Share`);
     expect(shareLinkAsk.value?.target).toEqual({ source: { kind: `conversation`, conversationId: `ready-1`, detail: `messages` }, title: `ship the parser` });
+    expect(barMenuRoot()).toBeNull();
     settleShareLink();
 });
 
 // Regression: a summons from another window switches the active chat without blurring the field, so the name landed on
 // whichever chat had since become active.
-it(`renames the chat being read from the bar's menu, and closes the field when another window switches the chat under it`, async () => {
+it(`renames the chat being read from the switcher menu, and closes the field when another window switches the chat under it`, async () => {
     openDrafts(1);
     const field = (): Element | null => strip.querySelector(`input[aria-label="Chat title"]`);
-    await barMenu();
-    await choose(`Rename`);
+    await openBarMenu();
+    await chooseBar(`Rename`);
     expect(field()).not.toBeNull();
+    expect(barMenuRoot()).toBeNull(); // The sheet closes so its field on the bar stands uncovered.
     const summoned = draftConversation();
     reveal({ verb: `show`, entries: [summoned], focus: summoned.conversationId, caret: false });
     await flush();
