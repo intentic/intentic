@@ -124,15 +124,24 @@
 .chat-panel[data-chat-line="under"][data-line-opens] .chat-turns > .chat-line-opens:first-child > :first-child:not(.chat-stack) > .group {
     margin-right: var(--chat-gutter);
 }
-/* Its time and its paperclip are one row on its first line, the clock and the glyph on one center. When the bubble is so
-   wide that the row would stand on the head, the row drops under the head, still one line. Stacking them put the
-   paperclip under the time and its card between the two (2027-01-02). A percentage here is the bubble's own width, so
-   the drop is over 0 only then, and the factor makes it all or nothing. */
+/* The clock and the paperclip share one center on the bubble's first line when the room left of it holds both. That
+   room ends at the panel: a percentage is the bubble, --line-end its right from the bar's left, and 100cqw the same
+   width (a translate's own percentage is the row, not the bubble). Wider than the room, the row used to leave the chat
+   on the left, the time going first. They stack in the room instead, toward the bubble, and the row's left edge stops
+   a quarter-rem inside the panel. The clock does not shrink, so the box may not go under it either: a narrower box
+   with the row packed to the bubble paints the time out past the panel just the same. The drop is the all-or-nothing
+   step under the head, and its percentage is the bubble's width too. */
 .chat-panel[data-line-opens] .chat-turns > .chat-line-opens:first-child > :first-child .chat-prompt-margin {
     align-items: flex-start;
+    container-type: inline-size;
 }
 .chat-panel[data-line-opens] .chat-turns > .chat-line-opens:first-child > :first-child .chat-prompt-aside {
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     align-items: center;
+    justify-content: flex-end;
+    width: max-content;
+    min-width: min-content;
+    max-width: calc(var(--line-end) - 100% - 0.75rem);
+    translate: max(calc(-100% - 0.5rem), calc(0.25rem - (var(--line-end) - 100cqw))) 0;
     margin-top: clamp(0px, (100% + 5.5rem - var(--line-first)) * 99, 1.25rem);
 }
