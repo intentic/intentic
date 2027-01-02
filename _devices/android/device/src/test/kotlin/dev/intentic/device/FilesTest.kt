@@ -246,4 +246,16 @@ class FileToolsTest {
         assertTrue(text(phone.toolCall("read_file", args("folder" to "Notes", "path" to "a.txt"))).contains("Read the folders you pick"))
         assertFalse(phone.toolCall("write_file", args("folder" to "Notes", "path" to "b.txt", "content" to "y")).getBoolean("isError"))
     }
+
+    @Test
+    fun `files larger than the sniff head stream intact for both text and images`() {
+        val phone = phone()
+        val bigText = (1..1_000).joinToString("\n") { "line-$it-padding" }
+        val bigImage = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A) + ByteArray(20_000) { (it and 0xff).toByte() }
+        phone.files.content["big.txt"] = bigText.toByteArray()
+        phone.files.content["big.png"] = bigImage
+        assertEquals(bigText, text(phone.toolCall("read_file", args("folder" to "Notes", "path" to "big.txt"))))
+        val image = phone.toolCall("read_file", args("folder" to "Notes", "path" to "big.png")).getJSONArray("content")
+        assertEquals(Base64.getEncoder().encodeToString(bigImage), image.getJSONObject(0).getString("data"))
+    }
 }

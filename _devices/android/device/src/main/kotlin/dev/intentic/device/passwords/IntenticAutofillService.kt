@@ -74,32 +74,34 @@ class IntenticAutofillService : AutofillService() {
             return
         }
         val structure = request.fillContexts.lastOrNull()?.structure ?: return callback.onFailure("Nothing to save.")
-        val parsed = parseStructure(structure)
+        val parsed = parseStructure(structure, readValues = true)
         val client = request.clientState
         var password = client?.getCharSequence("password")?.toString()
         var username = client?.getCharSequence("username")?.toString()
         if (password.isNullOrEmpty()) {
-            password = readValue(structure, parsed.passwordId)
+            password = parsed.passwordValue
         }
         if (username.isNullOrEmpty()) {
-            username = readValue(structure, parsed.usernameId)
+            username = parsed.usernameValue
         }
         if (password.isNullOrEmpty()) {
             return callback.onFailure("No password to save.")
         }
-        val keys = Graph.passwords.phoneKeys.load(this, pairing.id, android.os.Build.MODEL)
-        val at = System.currentTimeMillis()
-        val via = keys.label
-        val sealed = Seal.sealRandom(inbox.key, inbox.pq, password, Seal.captureAad(via, at))
-        val item = JSONObject()
-            .put("origin", parsed.origin)
-            .apply { if (!username.isNullOrBlank()) put("username", username) }
-            .put("sealed", sealed.toJson())
-            .put("source", "phone")
-            .put("via", via)
-            .put("kind", "password")
-            .put("at", at)
+        val finalPassword = password
+        val finalUsername = username
         Thread({
+            val keys = Graph.passwords.phoneKeys.load(this, pairing.id, android.os.Build.MODEL)
+            val at = System.currentTimeMillis()
+            val via = keys.label
+            val sealed = Seal.sealRandom(inbox.key, inbox.pq, finalPassword, Seal.captureAad(via, at))
+            val item = JSONObject()
+                .put("origin", parsed.origin)
+                .apply { if (!finalUsername.isNullOrBlank()) put("username", finalUsername) }
+                .put("sealed", sealed.toJson())
+                .put("source", "phone")
+                .put("via", via)
+                .put("kind", "password")
+                .put("at", at)
             when (val result = Graph.passwords.client.capture(pairing, keyringDevice, item)) {
                 is PasswordsClient.Result.Ok -> callback.onSuccess()
                 is PasswordsClient.Result.Refused -> callback.onFailure(result.message)
@@ -112,82 +114,59 @@ class IntenticAutofillService : AutofillService() {
         val usernameId: AutofillId?,
         val passwordId: AutofillId?,
         val skip: Boolean,
+        val usernameValue: String? = null,
+        val passwordValue: String? = null,
     )
 
-    private fun parseStructure(structure: AssistStructure): StructureParsed {
+    private fun parseStructure(structure: AssistStructure, readValues: Boolean = false): StructureParsed {
         val fields = mutableListOf<Pair<String, AutofillFields.Hint>>()
-        for (root in roots(structure)) {
-            collect(root, fields, structure.activityComponent.packageName)
+        val ids = HashMap<String, AutofillId>()
+        val values = if (readValues) HashMap<AutofillId, String>() else null
+        val packageName = structure.activityComponent.packageName
+        for (windowIndex in 0 until structure.windowNodeCount) {
+            collect(structure.getWindowNodeAt(windowIndex).rootViewNode, fields, ids, values, packageName)
         }
         val parsed = AutofillFields.parse(fields)
-        val ids = mutableMapOf<String, AutofillId>()
-        walkIds(structure) { id, nodeId ->
-            ids[nodeId] = id
-        }
+        val usernameId = parsed.usernameId?.let { ids[it] }
+        val passwordId = parsed.passwordId?.let { ids[it] }
         return StructureParsed(
             origin = parsed.origin,
-            usernameId = parsed.usernameId?.let { ids[it] },
-            passwordId = parsed.passwordId?.let { ids[it] },
+            usernameId = usernameId,
+            passwordId = passwordId,
             skip = parsed.skip,
+            usernameValue = usernameId?.let { values?.get(it) },
+            passwordValue = passwordId?.let { values?.get(it) },
         )
     }
 
-    /** The root view of every window in the structure. */
-    private fun roots(structure: AssistStructure): List<AssistStructure.ViewNode> =
-        (0 until structure.windowNodeCount).map { structure.getWindowNodeAt(it).rootViewNode }
-
-    private fun walkIds(structure: AssistStructure, visit: (AutofillId, String) -> Unit) {
-        fun walk(node: AssistStructure.ViewNode) {
-            val autofillId = node.autofillId
-            val key = node.idEntry ?: node.autofillId?.toString()
-            if (autofillId != null && key != null) {
-                visit(autofillId, key)
+    private fun collect(
+        node: AssistStructure.ViewNode,
+        out: MutableList<Pair<String, AutofillFields.Hint>>,
+        ids: HashMap<String, AutofillId>,
+        values: HashMap<AutofillId, String>?,
+        packageName: String,
+    ) {
+        val autofillId = node.autofillId
+        val id = node.idEntry ?: autofillId?.toString()
+        if (id != null) {
+            if (autofillId != null) {
+                ids[id] = autofillId
+                if (values != null) {
+                    node.autofillValue?.textValue?.toString()?.let { values[autofillId] = it }
+                }
             }
+            val hints = node.autofillHints?.toList() ?: emptyList()
+            out += id to AutofillFields.Hint(
+                autofillHints = hints,
+                inputType = node.inputType,
+                idEntry = node.idEntry,
+                hint = node.hint,
+                webDomain = node.webDomain,
+                packageName = packageName,
+            )
             for (index in 0 until node.childCount) {
-                walk(node.getChildAt(index))
+                collect(node.getChildAt(index), out, ids, values, packageName)
             }
-        }
-        for (root in roots(structure)) {
-            walk(root)
-        }
-    }
-
-    private fun readValue(structure: AssistStructure, id: AutofillId?): String? {
-        if (id == null) {
-            return null
-        }
-        var found: String? = null
-        fun walk(node: AssistStructure.ViewNode) {
-            if (found != null) {
-                return
-            }
-            if (node.autofillId == id) {
-                found = node.autofillValue?.textValue?.toString()
-                return
-            }
-            for (index in 0 until node.childCount) {
-                walk(node.getChildAt(index))
-            }
-        }
-        for (root in roots(structure)) {
-            walk(root)
-        }
-        return found
-    }
-
-    private fun collect(node: AssistStructure.ViewNode, out: MutableList<Pair<String, AutofillFields.Hint>>, packageName: String) {
-        val id = node.idEntry ?: node.autofillId?.toString() ?: return
-        val hints = node.autofillHints?.toList() ?: emptyList()
-        out += id to AutofillFields.Hint(
-            autofillHints = hints,
-            inputType = node.inputType,
-            idEntry = node.idEntry,
-            hint = node.hint,
-            webDomain = node.webDomain,
-            packageName = packageName,
-        )
-        for (index in 0 until node.childCount) {
-            collect(node.getChildAt(index), out, packageName)
         }
     }
 }

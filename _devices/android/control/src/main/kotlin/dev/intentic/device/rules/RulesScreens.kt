@@ -51,40 +51,51 @@ object RulesScreens {
 
     /** The rules on the app's main screen: one line that says where the phone stands, and the way to all of it. */
     fun section(activity: Activity, ui: Ui, content: LinearLayout) {
-        val view = RulesRuntime.keeper.view()
-        val count = view.policy?.rules?.count { it.enabled } ?: 0
+        val summary = RulesRuntime.keeper.sectionSummary()
+        val count = summary.enabledRules
         val rules = if (count == 1) "1 rule" else "$count rules"
         val open = { activity.startActivity(Intent(activity, RulesActivity::class.java)) }
         val text = when {
-            view.management == Management.PENDING -> null
-            view.management == Management.ACCEPTED && view.policy == null -> "Managed by ${view.manager}, with rules this version of the app cannot read"
-            view.management == Management.ACCEPTED -> "Managed by ${view.manager}: $rules"
-            view.policy == null || view.policy.empty -> return
-            view.switchedOff -> "$rules from your sandbox, switched off"
+            summary.management == Management.PENDING -> null
+            summary.management == Management.ACCEPTED && !summary.hasPolicy -> "Managed by ${summary.manager}, with rules this version of the app cannot read"
+            summary.management == Management.ACCEPTED -> "Managed by ${summary.manager}: $rules"
+            !summary.hasPolicy || summary.policyEmpty -> return
+            summary.switchedOff -> "$rules from your sandbox, switched off"
             else -> "$rules from your sandbox"
         }
         content.addView(ui.heading("Rules on this phone"))
         content.addView(
             if (text == null) {
-                ui.ask("${Words.upper(view.manager.orEmpty())} asks to manage this phone", "Nothing changes until you answer.", ui.button("Read and answer", onClick = open))
+                ui.ask("${Words.upper(summary.manager.orEmpty())} asks to manage this phone", "Nothing changes until you answer.", ui.button("Read and answer", onClick = open))
             } else {
                 ui.group(listOf(ui.row(text, press = open)))
             },
         )
-        if (view.management != Management.PENDING && !view.switchedOff) {
-            listening(activity, ui, content, view, onlyWhenOff = true)
+        if (summary.management != Management.PENDING && !summary.switchedOff) {
+            listening(activity, ui, content, summary.listening, summary.owner, summary.management, onlyWhenOff = true)
         }
     }
 
     /** Whether anything hears which app is in front, and the way to switch it on. */
-    fun listening(activity: Activity, ui: Ui, content: LinearLayout, view: RulesView, onlyWhenOff: Boolean = false) {
-        if (view.listening) {
+    fun listening(activity: Activity, ui: Ui, content: LinearLayout, view: RulesView, onlyWhenOff: Boolean = false) =
+        listening(activity, ui, content, view.listening, view.owner, view.management, onlyWhenOff)
+
+    private fun listening(
+        activity: Activity,
+        ui: Ui,
+        content: LinearLayout,
+        listening: Boolean,
+        owner: Boolean,
+        management: Management,
+        onlyWhenOff: Boolean = false,
+    ) {
+        if (listening) {
             if (!onlyWhenOff) {
                 content.addView(ui.body("Listening service: on. It hears which app is in front and when you scroll, tap and type, to count minutes. It cannot see your screen and never takes in what you read or type."))
             }
             return
         }
-        val closed = if (view.owner && view.management == Management.ACCEPTED) "apps with a daily limit or a scrolling rule stay closed" else "this phone's rules do not hold"
+        val closed = if (owner && management == Management.ACCEPTED) "apps with a daily limit or a scrolling rule stay closed" else "this phone's rules do not hold"
         val text = if (RulesRuntime.listeningSwitchedOn()) {
             "Listening service: switched on, waiting for Android to start it."
         } else {

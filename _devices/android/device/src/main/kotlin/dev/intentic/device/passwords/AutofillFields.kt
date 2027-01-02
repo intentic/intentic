@@ -12,8 +12,8 @@ object AutofillFields {
 
     data class Parsed(val origin: JSONObject, val usernameId: String?, val passwordId: String?, val skip: Boolean)
 
-    private val OTP_HINTS = setOf("otp", "sms_otp", "oneTimeCode")
-    private val CARD_HINTS = setOf("creditCardNumber", "creditCardSecurityCode", "creditCardExpirationDate")
+    private val OTP_HINTS = setOf("otp", "sms_otp", "onetimecode")
+    private val CARD_HINTS = setOf("creditcardnumber", "creditcardsecuritycode", "creditcardexpirationdate")
 
     fun parse(fields: List<Pair<String, Hint>>): Parsed {
         var usernameId: String? = null
@@ -31,6 +31,9 @@ object AutofillFields {
             } else if (usernameId == null && hint.looksLikeUsername()) {
                 usernameId = id
             }
+            if (passwordId != null && usernameId != null && webDomain != null) {
+                break
+            }
         }
         val origin = when {
             !webDomain.isNullOrBlank() -> JSONObject().put("kind", "site").put("host", normalizeHost(webDomain))
@@ -41,13 +44,17 @@ object AutofillFields {
         return Parsed(origin, usernameId, passwordId, skip)
     }
 
+    private fun Hint.textHas(word: String): Boolean =
+        idEntry?.contains(word, ignoreCase = true) == true || hint?.contains(word, ignoreCase = true) == true
+
     private fun Hint.skipCredential(): Boolean {
-        val lowered = autofillHints.map { it.lowercase() }
-        if (lowered.any { it in OTP_HINTS || it in CARD_HINTS }) {
-            return true
+        for (h in autofillHints) {
+            val lower = h.lowercase()
+            if (lower in OTP_HINTS || lower in CARD_HINTS) {
+                return true
+            }
         }
-        val text = listOfNotNull(idEntry, hint).joinToString(" ").lowercase()
-        return text.contains("otp") || text.contains("cvv") || text.contains("cvc") || text.contains("credit")
+        return textHas("otp") || textHas("cvv") || textHas("cvc") || textHas("credit")
     }
 
     private fun Hint.looksLikePassword(): Boolean {
@@ -61,16 +68,14 @@ object AutofillFields {
         ) {
             return true
         }
-        val text = listOfNotNull(idEntry, hint).joinToString(" ").lowercase()
-        return text.contains("password") || text.contains("passcode")
+        return textHas("password") || textHas("passcode")
     }
 
     private fun Hint.looksLikeUsername(): Boolean {
         if (autofillHints.any { it.equals("username", ignoreCase = true) || it.equals("emailAddress", ignoreCase = true) }) {
             return true
         }
-        val text = listOfNotNull(idEntry, hint).joinToString(" ").lowercase()
-        return text.contains("user") || text.contains("email") || text.contains("account") || text.contains("login")
+        return textHas("user") || textHas("email") || textHas("account") || textHas("login")
     }
 
     private fun normalizeHost(host: String): String = host.removePrefix("www.").lowercase()

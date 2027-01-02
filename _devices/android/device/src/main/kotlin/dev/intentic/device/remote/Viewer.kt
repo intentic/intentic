@@ -192,9 +192,19 @@ internal class Viewer(
 
     /** The pictures not sent yet are not sent, so no answer to them will come. */
     private fun unsend() {
-        val left = queue.filterIsInstance<Out.Show>().mapTo(HashSet()) { it.id }
-        queue.removeAll { it is Out.Show }
-        unanswered.removeAll { it.id in left }
+        if (queue.isEmpty()) {
+            return
+        }
+        var left: HashSet<Int>? = null
+        val iterator = queue.iterator()
+        while (iterator.hasNext()) {
+            val item = iterator.next()
+            if (item is Out.Show) {
+                (left ?: HashSet<Int>().also { left = it }).add(item.id)
+                iterator.remove()
+            }
+        }
+        left?.let { dropped -> unanswered.removeAll { it.id in dropped } }
     }
 
     /** Its link has room again, and only a keyframe can pick the picture up. */

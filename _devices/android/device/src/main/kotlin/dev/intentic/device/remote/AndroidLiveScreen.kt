@@ -70,6 +70,12 @@ class AndroidLiveScreen(
     @Volatile
     private var rate = 0
 
+    @Volatile
+    private var cachedExtent: Extent? = null
+
+    /** The screen's size kept fresh by the display listener while watching; null when idle. */
+    fun currentExtent(): Extent? = cachedExtent
+
     private val turned = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(displayId: Int) = Unit
 
@@ -98,6 +104,7 @@ class AndroidLiveScreen(
             context.unregisterReceiver(switched)
             audience = null
             standby = null
+            cachedExtent = null
             close()
         }
     }
@@ -155,8 +162,9 @@ class AndroidLiveScreen(
             return rest(to, Standby.APPROVAL)
         }
         standby = null
+        val phone = ScreenMetrics.size(context).let { Extent(it.width, it.height) }
+        cachedExtent = phone
         while (longest < PictureSize.LONGEST.size) {
-            val phone = ScreenMetrics.size(context).let { Extent(it.width, it.height) }
             val size = PictureSize.of(phone, box, PictureSize.LONGEST[longest])
             val plan = Plan(live, codec, size.width, size.height, phone.width)
             if (plan == drawing?.plan) {

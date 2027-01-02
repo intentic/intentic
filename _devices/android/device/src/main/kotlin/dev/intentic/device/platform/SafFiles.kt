@@ -32,12 +32,6 @@ class SafFiles(context: Context) : FilesPort {
     private fun lost(folder: Folder): ToolFailed =
         ToolFailed("The app can no longer open the folder \"${folder.name}\". The person has to pick it again in the Intentic app on the phone.")
 
-    private fun root(folder: Folder): Doc {
-        val tree = tree(folder)
-        val id = DocumentsContract.getTreeDocumentId(tree)
-        return Doc(id, DocumentsContract.buildDocumentUriUsingTree(tree, id), folder.name, Document.MIME_TYPE_DIR, 0, 0)
-    }
-
     private fun children(folder: Folder, parent: Doc): List<Doc> {
         val tree = tree(folder)
         val uri = DocumentsContract.buildChildDocumentsUriUsingTree(tree, parent.id)
@@ -62,17 +56,53 @@ class SafFiles(context: Context) : FilesPort {
         return docs
     }
 
+    /** Finds a single child by display name, stopping on the first match and building one Uri instead of the whole folder's. */
+    private fun findChild(folder: Folder, tree: Uri, parent: Doc, name: String): Doc? {
+        val uri = DocumentsContract.buildChildDocumentsUriUsingTree(tree, parent.id)
+        try {
+            resolver.query(uri, PROJECTION, null, null, null)?.use { cursor ->
+                while (cursor.moveToNext()) {
+                    if (cursor.getString(1) == name) {
+                        val id = cursor.getString(0)
+                        return Doc(
+                            id, DocumentsContract.buildDocumentUriUsingTree(tree, id), name, cursor.getString(2),
+                            if (cursor.isNull(3)) 0 else cursor.getLong(3), if (cursor.isNull(4)) 0 else cursor.getLong(4),
+                        )
+                    }
+                }
+            }
+        } catch (ignored: SecurityException) {
+            throw lost(folder)
+        } catch (ignored: IllegalArgumentException) {
+            throw lost(folder)
+        } catch (ignored: UnsupportedOperationException) {
+            throw lost(folder)
+        }
+        return null
+    }
+
     /** The document at [path], or null when a name on the way is not there. */
     private fun walk(folder: Folder, path: List<String>): Doc? {
-        var current = root(folder)
+        val tree = tree(folder)
+        val rootId = DocumentsContract.getTreeDocumentId(tree)
+        var current = Doc(rootId, DocumentsContract.buildDocumentUriUsingTree(tree, rootId), folder.name, Document.MIME_TYPE_DIR, 0, 0)
         for (name in path) {
             if (!current.isDirectory) {
                 return null
             }
-            current = children(folder, current).firstOrNull { it.name == name } ?: return null
+            current = findChild(folder, tree, current, name) ?: return null
         }
         return current
     }
+
+    private fun openDoc(folder: Folder, path: List<String>, doc: Doc): InputStream =
+        try {
+            resolver.openInputStream(doc.uri) ?: throw ToolFailed("Android would not open \"${path.joinToString("/")}\".")
+        } catch (ignored: SecurityException) {
+            throw lost(folder)
+        } catch (ignored: FileNotFoundException) {
+            throw ToolFailed("\"${path.joinToString("/")}\" is gone.")
+        }
 
     override fun list(folder: Folder, path: List<String>): List<FileEntry> {
         val doc = walk(folder, path) ?: throw ToolFailed("\"${path.joinToString("/")}\" does not exist in the folder \"${folder.name}\".")
@@ -86,25 +116,27 @@ class SafFiles(context: Context) : FilesPort {
 
     override fun open(folder: Folder, path: List<String>): InputStream {
         val doc = walk(folder, path) ?: throw ToolFailed("\"${path.joinToString("/")}\" does not exist in the folder \"${folder.name}\".")
-        return try {
-            resolver.openInputStream(doc.uri) ?: throw ToolFailed("Android would not open \"${path.joinToString("/")}\".")
-        } catch (ignored: SecurityException) {
-            throw lost(folder)
-        } catch (ignored: FileNotFoundException) {
-            throw ToolFailed("\"${path.joinToString("/")}\" is gone.")
-        }
+        return openDoc(folder, path, doc)
+    }
+
+    override fun openWithStat(folder: Folder, path: List<String>): Pair<FileEntry, InputStream?>? {
+        val doc = walk(folder, path) ?: return null
+        return doc.entry() to if (doc.isDirectory) null else openDoc(folder, path, doc)
     }
 
     override fun write(folder: Folder, path: List<String>, data: ByteArray) {
         try {
-            var parent = root(folder)
-            for (name in path.dropLast(1)) {
-                parent = children(folder, parent).firstOrNull { it.name == name }?.also {
+            val tree = tree(folder)
+            val rootId = DocumentsContract.getTreeDocumentId(tree)
+            var parent = Doc(rootId, DocumentsContract.buildDocumentUriUsingTree(tree, rootId), folder.name, Document.MIME_TYPE_DIR, 0, 0)
+            for (index in 0 until path.size - 1) {
+                val name = path[index]
+                parent = findChild(folder, tree, parent, name)?.also {
                     if (!it.isDirectory) throw ToolFailed("\"$name\" is a file, so nothing can be created inside it.")
                 } ?: create(parent, Document.MIME_TYPE_DIR, name)
             }
             val name = path.last()
-            val existing = children(folder, parent).firstOrNull { it.name == name }
+            val existing = findChild(folder, tree, parent, name)
             if (existing?.isDirectory == true) {
                 throw ToolFailed("\"${path.joinToString("/")}\" is a folder, so a file cannot replace it.")
             }
@@ -123,10 +155,19 @@ class SafFiles(context: Context) : FilesPort {
             throw ToolFailed("That is already in the trash folder, which only the person empties.")
         }
         try {
-            val doc = walk(folder, path) ?: throw ToolFailed("\"${path.joinToString("/")}\" does not exist in the folder \"${folder.name}\".")
-            val parent = walk(folder, path.dropLast(1)) ?: throw ToolFailed("\"${path.dropLast(1).joinToString("/")}\" does not exist.")
-            val top = root(folder)
-            val trash = children(folder, top).firstOrNull { it.name == TRASH } ?: create(top, Document.MIME_TYPE_DIR, TRASH)
+            val tree = tree(folder)
+            val rootId = DocumentsContract.getTreeDocumentId(tree)
+            val top = Doc(rootId, DocumentsContract.buildDocumentUriUsingTree(tree, rootId), folder.name, Document.MIME_TYPE_DIR, 0, 0)
+            var parent = top
+            for (index in 0 until path.size - 1) {
+                if (!parent.isDirectory) {
+                    throw ToolFailed("\"${path.joinToString("/")}\" does not exist in the folder \"${folder.name}\".")
+                }
+                parent = findChild(folder, tree, parent, path[index]) ?: throw ToolFailed("\"${path.joinToString("/")}\" does not exist in the folder \"${folder.name}\".")
+            }
+            val doc = (if (parent.isDirectory) findChild(folder, tree, parent, path.last()) else null)
+                ?: throw ToolFailed("\"${path.joinToString("/")}\" does not exist in the folder \"${folder.name}\".")
+            val trash = findChild(folder, tree, top, TRASH) ?: create(top, Document.MIME_TYPE_DIR, TRASH)
             val moved = try {
                 DocumentsContract.moveDocument(resolver, doc.uri, parent.uri, trash.uri)
             } catch (ignored: UnsupportedOperationException) {

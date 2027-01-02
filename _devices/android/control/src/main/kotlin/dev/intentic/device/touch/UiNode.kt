@@ -69,4 +69,21 @@ interface UiNode {
 }
 
 /** The children an agent may read: all but the sealed ones, whose text and whatever is under them stay unread. */
-val UiNode.readable: List<UiNode> get() = children.filterNot { it.isSealed }
+val UiNode.readable: List<UiNode>
+    get() {
+        val kids = children
+        if (kids.isEmpty()) return emptyList()
+        var filtered: ArrayList<UiNode>? = null
+        for (i in kids.indices) {
+            val child = kids[i]
+            if (child.isSealed) {
+                if (filtered == null) {
+                    filtered = ArrayList(kids.size - 1)
+                    for (j in 0 until i) filtered.add(kids[j])
+                }
+            } else {
+                filtered?.add(child)
+            }
+        }
+        return filtered ?: kids
+    }

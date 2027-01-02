@@ -152,8 +152,10 @@ class Ui(private val context: Context, private val compact: Boolean = false) {
         line(title, note, ink).apply {
             value?.let {
                 val beside = words(it, Look.Type.NOTE, valueInk)
-                if (crowds(title, beside)) {
-                    (getChildAt(0) as LinearLayout).addView(beside.apply { setPadding(0, dp(2), 0, 0) }, 1)
+                val titleColumn = getChildAt(0) as LinearLayout
+                val titleView = titleColumn.getChildAt(0) as TextView
+                if (crowds(title, titleView, beside)) {
+                    titleColumn.addView(beside.apply { setPadding(0, dp(2), 0, 0) }, 1)
                 } else {
                     beside.gravity = Gravity.END
                     addView(beside, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(12) })
@@ -166,10 +168,10 @@ class Ui(private val context: Context, private val compact: Boolean = false) {
 
     // Larger text, or a longer language, leaves no room for both on one line: the title would break inside its words. A short
     // value (a time) stays beside a title of any length.
-    private fun crowds(title: String, value: TextView): Boolean {
+    private fun crowds(title: String, titleView: TextView, value: TextView): Boolean {
         val room = dp(context.resources.configuration.screenWidthDp - ROW_FRAME)
         val wide = value.paint.measureText(value.text.toString())
-        return wide > room / 4 && words(title, Look.Type.ROW).paint.measureText(title) + wide > room
+        return wide > room / 4 && titleView.paint.measureText(title) + wide > room
     }
 
     /** A row that is a switch: pressed anywhere, said to TalkBack as one. */

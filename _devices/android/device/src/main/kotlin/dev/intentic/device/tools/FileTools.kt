@@ -4,7 +4,10 @@ import dev.intentic.device.policy.Switch
 import dev.intentic.device.store.Folder
 import dev.intentic.device.store.FolderStore
 import org.json.JSONObject
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.InputStream
+import java.io.SequenceInputStream
 import java.text.SimpleDateFormat
 import java.util.Base64
 import java.util.Date
@@ -83,32 +86,42 @@ class ReadFileTool(private val folders: FolderStore, private val files: FilesPor
         val folder = folderNamed(folders, args.getString("folder"))
         val path = args.getString("path")
         val segments = SafePath.nonEmpty(path)
-        val entry = files.stat(folder, segments) ?: throw ToolFailed("\"$path\" does not exist in the folder \"${folder.name}\".")
-        if (entry.isDirectory) {
+        val (entry, stream) = files.openWithStat(folder, segments) ?: throw ToolFailed("\"$path\" does not exist in the folder \"${folder.name}\".")
+        if (entry.isDirectory || stream == null) {
             throw ToolFailed("\"$path\" is a folder: use list_dir to see what is in it.")
         }
-        val head = files.open(folder, segments).use { it.readHead(SNIFF_BYTES) }
-        return when (val kind = FileKind.sniff(head)) {
-            is FileKind.Kind.Image -> {
-                if (entry.size > MAX_IMAGE_BYTES) {
-                    throw ToolFailed("\"$path\" is an image of ${FileKind.size(entry.size)}, more than the ${FileKind.size(MAX_IMAGE_BYTES)} this tool shows.")
+        return stream.use { input ->
+            val head = input.readHead(SNIFF_BYTES)
+            when (val kind = FileKind.sniff(head)) {
+                is FileKind.Kind.Image -> {
+                    if (entry.size > MAX_IMAGE_BYTES) {
+                        throw ToolFailed("\"$path\" is an image of ${FileKind.size(entry.size)}, more than the ${FileKind.size(MAX_IMAGE_BYTES)} this tool shows.")
+                    }
+                    val bytes = if (head.size < SNIFF_BYTES) {
+                        head
+                    } else {
+                        val out = ByteArrayOutputStream(entry.size.toInt().coerceIn(SNIFF_BYTES * 2, MAX_IMAGE_BYTES.toInt()))
+                        out.write(head)
+                        input.copyTo(out)
+                        out.toByteArray()
+                    }
+                    ToolResult(
+                        listOf(
+                            ToolResult.imageBlock(Base64.getEncoder().encodeToString(bytes), kind.mimeType),
+                            ToolResult.textBlock("\"$path\": ${kind.mimeType}, ${FileKind.size(entry.size)}."),
+                        ),
+                    )
                 }
-                val bytes = files.open(folder, segments).use { it.readBytes() }
-                ToolResult(
-                    listOf(
-                        ToolResult.imageBlock(Base64.getEncoder().encodeToString(bytes), kind.mimeType),
-                        ToolResult.textBlock("\"$path\": ${kind.mimeType}, ${FileKind.size(entry.size)}."),
-                    ),
-                )
-            }
-            FileKind.Kind.Binary ->
-                throw ToolFailed("\"$path\" is a binary file (${entry.mime ?: "unknown type"}, ${FileKind.size(entry.size)}), which read_file cannot show.")
-            FileKind.Kind.Text -> {
-                if (entry.size > MAX_TEXT_BYTES) {
-                    throw ToolFailed("\"$path\" is ${FileKind.size(entry.size)}, more than this tool reads from a phone.")
+                FileKind.Kind.Binary ->
+                    throw ToolFailed("\"$path\" is a binary file (${entry.mime ?: "unknown type"}, ${FileKind.size(entry.size)}), which read_file cannot show.")
+                FileKind.Kind.Text -> {
+                    if (entry.size > MAX_TEXT_BYTES) {
+                        throw ToolFailed("\"$path\" is ${FileKind.size(entry.size)}, more than this tool reads from a phone.")
+                    }
+                    val whole = if (head.size < SNIFF_BYTES) ByteArrayInputStream(head) else SequenceInputStream(ByteArrayInputStream(head), input)
+                    val slice = TextSlice.read(whole, entry.size, args.optIntOrNull("offset"), args.optIntOrNull("limit"), path)
+                    ToolResult.text(if (slice.note == null) slice.text else "[${slice.note}]\n${slice.text}")
                 }
-                val slice = files.open(folder, segments).use { TextSlice.read(it, entry.size, args.optIntOrNull("offset"), args.optIntOrNull("limit"), path) }
-                ToolResult.text(if (slice.note == null) slice.text else "[${slice.note}]\n${slice.text}")
             }
         }
     }

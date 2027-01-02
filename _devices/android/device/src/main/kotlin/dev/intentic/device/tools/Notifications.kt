@@ -78,21 +78,32 @@ class NoticeLog(private val ownPackage: String, private val capacity: Int = CAPA
     @Synchronized
     fun history(): List<NoticeRecord> = posted.toList()
 
+    private data class RecordKey(val key: String, val time: Long)
+
     /** Showing now plus posted since connecting, newest first, each notification once. */
     @Synchronized
     fun recent(limit: Int, app: String?): List<Shown> {
-        val wanted = app?.trim()?.lowercase().orEmpty()
-        val everything = LinkedHashMap<String, Shown>()
+        val wanted = app?.trim().orEmpty()
+        fun matches(record: NoticeRecord): Boolean =
+            wanted.isEmpty() || record.pkg.equals(wanted, ignoreCase = true) || record.label.contains(wanted, ignoreCase = true)
+
+        val everything = LinkedHashMap<RecordKey, Shown>()
         for (record in posted) {
-            everything["${record.key}@${record.time}"] = Shown(record, showing = active[record.key]?.time == record.time)
+            if (!matches(record)) continue
+            everything[RecordKey(record.key, record.time)] = Shown(record, showing = active[record.key]?.time == record.time)
         }
         for (record in active.values) {
-            everything["${record.key}@${record.time}"] = Shown(record, showing = true)
+            if (!matches(record)) continue
+            everything[RecordKey(record.key, record.time)] = Shown(record, showing = true)
         }
-        return everything.values
-            .filter { wanted.isEmpty() || it.record.pkg.lowercase() == wanted || it.record.label.lowercase().contains(wanted) }
-            .sortedByDescending { it.record.time }
-            .take(limit.coerceIn(1, MAX_LIMIT))
+        if (everything.isEmpty()) {
+            return emptyList()
+        }
+        val list = ArrayList<Shown>(everything.size)
+        list.addAll(everything.values)
+        list.sortByDescending { it.record.time }
+        val max = limit.coerceIn(1, MAX_LIMIT)
+        return if (list.size <= max) list else list.subList(0, max)
     }
 
     companion object {
@@ -141,8 +152,36 @@ class NotificationsTool(private val notices: NoticesPort) : Tool {
     }
 
     private fun cut(text: String): String {
-        val oneLine = text.replace(Regex("\\s+"), " ").trim()
-        return if (oneLine.length <= MAX_FIELD) oneLine else oneLine.take(MAX_FIELD) + "..."
+        val len = text.length
+        var start = 0
+        while (start < len && text[start].isWhitespace()) start += 1
+        var end = len
+        while (end > start && text[end - 1].isWhitespace()) end -= 1
+        if (start == end) return ""
+        val out = StringBuilder(minOf(end - start, MAX_FIELD + 3))
+        var prevSpace = false
+        for (i in start until end) {
+            val c = text[i]
+            val space = c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\u000B' || c == '\u000C'
+            if (space) {
+                if (!prevSpace) {
+                    if (out.length == MAX_FIELD) {
+                        out.append("...")
+                        return out.toString()
+                    }
+                    out.append(' ')
+                    prevSpace = true
+                }
+            } else {
+                if (out.length == MAX_FIELD) {
+                    out.append("...")
+                    return out.toString()
+                }
+                out.append(c)
+                prevSpace = false
+            }
+        }
+        return out.toString()
     }
 
     private companion object {

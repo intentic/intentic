@@ -165,4 +165,20 @@ class ElementsTest {
         assertEquals(83, listing.elements.single().label.length)
         assertTrue(listing.elements.single().label.endsWith("..."))
     }
+
+    @Test
+    fun `whitespace is collapsed and derived labels do not re-read children`() {
+        var childReads = 0
+        val inner = label("  Pay\n\t  now  ", Bounds(0, 0, 200, 80))
+        val row = object : UiNode by node({ isClickable = true; bounds = Bounds(0, 0, 400, 80) }).add(inner) {
+            override val children: List<UiNode>
+                get() {
+                    childReads += 1
+                    return listOf(inner)
+                }
+        }
+        val listing = Elements.list(row, 1080, 2400)
+        assertEquals("Pay now", listing.elements.single().label)
+        assertEquals("derivedLabel and walk share one children read", 1, childReads)
+    }
 }

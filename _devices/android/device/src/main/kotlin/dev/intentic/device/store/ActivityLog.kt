@@ -13,37 +13,74 @@ import java.io.File
 class ActivityLog(private val file: File, private val now: () -> Long = System::currentTimeMillis) : ToolAudit {
     data class Entry(val time: Long, val tool: String?, val args: String?, val text: String)
 
+    private var cachedTail: ArrayDeque<Entry>? = null
+    private var cachedLength = -1L
+    private var cachedModified = -1L
+
     @Synchronized
     override fun record(tool: String, args: JSONObject, outcome: String) {
-        append(JSONObject().put("t", now()).put("tool", tool).put("args", redact(args)).put("outcome", outcome))
+        val at = now()
+        val redacted = redact(args)
+        append(JSONObject().put("t", at).put("tool", tool).put("args", redacted).put("outcome", outcome), Entry(at, tool, redacted.toString(), outcome))
     }
 
     /** Something that happened to the link rather than a tool call: paired, paused, resumed. */
     @Synchronized
     fun event(text: String) {
-        append(JSONObject().put("t", now()).put("event", text))
+        val at = now()
+        append(JSONObject().put("t", at).put("event", text), Entry(at, null, null, text))
     }
 
     /** The newest [count] entries, newest first. */
     @Synchronized
     fun last(count: Int = SHOWN): List<Entry> {
         if (!file.exists()) {
+            cachedTail = null
+            cachedLength = -1L
+            cachedModified = -1L
             return emptyList()
         }
-        val entries = ArrayList<Entry>()
+        val length = file.length()
+        val modified = file.lastModified()
+        val held = cachedTail
+        if (held != null && count <= SHOWN && length == cachedLength && modified == cachedModified) {
+            return sliceReversed(held, count)
+        }
+        val want = maxOf(count, SHOWN)
+        val entries = ArrayList<Entry>(minOf(want, 128))
         for (line in file.readLines(Charsets.UTF_8).asReversed()) {
-            if (entries.size >= count) {
+            if (entries.size >= want) {
                 break
             }
             val entry = parse(line) ?: continue
             entries += entry
         }
-        return entries
+        val ring = ArrayDeque<Entry>(minOf(entries.size, SHOWN))
+        val keepFrom = minOf(entries.size, SHOWN) - 1
+        for (index in keepFrom downTo 0) {
+            ring.addLast(entries[index])
+        }
+        cachedTail = ring
+        cachedLength = length
+        cachedModified = modified
+        return if (entries.size <= count) entries else entries.subList(0, count)
     }
 
     @Synchronized
     fun clear() {
         file.delete()
+        cachedTail = ArrayDeque()
+        cachedLength = 0L
+        cachedModified = 0L
+    }
+
+    private fun sliceReversed(ring: ArrayDeque<Entry>, count: Int): List<Entry> {
+        val take = minOf(count, ring.size)
+        val out = ArrayList<Entry>(take)
+        for (i in 0 until take) {
+            out += ring[ring.size - 1 - i]
+        }
+        return out
     }
 
     private fun parse(line: String): Entry? =
@@ -59,12 +96,24 @@ class ActivityLog(private val file: File, private val now: () -> Long = System::
             null
         }
 
-    private fun append(json: JSONObject) {
+    private fun append(json: JSONObject, entry: Entry) {
+        val hadMatch = cachedTail != null && file.length() == cachedLength && file.lastModified() == cachedModified
         file.parentFile?.mkdirs()
         file.appendText(json.toString() + "\n", Charsets.UTF_8)
         if (file.length() > MAX_BYTES) {
             val kept = file.readLines(Charsets.UTF_8).takeLast(KEPT_LINES)
             file.writeText(kept.joinToString("\n", postfix = "\n"), Charsets.UTF_8)
+        }
+        if (hadMatch) {
+            val ring = cachedTail!!
+            ring.addLast(entry)
+            while (ring.size > SHOWN) {
+                ring.removeFirst()
+            }
+            cachedLength = file.length()
+            cachedModified = file.lastModified()
+        } else {
+            cachedTail = null
         }
     }
 

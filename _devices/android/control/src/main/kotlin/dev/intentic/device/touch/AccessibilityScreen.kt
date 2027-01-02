@@ -65,7 +65,7 @@ class AccessibilityScreen(private val projection: ScreenPort) : ScreenPort {
         val full = taken.use { it.picture.copy(Bitmap.Config.ARGB_8888, false) }
         val shown = FrameMath.fit(full.width, full.height)
         val scaled = if (shown.width == full.width && shown.height == full.height) full else Bitmap.createScaledBitmap(full, shown.width, shown.height, true)
-        val out = ByteArrayOutputStream()
+        val out = ByteArrayOutputStream(64 * 1024)
         scaled.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
         val shot = Shot(out.toByteArray(), scaled.width, scaled.height, full.width, full.height)
         if (scaled !== full) scaled.recycle()

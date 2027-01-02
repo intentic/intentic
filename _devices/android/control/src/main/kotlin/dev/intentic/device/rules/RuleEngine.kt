@@ -65,8 +65,20 @@ class RuleEngine(private val clock: RuleClock, saved: String? = null) {
     var never: Set<String> = emptySet()
 
     private var rules: List<Rule> = emptyList()
+    private var blockRules: List<Rule> = emptyList()
+    private var limitRules: List<Rule> = emptyList()
+    private var streakRules: List<Rule> = emptyList()
+    private var onceRules: List<Pair<Rule, String>> = emptyList()
+    private var stopRules: List<Rule> = emptyList()
     private var exceptions: List<RuleException> = emptyList()
     private var reportUse = false
+
+    private var cachedZone: ZoneId? = null
+    private var cachedDate: LocalDate? = null
+    private var cachedDayStart = 0L
+    private var cachedNextMidnight = 0L
+    private var cachedWindowZone: ZoneId? = null
+    private val windowCache = HashMap<Pair<String, LocalDate>, Window>()
 
     private var front: String? = null
 
@@ -134,8 +146,15 @@ class RuleEngine(private val clock: RuleClock, saved: String? = null) {
     /** The rules in force from now on, with what lifts them. A rule that is no longer there leaves nothing behind. */
     fun hold(rules: List<Rule>, exceptions: List<RuleException>, reportUse: Boolean) {
         settle()
-        this.rules = rules.filter { it.enabled }
+        val enabled = rules.filter { it.enabled }
+        this.rules = enabled
+        this.blockRules = enabled.filter { it.term is Term.Block }
+        this.limitRules = enabled.filter { it.term is Term.Limit }
+        this.streakRules = enabled.filter { it.term is Term.Streak }
+        this.onceRules = enabled.mapNotNull { rule -> (rule.term as? Term.Once)?.let { rule to onceKey(rule, it) } }
+        this.stopRules = enabled.filter { it.act == Act.STOP }
         this.exceptions = exceptions
+        this.windowCache.clear()
         if (!reportUse) {
             days.values.forEach { it.told.clear() }
         }
@@ -146,17 +165,18 @@ class RuleEngine(private val clock: RuleClock, saved: String? = null) {
         runs.keys.retainAll(ids)
         tried.keys.retainAll { it.substringBefore('/') in ids }
         days.values.forEach { it.excused.keys.retainAll(ids) }
-        stood.keys.retainAll(this.rules.mapNotNull { rule -> (rule.term as? Term.Once)?.let { onceKey(rule, it) } }.toSet())
-        for (rule in this.rules) {
+        stood.keys.retainAll(this.onceRules.mapTo(HashSet()) { it.second })
+        val wall = clock.wall()
+        for ((rule, key) in this.onceRules) {
             // One heard of only now, or that began while the phone was off, has stood since the moment it was to begin.
-            val term = rule.term as? Term.Once ?: continue
-            if (clock.wall() >= term.from) stood.getOrPut(onceKey(rule, term)) { clock.wall() - term.from }
+            val term = rule.term as Term.Once
+            if (wall >= term.from) stood.getOrPut(key) { wall - term.from }
         }
         val lifted = exceptions.map { it.id }.toSet()
         spent.keys.retainAll(lifted)
         over.retainAll(lifted)
         for ((id, run) in runs) {
-            if (this.rules.none { it.id == id && it.term is Term.Streak }) {
+            if (this.streakRules.none { it.id == id }) {
                 run.end()
             }
         }
@@ -204,14 +224,15 @@ class RuleEngine(private val clock: RuleClock, saved: String? = null) {
     /** The app in front scrolled. True when that filled a streak, so the caller asks for a verdict now rather than later. */
     fun scrolled(pkg: String): Boolean {
         settle()
-        if (!screenOn || pkg != front) {
+        if (!screenOn || pkg != front || streakRules.isEmpty()) {
             return false
         }
         val now = lastElapsed
+        val wall = clock.wall()
         val before = filled.size
-        for (rule in rules) {
-            val term = rule.term as? Term.Streak ?: continue
-            if (!counts(rule, pkg) || rule.id in rest || lifted(rule, clock.wall())) {
+        for (rule in streakRules) {
+            val term = rule.term as Term.Streak
+            if (!counts(rule, pkg) || rule.id in rest || lifted(rule, wall)) {
                 continue
             }
             val run = runs.getOrPut(rule.id) { Run() }
@@ -244,8 +265,11 @@ class RuleEngine(private val clock: RuleClock, saved: String? = null) {
 
     private inline fun busy(pkg: String, many: Int, of: (Run) -> ArrayDeque<Long>) {
         settle()
+        if (runs.isEmpty()) {
+            return
+        }
         val now = lastElapsed
-        for (rule in rules) {
+        for (rule in streakRules) {
             val run = runs[rule.id] ?: continue
             if (!counts(rule, pkg)) {
                 continue
@@ -268,10 +292,19 @@ class RuleEngine(private val clock: RuleClock, saved: String? = null) {
     fun tick(blind: Boolean = false): Verdict {
         settle()
         val wall = clock.wall()
-        meet(wall)
-        val met = filled.toList()
-        filled.clear()
-        return Verdict(closures(wall, blind), met, finished(wall), nextIn(wall))
+        val zone = clock.zone()
+        val today = dateOf(wall, zone)
+        val tomorrowStart = cachedNextMidnight
+        val todayDay = days[today]
+        val usedByLimit = if (limitRules.isEmpty() || todayDay == null) null else HashMap<String, Long>(limitRules.size * 2)
+        meet(wall, zone, today, todayDay, usedByLimit)
+        val met = if (filled.isEmpty()) emptyList() else filled.toList().also { filled.clear() }
+        return Verdict(
+            closures(wall, zone, today, tomorrowStart, todayDay, usedByLimit, blind),
+            met,
+            finished(today, zone),
+            nextIn(wall, zone, today, tomorrowStart, todayDay, usedByLimit),
+        )
     }
 
     /** What closes [pkg] now, or null: the one that lasts longest, so what a person is told is when it really opens. */
@@ -306,35 +339,48 @@ class RuleEngine(private val clock: RuleClock, saved: String? = null) {
         val wall = clock.wall()
         val app = front?.takeIf { screenOn }
         if (app != null) {
-            count(app, wall - passed, wall)
-            for (rule in rules) {
-                if (rule.term is Term.Block && looked == app && "${rule.id}/$app" in tried) {
-                    tried["${rule.id}/$app"] = wall
+            if (passed > 0) {
+                count(app, wall - passed, wall)
+            }
+            if (looked == app && blockRules.isNotEmpty() && tried.isNotEmpty()) {
+                for (rule in blockRules) {
+                    val key = "${rule.id}/$app"
+                    if (tried.containsKey(key)) {
+                        tried[key] = wall
+                    }
                 }
             }
         }
-        for (exception in exceptions) {
-            val during = min(wall, exception.until) - max(wall - passed, exception.from)
-            if (during > 0) {
-                spent.merge(exception.id, during, Long::plus)
-            }
-            if (wall >= exception.until) {
-                over += exception.id
+        if (exceptions.isNotEmpty()) {
+            val from = wall - passed
+            for (exception in exceptions) {
+                val during = min(wall, exception.until) - max(from, exception.from)
+                if (during > 0) {
+                    spent.merge(exception.id, during, Long::plus)
+                }
+                if (wall >= exception.until) {
+                    over += exception.id
+                }
             }
         }
-        for (id in rest.keys.toList()) {
-            val left = rest.getValue(id) - passed
-            if (left > 0) rest[id] = left else rest.remove(id)
+        if (rest.isNotEmpty()) {
+            val iterator = rest.entries.iterator()
+            while (iterator.hasNext()) {
+                val entry = iterator.next()
+                val left = entry.value - passed
+                if (left > 0) entry.setValue(left) else iterator.remove()
+            }
         }
-        for (rule in rules) {
-            val term = rule.term as? Term.Once ?: continue
-            val key = onceKey(rule, term)
-            val gone = stood[key]
-            if (gone != null) {
-                stood[key] = gone + passed
-            } else if (wall >= term.from) {
-                // No longer than has really passed: a clock set past the end of it begins it, and does not sit it out.
-                stood[key] = min(wall - term.from, passed)
+        if (onceRules.isNotEmpty()) {
+            for ((rule, key) in onceRules) {
+                val term = rule.term as Term.Once
+                val gone = stood[key]
+                if (gone != null) {
+                    stood[key] = gone + passed
+                } else if (wall >= term.from) {
+                    // No longer than has really passed: a clock set past the end of it begins it, and does not sit it out.
+                    stood[key] = min(wall - term.from, passed)
+                }
             }
         }
     }
@@ -350,25 +396,36 @@ class RuleEngine(private val clock: RuleClock, saved: String? = null) {
         if (app in never) {
             return
         }
+        val zone = clock.zone()
+        val hasExceptions = exceptions.isNotEmpty()
         var at = from
         while (at < until) {
-            val date = dateOf(at)
-            val midnight = startOf(date.plusDays(1))
-            val cut = exceptions.flatMap { listOf(it.from, it.until) }.filter { it > at }.minOrNull() ?: Long.MAX_VALUE
+            val date = dateOf(at, zone)
+            val midnight = cachedNextMidnight
+            var cut = Long.MAX_VALUE
+            if (hasExceptions) {
+                for (exception in exceptions) {
+                    if (exception.from > at && exception.from < cut) cut = exception.from
+                    if (exception.until > at && exception.until < cut) cut = exception.until
+                }
+            }
             // Never less than a millisecond on, whatever a zone's midnight does.
             val to = max(at + 1, minOf(until, midnight, cut))
+            val delta = to - at
             val day = days.getOrPut(date) { Day() }
             if (day.turn == 0L || day.turn < turns) {
                 turns += 1
                 day.turn = turns
             }
-            day.use.merge(app, to - at, Long::plus)
+            day.use.merge(app, delta, Long::plus)
             if (reportUse) {
-                day.told.merge(app, to - at, Long::plus)
+                day.told.merge(app, delta, Long::plus)
             }
-            for (rule in rules) {
-                if (rule.term is Term.Limit && counts(rule, app) && lifted(rule, at)) {
-                    day.excused.getOrPut(rule.id) { HashMap() }.merge(app, to - at, Long::plus)
+            if (hasExceptions && limitRules.isNotEmpty()) {
+                for (rule in limitRules) {
+                    if (counts(rule, app) && lifted(rule, at)) {
+                        day.excused.getOrPut(rule.id) { HashMap() }.merge(app, delta, Long::plus)
+                    }
                 }
             }
             at = to
@@ -378,20 +435,31 @@ class RuleEngine(private val clock: RuleClock, saved: String? = null) {
     private fun counts(rule: Rule, pkg: String): Boolean = pkg !in never && rule.apps.covers(pkg)
 
     private fun used(rule: Rule, day: Day): Long {
-        val excused = day.excused[rule.id].orEmpty()
-        return day.use.entries.sumOf { (pkg, ms) -> if (counts(rule, pkg)) max(0, ms - (excused[pkg] ?: 0)) else 0L }
+        val excused = day.excused[rule.id]
+        var sum = 0L
+        for ((pkg, ms) in day.use) {
+            if (counts(rule, pkg)) {
+                sum += max(0L, ms - (excused?.get(pkg) ?: 0L))
+            }
+        }
+        return sum
+    }
+
+    private fun usedCached(rule: Rule, todayDay: Day?, cache: HashMap<String, Long>?): Long {
+        if (todayDay == null) return 0L
+        if (cache == null) return used(rule, todayDay)
+        return cache.getOrPut(rule.id) { used(rule, todayDay) }
     }
 
     private fun standing(exception: RuleException, at: Long): Boolean =
         at >= exception.from && at < exception.until && exception.id !in over && (spent[exception.id] ?: 0) < exception.until - exception.from
 
-    private fun lifted(rule: Rule, at: Long): Boolean = exceptions.any { it.rule == rule.id && standing(it, at) }
+    private fun lifted(rule: Rule, at: Long): Boolean = exceptions.isNotEmpty() && exceptions.any { it.rule == rule.id && standing(it, at) }
 
     // --- what holds now ----------------------------------------------------------------------------------------------
 
-    private fun meet(wall: Long) {
+    private fun meet(wall: Long, zone: ZoneId, today: LocalDate, todayDay: Day?, usedByLimit: HashMap<String, Long>?) {
         val app = front?.takeIf { screenOn && it !in never } ?: return
-        val today = dateOf(wall)
         for (rule in rules) {
             if (!counts(rule, app) || lifted(rule, wall)) {
                 continue
@@ -405,8 +473,8 @@ class RuleEngine(private val clock: RuleClock, saved: String? = null) {
                         filled += Met(rule, app, null)
                     }
                 }
-                is Term.Hours -> window(term, wall)?.let { say(rule, it.date.toString(), app, null) }
-                is Term.Limit -> if (holdsOn(term.days, today) && usedToday(rule) >= term.minutes * MINUTE) {
+                is Term.Hours -> window(rule.id, term, wall, zone, today)?.let { say(rule, it.date.toString(), app, null) }
+                is Term.Limit -> if (holdsOn(term.days, today) && usedCached(rule, todayDay, usedByLimit) >= term.minutes * MINUTE) {
                     say(rule, "$today/${term.minutes}", app, term.minutes)
                 }
                 is Term.Once -> if (once(rule, term).let { it.begun && !it.over }) say(rule, "${term.from}", app, null)
@@ -414,7 +482,9 @@ class RuleEngine(private val clock: RuleClock, saved: String? = null) {
             }
         }
         looked = app
-        tried.values.removeAll { wall - it > TRY_AGAIN_MS || it > wall }
+        if (tried.isNotEmpty()) {
+            tried.values.removeAll { wall - it > TRY_AGAIN_MS || it > wall }
+        }
     }
 
     private fun say(rule: Rule, occurrence: String, pkg: String, minutes: Int?) {
@@ -424,53 +494,97 @@ class RuleEngine(private val clock: RuleClock, saved: String? = null) {
         }
     }
 
-    private fun closures(wall: Long, blind: Boolean): List<Closure> {
-        val today = dateOf(wall)
-        return rules.filter { it.act == Act.STOP && !lifted(it, wall) }.mapNotNull { rule ->
-            when (val term = rule.term) {
+    private fun closures(
+        wall: Long,
+        zone: ZoneId,
+        today: LocalDate,
+        tomorrowStart: Long,
+        todayDay: Day?,
+        usedByLimit: HashMap<String, Long>?,
+        blind: Boolean,
+    ): List<Closure> {
+        if (stopRules.isEmpty()) {
+            return emptyList()
+        }
+        val out = ArrayList<Closure>(stopRules.size)
+        for (rule in stopRules) {
+            if (lifted(rule, wall)) continue
+            val closure = when (val term = rule.term) {
                 Term.Block -> Closure(rule, null)
-                is Term.Hours -> window(term, wall)?.let { Closure(rule, it.until) }
+                is Term.Hours -> window(rule.id, term, wall, zone, today)?.let { Closure(rule, it.until) }
                 is Term.Limit -> when {
                     !holdsOn(term.days, today) -> null
-                    usedToday(rule) >= term.minutes * MINUTE -> Closure(rule, startOf(today.plusDays(1)))
+                    usedCached(rule, todayDay, usedByLimit) >= term.minutes * MINUTE -> Closure(rule, tomorrowStart)
                     blind -> Closure(rule, null, unheard = true)
                     else -> null
                 }
                 is Term.Once -> once(rule, term).takeIf { it.begun && !it.over }?.let { Closure(rule, it.until) }
                 is Term.Streak -> rest[rule.id]?.let { Closure(rule, wall + it) } ?: if (blind) Closure(rule, null, unheard = true) else null
             }
+            if (closure != null) out += closure
         }
+        return out
     }
 
     private class Window(val date: LocalDate, val from: Long, val until: Long)
 
     /** The window [term] is in at [wall], if any. It belongs to the day it starts, which may be yesterday. */
-    private fun window(term: Term.Hours, wall: Long): Window? {
-        val today = dateOf(wall)
-        return listOf(today.minusDays(1), today).map { windowOf(term, it) }.lastOrNull { holdsOn(term.days, it.date) && wall >= it.from && wall < it.until }
+    private fun window(ruleId: String, term: Term.Hours, wall: Long, zone: ZoneId, today: LocalDate): Window? {
+        if (holdsOn(term.days, today)) {
+            val w = windowOf(ruleId, term, today, zone)
+            if (wall >= w.from && wall < w.until) return w
+        }
+        if (term.to <= term.from) {
+            val yesterday = today.minusDays(1)
+            if (holdsOn(term.days, yesterday)) {
+                val w = windowOf(ruleId, term, yesterday, zone)
+                if (wall >= w.from && wall < w.until) return w
+            }
+        }
+        return null
     }
 
     // The zone's own rules decide what 02:30 means on a night the clock skips or repeats it.
-    private fun windowOf(term: Term.Hours, date: LocalDate): Window {
-        val zone = clock.zone()
+    private fun windowOf(ruleId: String, term: Term.Hours, date: LocalDate, zone: ZoneId): Window {
+        if (zone != cachedWindowZone) {
+            windowCache.clear()
+            cachedWindowZone = zone
+        } else if (windowCache.size > 64) {
+            windowCache.clear()
+        }
+        val key = ruleId to date
+        windowCache[key]?.let { return it }
         val ends = if (term.to > term.from) date else date.plusDays(1)
-        return Window(date, ZonedDateTime.of(date, term.from, zone).toInstant().toEpochMilli(), ZonedDateTime.of(ends, term.to, zone).toInstant().toEpochMilli())
+        val computed = Window(date, ZonedDateTime.of(date, term.from, zone).toInstant().toEpochMilli(), ZonedDateTime.of(ends, term.to, zone).toInstant().toEpochMilli())
+        windowCache[key] = computed
+        return computed
     }
 
     private fun holdsOn(days: Set<Int>?, date: LocalDate): Boolean = days == null || date.dayOfWeek.value % 7 in days
 
-    private fun finished(wall: Long): List<DayUse> {
-        val today = dateOf(wall)
-        val done = ArrayList<DayUse>()
-        for ((date, day) in days.toSortedMap()) {
-            if (date >= today || day.reported) {
-                continue
+    private fun finished(today: LocalDate, zone: ZoneId): List<DayUse> {
+        var anyUnreported = false
+        for ((date, day) in days) {
+            if (date < today && !day.reported) {
+                anyUnreported = true
+                break
             }
-            if (day.told.isNotEmpty()) {
-                done += DayUse(date, startOf(date.plusDays(1)) - 1, day.told.toMap())
+        }
+        val done = if (!anyUnreported) {
+            emptyList()
+        } else {
+            val result = ArrayList<DayUse>()
+            for ((date, day) in days.toSortedMap()) {
+                if (date >= today || day.reported) {
+                    continue
+                }
+                if (day.told.isNotEmpty()) {
+                    result += DayUse(date, startOf(date.plusDays(1), zone) - 1, day.told.toMap())
+                }
+                day.told.clear()
+                day.reported = true
             }
-            day.told.clear()
-            day.reported = true
+            result
         }
         // The last ones lived are kept, whatever their dates: a phone whose clock is moved a year away and back again finds
         // today with its use intact.
@@ -480,45 +594,73 @@ class RuleEngine(private val clock: RuleClock, saved: String? = null) {
         return done
     }
 
-    private fun nextIn(wall: Long): Long? {
-        val at = ArrayList<Long>()
-        val today = dateOf(wall)
+    private fun nextIn(
+        wall: Long,
+        zone: ZoneId,
+        today: LocalDate,
+        tomorrowStart: Long,
+        todayDay: Day?,
+        usedByLimit: HashMap<String, Long>?,
+    ): Long? {
+        var earliest = Long.MAX_VALUE
+        fun consider(t: Long) {
+            if (t > wall && t < earliest) earliest = t
+        }
         for (rule in rules) {
             when (val term = rule.term) {
                 Term.Block -> Unit
                 is Term.Hours -> for (offset in -1L..7L) {
-                    val window = windowOf(term, today.plusDays(offset))
-                    if (holdsOn(term.days, window.date)) {
-                        at += window.from
-                        at += window.until
-                    }
+                    if (offset == -1L && term.to > term.from) continue
+                    val date = today.plusDays(offset)
+                    if (!holdsOn(term.days, date)) continue
+                    val window = windowOf(rule.id, term, date, zone)
+                    consider(window.from)
+                    consider(window.until)
+                    if (window.from > wall) break
                 }
                 is Term.Limit -> {
-                    at += startOf(today.plusDays(1))
+                    consider(tomorrowStart)
                     val app = front
                     if (screenOn && app != null && counts(rule, app) && !lifted(rule, wall) && holdsOn(term.days, today)) {
-                        at += wall + term.minutes * MINUTE - usedToday(rule)
+                        consider(wall + term.minutes * MINUTE - usedCached(rule, todayDay, usedByLimit))
                     }
                 }
-                is Term.Once -> once(rule, term).let { if (!it.begun) at += it.from else if (!it.over) at += wall + term.length - stood.getValue(onceKey(rule, term)) }
-                is Term.Streak -> rest[rule.id]?.let { at += wall + it }
+                is Term.Once -> once(rule, term).let {
+                    if (!it.begun) consider(it.from) else if (!it.over) consider(wall + term.length - stood.getValue(onceKey(rule, term)))
+                }
+                is Term.Streak -> rest[rule.id]?.let { consider(wall + it) }
             }
         }
         for (exception in exceptions) {
-            at += exception.from
+            consider(exception.from)
             if (exception.id !in over) {
-                at += exception.until
+                consider(exception.until)
             }
         }
         if (reportUse) {
-            at += startOf(today.plusDays(1))
+            consider(tomorrowStart)
         }
-        return at.filter { it > wall }.minOrNull()?.let { it - wall }
+        return if (earliest == Long.MAX_VALUE) null else earliest - wall
     }
 
-    private fun dateOf(wall: Long): LocalDate = Instant.ofEpochMilli(wall).atZone(clock.zone()).toLocalDate()
+    private fun dateOf(wall: Long): LocalDate = dateOf(wall, clock.zone())
 
-    private fun startOf(date: LocalDate): Long = date.atStartOfDay(clock.zone()).toInstant().toEpochMilli()
+    private fun dateOf(wall: Long, zone: ZoneId): LocalDate {
+        val held = cachedDate
+        if (held != null && zone == cachedZone && wall >= cachedDayStart && wall < cachedNextMidnight) {
+            return held
+        }
+        val date = Instant.ofEpochMilli(wall).atZone(zone).toLocalDate()
+        val dayStart = startOf(date, zone)
+        val nextMidnight = startOf(date.plusDays(1), zone)
+        cachedZone = zone
+        cachedDate = date
+        cachedDayStart = dayStart
+        cachedNextMidnight = nextMidnight
+        return date
+    }
+
+    private fun startOf(date: LocalDate, zone: ZoneId): Long = date.atStartOfDay(zone).toInstant().toEpochMilli()
 
     // --- across a restart ----------------------------------------------------------------------------------------------
 

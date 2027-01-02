@@ -116,4 +116,27 @@ class MuxTest {
     fun `bytes that are no yamux frame end the session`() {
         netd {}.mux.receive("GET / HTTP/1.1\r\n".toByteArray())
     }
+
+    @Test
+    fun `a large frame cut into tiny pieces and a multi-part write both arrive intact`() {
+        val payload = ByteArray(100 * 1024) { (it * 31 + 7).toByte() }
+        val heard = CountDownLatch(1)
+        var got = ByteArray(0)
+        val netd = netd { stream ->
+            val ws = ServerWebSocket(stream.input, stream.output)
+            ws.binary(MediaWire.video(true, 42, 99), payload)
+            got = stream.input.readBytes()
+            heard.countDown()
+        }
+        val far = netd.open()
+        val (op, body) = far.message()
+        assertEquals(FarStream.BINARY, op)
+        assertArrayEquals(MediaWire.video(true, 42, 99) + payload, body)
+        val incoming = Mux.header(Mux.DATA, 0, far.id, payload.size) + payload + Mux.header(Mux.DATA, Mux.FIN, far.id, 0)
+        for (start in 0 until incoming.size step 373) {
+            netd.mux.receive(incoming.copyOfRange(start, minOf(start + 373, incoming.size)))
+        }
+        assertTrue(heard.await(5, TimeUnit.SECONDS))
+        assertArrayEquals(payload, got)
+    }
 }

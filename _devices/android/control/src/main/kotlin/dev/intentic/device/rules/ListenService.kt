@@ -23,6 +23,9 @@ class ListenService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
+        if (!RulesRuntime.isAwake) {
+            return
+        }
         Heard.of(event)?.let(RulesRuntime::heard)
     }
 

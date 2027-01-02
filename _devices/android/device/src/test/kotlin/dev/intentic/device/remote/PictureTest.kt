@@ -40,6 +40,11 @@ class PictureTest {
         assertNull(AnnexB.codecOf(picture))
         assertTrue(AnnexB.startsWithParameters(sps + picture))
         assertFalse(AnnexB.startsWithParameters(picture + sps))
+        val combined = java.nio.ByteBuffer.wrap(sps + picture)
+        combined.position(0)
+        assertTrue(AnnexB.startsWithParameters(combined))
+        assertEquals("does not move buffer position", 0, combined.position())
+        assertFalse(AnnexB.startsWithParameters(java.nio.ByteBuffer.wrap(picture + sps)))
     }
 
     @Test

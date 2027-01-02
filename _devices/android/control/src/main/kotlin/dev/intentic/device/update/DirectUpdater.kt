@@ -55,8 +55,21 @@ object DirectUpdater : Updates {
     /** Hands over the app and looks for a newer one. Off the main thread, so no start of the app waits for any of it. */
     fun start(application: Application) {
         app = application
-        Thread({ scheduleDaily() }, "intentic-update-schedule").start()
-        check()
+        if (busy) {
+            return
+        }
+        busy = true
+        line = app.getString(R.string.device_update_checking)
+        Graph.changes.fire()
+        Thread({
+            try {
+                scheduleDaily()
+                checkNow(announce = false)
+            } finally {
+                busy = false
+                Graph.changes.fire()
+            }
+        }, "intentic-update-check").start()
     }
 
     private fun scheduleDaily() {

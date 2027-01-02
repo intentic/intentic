@@ -51,11 +51,19 @@ import java.io.File
 import java.net.URI
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Told when anything the screens or the notification show may have changed. Listeners run on the main thread. */
 class Changes {
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
     private val main = Handler(Looper.getMainLooper())
+    private val pending = AtomicBoolean(false)
+    private val dispatch = Runnable {
+        pending.set(false)
+        for (listener in listeners) {
+            listener()
+        }
+    }
 
     fun add(listener: () -> Unit) {
         listeners += listener
@@ -66,7 +74,9 @@ class Changes {
     }
 
     fun fire() {
-        main.post { listeners.forEach { it() } }
+        if (pending.compareAndSet(false, true)) {
+            main.post(dispatch)
+        }
     }
 }
 

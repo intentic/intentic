@@ -59,4 +59,7 @@ interface PhoneRules {
 
     /** The rules' part of the phone's main screen. */
     fun section(activity: Activity, ui: Ui, content: LinearLayout)
+
+    /** Key for [dev.intentic.device.ui.Ui.Part]: null hides the section, equal keys skip rebuilding it. */
+    fun sectionKey(): Any? = Any()
 }

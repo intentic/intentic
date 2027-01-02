@@ -11,18 +11,27 @@ object KeystoreKey {
     private const val PROVIDER = "AndroidKeyStore"
     private const val ALIAS = "intentic_device_pairing"
 
-    @Synchronized
+    @Volatile
+    private var cached: SecretKey? = null
+
     fun get(): SecretKey {
-        val store = KeyStore.getInstance(PROVIDER).apply { load(null) }
-        (store.getKey(ALIAS, null) as? SecretKey)?.let { return it }
-        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, PROVIDER)
-        generator.init(
-            KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                .setKeySize(256)
-                .build(),
-        )
-        return generator.generateKey()
+        cached?.let { return it }
+        synchronized(this) {
+            cached?.let { return it }
+            val store = KeyStore.getInstance(PROVIDER).apply { load(null) }
+            (store.getKey(ALIAS, null) as? SecretKey)?.let {
+                cached = it
+                return it
+            }
+            val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, PROVIDER)
+            generator.init(
+                KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setKeySize(256)
+                    .build(),
+            )
+            return generator.generateKey().also { cached = it }
+        }
     }
 }

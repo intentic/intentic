@@ -104,7 +104,7 @@ class PhoneRemote(private val parts: RemoteParts) : RemoteDoor {
         }
     }
 
-    private fun extent(): Extent = ScreenMetrics.size(parts.app).let { Extent(it.width, it.height) }
+    private fun extent(): Extent = screen.currentExtent() ?: ScreenMetrics.size(parts.app).let { Extent(it.width, it.height) }
 
     /** What `remoteStart` and `/info` answer: the shape every device answers in, with the one screen a phone has. */
     private fun info(): JSONObject {

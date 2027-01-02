@@ -450,6 +450,38 @@ class RulesKeeper(private val kv: KeyValue, val log: SignalLog, private val cloc
         phone.changed()
     }
 
+    data class SectionSummary(
+        val management: Management,
+        val manager: String?,
+        val hasPolicy: Boolean,
+        val policyEmpty: Boolean,
+        val enabledRules: Int,
+        val switchedOff: Boolean,
+        val owner: Boolean,
+        val listening: Boolean,
+    )
+
+    @Synchronized
+    fun policy(): Policy? = held
+
+    /** Lightweight state for the main screen's summary row, avoiding per-rule usage scans and unused IPCs. */
+    @Synchronized
+    fun sectionSummary(): SectionSummary {
+        val policy = held
+        val listening = phone.listening()
+        val needsOwner = !listening && management == Management.ACCEPTED && !switchedOff
+        return SectionSummary(
+            management = management,
+            manager = if (management == Management.ACCEPTED || management == Management.PENDING) managerOf(offered ?: policy) else null,
+            hasPolicy = policy != null,
+            policyEmpty = policy?.empty == true,
+            enabledRules = policy?.rules?.count { it.enabled } ?: 0,
+            switchedOff = switchedOff,
+            owner = if (needsOwner) phone.owner() else false,
+            listening = listening,
+        )
+    }
+
     @Synchronized
     fun view(): RulesView {
         val policy = held

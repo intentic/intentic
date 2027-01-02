@@ -3,7 +3,6 @@ package dev.intentic.device.remote
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
-import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -16,36 +15,67 @@ import java.util.concurrent.ConcurrentHashMap
  */
 class Mux(private val send: (ByteArray) -> Boolean, private val opened: (MuxStream) -> Unit) {
     private val streams = ConcurrentHashMap<Int, MuxStream>()
-    private var pending = ByteArray(0)
+    private var pending = EMPTY
+    private var pendingLen = 0
 
     @Volatile
     private var closed = false
 
     /** The next message off the uplink's socket. Called by its one reader thread. */
     fun receive(message: ByteArray) {
-        if (closed) {
+        if (closed || message.isEmpty()) {
             return
         }
-        val bytes = if (pending.isEmpty()) message else pending + message
+        val bytes: ByteArray
+        val total: Int
+        if (pendingLen == 0) {
+            bytes = message
+            total = message.size
+        } else {
+            total = pendingLen + message.size
+            if (pending.size < total) {
+                var cap = maxOf(pending.size * 2, total)
+                if (cap < 0) cap = total
+                pending = pending.copyOf(cap)
+            }
+            message.copyInto(pending, pendingLen)
+            bytes = pending
+        }
         var at = 0
-        while (bytes.size - at >= HEADER) {
-            val head = ByteBuffer.wrap(bytes, at, HEADER)
-            val version = head.get().toInt()
-            val type = head.get().toInt()
-            val flags = head.short.toInt()
-            val id = head.int
-            val length = head.int
+        while (total - at >= HEADER) {
+            val version = bytes[at].toInt()
+            val type = bytes[at + 1].toInt()
+            val flags = ((bytes[at + 2].toInt() and 0xff) shl 8) or (bytes[at + 3].toInt() and 0xff)
+            val id = readInt(bytes, at + 4)
+            val length = readInt(bytes, at + 8)
             if (version != 0 || type !in DATA..GO_AWAY || (type == DATA && length !in 0..WINDOW)) {
                 throw IOException("not a yamux frame")
             }
             val payload = if (type == DATA) length else 0
-            if (bytes.size - at - HEADER < payload) {
+            if (total - at - HEADER < payload) {
                 break
             }
             frame(type, flags, id, length, bytes, at + HEADER, payload)
             at += HEADER + payload
         }
-        pending = bytes.copyOfRange(at, bytes.size)
+        val left = total - at
+        if (left == 0) {
+            pendingLen = 0
+            if (pending.size > RETAIN_PENDING) {
+                pending = EMPTY
+            }
+        } else if (bytes === pending) {
+            if (at > 0) {
+                pending.copyInto(pending, 0, at, total)
+            }
+            pendingLen = left
+        } else {
+            if (pending.size < left) {
+                pending = ByteArray(maxOf(left, 256))
+            }
+            bytes.copyInto(pending, 0, at, total)
+            pendingLen = left
+        }
     }
 
     /** The uplink is gone: every stream reads as ended and refuses what is written to it. */
@@ -119,9 +149,37 @@ class Mux(private val send: (ByteArray) -> Boolean, private val opened: (MuxStre
         const val FIN = 4
         const val RST = 8
 
-        fun header(type: Int, flags: Int, id: Int, length: Int, payload: Int = 0): ByteArray =
-            ByteBuffer.allocate(HEADER + payload).put(0).put(type.toByte()).putShort(flags.toShort()).putInt(id).putInt(length).array()
+        private val EMPTY = ByteArray(0)
+        private const val RETAIN_PENDING = 64 * 1024
+
+        fun header(type: Int, flags: Int, id: Int, length: Int, payload: Int = 0): ByteArray {
+            val out = ByteArray(HEADER + payload)
+            out[0] = 0
+            out[1] = type.toByte()
+            out[2] = (flags ushr 8).toByte()
+            out[3] = flags.toByte()
+            out[4] = (id ushr 24).toByte()
+            out[5] = (id ushr 16).toByte()
+            out[6] = (id ushr 8).toByte()
+            out[7] = id.toByte()
+            out[8] = (length ushr 24).toByte()
+            out[9] = (length ushr 16).toByte()
+            out[10] = (length ushr 8).toByte()
+            out[11] = length.toByte()
+            return out
+        }
+
+        private fun readInt(bytes: ByteArray, at: Int): Int =
+            ((bytes[at].toInt() and 0xff) shl 24) or
+                ((bytes[at + 1].toInt() and 0xff) shl 16) or
+                ((bytes[at + 2].toInt() and 0xff) shl 8) or
+                (bytes[at + 3].toInt() and 0xff)
     }
+}
+
+/** Scatter-gather write into a stream's frame chunker, avoiding concatenating WebSocket headers and payloads. */
+internal interface ScatterOutput {
+    fun writeParts(head: ByteArray, headLen: Int, parts: Array<out ByteArray>, totalSize: Int)
 }
 
 /** One accepted stream: blocking reads and writes, for the one thread that reads it and whoever takes turns writing it. */
@@ -137,18 +195,17 @@ class MuxStream internal constructor(private val id: Int, private val write: (By
     private var lost = false
 
     val input: InputStream = object : InputStream() {
-        override fun read(): Int {
-            val one = ByteArray(1)
-            return if (read(one, 0, 1) < 0) -1 else one[0].toInt() and 0xff
-        }
+        override fun read(): Int = takeOne()
 
         override fun read(into: ByteArray, at: Int, most: Int): Int = take(into, at, most)
     }
 
-    val output: OutputStream = object : OutputStream() {
+    val output: OutputStream = object : OutputStream(), ScatterOutput {
         override fun write(b: Int) = write(byteArrayOf(b.toByte()), 0, 1)
 
         override fun write(from: ByteArray, at: Int, count: Int) = put(from, at, count)
+
+        override fun writeParts(head: ByteArray, headLen: Int, parts: Array<out ByteArray>, totalSize: Int) = putParts(head, headLen, parts, totalSize)
 
         override fun close() = this@MuxStream.close()
     }
@@ -218,6 +275,36 @@ class MuxStream internal constructor(private val id: Int, private val write: (By
         }
     }
 
+    private fun takeOne(): Int {
+        val value: Int
+        var grant = 0
+        synchronized(lock) {
+            while (chunks.isEmpty()) {
+                if (theirEnd || ourEnd || lost) {
+                    return -1
+                }
+                lock.wait()
+            }
+            val first = chunks.first()
+            value = first[offset].toInt() and 0xff
+            offset += 1
+            if (offset == first.size) {
+                chunks.removeFirst()
+                offset = 0
+            }
+            held -= 1
+            owed += 1
+            if (owed >= Mux.WINDOW / 2 && !theirEnd) {
+                grant = owed
+                owed = 0
+            }
+        }
+        if (grant > 0) {
+            write(Mux.header(Mux.WINDOW_UPDATE, 0, id, grant))
+        }
+        return value
+    }
+
     private fun take(into: ByteArray, at: Int, most: Int): Int {
         if (most == 0) {
             return 0
@@ -255,23 +342,61 @@ class MuxStream internal constructor(private val id: Int, private val write: (By
     private fun put(from: ByteArray, at: Int, count: Int) {
         var sent = 0
         while (sent < count) {
-            val now: Int
-            synchronized(lock) {
-                while (window <= 0 && !lost && !ourEnd) {
-                    lock.wait()
-                }
-                if (lost || ourEnd) {
-                    throw IOException("the stream is closed")
-                }
-                now = minOf(count - sent, window, MOST_IN_A_FRAME)
-                window -= now
-            }
+            val now = reserve(count - sent)
             val frame = Mux.header(Mux.DATA, 0, id, now, payload = now)
             from.copyInto(frame, Mux.HEADER, at + sent, at + sent + now)
             write(frame)
             sent += now
         }
     }
+
+    private fun putParts(head: ByteArray, headLen: Int, parts: Array<out ByteArray>, totalSize: Int) {
+        val total = headLen + totalSize
+        var sent = 0
+        var partIdx = -1
+        var partOff = 0
+        while (sent < total) {
+            val now = reserve(total - sent)
+            val frame = Mux.header(Mux.DATA, 0, id, now, payload = now)
+            var dst = Mux.HEADER
+            var need = now
+            while (need > 0) {
+                val src: ByteArray
+                val srcLen: Int
+                if (partIdx < 0) {
+                    src = head
+                    srcLen = headLen
+                } else {
+                    src = parts[partIdx]
+                    srcLen = src.size
+                }
+                val avail = srcLen - partOff
+                if (avail <= 0) {
+                    partIdx += 1
+                    partOff = 0
+                    continue
+                }
+                val take = minOf(need, avail)
+                src.copyInto(frame, dst, partOff, partOff + take)
+                dst += take
+                partOff += take
+                need -= take
+            }
+            write(frame)
+            sent += now
+        }
+    }
+
+    private fun reserve(remaining: Int): Int =
+        synchronized(lock) {
+            while (window <= 0 && !lost && !ourEnd) {
+                lock.wait()
+            }
+            if (lost || ourEnd) {
+                throw IOException("the stream is closed")
+            }
+            minOf(remaining, window, MOST_IN_A_FRAME).also { window -= it }
+        }
 
     private companion object {
         /** Short enough that a keyframe does not hold up what the other streams have to say. */

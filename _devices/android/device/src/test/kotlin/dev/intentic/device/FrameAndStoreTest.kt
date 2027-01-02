@@ -145,6 +145,9 @@ class StoresTest {
         repeat(3_000) { log.record("read_file", JSONObject().put("path", "p".repeat(150)), "ok") }
         assertTrue(file.length() < 400 * 1024)
         assertEquals(100, log.last().size)
+        // A second writer on the same file invalidates the in-memory tail cache.
+        ActivityLog(file).event("External note")
+        assertEquals("External note", log.last(1).single().text)
     }
 
     @Test

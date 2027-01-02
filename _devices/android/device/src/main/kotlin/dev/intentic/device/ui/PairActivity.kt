@@ -10,6 +10,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import dev.intentic.device.DeviceHost
 import dev.intentic.device.Graph
+import dev.intentic.device.IntenticDevice
 import dev.intentic.device.R
 import dev.intentic.device.link.OkHttpSockets
 import dev.intentic.device.protocol.EnrollResult
@@ -253,7 +254,7 @@ class PairActivity : LookActivity() {
                 when (result) {
                     is EnrollResult.Enrolled -> {
                         Graph.pair(Pairing(found.url, result.id, result.token))
-                        Graph.connect(this)
+                        IntenticDevice.opened(this)
                         startActivity(Intent(this, Graph.home()).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
                         finish()
                     }

@@ -3,6 +3,7 @@ package dev.intentic.device.rules
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
+import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
 
@@ -94,6 +95,7 @@ class SignalLog(private val file: File, private val newEpoch: () -> String) {
     private var next = 1L
     private var kept = 0L
     private val lines = ArrayList<JSONObject>()
+    private var waitingCount = 0
 
     init {
         read()
@@ -104,7 +106,10 @@ class SignalLog(private val file: File, private val newEpoch: () -> String) {
         val seq = next++
         val json = signal.toJson(seq)
         lines += json
-        if (lines.size > KEPT + MAX_WAITING || waiting() > MAX_WAITING) {
+        if (seq > kept) {
+            waitingCount += 1
+        }
+        if (lines.size > KEPT + MAX_WAITING || waitingCount > MAX_WAITING) {
             trim()
             write()
         } else {
@@ -127,17 +132,26 @@ class SignalLog(private val file: File, private val newEpoch: () -> String) {
             trim()
             write()
         }
-        val waiting = lines.filter { it.getLong("seq") > kept }
-        return JSONObject().put("epoch", epoch).put("signals", JSONArray(waiting.take(BATCH))).put("more", waiting.size > BATCH)
+        val batch = JSONArray()
+        var totalWaiting = 0
+        for (item in lines) {
+            if (item.getLong("seq") > kept) {
+                if (totalWaiting < BATCH) {
+                    batch.put(item)
+                }
+                totalWaiting += 1
+            }
+        }
+        return JSONObject().put("epoch", epoch).put("signals", batch).put("more", totalWaiting > BATCH)
     }
 
     /** How many the sandbox has not said it kept. */
     @Synchronized
-    fun waiting(): Int = lines.count { it.getLong("seq") > kept }
+    fun waiting(): Int = waitingCount
 
     /** Whether something that should be heard soon is still waiting. */
     @Synchronized
-    fun urgentWaiting(): Boolean = lines.any { it.getLong("seq") > kept && SignalKind.of(it.optString("kind"))?.urgent == true }
+    fun urgentWaiting(): Boolean = waitingCount > 0 && lines.any { it.getLong("seq") > kept && SignalKind.of(it.optString("kind"))?.urgent == true }
 
     /** Newest first, for the phone's own screen. */
     @Synchronized
@@ -154,15 +168,22 @@ class SignalLog(private val file: File, private val newEpoch: () -> String) {
         next = 1
         lines.clear()
         still.forEach { lines += it.put("seq", next++) }
+        waitingCount = lines.size
         write()
     }
 
     private fun trim() {
-        val waiting = lines.filter { it.getLong("seq") > kept }.takeLast(MAX_WAITING)
-        val told = lines.filter { it.getLong("seq") <= kept }.takeLast(KEPT)
+        val told = ArrayList<JSONObject>()
+        val waiting = ArrayList<JSONObject>()
+        for (item in lines) {
+            if (item.getLong("seq") > kept) waiting += item else told += item
+        }
+        val keptTold = if (told.size > KEPT) told.subList(told.size - KEPT, told.size) else told
+        val keptWaiting = if (waiting.size > MAX_WAITING) waiting.subList(waiting.size - MAX_WAITING, waiting.size) else waiting
         lines.clear()
-        lines += told
-        lines += waiting
+        lines.addAll(keptTold)
+        lines.addAll(keptWaiting)
+        waitingCount = keptWaiting.size
     }
 
     private fun read() {
@@ -177,6 +198,7 @@ class SignalLog(private val file: File, private val newEpoch: () -> String) {
         kept = head.optLong("kept")
         // A line cut short by a phone that lost power was never answered to anyone: it is not there, and its number is free.
         lines += stored.filter { it.optLong("seq") > 0 && it.has("kind") }
+        waitingCount = lines.count { it.getLong("seq") > kept }
         next = maxOf(head.optLong("next", 1), (lines.lastOrNull()?.getLong("seq") ?: 0) + 1, kept + 1)
         if (!text.endsWith("\n")) {
             // The next signal would be written on the end of the broken line, and be lost with it.
@@ -198,7 +220,17 @@ class SignalLog(private val file: File, private val newEpoch: () -> String) {
         file.parentFile?.mkdirs()
         val head = JSONObject().put("epoch", epoch).put("kept", kept).put("next", next)
         val fresh = File(file.path + ".new")
-        sync(FileOutputStream(fresh), (listOf(head) + lines).joinToString("\n", postfix = "\n"))
+        FileOutputStream(fresh).use { stream ->
+            val buffered = BufferedOutputStream(stream, 16 * 1024)
+            buffered.write(head.toString().toByteArray(Charsets.UTF_8))
+            buffered.write('\n'.code)
+            for (item in lines) {
+                buffered.write(item.toString().toByteArray(Charsets.UTF_8))
+                buffered.write('\n'.code)
+            }
+            buffered.flush()
+            stream.fd.sync()
+        }
         if (!fresh.renameTo(file)) {
             // Only where a file cannot be renamed over another, which Android's own storage always allows.
             file.delete()

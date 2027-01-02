@@ -34,7 +34,15 @@ class NodeAdapter(private val info: AccessibilityNodeInfo) : UiNode {
     override val isShowingHint: Boolean get() = info.isShowingHintText
     override val parent: UiNode? get() = info.parent?.let(::NodeAdapter)
     override val children: List<UiNode>
-        get() = (0 until info.childCount).mapNotNull { index -> info.getChild(index)?.let(::NodeAdapter) }
+        get() {
+            val count = info.childCount
+            if (count == 0) return emptyList()
+            val list = ArrayList<UiNode>(count)
+            for (index in 0 until count) {
+                info.getChild(index)?.let { list.add(NodeAdapter(it)) }
+            }
+            return list
+        }
 
     override fun refresh(): Boolean = info.refresh()
 

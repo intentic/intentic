@@ -127,14 +127,22 @@ internal class ScreenEncoder(
             }
             // The parameter sets alone, which the format above already carried.
             if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0 && info.size > 0) {
+                val key = info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0
                 val picture = codec.getOutputBuffer(index)?.let { buffer ->
                     buffer.position(info.offset).limit(info.offset + info.size)
-                    bytesOf(buffer)
+                    val bare = kind == ScreenCodec.H264 && key && parameterSets.isNotEmpty() && !AnnexB.startsWithParameters(buffer)
+                    val remaining = buffer.remaining()
+                    if (bare) {
+                        ByteArray(parameterSets.size + remaining).also { out ->
+                            parameterSets.copyInto(out)
+                            buffer.get(out, parameterSets.size, remaining)
+                        }
+                    } else {
+                        ByteArray(remaining).also { buffer.get(it) }
+                    }
                 }
                 if (picture != null) {
-                    val key = info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0
-                    val bare = kind == ScreenCodec.H264 && key && !AnnexB.startsWithParameters(picture)
-                    listener.encoded(Picture(if (bare) parameterSets + picture else picture, key))
+                    listener.encoded(Picture(picture, key))
                 }
             }
             codec.releaseOutputBuffer(index, false)
@@ -161,14 +169,34 @@ internal class ScreenEncoder(
 /** What is read of an H.264 stream in Annex B form: NAL units, each after a start code. */
 internal object AnnexB {
     private const val SEQUENCE_PARAMETERS = 7
+    private const val HEX = "0123456789abcdef"
 
     /** `avc1.PPCCLL`, the profile, constraints and level of the sequence parameters in [stream], or null without any. */
     fun codecOf(stream: ByteArray): String? {
         val at = unit(stream, SEQUENCE_PARAMETERS) ?: return null
-        return if (at + 3 < stream.size) "avc1." + (1..3).joinToString("") { "%02x".format(stream[at + it]) } else null
+        if (at + 3 >= stream.size) return null
+        val chars = CharArray(11)
+        chars[0] = 'a'; chars[1] = 'v'; chars[2] = 'c'; chars[3] = '1'; chars[4] = '.'
+        for (i in 0..2) {
+            val b = stream[at + 1 + i].toInt() and 0xff
+            chars[5 + i * 2] = HEX[b ushr 4]
+            chars[6 + i * 2] = HEX[b and 0x0f]
+        }
+        return String(chars)
     }
 
     fun startsWithParameters(stream: ByteArray): Boolean = unit(stream, SEQUENCE_PARAMETERS, most = 1) != null
+
+    /** Checks the first NAL unit directly in [buffer] without copying or moving its position. */
+    fun startsWithParameters(buffer: ByteBuffer): Boolean {
+        val limit = buffer.limit() - 3
+        for (at in buffer.position() until limit) {
+            if (buffer.get(at).toInt() == 0 && buffer.get(at + 1).toInt() == 0 && buffer.get(at + 2).toInt() == 1) {
+                return buffer.get(at + 3).toInt() and 0x1f == SEQUENCE_PARAMETERS
+            }
+        }
+        return false
+    }
 
     /** Where the first unit of [type] starts, looking at no more than [most] units. */
     private fun unit(stream: ByteArray, type: Int, most: Int = Int.MAX_VALUE): Int? {

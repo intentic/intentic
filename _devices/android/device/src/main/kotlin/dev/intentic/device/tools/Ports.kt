@@ -66,6 +66,12 @@ interface FilesPort {
 
     fun open(folder: Folder, path: List<String>): InputStream
 
+    /** Stat and open in a single tree walk where the storage supports it; null when nothing is there. */
+    fun openWithStat(folder: Folder, path: List<String>): Pair<FileEntry, InputStream?>? {
+        val entry = stat(folder, path) ?: return null
+        return entry to if (entry.isDirectory) null else open(folder, path)
+    }
+
     /** Creates or replaces the file, creating the folders on the way. */
     fun write(folder: Folder, path: List<String>, data: ByteArray)
 

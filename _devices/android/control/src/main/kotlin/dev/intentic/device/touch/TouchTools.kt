@@ -124,12 +124,15 @@ class TouchEnv(
         return frame
     }
 
-    /** What is at a phone pixel, from a fresh reading of the tree; null when the tree cannot be read or nothing is there. */
-    fun elementAt(x: Int, y: Int): Element? {
+    /** A fresh reading of the screen's tree, or null when the tree cannot be read. */
+    fun listing(): Listing? {
         val root = port.root() ?: return null
         val size = port.screenSize()
-        return Elements.hitTest(Elements.list(root, size.width, size.height), x, y)
+        return Elements.list(root, size.width, size.height)
     }
+
+    /** What is at a phone pixel, from a fresh reading of the tree; null when the tree cannot be read or nothing is there. */
+    fun elementAt(x: Int, y: Int): Element? = listing()?.let { Elements.hitTest(it, x, y) }
 
     /**
      * Lets the screen settle (unless the caller just waited), then answers with [message] and, when the person allows looking
@@ -264,8 +267,9 @@ class UiActTool(private val env: TouchEnv) : Tool {
         if (point != null) {
             val frame = env.frameFor(point)
             val phone = env.pointOf(point, "x", "y", frame)
-            val hit = env.elementAt(phone.x, phone.y)
-            val node = if (action in TOUCH_ACTIONS) hit?.node else nodeForPoint(action, phone)
+            val listing = env.listing()
+            val hit = listing?.let { Elements.hitTest(it, phone.x, phone.y) }
+            val node = if (action in TOUCH_ACTIONS) hit?.node else listing?.let { nodeForPoint(action, phone, it) }
             return Target(node, hit?.label.orEmpty(), hit?.password == true, phone, frame, null)
         }
         // No target named: the field that has the keyboard, or the screen's main scrolling area.
@@ -282,23 +286,39 @@ class UiActTool(private val env: TouchEnv) : Tool {
     }
 
     /** For an action that needs a node but was given a point: the element there, which has to be a field for text, or scrollable for a scroll. */
-    private fun nodeForPoint(action: String, phone: FrameMath.Point): UiNode? {
-        val root = env.port.root() ?: return null
-        val size = env.port.screenSize()
-        val listing = Elements.list(root, size.width, size.height)
-        val here = listing.elements.filter { it.bounds.contains(phone.x, phone.y) }
-        return when (action) {
-            in SCROLL_ACTIONS -> here.filter { it.node.isScrollable }.minByOrNull { it.bounds.area }?.node
-            else -> here.filter { it.node.isEditable || it.node.isPassword }.minByOrNull { it.bounds.area }?.node
+    private fun nodeForPoint(action: String, phone: FrameMath.Point, listing: Listing): UiNode? {
+        val scrollable = action in SCROLL_ACTIONS
+        var best: UiNode? = null
+        var bestArea = Long.MAX_VALUE
+        for (element in listing.elements) {
+            if (!element.bounds.contains(phone.x, phone.y)) continue
+            val matches = if (scrollable) element.node.isScrollable else (element.node.isEditable || element.node.isPassword)
+            if (matches) {
+                val area = element.bounds.area
+                if (best == null || area < bestArea) {
+                    best = element.node
+                    bestArea = area
+                }
+            }
         }
+        return best
     }
 
     private fun largestScrollable(root: UiNode): UiNode? {
         var best: UiNode? = null
+        var bestArea = 0L
         fun walk(node: UiNode, depth: Int) {
             if (depth > 60 || !node.isVisibleToUser || node.isSealed) return
-            if (node.isScrollable && node.bounds.area > (best?.bounds?.area ?: 0)) best = node
-            node.readable.forEach { walk(it, depth + 1) }
+            if (node.isScrollable) {
+                val area = node.bounds.area
+                if (area > bestArea) {
+                    best = node
+                    bestArea = area
+                }
+            }
+            for (child in node.readable) {
+                walk(child, depth + 1)
+            }
         }
         walk(root, 0)
         return best

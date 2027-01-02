@@ -22,8 +22,10 @@ class ActivityLogActivity : LookActivity() {
         val content = ui.column().apply { setPadding(ui.dp(12), ui.dp(4), ui.dp(12), ui.dp(32)) }
         content.addView(ui.body(if (entries.isEmpty()) getString(R.string.device_did_none) else getString(R.string.device_did_cut, entries.size), muted = true))
         val clock = DateFormat.getTimeInstance(DateFormat.SHORT)
-        for ((_, day) in entries.groupBy { DateFormat.getDateInstance(DateFormat.SHORT).format(Date(it.time)) }) {
-            content.addView(ui.heading(DateUtils.getRelativeTimeSpanString(day.first().time, System.currentTimeMillis(), DateUtils.DAY_IN_MILLIS).toString()))
+        val dayFormat = DateFormat.getDateInstance(DateFormat.SHORT)
+        val now = System.currentTimeMillis()
+        for ((_, day) in entries.groupBy { dayFormat.format(Date(it.time)) }) {
+            content.addView(ui.heading(DateUtils.getRelativeTimeSpanString(day.first().time, now, DateUtils.DAY_IN_MILLIS).toString()))
             content.addView(ui.group(day.map { entry -> entry(ui, entry, clock.format(Date(entry.time))) }))
         }
         ui.screen(this, getString(R.string.device_did), content)

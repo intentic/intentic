@@ -20,6 +20,9 @@ import java.util.Base64
  * only after the person's biometric or screen lock.
  */
 class PhoneKeys(private val kv: KeyValue, private val box: SecretBox) {
+    private var cachedSeal: Seal.KeyPair? = null
+    private var cachedPresence: Pair<String, String>? = null
+
     data class Material(
         val deviceId: String,
         val label: String,
@@ -28,7 +31,7 @@ class PhoneKeys(private val kv: KeyValue, private val box: SecretBox) {
         val presenceFingerprint: String,
     ) {
         /** The seal key's hkem/1 public key, what `sealPq` carries to a keyring that showed its own post-quantum key. */
-        val sealPq: String? get() = Seal.pqPublicKey(seal)
+        val sealPq: String? by lazy { Seal.pqPublicKey(seal) }
 
         /** The fingerprint both screens show at pairing: over every key sent, so with `sealPq` only when it is sent. */
         fun pairingFingerprint(withPq: Boolean): String = phoneFingerprint(presenceSpkiBase64, seal.publicKey, if (withPq) sealPq else null)
@@ -36,10 +39,11 @@ class PhoneKeys(private val kv: KeyValue, private val box: SecretBox) {
 
     @Synchronized
     fun load(context: Context, deviceId: String, label: String): Material {
-        ensurePresenceKey()
-        val seal = loadSeal()?.let { kept -> if (kept.pq == null) kept.copy(pq = Seal.newPqSeed()).also { saveSeal(it) } else kept }
-            ?: Seal.newKeyPair().also { saveSeal(it) }
-        val presenceSpki = loadPresenceSpki()
+        val presenceSpki = cachedPresence ?: loadPresenceSpki().also { cachedPresence = it }
+        val seal = cachedSeal ?: (
+            loadSeal()?.let { kept -> if (kept.pq == null) kept.copy(pq = Seal.newPqSeed()).also { saveSeal(it) } else kept }
+                ?: Seal.newKeyPair().also { saveSeal(it) }
+            ).also { cachedSeal = it }
         return Material(deviceId, label, seal, presenceSpki.first, presenceSpki.second)
     }
 
@@ -62,11 +66,14 @@ class PhoneKeys(private val kv: KeyValue, private val box: SecretBox) {
         kv.putString("passwords.seal.pub", pair.publicKey)
         kv.putString("passwords.seal.priv", box.seal(pair.privateKey))
         pair.pq?.let { kv.putString("passwords.seal.pq", box.seal(it)) }
+        cachedSeal = pair
     }
 
     private fun loadPresenceSpki(): Pair<String, String> {
-        ensurePresenceKey()
         val store = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+        if (!store.containsAlias(PRESENCE_ALIAS)) {
+            generatePresenceKey()
+        }
         val cert = store.getCertificate(PRESENCE_ALIAS)
         val spki = cert.publicKey.encoded
         val spkiBase64 = Base64.getEncoder().encodeToString(spki)
@@ -74,11 +81,7 @@ class PhoneKeys(private val kv: KeyValue, private val box: SecretBox) {
         return spkiBase64 to fingerprint(digest)
     }
 
-    private fun ensurePresenceKey() {
-        val store = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-        if (store.containsAlias(PRESENCE_ALIAS)) {
-            return
-        }
+    private fun generatePresenceKey() {
         // allow(crypto-primitives): makes that presence key; the Keystore offers EC or RSA behind the gate, no post-quantum scheme
         val generator = KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, ANDROID_KEYSTORE)
         val builder = KeyGenParameterSpec.Builder(PRESENCE_ALIAS, KeyProperties.PURPOSE_SIGN)

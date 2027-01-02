@@ -21,8 +21,7 @@ import org.json.JSONObject
 /** Passwords on the main screen: whether this phone fills them, the computers they come from, and where new ones go. */
 object PasswordsSection {
     /** What the section would say, or null for nothing: while the computers load, and where there is none to fill from. */
-    fun key(activity: Activity, keyrings: PasswordsClient.Result<List<Keyring>>?): Any? {
-        val fills = fills(activity)
+    fun key(activity: Activity, keyrings: PasswordsClient.Result<List<Keyring>>?, fills: Boolean? = fills(activity)): Any? {
         return when (keyrings) {
             null -> null
             is PasswordsClient.Result.Refused -> listOf(fills, null)
@@ -31,9 +30,17 @@ object PasswordsSection {
         }
     }
 
-    fun render(activity: Activity, ui: Ui, content: LinearLayout, pairing: Pairing, keyrings: PasswordsClient.Result<List<Keyring>>?, again: () -> Unit) {
+    fun render(
+        activity: Activity,
+        ui: Ui,
+        content: LinearLayout,
+        pairing: Pairing,
+        keyrings: PasswordsClient.Result<List<Keyring>>?,
+        fills: Boolean? = fills(activity),
+        again: () -> Unit,
+    ) {
         val rows = ArrayList<View>()
-        fills(activity)?.let { on ->
+        fills?.let { on ->
             val fill = activity.getString(R.string.device_fill)
             rows += if (on) ui.row(fill, value = activity.getString(R.string.device_on)) else ui.row(fill, value = activity.getString(R.string.device_off)) { askToFill(activity) }
         }
@@ -56,7 +63,7 @@ object PasswordsSection {
     }
 
     /** Whether Android fills with this app; null where it cannot fill at all. */
-    private fun fills(activity: Activity): Boolean? =
+    fun fills(activity: Activity): Boolean? =
         activity.getSystemService(AutofillManager::class.java)?.takeIf { it.isAutofillSupported }?.hasEnabledAutofillServices()
 
     private fun askToFill(activity: Activity) {

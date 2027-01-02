@@ -13,8 +13,6 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.SocketTimeoutException
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 
 /** The debugging daemon no longer knows this app's key: the person forgot it in Android's settings, or Android let it lapse. */
 class AdbNotPaired : IOException("the phone's debugging service does not know this app")
@@ -61,6 +59,7 @@ class AdbConnection private constructor(private val socket: Socket, private val 
         val local = ++lastStream
         write(OPEN, local, 0, (service + "\u0000").toByteArray(Charsets.UTF_8))
         var remote = 0
+        var sendBuf: ByteArray? = null
         // The daemon takes one piece at a time: the next goes out once it said OKAY to the last.
         while (true) {
             val message = read(deadline)
@@ -71,7 +70,13 @@ class AdbConnection private constructor(private val socket: Socket, private val 
                 OKAY -> {
                     remote = message.arg0
                     if (body != null && body.left > 0) {
-                        write(WRITE, local, remote, piece(body))
+                        val size = minOf(body.left, maxPayload.toLong()).toInt()
+                        val frame = sendBuf?.takeIf { it.size >= HEADER_BYTES + size } ?: ByteArray(HEADER_BYTES + size).also { sendBuf = it }
+                        readFully(body.from, frame, HEADER_BYTES, size)
+                        body.left -= size
+                        writeHeader(frame, WRITE, local, remote, size)
+                        output.write(frame, 0, HEADER_BYTES + size)
+                        output.flush()
                     }
                 }
                 WRITE -> {
@@ -93,11 +98,15 @@ class AdbConnection private constructor(private val socket: Socket, private val 
         }
     }
 
-    private fun piece(body: Body): ByteArray {
-        val bytes = ByteArray(minOf(body.left, maxPayload.toLong()).toInt())
-        DataInputStream(body.from).readFully(bytes)
-        body.left -= bytes.size
-        return bytes
+    private fun readFully(input: InputStream, into: ByteArray, offset: Int, count: Int) {
+        var read = 0
+        while (read < count) {
+            val got = input.read(into, offset + read, count - read)
+            if (got < 0) {
+                throw EOFException()
+            }
+            read += got
+        }
     }
 
     private fun write(command: Int, arg0: Int, arg1: Int, payload: ByteArray) {
@@ -170,20 +179,47 @@ class AdbConnection private constructor(private val socket: Socket, private val 
             }
         }
 
-        private fun frame(command: Int, arg0: Int, arg1: Int, payload: ByteArray): ByteArray =
-            ByteBuffer.allocate(HEADER_BYTES + payload.size).order(ByteOrder.LITTLE_ENDIAN)
-                .putInt(command).putInt(arg0).putInt(arg1).putInt(payload.size)
-                .putInt(payload.sumOf { it.toInt() and 0xff }).putInt(command.inv())
-                .put(payload).array()
+        private fun writeIntLE(into: ByteArray, at: Int, value: Int) {
+            into[at] = value.toByte()
+            into[at + 1] = (value ushr 8).toByte()
+            into[at + 2] = (value ushr 16).toByte()
+            into[at + 3] = (value ushr 24).toByte()
+        }
+
+        private fun readIntLE(from: ByteArray, at: Int): Int =
+            (from[at].toInt() and 0xff) or
+                ((from[at + 1].toInt() and 0xff) shl 8) or
+                ((from[at + 2].toInt() and 0xff) shl 16) or
+                ((from[at + 3].toInt() and 0xff) shl 24)
+
+        private fun writeHeader(into: ByteArray, command: Int, arg0: Int, arg1: Int, size: Int) {
+            var sum = 0
+            val end = HEADER_BYTES + size
+            for (i in HEADER_BYTES until end) {
+                sum += into[i].toInt() and 0xff
+            }
+            writeIntLE(into, 0, command)
+            writeIntLE(into, 4, arg0)
+            writeIntLE(into, 8, arg1)
+            writeIntLE(into, 12, size)
+            writeIntLE(into, 16, sum)
+            writeIntLE(into, 20, command.inv())
+        }
+
+        private fun frame(command: Int, arg0: Int, arg1: Int, payload: ByteArray): ByteArray {
+            val out = ByteArray(HEADER_BYTES + payload.size)
+            payload.copyInto(out, HEADER_BYTES)
+            writeHeader(out, command, arg0, arg1, payload.size)
+            return out
+        }
 
         private fun read(input: DataInputStream): Message {
-            val header = ByteBuffer.wrap(ByteArray(HEADER_BYTES).also(input::readFully)).order(ByteOrder.LITTLE_ENDIAN)
-            val command = header.getInt()
-            val arg0 = header.getInt()
-            val arg1 = header.getInt()
-            val size = header.getInt()
-            header.getInt()
-            if (header.getInt() != command.inv() || size !in 0..MAX_PAYLOAD_BYTES) {
+            val header = ByteArray(HEADER_BYTES).also(input::readFully)
+            val command = readIntLE(header, 0)
+            val arg0 = readIntLE(header, 4)
+            val arg1 = readIntLE(header, 8)
+            val size = readIntLE(header, 12)
+            if (readIntLE(header, 20) != command.inv() || size !in 0..MAX_PAYLOAD_BYTES) {
                 throw IOException("the phone's debugging service sent something that is not adb")
             }
             return Message(command, arg0, arg1, ByteArray(size).also(input::readFully))
@@ -191,15 +227,27 @@ class AdbConnection private constructor(private val socket: Socket, private val 
 
         /** A shell's packets apart: a stream's number, a length, and that much of it; the exit code is a stream of its own. */
         fun shellResult(packets: ByteArray): ShellResult {
-            val streams = Array(4) { ByteArrayOutputStream() }
-            val left = ByteBuffer.wrap(packets).order(ByteOrder.LITTLE_ENDIAN)
-            while (left.remaining() >= 5) {
-                val stream = left.get().toInt()
-                val bytes = ByteArray(left.getInt().coerceIn(0, left.remaining())).also(left::get)
-                streams.getOrNull(stream)?.write(bytes)
+            val stdout = ByteArrayOutputStream(minOf(packets.size, 64 * 1024))
+            val stderr = ByteArrayOutputStream()
+            var exit = -1
+            var pos = 0
+            val end = packets.size
+            while (end - pos >= 5) {
+                val stream = packets[pos].toInt()
+                val rawLen = readIntLE(packets, pos + 1)
+                pos += 5
+                val len = rawLen.coerceIn(0, end - pos)
+                when (stream) {
+                    1 -> stdout.write(packets, pos, len)
+                    2 -> stderr.write(packets, pos, len)
+                    3 -> if (exit < 0 && len > 0) exit = packets[pos].toInt() and 0xff
+                }
+                pos += len
             }
-            val exit = streams[3].toByteArray().firstOrNull()?.toInt()?.and(0xff) ?: throw IOException("the command was cut off before it ended")
-            return ShellResult(exit, streams[1].toString(Charsets.UTF_8.name()), streams[2].toString(Charsets.UTF_8.name()))
+            if (exit < 0) {
+                throw IOException("the command was cut off before it ended")
+            }
+            return ShellResult(exit, stdout.toString(Charsets.UTF_8.name()), stderr.toString(Charsets.UTF_8.name()))
         }
 
         /** [word] as one word of a shell command, whatever is in it. */

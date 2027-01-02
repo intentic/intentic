@@ -1,7 +1,6 @@
 package dev.intentic.device.remote
 
 import org.json.JSONObject
-import java.nio.ByteBuffer
 
 /** The picture as `hello` names it: its size, how many of its pixels go to one CSS pixel, and the codec string of its stream. */
 data class Shape(val width: Int, val height: Int, val scale: Double, val codec: String, /** A few stills a second, not live. */ val stills: Boolean = false)
@@ -30,7 +29,24 @@ object MediaWire {
     private const val KEY: Byte = 1
 
     fun video(key: Boolean, id: Int, capturedMs: Int): ByteArray =
-        ByteBuffer.allocate(HEADER).put(VIDEO).put(if (key) KEY else 0).putInt(id).putInt(capturedMs).putShort(0).put(0).put(1).array()
+        byteArrayOf(
+            VIDEO,
+            if (key) KEY else 0,
+            (id ushr 24).toByte(),
+            (id ushr 16).toByte(),
+            (id ushr 8).toByte(),
+            id.toByte(),
+            (capturedMs ushr 24).toByte(),
+            (capturedMs ushr 16).toByte(),
+            (capturedMs ushr 8).toByte(),
+            capturedMs.toByte(),
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+        )
 
     fun hello(shape: Shape, readOnly: Boolean): String {
         val hello = JSONObject().put("type", "hello").put("width", shape.width).put("height", shape.height)

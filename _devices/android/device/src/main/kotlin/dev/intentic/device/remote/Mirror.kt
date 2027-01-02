@@ -68,6 +68,9 @@ class Mirror(
 ) : Audience {
     private val lock = Any()
     private val viewers = LinkedHashSet<Viewer>()
+
+    @Volatile
+    private var viewerSnapshot: List<Viewer> = emptyList()
     private var tokens: MediaTokens? = null
     private var droppedAll = 0L
     private var droppedDrivers = 0L
@@ -122,8 +125,9 @@ class Mirror(
     }
 
     override fun picture(picture: Picture) {
-        val all = synchronized(lock) { viewers.toList() }
-        all.forEach { it.show(picture) }
+        for (viewer in viewerSnapshot) {
+            viewer.show(picture)
+        }
     }
 
     override fun standby(why: Standby) = synchronized(lock) {
@@ -142,13 +146,13 @@ class Mirror(
         if (!allowed().view || subject != SUBJECT) {
             return HttpAnswer.refuse(output, 404, "this phone shows no such screen")
         }
-        HttpAnswer.webSocket(output, accept)
         val socket = ServerWebSocket(input, output)
         val viewer = Viewer(socket, claims, request.query["h264"] != "0", now, screen::keyframe, screen::slower)
         val touch = ViewerInput(hands) { viewer.say(MediaWire.clipboard(it)) }
         join(viewer)
-        writers.execute { viewer.write(screen::rate) }
         try {
+            HttpAnswer.webSocket(output, accept)
+            writers.execute { viewer.write(screen::rate) }
             while (true) {
                 val text = socket.read() ?: break
                 if (viewer.left()) {
@@ -183,6 +187,7 @@ class Mirror(
     private fun join(viewer: Viewer) {
         val count = synchronized(lock) {
             viewers += viewer
+            viewerSnapshot = viewers.toList()
             val held = shape
             val why = standby
             if (held != null) {
@@ -205,6 +210,7 @@ class Mirror(
             if (!viewers.remove(viewer)) {
                 return
             }
+            viewerSnapshot = viewers.toList()
             viewers.size
         }
         attend()
@@ -241,7 +247,8 @@ class Mirror(
     private fun heard(viewer: Viewer, touch: ViewerInput, text: String) {
         try {
             val message = JSONObject(text)
-            when (message.getString("type")) {
+            val type = message.getString("type")
+            when (type) {
                 "ack" -> viewer.answered(message.getInt("id"))
                 "ping" -> viewer.say(MediaWire.pong(message.getDouble("t")))
                 "keyframe" -> viewer.lost()
@@ -259,7 +266,7 @@ class Mirror(
                     fit()
                 }
                 "token" -> viewer.renew(admit(message.getString("token"), SUBJECT))
-                else -> touched(viewer, touch, message)
+                else -> touched(viewer, touch, message, type)
             }
         } catch (ignored: JSONException) {
             // A message this phone cannot read asks nothing of it.
@@ -268,12 +275,16 @@ class Mirror(
         }
     }
 
-    private fun touched(viewer: Viewer, touch: ViewerInput, message: JSONObject) {
+    private fun touched(viewer: Viewer, touch: ViewerInput, message: JSONObject, type: String) {
         // Turning the screen on takes no touch service, and there is no picture to point at yet.
         if (!viewer.watchesOnly && allowed().control) {
-            val phone = extent()
-            val picture = synchronized(lock) { shape }
-            touch.take(message, phone.width.toDouble() / (picture?.width ?: phone.width), phone.height.toDouble() / (picture?.height ?: phone.height))
+            if (type == "mouse" || type == "scroll") {
+                val phone = extent()
+                val picture = synchronized(lock) { shape }
+                touch.take(message, phone.width.toDouble() / (picture?.width ?: phone.width), phone.height.toDouble() / (picture?.height ?: phone.height))
+            } else {
+                touch.take(message, 1.0, 1.0)
+            }
         }
     }
 

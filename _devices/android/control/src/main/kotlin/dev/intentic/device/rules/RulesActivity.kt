@@ -68,7 +68,7 @@ class RulesActivity : LookActivity() {
                     content.addView(ui.body("Nobody manages this phone. If your sandbox asks again, you are asked again here.", muted = true))
                 }
                 giveUpOwnership(view)
-                reported()
+                reported(view.policy)
             }
         }
     }
@@ -151,7 +151,7 @@ class RulesActivity : LookActivity() {
             rules(view, policy, "What this phone is held to", asking = false)
             reports(policy, if (managed) "What ${view.manager} is told" else "What your sandbox is told", asking = false)
         }
-        reported()
+        reported(policy)
         if (managed) {
             content.addView(ui.heading("What the agent can do"))
             agent(view.manager.orEmpty(), asking = false)
@@ -261,14 +261,16 @@ class RulesActivity : LookActivity() {
         }
     }
 
-    private fun reported() {
+    private fun reported(policy: Policy?) {
         content.addView(ui.heading("What was reported"))
         val recent = RulesRuntime.keeper.log.shown(3)
         if (recent.isEmpty()) {
             content.addView(ui.body("Nothing yet."))
             return
         }
-        recent.forEach { content.addView(ui.body(ReportedActivity.line(it), muted = true)) }
+        val format = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT)
+        val words = RulesScreens.words()
+        recent.forEach { content.addView(ui.body(ReportedActivity.line(it, format, policy, words), muted = true)) }
         content.addView(ui.button("See everything reported") { startActivity(Intent(this, ReportedActivity::class.java)) })
     }
 

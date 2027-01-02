@@ -127,11 +127,27 @@ private class JsonList(private val kv: KeyValue, private val key: String) {
 /** A folder the owner picked: the name the agent addresses it with, the tree Android granted, and whether it may be changed. */
 data class Folder(val name: String, val uri: String, val writable: Boolean)
 
-class FolderStore(kv: KeyValue) {
+class FolderStore(private val kv: KeyValue) {
     private val list = JsonList(kv, "folders")
+    private var cachedRaw: String? = null
+    private var cached: List<Folder> = emptyList()
 
     @Synchronized
-    fun all(): List<Folder> = list.read().map { Folder(it.optString("name"), it.optString("uri"), it.optBoolean("writable")) }
+    fun all(): List<Folder> {
+        val raw = kv.getString("folders")
+        if (raw == null) {
+            cachedRaw = null
+            cached = emptyList()
+            return emptyList()
+        }
+        if (raw === cachedRaw || raw == cachedRaw) {
+            return cached
+        }
+        val parsed = list.read().map { Folder(it.optString("name"), it.optString("uri"), it.optBoolean("writable")) }
+        cachedRaw = raw
+        cached = parsed
+        return parsed
+    }
 
     /** Exact name first; a case-insensitive match only when it is unambiguous. */
     fun find(name: String): Folder? {
@@ -171,7 +187,10 @@ class FolderStore(kv: KeyValue) {
     }
 
     private fun write(folders: List<Folder>) {
-        list.write(folders.map { JSONObject().put("name", it.name).put("uri", it.uri).put("writable", it.writable) })
+        val raw = if (folders.isEmpty()) null else JSONArray(folders.map { JSONObject().put("name", it.name).put("uri", it.uri).put("writable", it.writable) }).toString()
+        kv.putString("folders", raw)
+        cachedRaw = raw
+        cached = folders
     }
 }
 
@@ -193,31 +212,53 @@ data class AllowedApp(val pkg: String, val label: String, val mode: AppMode, val
  * The phone's own allow-list. The agent asks (ask_access), only the owner grants. While somebody else manages the phone
  * ([everything]) the list is not what decides: every app may be looked at and acted in. It is kept, and holds again after.
  */
-class AppAllowList(kv: KeyValue, val everything: () -> Boolean = { false }) {
+class AppAllowList(private val kv: KeyValue, val everything: () -> Boolean = { false }) {
     private val list = JsonList(kv, "apps")
+    private var cachedRaw: String? = null
+    private var cached: List<AllowedApp> = emptyList()
+    private var cachedByPkg: Map<String, AllowedApp> = emptyMap()
 
-    @Synchronized
-    fun all(): List<AllowedApp> =
-        list.read().mapNotNull {
+    private fun load(): List<AllowedApp> {
+        val raw = kv.getString("apps")
+        if (raw == null) {
+            cachedRaw = null
+            cached = emptyList()
+            cachedByPkg = emptyMap()
+            return emptyList()
+        }
+        if (raw === cachedRaw || raw == cachedRaw) {
+            return cached
+        }
+        val parsed = list.read().mapNotNull {
             val mode = AppMode.of(it.optString("mode")) ?: return@mapNotNull null
             AllowedApp(it.optString("package"), it.optString("label"), mode, it.optBoolean("sensitive"))
         }
+        cachedRaw = raw
+        cached = parsed
+        cachedByPkg = parsed.associateBy { it.pkg }
+        return parsed
+    }
+
+    @Synchronized
+    fun all(): List<AllowedApp> = load()
 
     /** What the agent may do in [pkg] now, or null when it may do nothing. */
+    @Synchronized
     fun find(pkg: String): AllowedApp? {
-        val listed = all().firstOrNull { it.pkg == pkg }
+        load()
+        val listed = cachedByPkg[pkg]
         return if (everything()) AllowedApp(pkg, listed?.label ?: pkg, AppMode.ACT, sensitive = false) else listed
     }
 
     /** Adds the app or replaces its entry. */
     @Synchronized
     fun put(app: AllowedApp) {
-        write(all().filter { it.pkg != app.pkg } + app)
+        write(load().filter { it.pkg != app.pkg } + app)
     }
 
     @Synchronized
     fun remove(pkg: String) {
-        write(all().filter { it.pkg != pkg })
+        write(load().filter { it.pkg != pkg })
     }
 
     @Synchronized
@@ -226,9 +267,13 @@ class AppAllowList(kv: KeyValue, val everything: () -> Boolean = { false }) {
     }
 
     private fun write(apps: List<AllowedApp>) {
-        list.write(
+        val raw = if (apps.isEmpty()) null else JSONArray(
             apps.map { JSONObject().put("package", it.pkg).put("label", it.label).put("mode", it.mode.key).put("sensitive", it.sensitive) },
-        )
+        ).toString()
+        kv.putString("apps", raw)
+        cachedRaw = raw
+        cached = apps
+        cachedByPkg = apps.associateBy { it.pkg }
     }
 }
 
@@ -238,14 +283,32 @@ data class AccessRequest(val pkg: String, val label: String, val mode: AppMode, 
 /** Requests waiting for the owner. Never grants: [AppAllowList] changes only when the owner taps Allow. */
 class AccessRequests(private val kv: KeyValue, private val now: () -> Long = System::currentTimeMillis) {
     private val list = JsonList(kv, "accessRequests")
+    private var cachedRaw: String? = null
+    private var cached: List<AccessRequest> = emptyList()
+
+    private fun parsed(): List<AccessRequest> {
+        val raw = kv.getString("accessRequests")
+        if (raw == null) {
+            cachedRaw = null
+            cached = emptyList()
+            return emptyList()
+        }
+        if (raw === cachedRaw || raw == cachedRaw) {
+            return cached
+        }
+        val items = list.read().mapNotNull {
+            val mode = AppMode.of(it.optString("mode")) ?: return@mapNotNull null
+            AccessRequest(it.optString("package"), it.optString("label"), mode, it.optString("reason"), it.optLong("at"))
+        }
+        cachedRaw = raw
+        cached = items
+        return items
+    }
 
     @Synchronized
     fun all(): List<AccessRequest> {
-        val fresh = list.read().mapNotNull {
-            val mode = AppMode.of(it.optString("mode")) ?: return@mapNotNull null
-            AccessRequest(it.optString("package"), it.optString("label"), mode, it.optString("reason"), it.optLong("at"))
-        }.filter { now() - it.at < EXPIRES_MS }
-        return fresh
+        val at = now()
+        return parsed().filter { at - it.at < EXPIRES_MS }
     }
 
     fun find(pkg: String, mode: AppMode): AccessRequest? = all().firstOrNull { it.pkg == pkg && it.mode == mode }
@@ -290,11 +353,14 @@ class AccessRequests(private val kv: KeyValue, private val now: () -> Long = Sys
     }
 
     private fun write(requests: List<AccessRequest>) {
-        list.write(
+        val raw = if (requests.isEmpty()) null else JSONArray(
             requests.map {
                 JSONObject().put("package", it.pkg).put("label", it.label).put("mode", it.mode.key).put("reason", it.reason).put("at", it.at)
             },
-        )
+        ).toString()
+        kv.putString("accessRequests", raw)
+        cachedRaw = raw
+        cached = requests
     }
 
     companion object {

@@ -2,6 +2,7 @@ package dev.intentic.device.touch
 
 import dev.intentic.device.tools.FrameMath
 import dev.intentic.device.tools.ToolFailed
+import java.util.IdentityHashMap
 
 /** One line of a listing: what the node is, what it says, and the ref the agent acts on it by. */
 class Element(
@@ -65,8 +66,41 @@ object Elements {
 
     fun list(root: UiNode, screenWidth: Int, screenHeight: Int): Listing {
         val found = ArrayList<Pending>()
+        var total = 0
         var visited = 0
         var incomplete = false
+        var readableCache: IdentityHashMap<UiNode, List<UiNode>>? = null
+
+        fun cachedReadable(node: UiNode): List<UiNode> {
+            val cache = readableCache ?: IdentityHashMap<UiNode, List<UiNode>>().also { readableCache = it }
+            return cache.getOrPut(node) { node.readable }
+        }
+
+        fun derivedLabel(node: UiNode): String {
+            val parts = ArrayList<String>(3)
+            fun gather(from: UiNode, depth: Int) {
+                if (parts.size >= 3 || depth > 6 || !from.isVisibleToUser) {
+                    return
+                }
+                for (child in cachedReadable(from)) {
+                    // A field, or a control with a line of its own, is not part of what its neighbour is called.
+                    if (child.isPassword || child.isEditable || interactive(child)) {
+                        continue
+                    }
+                    val text = clean(child.text).ifEmpty { clean(child.contentDescription) }
+                    if (text.isNotEmpty() && text !in parts) {
+                        parts += text
+                    }
+                    gather(child, depth + 1)
+                }
+            }
+            gather(node, 0)
+            return when (parts.size) {
+                0 -> ""
+                1 -> parts[0]
+                else -> parts.joinToString(" ")
+            }
+        }
 
         fun walk(node: UiNode, depth: Int, absorbed: Boolean) {
             visited += 1
@@ -81,28 +115,36 @@ object Elements {
             val interactive = interactive(node)
             val derived = if (own.isEmpty() && interactive && !node.isEditable && !node.isPassword) derivedLabel(node) else ""
             val label = own.ifEmpty { derived }
-            val textOnly = !interactive && !node.isScrollable
-            val listed = !node.bounds.isEmpty && (interactive || node.isScrollable || label.isNotEmpty()) && !(absorbed && textOnly)
-            if (listed) {
-                found += Pending(node, label, valueOf(node))
+            val scrollable = node.isScrollable
+            val textOnly = !interactive && !scrollable
+            if ((interactive || scrollable || label.isNotEmpty()) && !(absorbed && textOnly)) {
+                val bounds = node.bounds
+                if (!bounds.isEmpty) {
+                    total += 1
+                    if (found.size < MAX_SHOWN) {
+                        found += Pending(node, label, valueOf(node), bounds)
+                    }
+                }
             }
             // What an operable node swallowed as its name is not listed again below it.
             val below = absorbed || derived.isNotEmpty()
-            for (child in node.readable) {
+            val children = readableCache?.remove(node) ?: node.readable
+            for (child in children) {
                 walk(child, depth + 1, below)
             }
         }
         walk(root, 0, false)
 
-        val shown = found.take(MAX_SHOWN)
-        val elements = shown.mapIndexed { index, pending ->
+        val elements = ArrayList<Element>(found.size)
+        for (index in found.indices) {
+            val pending = found[index]
             val node = pending.node
-            Element("e${index + 1}", node, roleOf(node), cut(pending.label), pending.value, flagsOf(node), node.bounds, node.isPassword)
+            elements += Element("e${index + 1}", node, roleOf(node), cut(pending.label), pending.value, flagsOf(node), pending.bounds, node.isPassword)
         }
-        return Listing(root.packageName, screenWidth, screenHeight, elements, found.size, incomplete || found.size > shown.size)
+        return Listing(root.packageName, screenWidth, screenHeight, elements, total, incomplete || total > found.size)
     }
 
-    private class Pending(val node: UiNode, val label: String, val value: String?)
+    private class Pending(val node: UiNode, val label: String, val value: String?, val bounds: Bounds)
 
     private fun interactive(node: UiNode): Boolean = node.isClickable || node.isLongClickable || node.isEditable || node.isCheckable
 
@@ -121,42 +163,23 @@ object Elements {
         return clean(node.text).ifEmpty { null }?.let(::cut)
     }
 
-    /** The text of what is inside a control that has none of its own: "Pay now" from a button made of two text views. */
-    private fun derivedLabel(node: UiNode): String {
-        val parts = ArrayList<String>()
-        fun gather(from: UiNode, depth: Int) {
-            if (parts.size >= 3 || depth > 6 || !from.isVisibleToUser) {
-                return
-            }
-            for (child in from.readable) {
-                // A field, or a control with a line of its own, is not part of what its neighbour is called.
-                if (child.isPassword || child.isEditable || interactive(child)) {
-                    continue
-                }
-                val text = clean(child.text).ifEmpty { clean(child.contentDescription) }
-                if (text.isNotEmpty()) {
-                    parts += text
-                }
-                gather(child, depth + 1)
-            }
-        }
-        gather(node, 0)
-        return parts.distinct().joinToString(" ")
-    }
-
     /** A short word for what the node is. */
     fun roleOf(node: UiNode): String {
-        val name = node.className.orEmpty().substringAfterLast('.')
+        if (node.isPassword) return "password field"
+        if (node.isEditable) return "text field"
+        val full = node.className
+        val name = if (full == null) "" else {
+            val dot = full.lastIndexOf('.')
+            if (dot >= 0) full.substring(dot + 1) else full
+        }
         return when {
-            node.isPassword -> "password field"
-            node.isEditable -> "text field"
             name.contains("Switch") || name.contains("Toggle") -> "switch"
             name.contains("CheckBox") -> "checkbox"
             name.contains("RadioButton") -> "radio button"
             name.contains("Button") -> "button"
             name.contains("Spinner") -> "dropdown"
             name.contains("SeekBar") || name.contains("Slider") -> "slider"
-            name.contains("ImageView") || name.contains("Image") -> "image"
+            name.contains("Image") -> "image"
             name.contains("WebView") -> "web view"
             name.contains("Tab") -> "tab"
             node.isScrollable -> "scrolling area"
@@ -167,20 +190,42 @@ object Elements {
     }
 
     fun flagsOf(node: UiNode): List<String> {
-        val flags = ArrayList<String>()
-        if (node.isClickable) flags += "clickable"
-        if (node.isLongClickable) flags += "long-clickable"
-        if (node.isCheckable) flags += if (node.isChecked) "checked" else "unchecked"
-        if (node.isScrollable) flags += "scrollable"
-        if (node.isFocused) flags += "focused"
-        if (!node.isEnabled) flags += "disabled"
-        if (node.isPassword && !node.text.isNullOrEmpty()) flags += "filled"
+        val clickable = node.isClickable
+        val longClickable = node.isLongClickable
+        val checkable = node.isCheckable
+        val scrollable = node.isScrollable
+        val focused = node.isFocused
+        val disabled = !node.isEnabled
+        val filledPassword = node.isPassword && !node.text.isNullOrEmpty()
+        if (!clickable && !longClickable && !checkable && !scrollable && !focused && !disabled && !filledPassword) {
+            return emptyList()
+        }
+        val flags = ArrayList<String>(3)
+        if (clickable) flags += "clickable"
+        if (longClickable) flags += "long-clickable"
+        if (checkable) flags += if (node.isChecked) "checked" else "unchecked"
+        if (scrollable) flags += "scrollable"
+        if (focused) flags += "focused"
+        if (disabled) flags += "disabled"
+        if (filledPassword) flags += "filled"
         return flags
     }
 
     /** The element at a point: the smallest one that contains it, so a button wins over the list it sits in. */
-    fun hitTest(listing: Listing, x: Int, y: Int): Element? =
-        listing.elements.filter { it.bounds.contains(x, y) }.minByOrNull { it.bounds.area }
+    fun hitTest(listing: Listing, x: Int, y: Int): Element? {
+        var best: Element? = null
+        var bestArea = Long.MAX_VALUE
+        for (element in listing.elements) {
+            if (element.bounds.contains(x, y)) {
+                val area = element.bounds.area
+                if (best == null || area < bestArea) {
+                    best = element
+                    bestArea = area
+                }
+            }
+        }
+        return best
+    }
 
     /** The listing as the agent reads it. Positions are in [frame]'s pixels when it shows this screen, else in phone pixels. */
     fun format(listing: Listing, appLabel: String?, frame: FrameMath.Frame?): String {
@@ -193,24 +238,92 @@ object Elements {
             return "$header This screen offers nothing to its accessibility tree; use a screenshot and coordinates instead."
         }
         val where = if (inFrame) "Positions are pixels in f${frame!!.id}." else "Positions are phone pixels (${listing.screenWidth}x${listing.screenHeight}); take a screenshot to read coordinates in a frame."
-        val rows = listing.elements.map { element ->
-            val b = element.bounds
-            val at = if (inFrame) {
-                val box = FrameMath.toFrame(frame!!, b.left, b.top, b.right, b.bottom)
-                "at ${box.x},${box.y} ${box.width}x${box.height}"
-            } else {
-                "at ${b.left},${b.top} ${b.width}x${b.height}"
+        val out = StringBuilder(header.length + where.length + listing.elements.size * 64)
+        out.append(header).append('\n').append(where).append(" Act on an element by its ref with ui_act; refs hold until the next listing.")
+        for (element in listing.elements) {
+            out.append("\n[").append(element.ref).append("] ").append(element.role)
+            if (element.label.isNotEmpty()) {
+                out.append(' ')
+                appendQuoted(out, element.label)
             }
-            val label = if (element.label.isEmpty()) "" else " ${quoted(element.label)}"
-            val value = if (element.value == null) "" else " = ${quoted(element.value)}"
-            "[${element.ref}] ${element.role}$label$value $at${if (element.flags.isEmpty()) "" else " (${element.flags.joinToString(", ")})"}"
+            if (element.value != null) {
+                out.append(" = ")
+                appendQuoted(out, element.value)
+            }
+            val b = element.bounds
+            if (inFrame) {
+                val box = FrameMath.toFrame(frame!!, b.left, b.top, b.right, b.bottom)
+                out.append(" at ").append(box.x).append(',').append(box.y).append(' ').append(box.width).append('x').append(box.height)
+            } else {
+                out.append(" at ").append(b.left).append(',').append(b.top).append(' ').append(b.width).append('x').append(b.height)
+            }
+            if (element.flags.isNotEmpty()) {
+                out.append(" (")
+                for (i in element.flags.indices) {
+                    if (i > 0) out.append(", ")
+                    out.append(element.flags[i])
+                }
+                out.append(')')
+            }
         }
-        return (listOf(header, "$where Act on an element by its ref with ui_act; refs hold until the next listing.") + rows).joinToString("\n")
+        return out.toString()
     }
 
-    private fun quoted(text: String): String = "\"${text.replace("\"", "'")}\""
+    private fun appendQuoted(out: StringBuilder, text: String) {
+        out.append('"')
+        if (text.indexOf('"') < 0) {
+            out.append(text)
+        } else {
+            for (i in text.indices) {
+                val c = text[i]
+                out.append(if (c == '"') '\'' else c)
+            }
+        }
+        out.append('"')
+    }
 
-    private fun clean(text: CharSequence?): String = text?.toString()?.replace(Regex("\\s+"), " ")?.trim().orEmpty()
+    private fun isRegexSpace(c: Char): Boolean = c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\u000B' || c == '\u000C'
+
+    private fun clean(text: CharSequence?): String {
+        if (text == null || text.isEmpty()) return ""
+        val s = text.toString()
+        val len = s.length
+        var start = 0
+        while (start < len && s[start].isWhitespace()) start += 1
+        var end = len
+        while (end > start && s[end - 1].isWhitespace()) end -= 1
+        if (start == end) return ""
+        var prevSpace = false
+        var dirty = false
+        for (i in start until end) {
+            val c = s[i]
+            if (isRegexSpace(c)) {
+                if (c != ' ' || prevSpace) {
+                    dirty = true
+                    break
+                }
+                prevSpace = true
+            } else {
+                prevSpace = false
+            }
+        }
+        if (!dirty) return if (start == 0 && end == len) s else s.substring(start, end)
+        val out = StringBuilder(end - start)
+        prevSpace = false
+        for (i in start until end) {
+            val c = s[i]
+            if (isRegexSpace(c)) {
+                if (!prevSpace) {
+                    out.append(' ')
+                    prevSpace = true
+                }
+            } else {
+                out.append(c)
+                prevSpace = false
+            }
+        }
+        return out.toString()
+    }
 
     private fun cut(text: String): String = if (text.length <= MAX_LABEL) text else text.take(MAX_LABEL) + "..."
 }

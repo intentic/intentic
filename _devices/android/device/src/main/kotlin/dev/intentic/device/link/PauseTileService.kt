@@ -24,7 +24,7 @@ class PauseTileService : TileService() {
     }
 
     override fun onClick() {
-        if (Graph.pairings.get() == null || Graph.managedBy() != null) {
+        if (!Graph.pairings.held() || Graph.managedBy() != null) {
             refresh()
             return
         }
@@ -44,7 +44,7 @@ class PauseTileService : TileService() {
 
     private fun refresh() {
         val tile = qsTile ?: return
-        val paired = Graph.pairings.get() != null
+        val paired = Graph.pairings.held()
         val managed = Graph.managedBy() != null
         tile.label = getString(R.string.device_tile_label)
         tile.state = when {

@@ -20,15 +20,18 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import dev.intentic.device.DeviceControl.Touch
 import dev.intentic.device.Graph
+import dev.intentic.device.IntenticDevice
 import dev.intentic.device.R
 import dev.intentic.device.link.LinkState
 import dev.intentic.device.passwords.PasswordsClient
 import dev.intentic.device.platform.SafFiles
 import dev.intentic.device.policy.Confirm
+import dev.intentic.device.policy.Scopes
 import dev.intentic.device.policy.Switch
 import dev.intentic.device.store.AccessRequest
 import dev.intentic.device.store.AllowedApp
 import dev.intentic.device.store.AppMode
+import dev.intentic.device.store.Folder
 import dev.intentic.device.store.LinkMode
 import dev.intentic.device.store.Pairing
 import java.text.DateFormat
@@ -85,7 +88,7 @@ class MainActivity : LookActivity() {
         super.onStart()
         Graph.changes.add(observer)
         // Opening the app is a reason to connect: "On demand" connects now and lets go after five quiet minutes.
-        Graph.connect(this)
+        IntenticDevice.opened(this)
         Graph.host.control.updates?.check()
     }
 
@@ -108,14 +111,17 @@ class MainActivity : LookActivity() {
     private fun render() {
         val pairing = Graph.pairings.get()
         val manager = Graph.managedBy()
+        val scopes = if (pairing != null) Graph.scopes.current() else null
+        val touch = if (pairing != null) Graph.host.control.touch(this) else null
+        val folders = if (pairing != null) Graph.folders.all() else emptyList()
         waiting(pairing, manager)
         part("unpaired", if (pairing == null) true else null) { unpaired(it) }
         standing(pairing, manager)
         // Before everything the agent may do: who holds this phone to what is the first thing its user should find.
-        part("rules", Graph.rules?.let { Any() }) { Graph.rules?.section(this, ui, it) }
-        abilities(pairing, manager)
-        folders(pairing)
-        apps(pairing, manager)
+        part("rules", Graph.rules?.sectionKey()) { Graph.rules?.section(this, ui, it) }
+        abilities(pairing, manager, scopes, touch, folders)
+        folders(pairing, scopes, folders)
+        apps(pairing, manager, scopes, touch)
         passwords(pairing)
         activity(pairing)
         connection(pairing, manager)
@@ -207,11 +213,8 @@ class MainActivity : LookActivity() {
 
     // --- what the agent may do -----------------------------------------------------------------------------------------
 
-    private fun abilities(pairing: Pairing?, manager: String?) {
+    private fun abilities(pairing: Pairing?, manager: String?, scopes: Scopes?, touch: Touch?, folders: List<Folder>) {
         if (pairing == null) return part("may", null) {}
-        val scopes = Graph.scopes.current()
-        val touch = Graph.host.control.touch(this)
-        val folders = Graph.folders.all()
         val here = Abilities.Here(
             touch = touch?.state,
             managed = manager != null,
@@ -315,10 +318,9 @@ class MainActivity : LookActivity() {
 
     // --- folders -----------------------------------------------------------------------------------------------------
 
-    private fun folders(pairing: Pairing?) {
-        val folders = Graph.folders.all()
+    private fun folders(pairing: Pairing?, scopes: Scopes?, folders: List<Folder>) {
         // Nothing to pick for an agent its sandbox lets into no folder; one already picked is still the person's to take back.
-        val shown = pairing != null && (folders.isNotEmpty() || Graph.scopes.current()?.allows(Switch.FILES) == true)
+        val shown = pairing != null && (folders.isNotEmpty() || scopes?.allows(Switch.FILES) == true)
         part("folders", folders.takeIf { shown }) { into ->
             into.addView(ui.heading(getString(R.string.device_folders)))
             val rows = folders.map { folder ->
@@ -371,12 +373,12 @@ class MainActivity : LookActivity() {
 
     // --- apps --------------------------------------------------------------------------------------------------------
 
-    private fun apps(pairing: Pairing?, manager: String?) {
-        val allowed = Graph.allowList.all()
+    private fun apps(pairing: Pairing?, manager: String?, scopes: Scopes?, touch: Touch?) {
+        val allowed = if (pairing != null) Graph.allowList.all() else emptyList()
         // Only touching goes app by app. A build without it still lets an app that was allowed be taken back.
-        val touches = Graph.host.control.touch(this) != null && Graph.scopes.current()?.allows(Switch.CONTROL) == true
+        val touches = touch != null && scopes?.allows(Switch.CONTROL) == true
         val shown = pairing != null && (touches || allowed.isNotEmpty())
-        val destructive = Graph.scopes.current()?.allows(Switch.DESTRUCTIVE) == true
+        val destructive = scopes?.allows(Switch.DESTRUCTIVE) == true
         part("apps", listOf(allowed, manager, destructive).takeIf { shown }) { into ->
             into.addView(ui.heading(getString(R.string.device_apps)))
             if (manager != null) {
@@ -396,14 +398,20 @@ class MainActivity : LookActivity() {
     }
 
     private fun addApp() {
-        val held = Graph.allowList.all().map { it.pkg }.toSet()
-        AppPicker.show(this, ui, Graph.apps.launchable().filter { it.pkg !in held }.sortedBy { it.label.lowercase() }) { app ->
-            chooseMode(app.label, held = null) { mode, sensitive ->
-                Graph.allowList.put(AllowedApp(app.pkg, app.label, mode, sensitive))
-                Graph.log.event("Allowed the agent ${if (mode == AppMode.ACT) "to act in" else "to look at"} ${app.label}")
-                Graph.changes.fire()
+        val held = Graph.allowList.all().mapTo(HashSet()) { it.pkg }
+        Thread({
+            val available = Graph.apps.launchable().filter { it.pkg !in held }.sortedBy { it.label.lowercase() }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                AppPicker.show(this, ui, available) { app ->
+                    chooseMode(app.label, held = null) { mode, sensitive ->
+                        Graph.allowList.put(AllowedApp(app.pkg, app.label, mode, sensitive))
+                        Graph.log.event("Allowed the agent ${if (mode == AppMode.ACT) "to act in" else "to look at"} ${app.label}")
+                        Graph.changes.fire()
+                    }
+                }
             }
-        }
+        }, "intentic-apps").start()
     }
 
     private fun changeApp(app: AllowedApp) =
@@ -448,9 +456,10 @@ class MainActivity : LookActivity() {
                 }
             }, "intentic-keyrings").start()
         }
-        val key = if (pairing == null) null else PasswordsSection.key(this, keyrings)
+        val fills = if (pairing == null) null else PasswordsSection.fills(this)
+        val key = if (pairing == null) null else PasswordsSection.key(this, keyrings, fills)
         part("passwords", key) { into ->
-            PasswordsSection.render(this, ui, into, pairing ?: return@part, keyrings) {
+            PasswordsSection.render(this, ui, into, pairing ?: return@part, keyrings, fills) {
                 keyringsOf = null
                 render()
             }
@@ -497,7 +506,7 @@ class MainActivity : LookActivity() {
         Graph.settings.mode = if (stay) LinkMode.STAY else LinkMode.ON_DEMAND
         Graph.log.event(if (stay) "Set to stay connected" else "Set to connect on demand")
         Graph.link.settingsChanged()
-        Graph.connect(this)
+        IntenticDevice.opened(this)
         render()
     }
 

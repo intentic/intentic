@@ -19,9 +19,17 @@ import java.util.concurrent.ConcurrentHashMap
 class PhoneApps(private val context: Context) {
     private val packages: PackageManager = context.packageManager
     private val names = ConcurrentHashMap<String, String>()
+    private val builtInCache = ConcurrentHashMap<String, Boolean>()
+    private val screenCache = ConcurrentHashMap<String, Boolean>()
 
     @Volatile
     private var openable = Held<Set<String>>(OPENABLE_MS)
+
+    @Volatile
+    private var staticNever = Held<Set<String>>(OPENABLE_MS)
+
+    @Volatile
+    private var defaultHome = Held<String?>(NEVER_MS)
 
     @Volatile
     private var never = Held<Set<String>>(NEVER_MS)
@@ -29,14 +37,19 @@ class PhoneApps(private val context: Context) {
     /** What was looked up, and until when it is believed: Android tells of a new app, but not of a new default keyboard. */
     private class Held<T>(private val forMs: Long) {
         private var value: T? = null
+        private var resolved = false
         private var at = 0L
 
         @Synchronized
         fun get(look: () -> T): T {
             val now = SystemClock.elapsedRealtime()
-            value?.takeIf { now - at < forMs }?.let { return it }
+            if (resolved && now - at < forMs) {
+                @Suppress("UNCHECKED_CAST")
+                return value as T
+            }
             return look().also {
                 value = it
+                resolved = true
                 at = now
             }
         }
@@ -44,35 +57,58 @@ class PhoneApps(private val context: Context) {
 
     fun changed() {
         openable = Held(OPENABLE_MS)
+        staticNever = Held(OPENABLE_MS)
+        defaultHome = Held(NEVER_MS)
         never = Held(NEVER_MS)
         names.clear()
+        builtInCache.clear()
+        screenCache.clear()
     }
 
     fun openable(): Set<String> = openable.get { handling(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)) - context.packageName }
 
     fun never(): Set<String> = never.get(::lookUpNever)
 
-    private fun lookUpNever(): Set<String> {
-        val telecom = context.getSystemService(TelecomManager::class.java)
-        val keyboard = Settings.Secure.getString(context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)?.substringBefore('/')
+    private fun lookUpStaticNever(): Set<String> {
         val dial = Intent(Intent.ACTION_DIAL, Uri.parse("tel:112"))
         val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
         return buildSet {
             add(context.packageName)
             addAll(ALWAYS_OPEN)
-            // The dialler in use, and the phone's own: an emergency call must work whatever the first one is.
-            telecom?.defaultDialerPackage?.let(::add)
-            if (Build.VERSION.SDK_INT >= 29) telecom?.systemDialerPackage?.let(::add)
             addAll(handling(dial).filter(::builtIn))
             EMERGENCY.forEach { addAll(handling(Intent(it)).filter(::builtIn)) }
-            // The home screen in use, and the phone's own under it. An app that merely says it could be one is an app.
-            defaultFor(home)?.let(::add)
             addAll(handling(home).filter(::builtIn))
-            keyboard?.ifEmpty { null }?.let(::add)
             defaultFor(Intent(Settings.ACTION_SETTINGS))?.let(::add)
             defaultFor(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))?.let(::add)
         }
     }
+
+    private fun lookUpNever(): Set<String> {
+        val base = staticNever.get(::lookUpStaticNever)
+        val telecom = context.getSystemService(TelecomManager::class.java)
+        val keyboard = Settings.Secure.getString(context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)?.substringBefore('/')?.ifEmpty { null }
+        val dialer = telecom?.defaultDialerPackage
+        val systemDialer = if (Build.VERSION.SDK_INT >= 29) telecom?.systemDialerPackage else null
+        val home = currentHome()
+        if ((dialer == null || dialer in base) &&
+            (systemDialer == null || systemDialer in base) &&
+            (home == null || home in base) &&
+            (keyboard == null || keyboard in base)
+        ) {
+            return base
+        }
+        return buildSet(base.size + 4) {
+            addAll(base)
+            // The dialler in use, and the phone's own: an emergency call must work whatever the first one is.
+            dialer?.let(::add)
+            systemDialer?.let(::add)
+            // The home screen in use, and the phone's own under it. An app that merely says it could be one is an app.
+            home?.let(::add)
+            keyboard?.let(::add)
+        }
+    }
+
+    private fun currentHome(): String? = defaultHome.get { defaultFor(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)) }
 
     /**
      * Whether a window of [pkg] is an app somebody is using. The notification shade, the keyboard, a permission question and
@@ -80,16 +116,26 @@ class PhoneApps(private val context: Context) {
      */
     fun isApp(pkg: String): Boolean = pkg in openable() || !builtIn(pkg)
 
-    fun isHome(pkg: String): Boolean = pkg == context.packageName || pkg == defaultFor(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME))
+    fun isHome(pkg: String): Boolean = pkg == context.packageName || pkg == currentHome()
 
     /** Whether [window] is one of [pkg]'s own screens, rather than something it floats over another app. */
-    fun isScreen(pkg: String, window: String?): Boolean =
-        window != null && try {
+    fun isScreen(pkg: String, window: String?): Boolean {
+        if (window == null) {
+            return false
+        }
+        val key = "$pkg/$window"
+        screenCache[key]?.let { return it }
+        val found = try {
             packages.getActivityInfo(android.content.ComponentName(pkg, window), PackageManager.MATCH_DISABLED_COMPONENTS)
             true
         } catch (ignored: PackageManager.NameNotFoundException) {
             false
         }
+        if (screenCache.size < MAX_SCREEN_CACHE) {
+            screenCache[key] = found
+        }
+        return found
+    }
 
     fun label(pkg: String): String =
         names.getOrPut(pkg) {
@@ -101,14 +147,24 @@ class PhoneApps(private val context: Context) {
         }
 
     /** Apps put on this phone after it was made, by name: a phone's own apps are not installed or removed. */
-    fun added(): Map<String, String> =
-        packages.getInstalledApplications(0).filter { it.flags and ApplicationInfo.FLAG_SYSTEM == 0 && it.packageName != context.packageName }.associate { it.packageName to label(it.packageName) }
+    fun added(): Map<String, String> {
+        val result = LinkedHashMap<String, String>()
+        for (info in packages.getInstalledApplications(0)) {
+            if (info.flags and ApplicationInfo.FLAG_SYSTEM == 0 && info.packageName != context.packageName) {
+                val appLabel = names[info.packageName] ?: packages.getApplicationLabel(info).toString().also { names[info.packageName] = it }
+                result[info.packageName] = appLabel
+            }
+        }
+        return result
+    }
 
     private fun builtIn(pkg: String): Boolean =
-        try {
-            packages.getApplicationInfo(pkg, 0).flags and ApplicationInfo.FLAG_SYSTEM != 0
-        } catch (ignored: PackageManager.NameNotFoundException) {
-            false
+        builtInCache.getOrPut(pkg) {
+            try {
+                packages.getApplicationInfo(pkg, 0).flags and ApplicationInfo.FLAG_SYSTEM != 0
+            } catch (ignored: PackageManager.NameNotFoundException) {
+                false
+            }
         }
 
     // Asking for everything that answers an intent, with nothing left out because it is suspended or not the default.
@@ -119,6 +175,7 @@ class PhoneApps(private val context: Context) {
     companion object {
         private const val OPENABLE_MS = 10 * 60_000L
         private const val NEVER_MS = 10_000L
+        private const val MAX_SCREEN_CACHE = 512
 
         private val EMERGENCY = listOf("com.android.phone.EmergencyDialer.DIAL", "android.telephony.action.EMERGENCY_ASSISTANCE")
 

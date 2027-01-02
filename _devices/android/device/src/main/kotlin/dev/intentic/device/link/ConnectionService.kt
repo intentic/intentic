@@ -21,7 +21,10 @@ import java.net.URI
  * the owner connected to their own phone.
  */
 class ConnectionService : Service() {
+    private data class NoticeKey(val state: LinkState, val paused: Boolean, val sandbox: String?, val managedBy: String?)
+
     private val observer: () -> Unit = { refresh() }
+    private var lastShown: NoticeKey? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -40,6 +43,7 @@ class ConnectionService : Service() {
 
     override fun onDestroy() {
         running = false
+        lastShown = null
         Graph.changes.remove(observer)
         super.onDestroy()
     }
@@ -49,8 +53,16 @@ class ConnectionService : Service() {
     }
 
     private fun showNotice(first: Boolean) {
+        val state = Graph.link.state
+        val paused = Graph.settings.paused
         val sandbox = Graph.pairings.get()?.sandboxUrl?.let { runCatching { URI(it).host }.getOrNull() }
-        val notification = Graph.notifier.link(Graph.link.state, Graph.settings.paused, sandbox, Graph.managedBy())
+        val managedBy = Graph.managedBy()
+        val key = NoticeKey(state, paused, sandbox, managedBy)
+        if (!first && key == lastShown) {
+            return
+        }
+        lastShown = key
+        val notification = Graph.notifier.link(state, paused, sandbox, managedBy)
         if (first) {
             if (Build.VERSION.SDK_INT >= 34) {
                 startForeground(Notifier.ID_LINK, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)

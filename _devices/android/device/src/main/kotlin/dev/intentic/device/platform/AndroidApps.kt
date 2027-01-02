@@ -40,7 +40,20 @@ class AndroidApps(
             .distinctBy { it.pkg }
     }
 
-    override fun find(pkg: String): InstalledApp? = launchable().firstOrNull { it.pkg == pkg }
+    override fun find(pkg: String): InstalledApp? {
+        if (pkg == context.packageName) {
+            return null
+        }
+        val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(pkg)
+        val found = if (android.os.Build.VERSION.SDK_INT >= 33) {
+            packages.queryIntentActivities(launcher, PackageManager.ResolveInfoFlags.of(0))
+        } else {
+            @Suppress("DEPRECATION")
+            packages.queryIntentActivities(launcher, 0)
+        }
+        val first = found.firstOrNull() ?: return null
+        return InstalledApp(first.activityInfo.packageName, first.loadLabel(packages).toString())
+    }
 
     override fun openNow(app: InstalledApp?, url: String?): Boolean {
         if (!direct()) {

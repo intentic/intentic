@@ -95,8 +95,8 @@ object Seal {
     }
 
     fun sealHybrid(recipientPublic: String, recipientPq: String, plaintext: String, purposeAad: ByteArray, randomBytes: (Int) -> ByteArray): Box {
-        require(pqKeyFits(recipientPublic, recipientPq)) { "the receiver's post-quantum key does not belong with its X25519 key" }
-        val to = Hkem.publicFromBytes(Base64Url.decode(recipientPq)) ?: error("the receiver's post-quantum key is malformed")
+        val to = runCatching { Hkem.publicFromBytes(Base64Url.decode(recipientPq)) }.getOrNull()
+        require(to != null && Base64Url.encode(to.x25519) == recipientPublic) { "the receiver's post-quantum key does not belong with its X25519 key" }
         val sealed = Hkem.seal(to, plaintext.toByteArray(Charsets.UTF_8), purposeAad, SEAL_INFO_HYBRID, randomBytes)
         val split = sealed.ciphertext.size - Hkem.TAG_BYTES
         return Box(

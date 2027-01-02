@@ -15,6 +15,7 @@ import androidx.core.content.ContextCompat
 import dev.intentic.device.app.BuildConfig
 import dev.intentic.device.Distribution
 import dev.intentic.device.Graph
+import dev.intentic.device.IntenticDevice
 import dev.intentic.device.R
 import dev.intentic.device.link.LinkState
 import dev.intentic.device.store.AllowedApp
@@ -48,7 +49,7 @@ class WatchActivity : AppCompatActivity() {
         super.onStart()
         Graph.changes.add(observer)
         // Opening the app is a reason to connect, as on a phone.
-        Graph.connect(this)
+        IntenticDevice.opened(this)
         Distribution.control.updates?.check()
     }
 
@@ -127,7 +128,8 @@ class WatchActivity : AppCompatActivity() {
 
     private fun appsSection() {
         content.addView(ui.heading("Apps"))
-        for (request in Graph.requests.all()) {
+        val pending = Graph.requests.all()
+        for (request in pending) {
             val verb = if (request.mode == AppMode.READ) "look at" else "act in"
             content.addView(ui.body("Your agent asks to $verb ${request.label}: ${request.reason.ifBlank { "no reason given" }}"))
             content.addView(ui.button("Allow") {
@@ -146,7 +148,7 @@ class WatchActivity : AppCompatActivity() {
             })
         }
         val allowed = Graph.allowList.all()
-        if (allowed.isEmpty() && Graph.requests.all().isEmpty()) {
+        if (allowed.isEmpty() && pending.isEmpty()) {
             content.addView(ui.body("None yet. Your agent may look at or act in only the apps you add.", muted = true))
         }
         for (app in allowed) {

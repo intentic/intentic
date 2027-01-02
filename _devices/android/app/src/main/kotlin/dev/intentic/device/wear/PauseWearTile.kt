@@ -25,7 +25,7 @@ import dev.intentic.device.ui.MainActivity
  */
 class PauseWearTile : TileService() {
     override fun onTileRequest(requestParams: RequestBuilders.TileRequest): ListenableFuture<TileBuilders.Tile> {
-        if (requestParams.currentState.lastClickableId == ID_PAUSE && Graph.pairings.get() != null && !Graph.settings.paused) {
+        if (requestParams.currentState.lastClickableId == ID_PAUSE && Graph.pairings.held() && !Graph.settings.paused) {
             Graph.settings.paused = true
         }
         return now(tile())
@@ -35,7 +35,7 @@ class PauseWearTile : TileService() {
         now(ResourceBuilders.Resources.Builder().setVersion(RESOURCES).build())
 
     private fun tile(): TileBuilders.Tile {
-        val paired = Graph.pairings.get() != null
+        val paired = Graph.pairings.held()
         val paused = Graph.settings.paused
         val state = when {
             !paired -> "Not paired"

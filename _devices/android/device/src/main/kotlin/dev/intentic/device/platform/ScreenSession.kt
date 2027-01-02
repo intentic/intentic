@@ -268,7 +268,7 @@ class ScreenSession(private val context: Context, private val watch: Boolean = f
         val padded = Bitmap.createBitmap(image.width + padding / plane.pixelStride, image.height, Bitmap.Config.ARGB_8888)
         padded.copyPixelsFromBuffer(plane.buffer.duplicate().also { it.rewind() })
         val bitmap = if (padding == 0) padded else Bitmap.createBitmap(padded, 0, 0, image.width, image.height)
-        val out = ByteArrayOutputStream()
+        val out = ByteArrayOutputStream(64 * 1024)
         bitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
         val encoded = Encoded(out.toByteArray(), bitmap.width, bitmap.height)
         if (bitmap !== padded) bitmap.recycle()

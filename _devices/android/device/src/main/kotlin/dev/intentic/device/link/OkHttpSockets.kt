@@ -44,13 +44,16 @@ class OkHttpSockets(private val client: OkHttpClient) : LinkSocketFactory {
     }
 
     companion object {
-        /** No read timeout: the link is idle between calls, and the controller's own watchdog decides when it is dead. */
-        fun client(): OkHttpClient =
+        private val shared: OkHttpClient by lazy {
             OkHttpClient.Builder()
                 .connectTimeout(20, TimeUnit.SECONDS)
                 .readTimeout(0, TimeUnit.MILLISECONDS)
                 .writeTimeout(30, TimeUnit.SECONDS)
                 .retryOnConnectionFailure(true)
                 .build()
+        }
+
+        /** No read timeout: the link is idle between calls, and the controller's own watchdog decides when it is dead. */
+        fun client(): OkHttpClient = shared
     }
 }

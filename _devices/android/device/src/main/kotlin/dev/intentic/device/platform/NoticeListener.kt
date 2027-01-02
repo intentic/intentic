@@ -7,6 +7,7 @@ import android.service.notification.StatusBarNotification
 import android.util.Log
 import dev.intentic.device.Graph
 import dev.intentic.device.tools.NoticeRecord
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Notification access, which the person switches on in Android's settings. While it is connected this records what other
@@ -15,7 +16,10 @@ import dev.intentic.device.tools.NoticeRecord
  * on the phone. It does nothing else: it never dismisses, replies to or acts on a notification.
  */
 class NoticeListener : NotificationListenerService() {
+    private val labels = ConcurrentHashMap<String, String>()
+
     override fun onListenerConnected() {
+        labels.clear()
         val showing = try {
             activeNotifications?.map(::record).orEmpty()
         } catch (error: RuntimeException) {
@@ -27,6 +31,7 @@ class NoticeListener : NotificationListenerService() {
     }
 
     override fun onListenerDisconnected() {
+        labels.clear()
         Graph.notices.disconnect()
         Graph.changes.fire()
     }
@@ -50,14 +55,21 @@ class NoticeListener : NotificationListenerService() {
     }
 
     // An app Android hides from this one (package visibility) is named by its package.
-    private fun labelOf(pkg: String): String =
-        try {
+    private fun labelOf(pkg: String): String {
+        labels[pkg]?.let { return it }
+        val resolved = try {
             packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
         } catch (error: PackageManager.NameNotFoundException) {
             pkg
         }
+        if (labels.size < MAX_LABELS) {
+            labels[pkg] = resolved
+        }
+        return resolved
+    }
 
     private companion object {
         const val TAG = "IntenticNotices"
+        const val MAX_LABELS = 256
     }
 }

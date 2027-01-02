@@ -21,11 +21,30 @@ internal object PictureSize {
     fun of(phone: Extent, box: Box, longest: Int): Extent {
         val scale = min(1.0, min(min(box.width.toDouble() / phone.width, box.height.toDouble() / phone.height), longest.toDouble() / max(phone.width, phone.height)))
         val widest = (phone.width * scale / STEP).toInt()
-        return (widest downTo max(1, (widest * MUCH_OF_IT).toInt()))
-            .map { across -> across * STEP to across.toDouble() * phone.height / phone.width }
-            .map { (width, stepsDown) -> Extent(max(LEAST, width), max(LEAST, stepsDown.roundToInt() * STEP)) to abs(stepsDown - stepsDown.roundToInt()) }
-            .let { sizes -> sizes.firstOrNull { it.second < NO_EDGE } ?: sizes.minByOrNull { it.second } }
-            ?.first ?: Extent(LEAST, LEAST)
+        val floor = max(1, (widest * MUCH_OF_IT).toInt())
+        if (widest < floor) {
+            return Extent(LEAST, LEAST)
+        }
+        var bestWidth = LEAST
+        var bestHeight = LEAST
+        var bestError = Double.MAX_VALUE
+        val ratio = phone.height.toDouble() / phone.width
+        for (across in widest downTo floor) {
+            val stepsDown = across * ratio
+            val rounded = stepsDown.roundToInt()
+            val error = abs(stepsDown - rounded)
+            val width = max(LEAST, across * STEP)
+            val height = max(LEAST, rounded * STEP)
+            if (error < NO_EDGE) {
+                return Extent(width, height)
+            }
+            if (error < bestError) {
+                bestError = error
+                bestWidth = width
+                bestHeight = height
+            }
+        }
+        return Extent(bestWidth, bestHeight)
     }
 
     /** Bits a second for a picture of this size at its best: sharp text while it scrolls. */

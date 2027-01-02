@@ -79,16 +79,16 @@ class LiveTouch(private val strokes: Strokes, private val later: Later, private 
         var leftX = dx.coerceIn(-size.width.toDouble(), size.width.toDouble())
         var leftY = dy.coerceIn(-size.height.toDouble(), size.height.toDouble())
         while (true) {
-            val held = wheel ?: putWheel(x, y, leftX, leftY)
+            val held = wheel ?: putWheel(x, y, leftX, leftY, size)
             if (!held.moved) {
                 held.moved = true
                 held.x -= slack(leftX, leftY)
                 held.y -= slack(leftY, leftX)
-                add(Step.Move(reached(held), apart = true))
+                add(Step.Move(reached(held, size), apart = true))
             }
             held.x -= leftX
             held.y -= leftY
-            val reached = reached(held)
+            val reached = reached(held, size)
             add(Step.Move(reached))
             held.forget()
             leftX = reached.x - held.x
@@ -98,13 +98,12 @@ class LiveTouch(private val strokes: Strokes, private val later: Later, private 
                 return
             }
             // Out of room: the finger lifts at the edge and is put down again for what is still to scroll.
-            endWheel()
+            endWheel(size)
         }
     }
 
     // Where the pointer is, or as near to it as leaves the finger room to go the way it is about to.
-    private fun putWheel(x: Int, y: Int, dx: Double, dy: Double): Wheel {
-        val size = screen()
+    private fun putWheel(x: Int, y: Int, dx: Double, dy: Double, size: Extent): Wheel {
         fun start(at: Int, length: Int, by: Double): Double {
             val edge = length / EDGE
             val room = length / 4
@@ -112,7 +111,7 @@ class LiveTouch(private val strokes: Strokes, private val later: Later, private 
         }
         return Wheel(start(x, size.width, dx), start(y, size.height, dy)).also {
             wheel = it
-            add(Step.Down(reached(it)))
+            add(Step.Down(reached(it, size)))
         }
     }
 
@@ -129,11 +128,11 @@ class LiveTouch(private val strokes: Strokes, private val later: Later, private 
     // A finger moves this far before Android calls it a drag, and the move that gets it there scrolls nothing, however long.
     private fun slack(along: Double, across: Double): Double = if (abs(along) >= abs(across)) sign(along) * slop else 0.0
 
-    private fun endWheel() {
+    private fun endWheel(size: Extent? = null) {
         val held = wheel ?: return
         wheel = null
         held.forget()
-        add(Step.Up(reached(held), still = true))
+        add(Step.Up(reached(held, size ?: screen()), still = true))
     }
 
     private fun add(step: Step) {
@@ -196,8 +195,8 @@ class LiveTouch(private val strokes: Strokes, private val later: Later, private 
     private fun inside(x: Int, y: Int): Dot = screen().let { Dot(x.coerceIn(0, it.width - 1), y.coerceIn(0, it.height - 1)) }
 
     // A finger at an edge is Android's own gesture (back, home, the shade), not a scroll.
-    private fun reached(wheel: Wheel): Dot =
-        screen().let { Dot(wheel.x.roundToInt().coerceIn(it.width / EDGE, it.width - it.width / EDGE), wheel.y.roundToInt().coerceIn(it.height / EDGE, it.height - it.height / EDGE)) }
+    private fun reached(wheel: Wheel, size: Extent): Dot =
+        Dot(wheel.x.roundToInt().coerceIn(size.width / EDGE, size.width - size.width / EDGE), wheel.y.roundToInt().coerceIn(size.height / EDGE, size.height - size.height / EDGE))
 
     private companion object {
         const val TOUCH_MS = 1L

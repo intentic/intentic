@@ -78,7 +78,8 @@ object RulesRuntime : PhoneRules {
     private val apps by lazy { PhoneApps(app) }
     private val owner by lazy { DeviceOwner(app, kv) }
     val notifier by lazy { RulesNotifier(app) }
-    val keeper: RulesKeeper by lazy { RulesKeeper(kv, SignalLog(File(app.filesDir, "signals.jsonl")) { UUID.randomUUID().toString() }, PhoneClock, Phone) }
+    private val keeperHolder = lazy { RulesKeeper(kv, SignalLog(File(app.filesDir, "signals.jsonl")) { UUID.randomUUID().toString() }, PhoneClock, Phone) }
+    val keeper: RulesKeeper by keeperHolder
 
     private val startedAt = SystemClock.elapsedRealtime()
 
@@ -117,6 +118,8 @@ object RulesRuntime : PhoneRules {
 
     @Volatile
     private var awake = false
+
+    internal val isAwake: Boolean get() = awake
 
     private var staying = false
 
@@ -264,9 +267,33 @@ object RulesRuntime : PhoneRules {
     // --- the wire -----------------------------------------------------------------------------------------------------------
 
     /** Asked on every call and by screens, on phones that were never sent a rule too, where the keeper is not made for it. */
-    override fun manager(): String? = if (RulesKeeper.concerns(kv)) keeper.manager() else null
+    override fun manager(): String? = if (keeperHolder.isInitialized() || RulesKeeper.concerns(kv)) keeper.manager() else null
 
-    override fun facts(): RulesFacts = keeper.facts()
+    override fun facts(): RulesFacts {
+        if (!keeperHolder.isInitialized() && !RulesKeeper.concerns(kv)) {
+            val listening = ListenService.instance != null
+            val off = kv.getBoolean("off", false)
+            return RulesFacts(
+                revision = kv.getLong("revision", 0),
+                management = kv.getString("management") ?: Management.NONE.key,
+                enforcement = if (listening && !off) "basic" else "none",
+                watching = listening,
+            )
+        }
+        return keeper.facts()
+    }
+
+    override fun sectionKey(): Any? {
+        if (!keeperHolder.isInitialized() && !RulesKeeper.concerns(kv)) {
+            return null
+        }
+        val summary = keeper.sectionSummary()
+        if (summary.management != Management.PENDING && summary.management != Management.ACCEPTED && (!summary.hasPolicy || summary.policyEmpty)) {
+            return null
+        }
+        val switchedOn = !summary.listening && summary.management != Management.PENDING && !summary.switchedOff && listeningSwitchedOn()
+        return summary to switchedOn
+    }
 
     override fun setRules(params: JSONObject) {
         heardAt = SystemClock.elapsedRealtime()
@@ -428,12 +455,18 @@ object RulesRuntime : PhoneRules {
             CheckInJob.soon(app)
         }
 
+        private val alarmIntent by lazy {
+            PendingIntent.getBroadcast(app, 0, Intent(app, RulesReceiver::class.java).setAction(RulesReceiver.ACTION_LOOK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        }
+        private var alarmArmed = false
+
         override fun again(inMs: Long?) {
             worker.removeCallbacks(tick)
-            val alarms = app.getSystemService(AlarmManager::class.java)
-            val alarm = PendingIntent.getBroadcast(app, 0, Intent(app, RulesReceiver::class.java).setAction(RulesReceiver.ACTION_LOOK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             if (inMs == null) {
-                alarms.cancel(alarm)
+                if (alarmArmed) {
+                    app.getSystemService(AlarmManager::class.java).cancel(alarmIntent)
+                    alarmArmed = false
+                }
                 return
             }
             // The handler is exact while the phone is awake, which is whenever somebody is using it. The alarm is for a phone
@@ -441,7 +474,8 @@ object RulesRuntime : PhoneRules {
             // coming on looks too, before an app can be opened.
             worker.postDelayed(tick, inMs + 1)
             if (inMs >= ALARM_FROM_MS) {
-                alarms.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + inMs + 1, alarm)
+                app.getSystemService(AlarmManager::class.java).setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + inMs + 1, alarmIntent)
+                alarmArmed = true
             }
         }
 
