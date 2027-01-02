@@ -1,0 +1,7 @@
+{
+    "what": "Select 5,000 project changes by 5,000 file names in reverse order",
+    "metric": "change.path reads",
+    "max": 35000,
+    "covers": ["_devices/machine/src/sync/project/project-files.ts#selectChanges"],
+    "test": "_devices/machine/src/sync/tests/selection.perf.test.ts"
+}

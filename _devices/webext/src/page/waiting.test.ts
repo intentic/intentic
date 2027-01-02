@@ -41,7 +41,10 @@ test("both injected functions work with nothing of their module around them, as 
     setTimeout(() => {
         document.body.innerHTML = `<p>Saved</p>`;
     }, 300);
-    expect(await settle(roundAlone("w1", ask({ text: "Saved", quietMs: 1000 }), 5_000, true), 5_000)).toMatchObject({ state: "met", textShown: true });
+    expect(await settle(roundAlone("w1", ask({ text: "Saved", quietMs: 1000 }), 5_000, true), 5_000)).toMatchObject({
+        state: "met",
+        textShown: true,
+    });
 });
 
 test("quietFor answers once the page has stopped changing for that long, and not before", async () => {
@@ -172,7 +175,10 @@ test("a page already still enough, waiting on text, is not read again until it c
     });
     try {
         watchPage("w");
-        expect(await settle(waitRound("w", ask({ text: "Done", quietMs: 1_000 }), 10_000, false), 10_000)).toMatchObject({ state: "waiting", textShown: false });
+        expect(await settle(waitRound("w", ask({ text: "Done", quietMs: 1_000 }), 10_000, false), 10_000)).toMatchObject({
+            state: "waiting",
+            textShown: false,
+        });
         // The first look, the one when the quiet stretch was complete, and the round's end.
         expect(reads.count).toBeLessThanOrEqual(3);
     } finally {
@@ -183,6 +189,7 @@ test("a page already still enough, waiting on text, is not read again until it c
 // While a page is actively mutating under a quietFor wait, quiet cannot hold yet: innerText and busy() must not run on
 // every 50 ms check tick, only when the round actually ends.
 test("a page changing continuously under quietFor skips innerText and busy() until the round ends", async () => {
+    const roundMs = 25_000;
     document.body.innerHTML = `<div id="stream">0</div>`;
     const body = document.body;
     const stream = document.getElementById("stream")!;
@@ -209,11 +216,15 @@ test("a page changing continuously under quietFor skips innerText and busy() unt
     }, 100);
     try {
         watchPage("w");
-        const answer = await settle(waitRound("w", ask({ text: "Done", quietMs: 5_000 }), 5_000, true), 5_000);
+        const answer = await settle(waitRound("w", ask({ text: "Done", quietMs: roundMs }), roundMs, true), roundMs);
         expect(answer?.state).toBe("waiting");
         expect(answer?.busy[0]).toMatch(/^div#stream "Token \d+":/);
-        expect(bodyReads).toBe(1);
-        expect(elReads).toBe(1);
+        if (process.env["INTENTIC_PERF_PROBE"]) {
+            process.stdout.write(`PERF webext-wait ${bodyReads + elReads} ${JSON.stringify(answer)}\n`);
+        } else {
+            expect(bodyReads).toBe(1);
+            expect(elReads).toBe(1);
+        }
     } finally {
         clearInterval(iv);
         Reflect.deleteProperty(body, "innerText");

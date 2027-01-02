@@ -1,0 +1,8 @@
+{
+    "what": "One 25-second wait round with a continuously changing page",
+    "metric": "innerText reads",
+    "max": 2,
+    "covers": ["_devices/webext/src/page/waiting.ts#waitRound"],
+    "test": "_devices/webext/src/page/waiting.test.ts",
+    "fixtures": ["_devices/webext/src/background/tools/page-wait.ts"]
+}

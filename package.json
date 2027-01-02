@@ -59,6 +59,7 @@
         "prepare": "node _tools/scripts/ci/githooks.mjs",
         "clear": "node _tools/scripts/build/clean-outputs.mjs --sweep node_modules .cache dist .turbo pnpm-lock.yaml",
         "cache:clear": "node _tools/scripts/build/clean-outputs.mjs --sweep .cache dist .turbo",
+        "perf:ops": "node _tools/perf/operations.mjs",
         "perf:instr": "turbo run build --filter=@intentic/perf... --output-logs=errors-only && pnpm --filter @intentic/perf perf:instr",
         "perf:browser": "turbo run build --filter=@intentic/perf... --output-logs=errors-only && pnpm --filter @intentic/perf perf:browser",
         "perf:sandbox": "turbo run build --filter=@intentic/constants --output-logs=errors-only && pnpm --filter @intentic/perf perf:sandbox",

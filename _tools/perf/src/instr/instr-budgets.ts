@@ -3,8 +3,10 @@ import type { Budget } from "../baseline.js";
 // Two scenarios over the same input, the second through a cache or an incremental path: their ratio is the claim, and a
 // ratio moves little with the CPU, the Node patch or the input's exact size, where a raw instruction count moves with all
 // three.
-const ratio = (numerator: string, denominator: string): Budget["value"] => (measured) =>
-    measured[numerator]!["instructions"]! / measured[denominator]!["instructions"]!;
+const ratio =
+    (numerator: string, denominator: string): Budget["value"] =>
+    (measured) =>
+        measured[numerator]!["instructions"]! / measured[denominator]!["instructions"]!;
 
 const instructions = (scenario: string): Pick<Budget, "reads" | "value"> => ({
     reads: [scenario],
@@ -13,6 +15,20 @@ const instructions = (scenario: string): Pick<Budget, "reads" | "value"> => ({
 
 /** What the instruction counts may not exceed. Everything else they measure is a report against baselines/instr.json. */
 export const INSTR_BUDGETS: readonly Budget[] = [
+    // Node 26, 2027-01-02. Allow about 20% above 42.6M and 844M. Repeating the old per-row schema checks
+    // cost 273M. Resampling every repeated source row cost 1,416M.
+    {
+        name: "desktop-tree: full UI Automation listing",
+        claim: "parsing all 2,500 controls stays below 52 million instructions",
+        ...instructions("desktop-tree"),
+        max: 52_000_000,
+    },
+    {
+        name: "desktop-scale: 4K to 1080p",
+        claim: "shrinking a 4K desktop reuses identical rows",
+        ...instructions("desktop-scale"),
+        max: 1_020_000_000,
+    },
     {
         name: "ignore-rewalk / ignore-walk",
         // Under 6% on Node 24 and 26: a repeat walk answers from the compiled matchers and the per-path cache. Ten percent

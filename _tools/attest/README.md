@@ -2,7 +2,7 @@
 
 Keeps on record which code was read in full for security or brought to its speed limit, and says when that stops holding.
 
-`pnpm attested` shows, for each package with a claim, how much of its code the claim covers and what to read again. Nothing fails when a claim is lost: the code is then ordinary code again.
+`pnpm attested` shows, for each package with a claim, how much of its code the claim covers and what to read again. Name a package to list the units without a claim. A lost claim returns the code to ordinary status without failing the command.
 
 ## What a claim is
 
@@ -18,11 +18,11 @@ A claim is an [in-toto](https://github.com/in-toto/attestation) statement with a
 - Claim what the evidence shows and no more. The report says what was not looked at.
 - Whoever changed the code does not do its security read.
 - A statement is not signed. The commit that holds it says who made it.
-- TypeScript, JavaScript, Vue, Blood and Rust are read. A file in another language can only be relied on as a whole.
+- TypeScript, JavaScript, Vue, Blood, Rust and Kotlin are read. Kotlin block functions use names like `Elements.list`. Local functions count with their parent. Remaining declarations form one unit. Kotlin digests include the unit name and the whole file, so even a layout change reopens those claims. A file in another language can only be relied on as a whole.
 
 ## Speed proof
 
-A new or reclaimed unit needs a scenario's `covers` entry and a baseline or budget. Reports require `## What it costs`, `## What was tried` and `## Not looked at`. Stronger marks add `## Best known` and `## Optimality proof`. `## Perf proof` holds explicit fixed-work exceptions. Scenario and fixture changes reopen claims. Baseline pins are per scenario. These checks run only when a claim is written.
+A new or reclaimed unit needs a `covers` entry in an instruction scenario with a baseline or budget, or in a [package operation](../perf/README.md#operation-counts) with a budget. A claim runs its operation tests and refuses any failed check or count over budget. The status command reads the saved digests without running the tests. Reports require `## What it costs`, `## What was tried` and `## Not looked at`. Stronger marks add `## Best known` and `## Optimality proof`. `## Perf proof` holds explicit fixed-work exceptions. Scenario and fixture changes reopen claims. Baseline pins are per scenario. These checks run only when a claim is written.
 
 ## Commands
 

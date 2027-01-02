@@ -1,0 +1,7 @@
+{
+    "what": "Poll one active engine record every five seconds for one hour, then replace and remove it",
+    "metric": "file reads in 720 polls",
+    "max": 1,
+    "covers": ["_devices/machine/src/engine-env.ts#readActiveEngine"],
+    "test": "_devices/machine/src/engine-env.perf.integration.test.ts"
+}

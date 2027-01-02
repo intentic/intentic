@@ -1,0 +1,79 @@
+{
+    "_type": "https://in-toto.io/Statement/v1",
+    "subject": [
+        {
+            "name": "src/engine-env.ts#readActiveEngine",
+            "digest": {
+                "tokenSha256": "1d8fbaac3b0c88524a143786645c0a214d345db9cb2579924ab90cc347963937"
+            }
+        },
+        {
+            "name": "src/sync/project/project-files.ts#selectChanges",
+            "digest": {
+                "tokenSha256": "895c87fd9eaffa3a1050e57d7c4a7966a63f4bb8fecc1235428c64dfadcc16d7"
+            }
+        }
+    ],
+    "predicateType": "https://in-toto.io/attestation/scai/v0.3",
+    "predicate": {
+        "attributes": [
+            {
+                "attribute": "speed/within-budget",
+                "conditions": {
+                    "criterion": {
+                        "sha256": "39ca3b0219b5f140a82c62e34b25b08490361ed13464a3c06042baca5c210289"
+                    },
+                    "relies": [
+                        {
+                            "name": "_devices/machine/src/engine-env.perf.integration.test.ts",
+                            "digest": {
+                                "sha256": "7749ba06ba29e230c841189101c10ada88bad10453ec57ac970cb0b7f1fae68d"
+                            }
+                        },
+                        {
+                            "name": "_devices/machine/src/engine-env.ts",
+                            "digest": {
+                                "sha256": "2262f5eb7f10e7427b24fe1542d68bd5288b22cacb05b8ea19bedbc711308bb9"
+                            }
+                        },
+                        {
+                            "name": "_devices/machine/src/sync/tests/selection.perf.test.ts",
+                            "digest": {
+                                "sha256": "2d5095df02b6a7f13fa2b8c19839c7b3e27f51c2d0b4b19ca5598b1bed77d6ab"
+                            }
+                        },
+                        {
+                            "name": "_tools/perf/operations.mjs",
+                            "digest": {
+                                "sha256": "325637ed841bd4da0ea1ba75da97bb738852231e4c3262b20e464e05aa5800a4"
+                            }
+                        },
+                        {
+                            "name": "_tools/perf/operations/machine-engine.json",
+                            "digest": {
+                                "sha256": "20a5c8817a600c4bd3ce7b180b2f8e3a15e406741437e1342bf27d2a88940ed3"
+                            }
+                        },
+                        {
+                            "name": "_tools/perf/operations/machine-selection.json",
+                            "digest": {
+                                "sha256": "3984634272b481dee4e3e3da3b8a271a176cc9a98a6d2b9f862b610f656a2172"
+                            }
+                        }
+                    ]
+                },
+                "evidence": {
+                    "name": "speed.md",
+                    "digest": {
+                        "sha256": "cf0a2fb88f3ea1a3fc0531277c8075645e3595eddc71a71256fe09e67347e887"
+                    },
+                    "mediaType": "text/markdown",
+                    "annotations": {
+                        "by": "Codex",
+                        "at": "2027-01-02"
+                    }
+                }
+            }
+        ]
+    }
+}

@@ -5,12 +5,13 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { checkOperation } from "../perf/operations.mjs";
 import { root } from "../checks/lib/repo.mjs";
 import { criteria, fileOf, FOLDER, impliedBy, judge, statementFor, statementsOf, subjectOf } from "./lib/statement.mjs";
 import { speedProof } from "./lib/speed-proof.mjs";
 import { isShipped, packageUnits } from "./lib/units.mjs";
 
-const USAGE = `pnpm attested [<package>…]        what is claimed, how much of the package it covers, and what to read again
+const USAGE = `pnpm attested [<package>…]        coverage and what to read again. Name a package to list its unclaimed units
 pnpm attested next                packages settled enough to be worth claiming, quietest first
 pnpm attested criteria            what each claim means
 pnpm attested claim <package> <criterion> --evidence <report.md> --by <who> [--relies <file>[#<unit>]]… [--pin <file>#<key>]… [<unit>…]
@@ -20,9 +21,12 @@ pnpm attested claim <package> <criterion> --evidence <report.md> --by <who> [--r
 const git = (...args) => spawnSync("git", ["-C", root, ...args], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 }).stdout;
 const packageDir = (path) => relative(root, resolve(existsSync(join(root, path)) ? root : process.cwd(), path)).replace(/\/$/u, "");
 const sizeOf = (units) => units.reduce((sum, { size }) => sum + size, 0);
-const share = (part, whole) => `${Math.floor((100 * part) / Math.max(whole, 1))}%`;
+const share = (part, whole) => {
+    const percent = Math.floor((100 * part) / Math.max(whole, 1));
+    return part > 0 && percent === 0 ? "<1%" : `${percent}%`;
+};
 
-const report = (dir) => {
+const report = (dir, listUnclaimed = false) => {
     const units = packageUnits(root, dir);
     const whole = sizeOf(units);
     const judged = statementsOf(root, dir).map(({ statement }) => judge(root, dir, statement, units));
@@ -34,7 +38,7 @@ const report = (dir) => {
             : [`  ${criterion.padEnd(22)} ${share(sizeOf(held.values().toArray()), whole).padStart(4)}  ${held.size} of ${units.length} units`];
     });
     const claimed = new Set(judged.flatMap((claim) => claim.units.map(({ unit }) => unit)));
-    const unclaimed = units.filter((unit) => !claimed.has(unit));
+    const unclaimed = listUnclaimed ? units.filter((unit) => !claimed.has(unit)) : [];
     const again = judged.flatMap((claim) =>
         claim.moved.length > 0
             ? claim.moved.map((reason) => `  ${claim.criterion}: read all of it again, ${reason}`)
@@ -113,6 +117,9 @@ const claim = ([path, criterion, ...named], { evidence, by, relies = [], pin = [
     const file = join(root, fileOf(dir, criterion));
     const earlier = !all && existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : undefined;
     const claiming = earlier !== undefined || named.length > 0 ? named.map((name) => units.get(name)) : [...units.values()];
+    if (criterion.startsWith("speed/") && claiming.length === 0) {
+        throw new Error("name the units to claim or pass --all");
+    }
     const fresh = claiming.map(subjectOf);
     // A unit that moved goes on under its new name, and one that was deleted has nothing left to claim.
     const byDigest = new Map([...units.values()].map((unit) => [unit.digest, unit.name]));
@@ -128,6 +135,7 @@ const claim = ([path, criterion, ...named], { evidence, by, relies = [], pin = [
               criterion,
               units: claiming.map((unit) => unit.name),
               available: [...units.keys()],
+              verify: (op) => process.stderr.write(`${checkOperation(root, op)}\n`),
               report: readFileSync(join(root, dir, FOLDER, evidence), "utf8"),
           })
         : { relies: [], pins: [] };
@@ -182,7 +190,11 @@ const verbs = {
 };
 try {
     const packages = positionals.length > 0 ? positionals.map(packageDir) : claimedPackages();
-    console.log(values.help ? USAGE : (verbs[command]?.() ?? (packages.map(report).join("\n\n") || "nothing is claimed yet")));
+    console.log(
+        values.help
+            ? USAGE
+            : (verbs[command]?.() ?? (packages.map((dir) => report(dir, positionals.length > 0)).join("\n\n") || "nothing is claimed yet")),
+    );
 } catch (error) {
     console.error(error.message);
     process.exitCode = 2;

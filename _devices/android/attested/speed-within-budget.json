@@ -1,0 +1,91 @@
+{
+    "_type": "https://in-toto.io/Statement/v1",
+    "subject": [
+        {
+            "name": "control/src/main/kotlin/dev/intentic/device/touch/Elements.kt#Elements.list",
+            "digest": {
+                "tokenSha256": "c87469997dc625f0c52c298f66ea3656f75a9200401706917b1db9d31d19bd79"
+            }
+        },
+        {
+            "name": "device/src/main/kotlin/dev/intentic/device/remote/PictureSize.kt#PictureSize.of",
+            "digest": {
+                "tokenSha256": "babab6ad63e11f20be613828030baf392c3044870b864202dfaf050b51a406c3"
+            }
+        }
+    ],
+    "predicateType": "https://in-toto.io/attestation/scai/v0.3",
+    "predicate": {
+        "attributes": [
+            {
+                "attribute": "speed/within-budget",
+                "conditions": {
+                    "criterion": {
+                        "sha256": "39ca3b0219b5f140a82c62e34b25b08490361ed13464a3c06042baca5c210289"
+                    },
+                    "relies": [
+                        {
+                            "name": "_devices/android/control/src/main/kotlin/dev/intentic/device/touch/UiNode.kt",
+                            "digest": {
+                                "sha256": "6732d15356e05adb41fdc64a337c4ab61b1f8b43c6d689675aa8ab1ff6521d85"
+                            }
+                        },
+                        {
+                            "name": "_devices/android/control/src/test/kotlin/dev/intentic/device/touch/TouchFakes.kt",
+                            "digest": {
+                                "sha256": "054bd68696f658b56231888506ee03e43f5fbdbbfba45894c6cdb6d00adaf83c"
+                            }
+                        },
+                        {
+                            "name": "_devices/android/control/src/test/kotlin/dev/intentic/device/touch/TraversalBudgetTest.kt",
+                            "digest": {
+                                "sha256": "c3df22605b2dfafe79d81aea1218b2d02825d4bcc12090dd5b6b2508ed0374b7"
+                            }
+                        },
+                        {
+                            "name": "_devices/android/device/src/main/kotlin/dev/intentic/device/remote/Mirror.kt",
+                            "digest": {
+                                "sha256": "7664ea96ab2c3377fa3bff305b99002994cfd8fe87160959c2e27829ecf3f7f4"
+                            }
+                        },
+                        {
+                            "name": "_devices/android/device/src/test/kotlin/dev/intentic/device/remote/PictureBudgetTest.kt",
+                            "digest": {
+                                "sha256": "e520445c7a7f94f1848de9357061f7e1431dbeae695ed0ff9aff3ec088afd5ca"
+                            }
+                        },
+                        {
+                            "name": "_tools/perf/operations.mjs",
+                            "digest": {
+                                "sha256": "325637ed841bd4da0ea1ba75da97bb738852231e4c3262b20e464e05aa5800a4"
+                            }
+                        },
+                        {
+                            "name": "_tools/perf/operations/android-picture.json",
+                            "digest": {
+                                "sha256": "b22bac646ea250a6ee6a8fd57c708c7820bdf6f74c9479b381f439d89988e3ed"
+                            }
+                        },
+                        {
+                            "name": "_tools/perf/operations/android-tree.json",
+                            "digest": {
+                                "sha256": "7f4f046f78eb032e0654ac32fb8705037094bb5b041ed6c1f0235097b4a69b62"
+                            }
+                        }
+                    ]
+                },
+                "evidence": {
+                    "name": "speed.md",
+                    "digest": {
+                        "sha256": "9382d389a32edf3835b3bb4edaf8ca61409a989cef9b325fa7a443d0bd0742f9"
+                    },
+                    "mediaType": "text/markdown",
+                    "annotations": {
+                        "by": "Codex",
+                        "at": "2027-01-02"
+                    }
+                }
+            }
+        ]
+    }
+}

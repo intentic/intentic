@@ -28,9 +28,9 @@ internal object PictureSize {
         var bestWidth = LEAST
         var bestHeight = LEAST
         var bestError = Double.MAX_VALUE
-        val ratio = phone.height.toDouble() / phone.width
         for (across in widest downTo floor) {
-            val stepsDown = across * ratio
+            // Dividing first can break a tie in favour of a smaller picture.
+            val stepsDown = across.toDouble() * phone.height / phone.width
             val rounded = stepsDown.roundToInt()
             val error = abs(stepsDown - rounded)
             val width = max(LEAST, across * STEP)

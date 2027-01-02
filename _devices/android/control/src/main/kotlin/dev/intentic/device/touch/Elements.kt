@@ -88,7 +88,7 @@ object Elements {
                         continue
                     }
                     val text = clean(child.text).ifEmpty { clean(child.contentDescription) }
-                    if (text.isNotEmpty() && text !in parts) {
+                    if (text.isNotEmpty()) {
                         parts += text
                     }
                     gather(child, depth + 1)
@@ -98,7 +98,8 @@ object Elements {
             return when (parts.size) {
                 0 -> ""
                 1 -> parts[0]
-                else -> parts.joinToString(" ")
+                // Repeated text counts toward the descent limit, but appears only once in the label.
+                else -> parts.distinct().joinToString(" ")
             }
         }
 

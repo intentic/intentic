@@ -6,13 +6,13 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parsers } from "../../checks/lib/parsers.mjs";
-import { lexedUnits } from "./lexer.mjs";
+import { kotlinUnits, lexedUnits } from "./lexer.mjs";
 
 const LEXED = /\.(?:blood|rs)$/u;
 const PARSED = /\.(?:[cm]?[jt]sx?|vue)$/u;
 // A golden or fixture file is a test's too: only what ships is claimed.
 const NOT_SHIPPED =
-    /\.d\.[cm]?ts$|\.(?:[\w-]+\.)?(?:test|spec|bench)\.|_tests?\.blood$|(?:^|\/)(?:package\.blood|[\w.-]+\.config\.[cm]?[jt]s|tests?|testing|fixtures?|scripts|generated|dist|node_modules|target)(?:\/|$)/u;
+    /\.d\.[cm]?ts$|\.(?:[\w-]+\.)?(?:test|spec|bench)\.|_tests?\.blood$|(?:^|\/)(?:package\.blood|[\w.-]+\.config\.[cm]?[jt]s|tests?|testing|fixtures?|generated|dist|node_modules|target)(?:\/|$)/u;
 
 const sha256 = (text) => createHash("sha256").update(text).digest("hex");
 
@@ -145,15 +145,24 @@ const wordsIn = (tokens) => new Set(tokens.flatMap((token) => token.match(/[\p{L
 
 /** The units of one file's `text`: `{ name, digest, size, words }`, `size` in tokens, `words` every name it mentions. */
 export const unitsOf = (text, path) => {
-    const { units, imports } = LEXED.test(path)
-        ? lexedUnits(text, path.endsWith(".blood"))
-        : path.endsWith(".vue")
-          ? vueUnits(text, path)
-          : parsedUnits(text, path);
+    const kotlin = path.endsWith(".kt");
+    const { units, imports } = kotlin
+        ? kotlinUnits(text)
+        : LEXED.test(path)
+          ? lexedUnits(text, path.endsWith(".blood"))
+          : path.endsWith(".vue")
+            ? vueUnits(text, path)
+            : parsedUnits(text, path);
+    const file = kotlin ? sha256(text) : undefined;
     return numbered(units).map(({ name, tokens }) => {
         const words = wordsIn(tokens);
         const used = [...imports].filter(([each]) => words.has(each)).map(([each, from]) => `${each} = ${from}`);
-        return { name, digest: sha256([...tokens, "", ...used.toSorted()].join("\0")), size: tokens.length, words };
+        return {
+            name,
+            digest: kotlin ? sha256(`${name}\0${file}`) : sha256([...tokens, "", ...used.toSorted()].join("\0")),
+            size: tokens.length,
+            words,
+        };
     });
 };
 
@@ -166,7 +175,15 @@ const git = (root, ...args) => {
 };
 
 /** Whether a path holds code a claim can be about. */
-export const isShipped = (path) => (LEXED.test(path) || PARSED.test(path)) && !NOT_SHIPPED.test(path);
+export const isShipped = (path) => {
+    if (/(?:^|\/)scripts\//u.test(path) && !/(?:^|\/)src\//u.test(path)) {
+        return false;
+    }
+    if (path.endsWith(".kt")) {
+        return !/(?:^|\/)src\/(?:[\w]*[Tt]est[\w]*|testFixtures)\//u.test(path) && !NOT_SHIPPED.test(path);
+    }
+    return (LEXED.test(path) || PARSED.test(path)) && !NOT_SHIPPED.test(path);
+};
 
 /** Every unit of the package at `dir` (a path from `root`), named `<file>#<name>` with the file told from the package. */
 export const packageUnits = (root, dir) =>

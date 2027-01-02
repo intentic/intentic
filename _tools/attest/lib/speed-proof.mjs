@@ -2,6 +2,7 @@
 // asking a claimant to repeat their paths correctly; statementFor then digests every dependency it returns.
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, normalize } from "node:path";
+import { operations } from "../../perf/operations.mjs";
 import { parsers } from "../../checks/lib/parsers.mjs";
 
 const PERF = "_tools/perf";
@@ -153,7 +154,7 @@ const sections = (report) => new Set([...report.matchAll(/^## ([^\n]+)$/gmu)].ma
  * Validates newly claimed package-relative units and returns the extra relies/pins their proof needs. A recorded count is
  * pinned by JSON path, not by the whole baseline file: re-recording another scenario does not reopen this claim.
  */
-export const speedProof = ({ root, dir, criterion, units, available = units, report }) => {
+export const speedProof = ({ root, dir, criterion, units, available = units, report, verify }) => {
     const required = ["What it costs", "What was tried", "Not looked at"];
     if (["speed/best-known", "speed/optimal"].includes(criterion)) {
         required.push("Best known");
@@ -166,14 +167,16 @@ export const speedProof = ({ root, dir, criterion, units, available = units, rep
     const fixed = fixedWork(report);
     const coverage = instructionCoverage(root);
     const scenarios = new Map();
+    const checks = operations(root).filter((op) => op.pkg === dir && op.covers.some((unit) => units.some((name) => unit === `${dir}/${name}`)));
     for (const unit of units) {
         const rootUnit = `${dir}/${unit}`;
         const measured = [...coverage].filter(([, covered]) => covered.includes(rootUnit)).map(([name]) => name);
-        if (fixed[unit] !== undefined && measured.length > 0) {
-            problems.push(`${unit} is both covered by ${measured.join(", ")} and declared fixed; choose one`);
-        } else if (fixed[unit] === undefined && measured.length === 0) {
+        const checked = [...measured, ...checks.filter((op) => op.covers.includes(rootUnit)).map((op) => op.name)];
+        if (fixed[unit] !== undefined && checked.length > 0) {
+            problems.push(`${unit} is both covered by ${checked.join(", ")} and declared fixed; choose one`);
+        } else if (fixed[unit] === undefined && checked.length === 0) {
             problems.push(
-                `${unit} is not exercised by an instruction scenario's covers list; add coverage or a fixed-work reason under ## Perf proof`,
+                `${unit} is not exercised by a scenario or operation's covers list; add coverage or a fixed-work reason under ## Perf proof`,
             );
         }
         for (const name of measured) {
@@ -190,6 +193,12 @@ export const speedProof = ({ root, dir, criterion, units, available = units, rep
     const budgets = budgeted(root);
     const relies = [];
     const pins = [];
+    for (const op of checks) {
+        if (!report.includes(op.name)) {
+            problems.push(`the report must name its ${op.name} operation and give its measurement`);
+        }
+        relies.push(op.path, op.test, ...op.fixtures, "_tools/perf/operations.mjs");
+    }
     for (const name of scenarios.keys()) {
         if (!report.includes(name)) {
             problems.push(`the report must name its ${name} scenario and give that scenario's measurement`);
@@ -206,6 +215,9 @@ export const speedProof = ({ root, dir, criterion, units, available = units, rep
     }
     if (problems.length > 0) {
         throw new Error(`speed claim evidence is incomplete:\n- ${problems.join("\n- ")}`);
+    }
+    if (verify) {
+        checks.forEach(verify);
     }
     return { relies: [...new Set(relies)].toSorted(), pins: [...new Set(pins)].toSorted() };
 };

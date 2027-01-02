@@ -1,0 +1,73 @@
+{
+    "_type": "https://in-toto.io/Statement/v1",
+    "subject": [
+        {
+            "name": "src/parse.ts#parseElementTreeJson",
+            "digest": {
+                "tokenSha256": "718c092735dd2f489f90a953adace1e80506efd824c21ff5b8bb2c976b861a21"
+            }
+        },
+        {
+            "name": "src/png.ts#downscale",
+            "digest": {
+                "tokenSha256": "ae183f304b2aba1b882db311ce9cc9ada13cdcf9c5e5542175270fe43f2487cc"
+            }
+        }
+    ],
+    "predicateType": "https://in-toto.io/attestation/scai/v0.3",
+    "predicate": {
+        "attributes": [
+            {
+                "attribute": "speed/within-budget",
+                "conditions": {
+                    "criterion": {
+                        "sha256": "39ca3b0219b5f140a82c62e34b25b08490361ed13464a3c06042baca5c210289"
+                    },
+                    "relies": [
+                        {
+                            "name": "_devices/desktop-automation/src/parse.ts",
+                            "digest": {
+                                "sha256": "f6a71102b17c690838c3c70220e21837deaffa89cb908cbfe91bbfe0bf01c4d0"
+                            }
+                        },
+                        {
+                            "name": "_devices/desktop-automation/src/png.ts",
+                            "digest": {
+                                "sha256": "e72003e3b01086a262fe2ed241b1465166693a4aefde6aafb35e5b96eb23909a"
+                            }
+                        },
+                        {
+                            "name": "_tools/perf/src/instr/instr-budgets.ts",
+                            "digest": {
+                                "sha256": "37c8ae07d3a8afed7136d3c2611acb5a7754c1a3b4f19001e8944d6ba5c99eb3"
+                            }
+                        },
+                        {
+                            "name": "_tools/perf/src/instr/scenarios/desktop-scale.ts",
+                            "digest": {
+                                "sha256": "925e66fd2b45612c9f999970d3332f5eeef19ddb293e7911a236b275ed198bc0"
+                            }
+                        },
+                        {
+                            "name": "_tools/perf/src/instr/scenarios/desktop-tree.ts",
+                            "digest": {
+                                "sha256": "51009bf646c2a682da3c113da49a2e734baf2bf8f781ef28cb42d158017a553b"
+                            }
+                        }
+                    ]
+                },
+                "evidence": {
+                    "name": "speed.md",
+                    "digest": {
+                        "sha256": "b4ded8f51d1e2312162a275565481cd611663c36f7374f592162f6e684ea77cb"
+                    },
+                    "mediaType": "text/markdown",
+                    "annotations": {
+                        "by": "Codex",
+                        "at": "2027-01-02"
+                    }
+                }
+            }
+        ]
+    }
+}

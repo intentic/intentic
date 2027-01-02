@@ -91,8 +91,7 @@ export const engineEnvChanges = (
 };
 
 let pointedAt: string | undefined;
-// Cache the parsed engine.json by `(path, size, mtimeMs)` so the 5-second resident tick only stats the file instead of
-// synchronously opening, reading, and JSON-parsing it every tick on Windows.
+// A replacement can keep the old size and modification time. Check the file identity and change time too.
 let cachedEngine: { readonly path: string; readonly stamp: string; readonly record: EngineRecord | undefined } | undefined;
 
 /** The engine record when this account's sandboxes run on intentic's engine, read from ic's `engine.json`; else undefined. */
@@ -100,8 +99,8 @@ export const readActiveEngine = (home: string = homeDir()): EngineRecord | undef
     const file = join(home, STATE_DIR, "engine", "engine.json");
     let stamp: string;
     try {
-        const info = statSync(file);
-        stamp = `${info.size}:${info.mtimeMs}`;
+        const info = statSync(file, { bigint: true });
+        stamp = `${info.dev}:${info.ino}:${info.size}:${info.mtimeNs}:${info.ctimeNs}`;
     } catch {
         // no record is no engine of ours, the same answer activeEngine gives an empty one
         cachedEngine = undefined;
@@ -110,11 +109,13 @@ export const readActiveEngine = (home: string = homeDir()): EngineRecord | undef
     if (cachedEngine !== undefined && cachedEngine.path === file && cachedEngine.stamp === stamp) {
         return cachedEngine.record;
     }
-    let text: string | undefined;
+    let text: string;
     try {
         text = readFileSync(file, "utf8");
     } catch {
-        text = undefined;
+        // A temporary read failure must not hide an unchanged engine on every subsequent tick.
+        cachedEngine = undefined;
+        return undefined;
     }
     const record = activeEngine(text);
     cachedEngine = { path: file, stamp, record };

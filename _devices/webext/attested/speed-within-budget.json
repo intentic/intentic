@@ -1,0 +1,115 @@
+{
+    "_type": "https://in-toto.io/Statement/v1",
+    "subject": [
+        {
+            "name": "src/background/scripts/runtime.ts#syncScripts",
+            "digest": {
+                "tokenSha256": "040e729bb1ae45bf61a2f9f0e8f229af1ad8a699c80b42cee4d477314489f708"
+            }
+        },
+        {
+            "name": "src/page/waiting.ts#waitRound",
+            "digest": {
+                "tokenSha256": "2842ee68f86fd5b95fdec2f4da132c5151e3974e6135466ac61004080aac877f"
+            }
+        }
+    ],
+    "predicateType": "https://in-toto.io/attestation/scai/v0.3",
+    "predicate": {
+        "attributes": [
+            {
+                "attribute": "speed/within-budget",
+                "conditions": {
+                    "criterion": {
+                        "sha256": "39ca3b0219b5f140a82c62e34b25b08490361ed13464a3c06042baca5c210289"
+                    },
+                    "relies": [
+                        {
+                            "name": "_devices/webext/src/background/browser-testing.ts",
+                            "digest": {
+                                "sha256": "6b0e7daa44c38692ea96189cd134c2138e53d45be73c4504fc8340c539490447"
+                            }
+                        },
+                        {
+                            "name": "_devices/webext/src/background/scripts/kept.ts",
+                            "digest": {
+                                "sha256": "ce9c139fd6703c1ca6b65decd069e9de2d5c578216c474f6919eda063c20d258"
+                            }
+                        },
+                        {
+                            "name": "_devices/webext/src/background/scripts/runtime.ts",
+                            "digest": {
+                                "sha256": "702860fc78a3c752462aa1f7caf836360c682fb4d20ac5711b221ffa017242d6"
+                            }
+                        },
+                        {
+                            "name": "_devices/webext/src/background/scripts/scripts.test.ts",
+                            "digest": {
+                                "sha256": "c5834d27b2ebf49f3d6656dbe9ebf7e6439da05034fa86fee6328c40e88baa4d"
+                            }
+                        },
+                        {
+                            "name": "_devices/webext/src/background/scripts/view.ts",
+                            "digest": {
+                                "sha256": "9503793c472e126a3460b1271628afb6533a58725e56971152509dd6a3ac7cb0"
+                            }
+                        },
+                        {
+                            "name": "_devices/webext/src/background/store.ts",
+                            "digest": {
+                                "sha256": "c0e1605a77a07976d744ea6d2eae51b5988ad604a4f52bde4b4ce991d87e3d6a"
+                            }
+                        },
+                        {
+                            "name": "_devices/webext/src/background/tools/page-wait.ts",
+                            "digest": {
+                                "sha256": "0e31376db763a92d45fcbe81a599d6c58e9361df2a51e7afcae9d4f9cee38e03"
+                            }
+                        },
+                        {
+                            "name": "_devices/webext/src/page/waiting.test.ts",
+                            "digest": {
+                                "sha256": "efdfd70624d1ec631a6aebd0a88aeffe6e06f3bbc1c445e0cbbe2c222f3b759d"
+                            }
+                        },
+                        {
+                            "name": "_devices/webext/src/page/waiting.ts",
+                            "digest": {
+                                "sha256": "b203de6c593773283d8b525567f55b7bd714779874f601d7b1885a7374f5a7ae"
+                            }
+                        },
+                        {
+                            "name": "_tools/perf/operations.mjs",
+                            "digest": {
+                                "sha256": "325637ed841bd4da0ea1ba75da97bb738852231e4c3262b20e464e05aa5800a4"
+                            }
+                        },
+                        {
+                            "name": "_tools/perf/operations/webext-scripts.json",
+                            "digest": {
+                                "sha256": "2aed5c14571da4797fc197e439c6e3f6fc4e485ea958e72a1b06e8c7ad53b518"
+                            }
+                        },
+                        {
+                            "name": "_tools/perf/operations/webext-wait.json",
+                            "digest": {
+                                "sha256": "8b7bda6b21b290cebeddc8d2d205a36fcfe31faec43044f911c89e3b2624a361"
+                            }
+                        }
+                    ]
+                },
+                "evidence": {
+                    "name": "speed.md",
+                    "digest": {
+                        "sha256": "7d1189a2ce0031dd4db17d499eea1b9deeb36b2607d66ecffe258c56c3bed1ba"
+                    },
+                    "mediaType": "text/markdown",
+                    "annotations": {
+                        "by": "Codex",
+                        "at": "2027-01-02"
+                    }
+                }
+            }
+        ]
+    }
+}

@@ -99,7 +99,7 @@ const required = (value, name) => {
 export const subjectOf = (unit) => ({ name: unit.name, digest: { tokenSha256: unit.digest } });
 
 // Blood calls no Rust and TypeScript neither, so twins in one package that share their names do not rest on each other.
-const languageOf = (unit) => /\.(blood|rs)(?:#|$)/u.exec(unit)?.[1] ?? "script";
+const languageOf = (unit) => /\.(blood|rs|kt)(?:#|$)/u.exec(unit)?.[1] ?? "script";
 
 const lastName = (unit) => unit.split("#").at(-1).replace(/~\d+$/u, "").split(/[.:]+/u).at(-1);
 

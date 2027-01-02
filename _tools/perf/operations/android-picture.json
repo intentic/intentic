@@ -1,0 +1,8 @@
+{
+    "what": "Choose 10,000 encoder sizes for a 4K screen at the 1,920 pixel cap and just below it",
+    "metric": "bytes allocated on the JVM thread",
+    "max": 480000,
+    "covers": ["_devices/android/device/src/main/kotlin/dev/intentic/device/remote/PictureSize.kt#PictureSize.of"],
+    "test": "_devices/android/device/src/test/kotlin/dev/intentic/device/remote/PictureBudgetTest.kt",
+    "fixtures": ["_devices/android/device/src/main/kotlin/dev/intentic/device/remote/Mirror.kt"]
+}

@@ -9,7 +9,8 @@ import { test } from "node:test";
 import { parsers } from "../checks/lib/parsers.mjs";
 import { instructionCoverage, speedProof } from "./lib/speed-proof.mjs";
 import { criteria, impliedBy, judge, statementFor, statementsOf, subjectOf } from "./lib/statement.mjs";
-import { digestAt, packageUnits, unitsOf } from "./lib/units.mjs";
+import { compareOperation, operations, reading } from "../perf/operations.mjs";
+import { digestAt, isShipped, packageUnits, unitsOf } from "./lib/units.mjs";
 
 const skip = parsers() === undefined ? "needs node_modules" : false;
 const digests = (text, path) => Object.fromEntries(unitsOf(text, path).map(({ name, digest }) => [name, digest]));
@@ -280,4 +281,107 @@ test("the repository's own scenarios and budgets resolve as speed proof", { skip
             assert.ok(digestAt(root, unit) !== undefined, `${scenario} names a live production unit: ${unit}`);
         }
     }
+});
+
+test("Kotlin methods keep locals inside the method, distinguish overloads and reopen on any change to their file", () => {
+    const source = `package demo
+import demo.Dependency
+/* object False { fun pretend() {} } */
+object Tree {
+    fun list(root: Node): Int {
+        fun count(n: Node) = 1
+        val s = """{ fun other() {} }"""
+        return count(root)
+    }
+    fun list() { println("}") }
+}
+fun top() {}
+`;
+    assert.deepEqual(Object.keys(digests(source, "Tree.kt")), ["Tree.list", "Tree.list~2", "top", "declarations"]);
+    assert.notEqual(digests(source, "Tree.kt")["Tree.list"], digests(source.replace("Dependency", "Other"), "Tree.kt")["Tree.list"]);
+    assert.equal(isShipped("control/src/main/kotlin/Tree.kt"), true);
+    for (const set of ["test", "androidTest", "sharedTest", "testDirectDebug"]) {
+        assert.equal(isShipped(`control/src/${set}/kotlin/Tree.kt`), false);
+    }
+    assert.equal(isShipped("src/background/scripts/runtime.ts"), true);
+    assert.equal(isShipped("scripts/package.mjs"), false);
+});
+
+test("operation proof requires a named test, exact unit, valid limit and successful replay, and tracks its inputs", { skip }, (t) => {
+    const { root, write, report } = speedFixture(t);
+    const path = "_tools/perf/operations/files.json";
+    const dir = "_devices/demo";
+    const unit = "src/read.ts#read";
+    const spec = `${dir}/src/read.test.ts`;
+    const fixture = `${dir}/src/fixtures/case.ts`;
+    const operation = { what: "read a file twice", metric: "opens", max: 1, covers: [`${dir}/${unit}`], test: spec, fixtures: [fixture] };
+    const source = report.replace("demo", "files");
+    const prove = (verify, text = source) => speedProof({ root, dir, criterion: "speed/within-budget", units: [unit], report: text, verify });
+    write(`${dir}/src/read.ts`, "export const read = () => 1;");
+    write(`${dir}/attested/speed.md`, source);
+    write("_tools/perf/operations.mjs", "runner");
+    write(path, JSON.stringify(operation));
+    assert.throws(() => prove(), /missing.*read.test/u);
+    write(spec, "test");
+    write(fixture, "fixture");
+    assert.throws(() => prove(undefined, report), /must name its files/u);
+    for (const max of [-1, null, 0.1, "1"]) {
+        write(path, JSON.stringify({ ...operation, max }));
+        assert.throws(() => prove(), /budget/u);
+    }
+    write(path, JSON.stringify({ ...operation, covers: [`${dir}/src/read.ts#another`] }));
+    assert.throws(() => prove(), /not exercised/u);
+    write(path, JSON.stringify(operation));
+    assert.throws(
+        () =>
+            prove(() => {
+                throw new Error("over budget");
+            }),
+        /over budget/u,
+    );
+    const verified = [];
+    const proof = prove((op) => verified.push(op.name));
+    assert.deepEqual(verified, ["files"]);
+    const statement = statementFor({
+        root,
+        dir,
+        criterion: "speed/within-budget",
+        subject: packageUnits(root, dir).map(subjectOf),
+        ...proof,
+        evidence: "speed.md",
+        by: "test",
+        at: "2027-01-02",
+    });
+    const state = () => judge(root, dir, statement).units[0].state;
+    assert.equal(state(), "holds");
+    for (const input of [path, spec, fixture, "_tools/perf/operations.mjs"]) {
+        const original = readFileSync(join(root, input), "utf8");
+        write(input, `${original}\n`);
+        assert.equal(state(), "recheck");
+        write(input, original);
+        assert.equal(state(), "holds");
+    }
+});
+
+test("operation results fail closed on missing, duplicate or invalid counts, and all registered units exist", { skip }, () => {
+    assert.deepEqual(reading("open", "  PERF open 0 checked result\n"), { count: 0, result: "checked result" });
+    for (const output of ["", "PERF open 1", "PERF open -1 ok", "PERF open 1 ok\nPERF open 2 ok", "PERF open 9007199254740992 ok"]) {
+        assert.throws(() => reading("open", output), /expected one/u);
+    }
+    const root = join(import.meta.dirname, "../..");
+    for (const op of operations(root)) {
+        const names = new Set(packageUnits(root, op.pkg).map((unit) => `${op.pkg}/${unit.name}`));
+        for (const unit of op.covers) {
+            assert.ok(names.has(unit), unit);
+        }
+    }
+});
+
+test("an operation budget allows a slower base but never an unequal result or a slow current revision", () => {
+    const op = { name: "test", max: 0, metric: "file opens" };
+    const good = { result: "same", count: 0 };
+    const slow = { ...good, count: 1 };
+    assert.match(compareOperation(op, good, slow), /1 -> 0/u);
+    assert.throws(() => compareOperation(op, slow), /over budget/u);
+    assert.throws(() => compareOperation(op, good, { ...slow, result: "other" }), /results differ/u);
 });

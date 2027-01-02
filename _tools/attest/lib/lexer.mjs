@@ -69,7 +69,7 @@ const literalEnd = (text, at, blood) => {
 };
 
 // `text` as tokens: `{ text, line, column }`, `line` true where the token is the first on its line.
-const tokensOf = (text, blood) => {
+const tokensOf = (text, blood, kotlin = false) => {
     const tokens = [];
     let first = true;
     let lineStart = 0;
@@ -88,7 +88,7 @@ const tokensOf = (text, blood) => {
             at += comment[0].length;
             continue;
         }
-        if (!blood && text.startsWith("/*", at)) {
+        if ((!blood || kotlin) && text.startsWith("/*", at)) {
             at = blockCommentEnd(text, at);
             continue;
         }
@@ -257,4 +257,73 @@ export const lexedUnits = (text, blood) => {
     const imports = new Map();
     const items = blood ? bloodUnits(tokens) : rustUnits(tokens, imports);
     return { units: items.map(({ name, tokens: own }) => ({ name, tokens: textsOf(own, blood) })), imports };
+};
+
+const afterGroup = (tokens, open) => {
+    let end = open + 1;
+    let depth = 1;
+    while (end < tokens.length && depth > 0) {
+        depth = depthAfter(depth, tokens[end++]);
+    }
+    return depth === 0 ? end : undefined;
+};
+
+const kotlinFunction = (tokens, start) => {
+    let open = start + 1;
+    while (open < tokens.length && !["(", "{", "}", "=", ";"].includes(tokens[open].text)) {
+        open++;
+    }
+    const name = tokens[open - 1].text;
+    if (open === start + 1 || tokens[open]?.text !== "(" || !isWord(name)) {
+        return undefined;
+    }
+    let body = afterGroup(tokens, open);
+    if (body === undefined) {
+        return undefined;
+    }
+    while (body < tokens.length && !["{", "}", "=", ";"].includes(tokens[body].text) && !tokens[body].line) {
+        body++;
+    }
+    if (tokens[body]?.text !== "{") {
+        return undefined;
+    }
+    const end = afterGroup(tokens, body);
+    return end === undefined ? undefined : { name, end };
+};
+
+// Kotlin claims name ordinary block-bodied functions. A nested local function is part of the enclosing one.
+// Keep all other declarations in the file's remainder. unitsOf hashes the complete file for each method so
+// changes to imports, member initializers and overloads that this small reader cannot resolve reopen it too.
+export const kotlinUnits = (text) => {
+    const tokens = tokensOf(text, true, true);
+    const units = [];
+    const scope = [];
+    const rest = [];
+    let owner;
+    for (let i = 0; i < tokens.length; i++) {
+        const word = tokens[i].text;
+        const next = tokens[i + 1]?.text;
+        const fn = word === "fun" && scope.every(Boolean) ? kotlinFunction(tokens, i) : undefined;
+        if (fn) {
+            units.push({ name: [...scope, fn.name].join("."), tokens: tokens.slice(i, fn.end).map((token) => token.text) });
+            i = fn.end - 1;
+            owner = undefined;
+            continue;
+        }
+        if (["object", "class", "interface"].includes(word) && next && isWord(next)) {
+            owner = next;
+        }
+        if (word === "{") {
+            scope.push(owner);
+            owner = undefined;
+        }
+        if (word === "}") {
+            scope.pop();
+        }
+        rest.push(word);
+    }
+    if (rest.length) {
+        units.push({ name: "declarations", tokens: rest });
+    }
+    return { units, imports: new Map() };
 };

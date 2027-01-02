@@ -86,20 +86,17 @@ if (baseRef !== undefined) {
         const basePackage = join(base.dir, "_tools", "perf");
         const baseHere = join(basePackage, "dist", "instr");
         const baseProbe = join(baseHere, "counted-process.js");
-        const missing = names.filter((name) => !readdirSync(join(baseHere, "scenarios")).includes(`${name}.js`));
-        if (missing.length > 0) {
-            throw new Error(`${baseRef} has no ${missing.join(", ")} scenario; add the scenario before the change being compared`);
-        }
-
         // A lower count is evidence only when both revisions still compute the same thing. Do this cheap check before
-        // either Valgrind run; the result runner is the new checkout's, so an older base needs no support for it.
+        // either Valgrind run; both sides use the same probe and fixtures.
         for (const name of names) {
             const [before, after] = await Promise.all([
                 scenarioResult(join(baseHere, "scenarios", `${name}.js`), basePackage),
                 scenarioResult(join(here, "scenarios", `${name}.js`), packageDir),
             ]);
             if (before !== after) {
-                throw new Error(`${name}: results differ between ${baseRef} and the working tree\nbase: ${before}\nnew:  ${after}`);
+                throw new Error(
+                    `${name}: results differ between ${baseRef} and the working tree\nbase: ${before.slice(0, 500)}\nnew:  ${after.slice(0, 500)}`,
+                );
             }
             process.stderr.write(`  ${name}: identical result\n`);
         }

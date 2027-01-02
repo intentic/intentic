@@ -1,0 +1,11 @@
+{
+    "what": "List a 5,000-node accessibility tree including cards named by their descendants",
+    "metric": "child list reads",
+    "max": 5000,
+    "covers": ["_devices/android/control/src/main/kotlin/dev/intentic/device/touch/Elements.kt#Elements.list"],
+    "test": "_devices/android/control/src/test/kotlin/dev/intentic/device/touch/TraversalBudgetTest.kt",
+    "fixtures": [
+        "_devices/android/control/src/test/kotlin/dev/intentic/device/touch/TouchFakes.kt",
+        "_devices/android/control/src/main/kotlin/dev/intentic/device/touch/UiNode.kt"
+    ]
+}

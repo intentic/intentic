@@ -1,0 +1,14 @@
+{
+    "what": "Repeat a service worker sync with 100 unchanged user scripts",
+    "metric": "redundant userScripts.update calls",
+    "max": 0,
+    "covers": ["_devices/webext/src/background/scripts/runtime.ts#syncScripts"],
+    "test": "_devices/webext/src/background/scripts/scripts.test.ts",
+    "fixtures": [
+        "_devices/webext/src/background/browser-testing.ts",
+        "_devices/webext/src/background/scripts/runtime.ts",
+        "_devices/webext/src/background/scripts/kept.ts",
+        "_devices/webext/src/background/scripts/view.ts",
+        "_devices/webext/src/background/store.ts"
+    ]
+}

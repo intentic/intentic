@@ -59,9 +59,9 @@ const install = (): void => {
     Object.defineProperty(globalThis.chrome, "userScripts", { configurable: true, get: () => (fake.toggle ? api : undefined) });
     Object.assign(globalThis.chrome, {
         permissions: {
-        contains: async (request: { origins?: string[]; permissions?: string[] }) =>
-            (request.permissions ?? []).every((permission) => permission === "userScripts" && fake.permission) &&
-            (request.origins ?? []).every((origin) => fake.origins.includes(origin)),
+            contains: async (request: { origins?: string[]; permissions?: string[] }) =>
+                (request.permissions ?? []).every((permission) => permission === "userScripts" && fake.permission) &&
+                (request.origins ?? []).every((origin) => fake.origins.includes(origin)),
             getAll: async () => ({ origins: fake.origins }),
         },
     });
@@ -189,8 +189,17 @@ test("a script stops while its site is not allowed for acting, or the browser is
     await store.setPaused(false);
     await syncScripts();
     expect(fake.registered.has(id)).toBe(true);
+});
 
-    // Syncing again when registrations are already in line skips redundant api.update calls.
+test("a second sync leaves a hundred matching registrations alone", async () => {
+    const id = await installed("A");
+    const first = (await kept.script(id))!;
+    for (let i = 1; i < 100; i++) {
+        await kept.putScript({ ...first, id: `us_test_${i}`, name: `Script ${i}` });
+    }
+    await syncScripts();
+    expect(fake.registered.size).toBe(100);
+    const before = [...fake.registered.values()];
     let updates = 0;
     const api = chrome.userScripts!;
     const origUpdate = api.update;
@@ -199,14 +208,29 @@ test("a script stops while its site is not allowed for acting, or the browser is
         await origUpdate(scripts);
     };
     await syncScripts();
-    expect(updates).toBe(0);
+    expect([...fake.registered.values()]).toEqual(before);
+    if (process.env["INTENTIC_PERF_PROBE"]) {
+        process.stdout.write(`PERF webext-scripts ${updates} ${fake.registered.size} unchanged registrations\n`);
+    } else {
+        expect(updates).toBe(0);
+    }
+    // A changed script must still reach Chrome.
+    const changed = { ...first, source: `${first.source}\n// updated` };
+    await kept.putScript(changed);
+    await syncScripts();
+    expect(fake.registered.get(id)?.js).not.toEqual(before.find((script) => script.id === id)?.js);
 });
 
 test("a script's messages count only with its own secret, and its log and storage are its own", async () => {
     const id = await installed("A");
     const secret = (await kept.script(id))!.secret;
     expect(await handleUserScriptMessage({ script: id, secret: "guessed", op: "log", text: "hi" }, {})).toMatchObject({ ok: false });
-    expect(await handleUserScriptMessage({ script: id, secret, op: "log", level: "error", text: "boom" }, { url: "https://github.com/a/b/pulls?q=secret" })).toEqual({ ok: true });
+    expect(
+        await handleUserScriptMessage(
+            { script: id, secret, op: "log", level: "error", text: "boom" },
+            { url: "https://github.com/a/b/pulls?q=secret" },
+        ),
+    ).toEqual({ ok: true });
     expect(await handleUserScriptMessage({ script: id, secret, op: "set", key: "seen", value: { count: 2 } }, {})).toEqual({ ok: true });
     expect(await handleUserScriptMessage({ script: id, secret, op: "get", key: "seen" }, {})).toEqual({ ok: true, value: { count: 2 } });
     const log = (await call("script_logs", { id })).text;
