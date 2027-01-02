@@ -304,15 +304,26 @@ export const spawnThroughStub = async (stub: string, logPath: string, launcher: 
     const child = spawn(command, rest, { detached: true, stdio: ["ignore", "pipe", "pipe"] });
     let answered = "";
     let complained = "";
+    let stderrEnded = child.stderr === null;
     try {
         return await new Promise<number>((resolve, reject) => {
+            let done = false;
+            let drainTimer: ReturnType<typeof globalThis.setTimeout> | undefined;
             const timer = globalThis.setTimeout(() => {
                 child.kill();
-                reject(new Error(`${basename(stub)} did not answer within ${STUB_REPLY_MS}ms. Details: ${logPath}`));
+                settle(() => reject(new Error(`${basename(stub)} did not answer within ${STUB_REPLY_MS}ms. Details: ${logPath}`)));
             }, STUB_REPLY_MS);
             timer.unref();
             const settle = (outcome: () => void): void => {
+                if (done) {
+                    return;
+                }
+                done = true;
                 clearTimeout(timer);
+                if (drainTimer !== undefined) {
+                    clearTimeout(drainTimer);
+                    drainTimer = undefined;
+                }
                 outcome();
             };
             const refused = (): Error => {
@@ -329,15 +340,26 @@ export const spawnThroughStub = async (stub: string, logPath: string, launcher: 
                 settle(() => (Number.isInteger(pid) && pid > 0 ? resolve(pid) : reject(refused())));
             });
             child.stderr?.on("data", (chunk: Buffer) => (complained += chunk.toString()));
+            child.stderr?.once("end", () => {
+                stderrEnded = true;
+                if (drainTimer !== undefined) {
+                    settle(() => reject(refused()));
+                }
+            });
             child.once("error", (error) => settle(() => reject(error)));
             // A stub that exits 0 has started something and printed its pid; the line is already in flight and the
             // timeout above covers one that never arrives. Only a non-zero exit is news, and it comes with no agent
-            // holding the pipes open, so its stderr ends on its own.
+            // holding the pipes open, so reject as soon as stderr ends (bounded by STUB_DRAIN_MS).
             child.once("exit", (code) => {
                 if (code === 0) {
                     return;
                 }
-                void setTimeout(STUB_DRAIN_MS).then(() => settle(() => reject(refused())));
+                if (stderrEnded) {
+                    settle(() => reject(refused()));
+                    return;
+                }
+                drainTimer = globalThis.setTimeout(() => settle(() => reject(refused())), STUB_DRAIN_MS);
+                drainTimer.unref();
             });
         });
     } finally {

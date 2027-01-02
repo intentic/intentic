@@ -23,6 +23,7 @@
         "@intentic/code-read": "workspace:*",
         "@intentic/constants": "workspace:*",
         "@intentic/desktop-automation": "workspace:*",
+        "@intentic/local-agent": "workspace:*",
         "@intentic/sandbox-contract": "workspace:*",
         "@intentic/workspace-ignore": "workspace:*",
         "playwright": "catalog:",

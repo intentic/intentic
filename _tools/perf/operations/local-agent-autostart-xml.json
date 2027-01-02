@@ -13,6 +13,13 @@
         "_devices/local-agent/src/autostart.ts#settingFact",
         "_devices/local-agent/src/autostart.ts#windowsTaskFacts",
         "_devices/local-agent/src/autostart.ts#windowsTaskDrift",
+        "_devices/local-agent/src/autostart.ts#windowsTaskXml",
+        "_devices/local-agent/src/autostart.ts#taskXml",
+        "_devices/local-agent/src/autostart.ts#windowsBeforeSignInTaskXml",
+        "_devices/local-agent/src/autostart.ts#systemdQuoted",
+        "_devices/local-agent/src/autostart.ts#systemdUserUnit",
+        "_devices/local-agent/src/autostart.ts#linuxDesktopEntry",
+        "_devices/local-agent/src/autostart.ts#macLaunchAgentXml",
         "_devices/local-agent/src/autostart.ts#decodeToolOutput"
     ],
     "test": "_devices/local-agent/src/autostart-xml.perf.test.ts"

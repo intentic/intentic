@@ -2,8 +2,9 @@ import * as cp from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import { join } from "node:path";
-import { autostart, linuxDesktopEntry, type AutostartSpec } from "./autostart.js";
+import { autostart, beforeSignIn, linuxDesktopEntry, macLaunchAgentXml, type AutostartSpec } from "./autostart.js";
 import { WINDOWS_LAUNCH_STUB, type CliLauncher } from "./launcher.js";
+import { disableLinger } from "./linger.js";
 import { ensureUserManager, systemdUserAvailable } from "./user-manager.js";
 
 const SYSTEMD_MARKER = "/run/systemd/system";
@@ -58,6 +59,7 @@ test("autostart avoids redundant systemctl, loginctl, reg.exe and schtasks.exe s
         desktopName: "Intentic Machine",
         desktopComment: "Connect this device",
         logPath: join(home, ".intentic", "machine", "machine.log"),
+        launchAgent: { label: "dev.intentic.machine" },
         detachedArgs: ["run"],
         foregroundArgs: ["run", "--foreground"],
         failureNote: (reason) => reason,
@@ -91,6 +93,12 @@ test("autostart avoids redundant systemctl, loginctl, reg.exe and schtasks.exe s
         }
         if (command === "loginctl") {
             return okSpawn();
+        }
+        if (command === "launchctl") {
+            if (args[0] === "bootout") {
+                return okSpawn();
+            }
+            return failSpawn("No such process\n");
         }
         if (command.endsWith("schtasks.exe")) {
             if (args.includes("/query")) {
@@ -139,7 +147,7 @@ test("autostart avoids redundant systemctl, loginctl, reg.exe and schtasks.exe s
         const xdg1 = await linuxEntry.register();
         const xdg2 = await linuxEntry.register({ repair: true });
 
-        // 2. Systemd-booted Linux with user manager running and linger already on.
+        // 2. Systemd-booted Linux with user manager running and linger already on, plus disableLinger when already off.
         fakeSystemdBooted = true;
         fakeLingerOn = true;
         let systemdRegisters = 0;
@@ -148,8 +156,15 @@ test("autostart avoids redundant systemctl, loginctl, reg.exe and schtasks.exe s
                 systemdRegisters += 1;
             }
         }
+        fakeLingerOn = false;
+        let disableClean = 0;
+        for (let i = 0; i < 5; i += 1) {
+            if (disableLinger() === undefined) {
+                disableClean += 1;
+            }
+        }
 
-        // 3. Windows: missing task falling back to Run key (inspect) and task start retries.
+        // 3. Windows: missing task falling back to Run key (inspect), task start retries, and beforeSignIn without args.
         Object.defineProperty(process, "platform", { value: "win32", configurable: true });
         const winEntry = autostart(spec, launcher, () => undefined);
         windowsTaskPresent = false;
@@ -167,6 +182,35 @@ test("autostart avoids redundant systemctl, loginctl, reg.exe and schtasks.exe s
                 winStarts += 1;
             }
         }
+        let noBeforeSignIn = 0;
+        for (let i = 0; i < 5; i += 1) {
+            if (beforeSignIn(spec, launcher) === undefined) {
+                noBeforeSignIn += 1;
+            }
+        }
+
+        // 4. macOS: missing-plist start and successful-bootout unregister avoid redundant launchctl spawns.
+        Object.defineProperty(process, "platform", { value: "darwin", configurable: true });
+        const macEntry = autostart(spec, launcher, () => undefined);
+        const plistDir = join(home, "Library", "LaunchAgents");
+        const plistFile = join(plistDir, "dev.intentic.machine.plist");
+        let macMissingStarts = 0;
+        for (let i = 0; i < 5; i += 1) {
+            if (await macEntry.start()) {
+                macMissingStarts += 1;
+            }
+        }
+        fs.mkdirSync(plistDir, { recursive: true });
+        const stalePlist = macLaunchAgentXml(spec, spec.launchAgent!, launcher).replace("<true/>", "<false/>");
+        let macStaleInspect = 0;
+        for (let i = 0; i < 5; i += 1) {
+            fs.writeFileSync(plistFile, stalePlist);
+            const inspected = await macEntry.inspect();
+            if (inspected.kind === "launchd" && inspected.state === "stale") {
+                macStaleInspect += 1;
+            }
+            await macEntry.unregister();
+        }
 
         const measured = spawns;
         expect(nonSystemdAvail).toBe(0);
@@ -176,14 +220,18 @@ test("autostart avoids redundant systemctl, loginctl, reg.exe and schtasks.exe s
         expect(xdg1).toBe("xdg");
         expect(xdg2).toBe("xdg");
         expect(systemdRegisters).toBe(5);
+        expect(disableClean).toBe(5);
         expect(runKeyFallback).toBe(10);
         expect(winStarts).toBe(10);
+        expect(noBeforeSignIn).toBe(5);
+        expect(macMissingStarts).toBe(0);
+        expect(macStaleInspect).toBe(5);
 
-        const result = `stale=${staleInspections} xdg=${xdg1}/${xdg2} systemd=${systemdRegisters} runKey=${runKeyFallback} winStart=${winStarts}`;
+        const result = `stale=${staleInspections} xdg=${xdg1}/${xdg2} systemd=${systemdRegisters} disable=${disableClean} runKey=${runKeyFallback} winStart=${winStarts} macStale=${macStaleInspect}`;
         if (process.env["INTENTIC_PERF_PROBE"]) {
             process.stdout.write(`PERF local-agent-autostart-spawns ${measured} ${result}\n`);
         } else {
-            expect(measured).toBeLessThanOrEqual(45);
+            expect(measured).toBeLessThanOrEqual(50);
         }
     } finally {
         Object.defineProperty(process, "platform", { value: origPlatform, configurable: true });

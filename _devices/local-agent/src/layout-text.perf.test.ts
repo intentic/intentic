@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { charWidth, clean, displayWidth, liveLine, rowLines, settledLine, stopLines, truncate, UNICODE, wrap, type Pen } from "./layout.js";
+import { charWidth, clean, displayWidth, liveLine, questionLines, rowLines, settledLine, stopLines, truncate, UNICODE, wrap, type Pen } from "./layout.js";
 
 const digest = (lines: readonly string[]): string => createHash("sha256").update(lines.join("\n")).digest("hex").slice(0, 16);
 
@@ -47,6 +47,7 @@ test("layout text primitives measure, clean, truncate, wrap and paint without pe
         for (let i = 0; i < 50; i += 1) {
             outputs.push(settledLine(pen, "ok", i + 1, "Download the agent 同步", "4.2s"));
             outputs.push(...rowLines(pen, "warn", "Disk space", "12 GiB free, and the image needs about 9 GiB once unpacked"));
+            outputs.push(...questionLines(pen, "Remove sandbox-40ebeea77f90?", "Its agents stop now.\r\nFiles stay recoverable for 7 days.\n"));
             outputs.push(...stopLines(pen, errorMessage));
         }
         const measured = ops + replaceSpy.mock.calls.length + splitSpy.mock.calls.length + iterSpy.mock.calls.length;

@@ -668,8 +668,11 @@ const runElevatedSchtasks = (args: readonly string[], doing: string): void => {
 
 // Undefined where there is no such task to offer: not Windows, no stub to keep it silent, or an agent without the start.
 export const beforeSignIn = (spec: AutostartSpec, launcher: CliLauncher): BeforeSignIn | undefined => {
+    if (process.platform !== "win32" || spec.beforeSignInArgs === undefined) {
+        return undefined;
+    }
     const stub = windowsLaunchStub(launcher);
-    if (process.platform !== "win32" || stub === undefined || spec.beforeSignInArgs === undefined) {
+    if (stub === undefined) {
         return undefined;
     }
     const name = beforeSignInTaskName(spec);
@@ -708,7 +711,8 @@ export const beforeSignIn = (spec: AutostartSpec, launcher: CliLauncher): Before
 };
 
 // A systemd unit argument: double quotes with C escapes, the quoting systemd's own command-line parser reads.
-const systemdQuoted = (value: string): string => `"${value.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
+const SYSTEMD_ESCAPE = /[\\"]/g;
+const systemdQuoted = (value: string): string => `"${value.replace(SYSTEMD_ESCAPE, (ch) => `\\${ch}`)}"`;
 
 // The PATH every supervised Linux start gives the agent, which a user manager or a bare `sh -c` would not (a Linux path).
 export const supervisedPath = (home: string = homedir()): string => `${posix.join(home, ".local", "bin")}:/usr/local/bin:/usr/bin:/bin`;
@@ -992,10 +996,14 @@ const macAutostart = (spec: AutostartSpec, agent: LaunchAgentSpec, launcher: Cli
         },
         // A job already loaded refuses a second bootstrap; kickstart is what starts a loaded job that is not running.
         start: async () =>
-            await Promise.resolve(quietly("launchctl", ["bootstrap", domain, plist]) || quietly("launchctl", ["kickstart", `${domain}/${agent.label}`])),
+            await Promise.resolve(
+                existsSync(plist) && (quietly("launchctl", ["bootstrap", domain, plist]) || quietly("launchctl", ["kickstart", `${domain}/${agent.label}`])),
+            ),
         unregister: async () => {
-            runTool("launchctl", ["bootout", `${domain}/${agent.label}`], "ignore");
-            runTool("launchctl", ["unload", plist], "ignore");
+            const bootedOut = quietly("launchctl", ["bootout", `${domain}/${agent.label}`]);
+            if (!bootedOut && existsSync(plist)) {
+                runTool("launchctl", ["unload", plist], "ignore");
+            }
             await rm(plist, { force: true });
         },
     };

@@ -1,15 +1,27 @@
 import { createHash } from "node:crypto";
-import { decodeToolOutput, windowsTaskDrift, windowsTaskXml, type AutostartSpec } from "./autostart.js";
+import {
+    decodeToolOutput,
+    linuxDesktopEntry,
+    macLaunchAgentXml,
+    systemdUserUnit,
+    windowsBeforeSignInTaskXml,
+    windowsTaskDrift,
+    windowsTaskXml,
+    type AutostartSpec,
+} from "./autostart.js";
 import type { CliLauncher } from "./launcher.js";
 
+const LAUNCH_AGENT = { label: "dev.intentic.machine" } as const;
 const SPEC: AutostartSpec = {
     id: "intentic-machine",
     windowsRunValue: "IntenticMachine",
     desktopName: "Intentic Machine",
     desktopComment: 'Keep this PC & its sandboxes connected (<"local">)',
     logPath: "C:\\Users\\A & B\\.intentic\\machine\\machine.log",
+    launchAgent: LAUNCH_AGENT,
     detachedArgs: ["run"],
     foregroundArgs: ["run", "--foreground"],
+    beforeSignInArgs: ["run", "--foreground", "--before-sign-in"],
     failureNote: (reason) => reason,
 };
 const LAUNCHER: CliLauncher = ["C:\\Users\\A & B\\.intentic\\machine\\bin\\intentic-machine.exe"];
@@ -56,7 +68,15 @@ test("windowsTaskDrift, windowsTaskXml and decodeToolOutput avoid per-call RegEx
             const cleanDrift = windowsTaskDrift(exported, generated);
             const dirtyDrift = windowsTaskDrift(drifted, generated);
             if (i === 0) {
-                results.push(cleanDrift.join(","), dirtyDrift.join(","), generated);
+                results.push(
+                    cleanDrift.join(","),
+                    dirtyDrift.join(","),
+                    generated,
+                    windowsBeforeSignInTaskXml(SPEC, LAUNCHER, STUB, "HOST\\user"),
+                    linuxDesktopEntry(SPEC, LAUNCHER),
+                    macLaunchAgentXml(SPEC, LAUNCH_AGENT, LAUNCHER),
+                    systemdUserUnit(SPEC, LAUNCHER),
+                );
             }
             decodedChars += decodeToolOutput(buffers[i % buffers.length]!).length;
         }

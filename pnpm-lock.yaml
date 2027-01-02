@@ -4182,6 +4182,9 @@ importers:
       '@intentic/desktop-automation':
         specifier: workspace:*
         version: link:../../_devices/desktop-automation
+      '@intentic/local-agent':
+        specifier: workspace:*
+        version: link:../../_devices/local-agent
       '@intentic/sandbox-contract':
         specifier: workspace:*
         version: link:../../_shared/sandbox-contract

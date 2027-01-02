@@ -54,7 +54,11 @@ export const enableLinger = async (spec: Pick<AutostartSpec, "logPath">): Promis
 
 /** Turns lingering off; answers what loginctl said when it did not. */
 export const disableLinger = (): string | undefined => {
-    const result = runBoundedSync("loginctl", lingerArgs("disable-linger", userName()), { timeoutMs: LOGINCTL_TIMEOUT_MS, output: "pipe" });
+    const user = userName();
+    if (lingerOn(user) === false) {
+        return undefined;
+    }
+    const result = runBoundedSync("loginctl", lingerArgs("disable-linger", user), { timeoutMs: LOGINCTL_TIMEOUT_MS, output: "pipe" });
     if (result.spawnError !== undefined) {
         return result.spawnError.message;
     }

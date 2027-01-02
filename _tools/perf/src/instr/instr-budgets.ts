@@ -15,6 +15,21 @@ const instructions = (scenario: string): Pick<Budget, "reads" | "value"> => ({
 
 /** What the instruction counts may not exceed. Everything else they measure is a report against baselines/instr.json. */
 export const INSTR_BUDGETS: readonly Budget[] = [
+    // Node 26, 2027-01-02. Allow about 20–25% above 109.6M and 9.5M. The earlier layout helpers compiled per-call
+    // RegExps, re-measured wrapped lines quadratically and redrew the spinner on every row (314.2M); sessionDisplayIn
+    // split and sliced every environment line (150.0M).
+    {
+        name: "local-agent-layout: rich CLI run and text layout",
+        claim: "rendering a full rich-mode report, 200 live frames, 100 wraps and 200 truncations stays below 135 million instructions",
+        ...instructions("local-agent-layout"),
+        max: 135_000_000,
+    },
+    {
+        name: "local-agent-session-display: 500 parses of a 150-variable environment",
+        claim: "extracting the five display variables by key prefix stays below 12 million instructions",
+        ...instructions("local-agent-session-display"),
+        max: 12_000_000,
+    },
     // Node 26, 2027-01-02. Allow about 20% above 42.6M and 844M. Repeating the old per-row schema checks
     // cost 273M. Resampling every repeated source row cost 1,416M.
     {

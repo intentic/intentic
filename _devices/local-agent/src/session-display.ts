@@ -17,45 +17,52 @@ export interface SessionDisplay {
     XDG_CURRENT_DESKTOP?: string;
 }
 
-const matchDisplayKey = (shown: string, start: number, keyLen: number): keyof SessionDisplay | undefined => {
-    switch (keyLen) {
-        case 7:
-            return shown.startsWith("DISPLAY", start) ? "DISPLAY" : undefined;
-        case 10:
-            return shown.startsWith("XAUTHORITY", start) ? "XAUTHORITY" : undefined;
-        case 15:
-            return shown.startsWith("WAYLAND_DISPLAY", start) ? "WAYLAND_DISPLAY" : undefined;
-        case 16:
-            return shown.startsWith("XDG_SESSION_TYPE", start) ? "XDG_SESSION_TYPE" : undefined;
-        case 19:
-            return shown.startsWith("XDG_CURRENT_DESKTOP", start) ? "XDG_CURRENT_DESKTOP" : undefined;
-        default:
-            return undefined;
+const extractDisplayValue = (shown: string, prefix: string): string | undefined => {
+    let found: string | undefined;
+    let pos = 0;
+    while (true) {
+        const at = shown.indexOf(prefix, pos);
+        if (at === -1) {
+            return found;
+        }
+        pos = at + prefix.length;
+        if (at > 0 && shown.charCodeAt(at - 1) !== 0x0a) {
+            continue;
+        }
+        const nl = shown.indexOf("\n", pos);
+        const end = nl === -1 ? shown.length : nl;
+        if (pos < end && !(pos + 1 < end && shown.charCodeAt(pos) === 0x24 && shown.charCodeAt(pos + 1) === 0x27)) {
+            found = shown.slice(pos, end);
+        }
+        if (nl === -1) {
+            return found;
+        }
+        pos = nl + 1;
     }
 };
 
 /** The session display variables in `systemctl --user show-environment`'s lines, skipping any systemd had to quote. Pure. */
 export const sessionDisplayIn = (shown: string): SessionDisplay => {
     const found: SessionDisplay = {};
-    const len = shown.length;
-    let start = 0;
-    while (start < len) {
-        const nl = shown.indexOf("\n", start);
-        const end = nl === -1 ? len : nl;
-        const eq = shown.indexOf("=", start);
-        if (eq > start && eq < end) {
-            const key = matchDisplayKey(shown, start, eq - start);
-            if (key !== undefined) {
-                const valueStart = eq + 1;
-                if (valueStart < end && !(valueStart + 1 < end && shown.charCodeAt(valueStart) === 0x24 && shown.charCodeAt(valueStart + 1) === 0x27)) {
-                    found[key] = shown.slice(valueStart, end);
-                }
-            }
-        }
-        if (nl === -1) {
-            break;
-        }
-        start = nl + 1;
+    const display = extractDisplayValue(shown, "DISPLAY=");
+    if (display !== undefined) {
+        found.DISPLAY = display;
+    }
+    const wayland = extractDisplayValue(shown, "WAYLAND_DISPLAY=");
+    if (wayland !== undefined) {
+        found.WAYLAND_DISPLAY = wayland;
+    }
+    const xauthority = extractDisplayValue(shown, "XAUTHORITY=");
+    if (xauthority !== undefined) {
+        found.XAUTHORITY = xauthority;
+    }
+    const sessionType = extractDisplayValue(shown, "XDG_SESSION_TYPE=");
+    if (sessionType !== undefined) {
+        found.XDG_SESSION_TYPE = sessionType;
+    }
+    const desktop = extractDisplayValue(shown, "XDG_CURRENT_DESKTOP=");
+    if (desktop !== undefined) {
+        found.XDG_CURRENT_DESKTOP = desktop;
     }
     return found;
 };

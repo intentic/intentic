@@ -2,6 +2,60 @@
     "_type": "https://in-toto.io/Statement/v1",
     "subject": [
         {
+            "name": "src/autostart.ts#autostart",
+            "digest": {
+                "tokenSha256": "9136dd524020a1f71b8c90ef7b01a08247154d70afafcc81522c825ccb5e3ad8"
+            }
+        },
+        {
+            "name": "src/autostart.ts#autostartFolderIsRead",
+            "digest": {
+                "tokenSha256": "08ec0e0d37c71a742999ac406462daa474e163255877a231f2ec23e3c22cde5d"
+            }
+        },
+        {
+            "name": "src/autostart.ts#BEFORE_SIGN_IN_SUFFIX",
+            "digest": {
+                "tokenSha256": "7f21f3ce5089d625d4d319e25e5687adccbbc2eeb16451564cd953f31a3adcf7"
+            }
+        },
+        {
+            "name": "src/autostart.ts#beforeSignIn",
+            "digest": {
+                "tokenSha256": "582b6c9ca2d6b74a3708461c35617c8a17de00daf439e5be5c7b341fedab2d16"
+            }
+        },
+        {
+            "name": "src/autostart.ts#BeforeSignInRefused",
+            "digest": {
+                "tokenSha256": "ed05f34ca4edab0307db562b38fae83fe144975ee84dc74412242c928c1f5f74"
+            }
+        },
+        {
+            "name": "src/autostart.ts#beforeSignInTaskName",
+            "digest": {
+                "tokenSha256": "d635ad4a4a43a25a19cd02414ae6b32f1250308e15f543cfd3bd1ef0cc6fda3d"
+            }
+        },
+        {
+            "name": "src/autostart.ts#clearWindowsRunValue",
+            "digest": {
+                "tokenSha256": "25c984e934253ba9038246424265b71c3634ec2016ef50de51614df9372fa32b"
+            }
+        },
+        {
+            "name": "src/autostart.ts#currentEntry",
+            "digest": {
+                "tokenSha256": "77480d80d776e5846df52513419e78d622fd1be3a69e83e431462caa3a52f8cc"
+            }
+        },
+        {
+            "name": "src/autostart.ts#DECLINED_EXIT",
+            "digest": {
+                "tokenSha256": "199e59ad7f07209607761c17f1c817347d6393b3058a2510c6018cf8c820287f"
+            }
+        },
+        {
             "name": "src/autostart.ts#decodeToolOutput",
             "digest": {
                 "tokenSha256": "11c34a11e7e36aacd93c92dcab1478d01c732cefa597028f8f7dbad06bd10954"
@@ -20,6 +74,30 @@
             }
         },
         {
+            "name": "src/autostart.ts#ELEVATED_TIMEOUT_MS",
+            "digest": {
+                "tokenSha256": "1f861591c6170db21fc5d3d513bd7f6f36d823510a85cff80da2b208cc238867"
+            }
+        },
+        {
+            "name": "src/autostart.ts#elevatedSchtasksScript",
+            "digest": {
+                "tokenSha256": "36870a1af56e526257a10815505090ee55b7cfe075d6370fd71102c51e450c26"
+            }
+        },
+        {
+            "name": "src/autostart.ts#entryCurrent",
+            "digest": {
+                "tokenSha256": "13f2371e828d1454e2ec312d408c82732ce46da8efd84939e9901bdcde236c34"
+            }
+        },
+        {
+            "name": "src/autostart.ts#fileEntryState",
+            "digest": {
+                "tokenSha256": "654296fe4b3131702718046cfa21d69e9516dab635207eede4dd315968e6070a"
+            }
+        },
+        {
             "name": "src/autostart.ts#hasElement",
             "digest": {
                 "tokenSha256": "f9a01f8616874107971a6ba01a884abda8a24ae23b5880b16c1141ae18034039"
@@ -32,9 +110,21 @@
             }
         },
         {
+            "name": "src/autostart.ts#INTENTIC_OS_RELEASE",
+            "digest": {
+                "tokenSha256": "e04c76e33cc23930e92920019a6cc2fa0ae402068b1196babd836c7160e0ae90"
+            }
+        },
+        {
             "name": "src/autostart.ts#isWordChar",
             "digest": {
                 "tokenSha256": "c9b8ff86e7121cbfecc9b6776914e0a947c27c1610641b79bc23c1c8c020dbc2"
+            }
+        },
+        {
+            "name": "src/autostart.ts#keepsTask",
+            "digest": {
+                "tokenSha256": "b8fb43253a589fb419acb67b024bea50ec17001b100e214deff754e43b27c4b9"
             }
         },
         {
@@ -50,9 +140,159 @@
             }
         },
         {
+            "name": "src/autostart.ts#linuxDesktopEntry",
+            "digest": {
+                "tokenSha256": "53b1f38f15e71c6cef293dd8c199777b1e66769b35c95aa9c2cc761fef15d2b9"
+            }
+        },
+        {
+            "name": "src/autostart.ts#linuxDesktopPath",
+            "digest": {
+                "tokenSha256": "cd61daa28423a4edd56062696ba9decb97ff84c642bc30ef1de2723cbb16c76f"
+            }
+        },
+        {
+            "name": "src/autostart.ts#macAutostart",
+            "digest": {
+                "tokenSha256": "7a557bc4a6dae559709b69f3c0cb86bc1b1c43b3278d990f0cbd746bd38ec92d"
+            }
+        },
+        {
+            "name": "src/autostart.ts#macLaunchAgentXml",
+            "digest": {
+                "tokenSha256": "039afc8e5ee855fae5e8aaa542ea4d67b78db8e403d9b7de6d3c4b416409ab8b"
+            }
+        },
+        {
+            "name": "src/autostart.ts#macPlistPath",
+            "digest": {
+                "tokenSha256": "5a1cca2408169732ec7a0007648c44dcc785901b126fc75851a4b7f861241c80"
+            }
+        },
+        {
+            "name": "src/autostart.ts#mechanismFor",
+            "digest": {
+                "tokenSha256": "a036af6457f40b25f8f0d1f75b1391e724f0661407abebe368d24f2fa5ab6f83"
+            }
+        },
+        {
+            "name": "src/autostart.ts#NESTED_BLOCKS",
+            "digest": {
+                "tokenSha256": "21caa15ad1e8ba335de4452164c92fc9237e84749815f021771b8d26a19d7645"
+            }
+        },
+        {
+            "name": "src/autostart.ts#noAutostart",
+            "digest": {
+                "tokenSha256": "f2f7343389df3a8ae770c717be91229251e12d1a68d49641e5aa4d8fb8237e5d"
+            }
+        },
+        {
+            "name": "src/autostart.ts#plistArguments",
+            "digest": {
+                "tokenSha256": "2ae9dd7f69461eb49f3a5f9879bce0fbba6bb077e935798e6acba2822a2b5811"
+            }
+        },
+        {
+            "name": "src/autostart.ts#powershellExe",
+            "digest": {
+                "tokenSha256": "b764b2e8eda7ebe1b33e2e001659c777f4001f7ead81a0b77be8b003e8c102b7"
+            }
+        },
+        {
+            "name": "src/autostart.ts#psQuoted",
+            "digest": {
+                "tokenSha256": "cb55d186311a5a6ef4acb5ef1564e8f9d61f7195689238b887a6daca10fbbb61"
+            }
+        },
+        {
+            "name": "src/autostart.ts#quietly",
+            "digest": {
+                "tokenSha256": "888816f84fa8f1434b1ea8e2e0b096fd17970acd8d1030333f5519529af17099"
+            }
+        },
+        {
+            "name": "src/autostart.ts#readTaskXmlNamed",
+            "digest": {
+                "tokenSha256": "6591e5207ad68c198a39ef579969454df3c674ab787237a6834bc94a7c3f7ddc"
+            }
+        },
+        {
+            "name": "src/autostart.ts#readWindowsTaskXml",
+            "digest": {
+                "tokenSha256": "1bbdc1633484268b87dd4e99e3acc4b10ea644c17aa8da7687959ea6c6332783"
+            }
+        },
+        {
+            "name": "src/autostart.ts#reason",
+            "digest": {
+                "tokenSha256": "eb5317848e5be3396aa67846174ba935744d8a26fb6e7e292f176cf0d3812bf0"
+            }
+        },
+        {
+            "name": "src/autostart.ts#regExe",
+            "digest": {
+                "tokenSha256": "8b527cf642dc6350fe368187c38373f9fdb43d59b968a2cb23fcc94559a0674a"
+            }
+        },
+        {
+            "name": "src/autostart.ts#register",
+            "digest": {
+                "tokenSha256": "3dafea96b2dd2595c272fec78524c069ed1e81811597891791953b8fa83efee2"
+            }
+        },
+        {
+            "name": "src/autostart.ts#registerWindowsTask",
+            "digest": {
+                "tokenSha256": "8d088b1ef5876786080332a728b3f67be2d853957d9b2c4093225cd7953e7eae"
+            }
+        },
+        {
+            "name": "src/autostart.ts#ROTATE_LOG_SH",
+            "digest": {
+                "tokenSha256": "e0fe2d24eb4bfc81837df21d098c071f8b526a50ae2d75c60331ca8fffbe853e"
+            }
+        },
+        {
+            "name": "src/autostart.ts#runElevatedSchtasks",
+            "digest": {
+                "tokenSha256": "78d195d187e16395c2fa888d65082ecf83de887078908fa6f52340116a3fa34d"
+            }
+        },
+        {
+            "name": "src/autostart.ts#runTool",
+            "digest": {
+                "tokenSha256": "74dbedcc5b343b620bf3af505a8edf6223098bd8069ba245e78cf9058703491e"
+            }
+        },
+        {
+            "name": "src/autostart.ts#schtasksExe",
+            "digest": {
+                "tokenSha256": "7c20f955906bdcf47c37cd2fec0c4f5a246757ad420f85c7d20431bf2e9afa57"
+            }
+        },
+        {
+            "name": "src/autostart.ts#SETTING_DEFAULTS",
+            "digest": {
+                "tokenSha256": "470c9f44af5a430ee0ccb32a90b81e625ac93c640904e897a6f90bad9e7bfa21"
+            }
+        },
+        {
             "name": "src/autostart.ts#settingFact",
             "digest": {
                 "tokenSha256": "108b811478caeac4d5d1277952b273f728462f0e00171409243b77a464671da1"
+            }
+        },
+        {
+            "name": "src/autostart.ts#setWindowsRunValue",
+            "digest": {
+                "tokenSha256": "4efd0a0bc14d4ad15f7af9c0bc7efed5ea93a744012c874268f1be17efe2ac5a"
+            }
+        },
+        {
+            "name": "src/autostart.ts#startByWriting",
+            "digest": {
+                "tokenSha256": "74b0f6b936f1d0bcb7fee718e1bea52d97c6b9997e1c2278efce69f27917e796"
             }
         },
         {
@@ -62,9 +302,141 @@
             }
         },
         {
+            "name": "src/autostart.ts#supervisedPath",
+            "digest": {
+                "tokenSha256": "fb8705fcd9c3221707b65c6a191c28b4673bd7228ce20b7d9141145f178782e1"
+            }
+        },
+        {
+            "name": "src/autostart.ts#SYSTEMD_ESCAPE",
+            "digest": {
+                "tokenSha256": "e96fa3d9a078394219df6d03189d0d22d5798f113aca7d401535726a404065d8"
+            }
+        },
+        {
+            "name": "src/autostart.ts#systemdQuoted",
+            "digest": {
+                "tokenSha256": "809334339ebefc7501795bd3731509a680f48af7188b2ea85b9a2d65195180b0"
+            }
+        },
+        {
+            "name": "src/autostart.ts#systemdUnitName",
+            "digest": {
+                "tokenSha256": "51c4392dd2b77cacf0919ea1cabcbf07b7e0e9a0c8436e124f00ca298465dac8"
+            }
+        },
+        {
+            "name": "src/autostart.ts#systemdUnitPath",
+            "digest": {
+                "tokenSha256": "2c1d409c13b81a4d59cfb3dad4d1b0b65b095b0616d39f16a8f2cda35ea3467f"
+            }
+        },
+        {
+            "name": "src/autostart.ts#systemdUserUnit",
+            "digest": {
+                "tokenSha256": "2278a9f0eaa5733ce80f2add6a1df3a720b53786504486a0324e2bed73e603a7"
+            }
+        },
+        {
+            "name": "src/autostart.ts#TASK_PRIORITY",
+            "digest": {
+                "tokenSha256": "a80e3b001ce49ddca59145a46827bccf0bc8c140a56b9758a3d65c1c3046b3af"
+            }
+        },
+        {
+            "name": "src/autostart.ts#taskXml",
+            "digest": {
+                "tokenSha256": "23b96d6f008089d0789b245b369c5c5037f63bcfe11965be863bba2f24db2a2b"
+            }
+        },
+        {
+            "name": "src/autostart.ts#TOOL_TIMEOUT_MS",
+            "digest": {
+                "tokenSha256": "b96bee5bad95f456f7efea7283878d266393d25403a77e6619a6a3b817330571"
+            }
+        },
+        {
+            "name": "src/autostart.ts#WINDOWS_RESTART_COUNT",
+            "digest": {
+                "tokenSha256": "032254cbef8e1931f0664b7a07949fd97e1c91664cf6aa3d1683524fad61b52a"
+            }
+        },
+        {
+            "name": "src/autostart.ts#WINDOWS_RUN_KEY",
+            "digest": {
+                "tokenSha256": "688e7d9c7cf79c45f46043e35f7de1cbcb10f1d452d19feecc7a34d61eb38583"
+            }
+        },
+        {
+            "name": "src/autostart.ts#WINDOWS_TASK_FACT_KEYS",
+            "digest": {
+                "tokenSha256": "82646bd7d278ed4a68490eff8d30279d87fe64c6ea90fa47a0a3200be4a47e08"
+            }
+        },
+        {
+            "name": "src/autostart.ts#WINDOWS_WATCHDOG_MINUTES",
+            "digest": {
+                "tokenSha256": "7ee15355a93489d2cffb3e96c44869370dce12b0c6db40347b98cee301d76c7f"
+            }
+        },
+        {
+            "name": "src/autostart.ts#windowsAccount",
+            "digest": {
+                "tokenSha256": "772585b17b158eefaf848ce159c32f4837f2e397c454206723fef7cb4c8fa5bd"
+            }
+        },
+        {
             "name": "src/autostart.ts#windowsAutostart",
             "digest": {
                 "tokenSha256": "194f674f7b6cd5f3deb72495b6569a698489092070537bcd2c8b45d5d639c5f1"
+            }
+        },
+        {
+            "name": "src/autostart.ts#windowsBeforeSignInTaskXml",
+            "digest": {
+                "tokenSha256": "19f8e7520d915f57d77f2bd4218171a872d0fe4a867bbb039a94d8ddc490d52d"
+            }
+        },
+        {
+            "name": "src/autostart.ts#windowsRunAddArgs",
+            "digest": {
+                "tokenSha256": "bf9da3908fa309a88d79707dab058692bfd3b34f9438103492424d8aab90f51e"
+            }
+        },
+        {
+            "name": "src/autostart.ts#windowsRunDeleteArgs",
+            "digest": {
+                "tokenSha256": "425466f722d325fa52fac1fe3cd72ffedf0be80f9794f7a6b44fdf77c9bbca7f"
+            }
+        },
+        {
+            "name": "src/autostart.ts#windowsRunValueAddArgs",
+            "digest": {
+                "tokenSha256": "8acaa00d200fdebfc5ed0dd94dd22df0a02074a441cda7d36aac489103854e37"
+            }
+        },
+        {
+            "name": "src/autostart.ts#windowsRunValueDeleteArgs",
+            "digest": {
+                "tokenSha256": "a27a7a07313d89b92c117c57cdd4da9d25cf4f4bf67ef568f675d8ff96409e38"
+            }
+        },
+        {
+            "name": "src/autostart.ts#windowsRunValueExists",
+            "digest": {
+                "tokenSha256": "88b4b83c0917ab7f185046fe2a33ac14c8dcda974aefc1405c386a0f8246cb88"
+            }
+        },
+        {
+            "name": "src/autostart.ts#windowsTaskCreateArgs",
+            "digest": {
+                "tokenSha256": "12f6c91307f93d9b5ad71865f5d04c1809ba164b5d68357242809334cc2b4084"
+            }
+        },
+        {
+            "name": "src/autostart.ts#windowsTaskDeleteArgs",
+            "digest": {
+                "tokenSha256": "85f0572ade8bc1b1aca984b6322f9bac34bb26d832ceb98a908112a4f15efea3"
             }
         },
         {
@@ -74,9 +446,51 @@
             }
         },
         {
+            "name": "src/autostart.ts#windowsTaskExists",
+            "digest": {
+                "tokenSha256": "2fdc9fb86a51f4cf02dc95ff846832c8cd60d8211a05f47d093cc42126f0ee6e"
+            }
+        },
+        {
+            "name": "src/autostart.ts#windowsTaskExportArgs",
+            "digest": {
+                "tokenSha256": "01ede23eebf32f8ed7934c3c30d1a77bd92345cd52715b7be5cf6e20a62604b7"
+            }
+        },
+        {
             "name": "src/autostart.ts#windowsTaskFacts",
             "digest": {
                 "tokenSha256": "4c089902855372e178dadfa43391acab7c6a841b81db3699f2365a8cfaa3a811"
+            }
+        },
+        {
+            "name": "src/autostart.ts#windowsTaskQueryArgs",
+            "digest": {
+                "tokenSha256": "6f1d392a483096c400c7e75482c59e2f95896bff46ac642aab2ce07c56b92b8f"
+            }
+        },
+        {
+            "name": "src/autostart.ts#windowsTaskRunArgs",
+            "digest": {
+                "tokenSha256": "d779e74b98f550cda888ae760f3e9d2eca06adfd3807d5253aa38bac3904f162"
+            }
+        },
+        {
+            "name": "src/autostart.ts#windowsTaskXml",
+            "digest": {
+                "tokenSha256": "2048480722246eb2f2f904adcb8abac1e2c1414cf27da176dd1fcdaae7797393"
+            }
+        },
+        {
+            "name": "src/autostart.ts#XML_ENTITY",
+            "digest": {
+                "tokenSha256": "e97c19f2b60942363f6677575de58d3fcb035d90e29d26ea4f5454beffb9e557"
+            }
+        },
+        {
+            "name": "src/autostart.ts#XML_ESCAPE_CHARS",
+            "digest": {
+                "tokenSha256": "d50a88ef3675a64731377723777ae8ed3ee7e08994183c272056751e2439c627"
             }
         },
         {
@@ -92,9 +506,39 @@
             }
         },
         {
+            "name": "src/detached.ts#BOOT_ID_PATH",
+            "digest": {
+                "tokenSha256": "1cc9e219191c1c10eb7a131c9f8ffe8d11e531949c0adad27b6159cd54657536"
+            }
+        },
+        {
             "name": "src/detached.ts#bootToken",
             "digest": {
                 "tokenSha256": "d719f03445992a532e415dd170763f11dd134c5731b72a0ca996d098c2b953ec"
+            }
+        },
+        {
+            "name": "src/detached.ts#cachedLinuxBootToken",
+            "digest": {
+                "tokenSha256": "44548de824917a785c62a7fae3f7e219e196016375d15755a271d5f0f6d2dedb"
+            }
+        },
+        {
+            "name": "src/detached.ts#CLAIM_SETTLE_MS",
+            "digest": {
+                "tokenSha256": "af0dd26fdf5b8f6b25a3efbd41d4aa85e53a9767d73d854649cd92d861a5dbfb"
+            }
+        },
+        {
+            "name": "src/detached.ts#claimPidFile",
+            "digest": {
+                "tokenSha256": "eb5f0578d8ac418ec25e4e9f8a6b054654e232aebfb97e3f5691d8697a8e6a58"
+            }
+        },
+        {
+            "name": "src/detached.ts#ensureLogFolder",
+            "digest": {
+                "tokenSha256": "6d3b1fa3f3ddcdf5facdf4d9f935c21a2ded098d2e35c53904c34e941bcd874f"
             }
         },
         {
@@ -104,15 +548,57 @@
             }
         },
         {
+            "name": "src/detached.ts#isProcessAlive",
+            "digest": {
+                "tokenSha256": "406678a577f865797696538dac120a5048e878e0dd2ea06139d277413848dc5b"
+            }
+        },
+        {
+            "name": "src/detached.ts#livePid",
+            "digest": {
+                "tokenSha256": "07805be9affc531710998809105a62a2c439c6680d45e8b2eca173dc3997c2af"
+            }
+        },
+        {
             "name": "src/detached.ts#livePidRecord",
             "digest": {
                 "tokenSha256": "e72edc2f73c1c820520376d315c48d5d9ad91e0af2dc0a5544db3dfb5ce70533"
             }
         },
         {
+            "name": "src/detached.ts#LOG_ROTATE_BYTES",
+            "digest": {
+                "tokenSha256": "60c746ff5b54261faa65d01a6b508d85cd74fd178bb4a94ccb09f470f4d16ddd"
+            }
+        },
+        {
+            "name": "src/detached.ts#MAX_PID_CACHE",
+            "digest": {
+                "tokenSha256": "7d797337239b7e651227e1e95d6659c33eeef6f4c0bcf1b2e8ebce80ef6d91e5"
+            }
+        },
+        {
+            "name": "src/detached.ts#parsePidFile",
+            "digest": {
+                "tokenSha256": "609e0c05e36631ccee441fa5ec769ac31d6960cbeef1051da93f989c7ed6eec0"
+            }
+        },
+        {
+            "name": "src/detached.ts#pendingLinuxBootToken",
+            "digest": {
+                "tokenSha256": "a59afb9f7d24ec50ea79f7aacf9adfa92e11469bbfbf23b3a6f40c4931a96318"
+            }
+        },
+        {
             "name": "src/detached.ts#pidFileBody",
             "digest": {
                 "tokenSha256": "b9bb6a4fcb6b3861e7c4074f901503f2441a5d999210ca12f8c08ce67368910e"
+            }
+        },
+        {
+            "name": "src/detached.ts#pidFileCache",
+            "digest": {
+                "tokenSha256": "33b952ee5f602123a86347a08c98c61e4d21fbbe79e5b28eb70f82b7337a1ff7"
             }
         },
         {
@@ -134,6 +620,210 @@
             }
         },
         {
+            "name": "src/detached.ts#rotateIfLarge",
+            "digest": {
+                "tokenSha256": "27de76ae01fc860146d03d36068201e54e8c99252b863427c8e2465c82e3d326"
+            }
+        },
+        {
+            "name": "src/detached.ts#SAME_BOOT_MS",
+            "digest": {
+                "tokenSha256": "a51d63d567d0b86a8272662b7e8e39b58f297b9bbda64a91f68bbc5da75f0360"
+            }
+        },
+        {
+            "name": "src/detached.ts#sameBoot",
+            "digest": {
+                "tokenSha256": "e9ca8de3491e3be49c16f1dbb396cb07373efc6b3c1685c51988c1bb7729dce2"
+            }
+        },
+        {
+            "name": "src/detached.ts#SETTLE_MS",
+            "digest": {
+                "tokenSha256": "46ba58222ad08c29ba1bc10966004a4a7c771d12dc016ae8071cf32ab39e8d5f"
+            }
+        },
+        {
+            "name": "src/detached.ts#SETTLE_POLL_MS",
+            "digest": {
+                "tokenSha256": "d1cc2fa278c739020b6bf2b131d12e22048b1f4e9cb277b96b1165293f5a625b"
+            }
+        },
+        {
+            "name": "src/detached.ts#spawnDetached",
+            "digest": {
+                "tokenSha256": "321f004fab59faf4ee2b4071c0490901704846284d1046ebdf415123d76440b3"
+            }
+        },
+        {
+            "name": "src/detached.ts#spawnHere",
+            "digest": {
+                "tokenSha256": "5fb0790b9dc147a31893b3f4eab7bd52fda17b7695a2e92308e94b5b79868576"
+            }
+        },
+        {
+            "name": "src/detached.ts#spawnThroughStub",
+            "digest": {
+                "tokenSha256": "cedb6fd391e34256a75bc534ff0292239e697ea05a14fe00e3a585e3dba5cc91"
+            }
+        },
+        {
+            "name": "src/detached.ts#STOP_POLL_MS",
+            "digest": {
+                "tokenSha256": "cb02a293c1cbc42c5b9ef317113caa3f5999b5c2008d6e5beb9a00ea13f71fb1"
+            }
+        },
+        {
+            "name": "src/detached.ts#stopProcess",
+            "digest": {
+                "tokenSha256": "6a2f63a3ad5ccb4997f4c0bc88e5e260e13cc4ba35130c187786e593907c57f8"
+            }
+        },
+        {
+            "name": "src/detached.ts#STUB_DRAIN_MS",
+            "digest": {
+                "tokenSha256": "9345268d9405718d9d03de90abe1e57c70a2dfdfe0a3826e173ec30f9a599384"
+            }
+        },
+        {
+            "name": "src/detached.ts#STUB_REPLY_MS",
+            "digest": {
+                "tokenSha256": "2b35edd7c9bd9ba2cf345b9c510935c4c287f8e8ba6062e83dadbc6bb8e514d3"
+            }
+        },
+        {
+            "name": "src/detached.ts#text",
+            "digest": {
+                "tokenSha256": "e6efb4ac337c3bcfb9b72fc986b505e50c2072cf0d1139834b4b857a568e3c0e"
+            }
+        },
+        {
+            "name": "src/home.ts#agentHome",
+            "digest": {
+                "tokenSha256": "eac588cc215feb01fa1d490b57d7c209c30dae24bca34bf52737a4f9994e7d94"
+            }
+        },
+        {
+            "name": "src/home.ts#agentHomeIn",
+            "digest": {
+                "tokenSha256": "f006e9839937e91d9c8dc8e98675cbf94b39b6d13f3cfcb790f6c8bc04cc93f4"
+            }
+        },
+        {
+            "name": "src/home.ts#homeDir",
+            "digest": {
+                "tokenSha256": "1b2ea5f8ca953bcce68ce1d968ebdbe513cf1d9d69748d82dd6c5412f7a9dd21"
+            }
+        },
+        {
+            "name": "src/home.ts#writeSecretFile",
+            "digest": {
+                "tokenSha256": "decc827d8ff1700c0196657ebf43b929a99fb89ecd1e5a255a34cef056af38ce"
+            }
+        },
+        {
+            "name": "src/index.ts#export ./autostart.js",
+            "digest": {
+                "tokenSha256": "9b4146056d6ba32598f8cb42fe559dc647b1c72c8bcb98bf9eb4cc9d92cc479f"
+            }
+        },
+        {
+            "name": "src/index.ts#export ./detached.js",
+            "digest": {
+                "tokenSha256": "ac7c89abd9060f1aaae959ddf2b29501c76b0c5f8af76a9118b722445c5f47d6"
+            }
+        },
+        {
+            "name": "src/index.ts#export ./home.js",
+            "digest": {
+                "tokenSha256": "f77a7807c926004cd2de0a3f794abcb59523c62bd3829239b2c452008bb387e3"
+            }
+        },
+        {
+            "name": "src/index.ts#export ./launcher.js",
+            "digest": {
+                "tokenSha256": "4c5d8dea18de7391ecddedab5b7262b56a3b4ec70cf90baac66d4113f2c1add2"
+            }
+        },
+        {
+            "name": "src/index.ts#export ./linger.js",
+            "digest": {
+                "tokenSha256": "bcbb782a49e32078c851d0c7e0409ef8139ea39e39b38d4976be3f82ddabf5b0"
+            }
+        },
+        {
+            "name": "src/index.ts#export ./session-display.js",
+            "digest": {
+                "tokenSha256": "4312af3937093b825a7a21fc8b6af515e9184736986da3edb6a21848438bed7d"
+            }
+        },
+        {
+            "name": "src/index.ts#export ./text.js",
+            "digest": {
+                "tokenSha256": "f40ae5e4a0ad494e3f49c9722800b6a7d69367105a3724e522fb9af92b57771b"
+            }
+        },
+        {
+            "name": "src/index.ts#export ./ui.js",
+            "digest": {
+                "tokenSha256": "f2bc237c85b0bb85cec3090690b5178c18f0fa44bad2f5bb26321e8f3d542523"
+            }
+        },
+        {
+            "name": "src/launcher.ts#cliLauncher",
+            "digest": {
+                "tokenSha256": "4a3f0fd6fc34f06750ac0dafcf909860dfef7df83f12bf783b76b615f7186cc2"
+            }
+        },
+        {
+            "name": "src/launcher.ts#isBunVirtualEntry",
+            "digest": {
+                "tokenSha256": "34958a183b56d6b0db0eb35302f6a8e054661c5adfa8ba797f26447df961ed29"
+            }
+        },
+        {
+            "name": "src/launcher.ts#quotedCommandLine",
+            "digest": {
+                "tokenSha256": "92a2d36e08405f928c28f21e2f960448a8d21bdf01f8da0725ba328fa8c0d624"
+            }
+        },
+        {
+            "name": "src/launcher.ts#stubCommand",
+            "digest": {
+                "tokenSha256": "41c92cd73e1e57e3bb3fb1952a6f3105d7553b0755881ea323291923b0cbb0c0"
+            }
+        },
+        {
+            "name": "src/launcher.ts#WINDOWS_LAUNCH_STUB",
+            "digest": {
+                "tokenSha256": "3ce882f2424038f9c212f200d05e2387196a60ac6d7ea76a661e40d4386699ef"
+            }
+        },
+        {
+            "name": "src/launcher.ts#windowsLaunchStub",
+            "digest": {
+                "tokenSha256": "7863f1d6e8c046e502c03db6d60952d3c651b3372acbdeb2b2ab29a324901ebd"
+            }
+        },
+        {
+            "name": "src/layout.ts#ASCII",
+            "digest": {
+                "tokenSha256": "e27bcff4f3061993ee21cb2b2dbe6a80b8e1c334f723dc9a0a42293191c20876"
+            }
+        },
+        {
+            "name": "src/layout.ts#BOLD",
+            "digest": {
+                "tokenSha256": "03d39ba3ca79f978d90c74046a4d36f7d8b1740a3943cfcfd4d89b262e77447d"
+            }
+        },
+        {
+            "name": "src/layout.ts#CANCELLED",
+            "digest": {
+                "tokenSha256": "d5be8cf39fd21a24104729fa9d34f656214ab7ab33d46f7009f8503a37c8d7b2"
+            }
+        },
+        {
             "name": "src/layout.ts#charWidth",
             "digest": {
                 "tokenSha256": "d19ec2fb99bdc77f35ea3641ac5eb0371612363fc8068a54a62a33cb75de4ac4"
@@ -143,6 +833,18 @@
             "name": "src/layout.ts#clean",
             "digest": {
                 "tokenSha256": "8a0b11351f73ea2877fe3b1024794c6278bb7d8fb4f440f294d2623294489772"
+            }
+        },
+        {
+            "name": "src/layout.ts#CYAN",
+            "digest": {
+                "tokenSha256": "08c5395bdcbaf8c32695a28ad6896e15d0bd3090bd33653e56e59050e40281cd"
+            }
+        },
+        {
+            "name": "src/layout.ts#DIM",
+            "digest": {
+                "tokenSha256": "ad269143cb5e889fe9f8c1b4f89edee4d1c0b96cf2995a4dae6bebe4ca525e76"
             }
         },
         {
@@ -158,6 +860,12 @@
             }
         },
         {
+            "name": "src/layout.ts#explain",
+            "digest": {
+                "tokenSha256": "59477b2c203acd1d55be5c6b05a8092bcea2ec70ad0e56f1115d00bf7928c93d"
+            }
+        },
+        {
             "name": "src/layout.ts#fieldLines",
             "digest": {
                 "tokenSha256": "1cd12170db1ba99017dc04e25e52ec1dc2ac3e428c453680b95d9861050a91aa"
@@ -170,9 +878,39 @@
             }
         },
         {
+            "name": "src/layout.ts#gap",
+            "digest": {
+                "tokenSha256": "1f09d0b73f78820910bf29a40ecc5a1a49fa7ac6f127a443062de149ce6e78a3"
+            }
+        },
+        {
+            "name": "src/layout.ts#glyph",
+            "digest": {
+                "tokenSha256": "2b01c6e12d3b7254a78efd3f7c20504bccbfd1ba990f01061faf39d9cfe864d9"
+            }
+        },
+        {
+            "name": "src/layout.ts#GREEN",
+            "digest": {
+                "tokenSha256": "11291a8c5811320bbed7e69e947e1664ad6ba181a2fff02fb9cafaf2e7cac7ce"
+            }
+        },
+        {
+            "name": "src/layout.ts#headingLines",
+            "digest": {
+                "tokenSha256": "29ca02d6acc87e542053822017e4d51be2a524ea2841abeb94ffd10ef02c3d0d"
+            }
+        },
+        {
             "name": "src/layout.ts#inlineEscapeEnd",
             "digest": {
                 "tokenSha256": "46b2a36c261684be845092d3cf14efaceebdee462b621953478b96073a5ef8cd"
+            }
+        },
+        {
+            "name": "src/layout.ts#inTable",
+            "digest": {
+                "tokenSha256": "4d4161f36ddd6d34305e25672f443b1ad3cc698d3c308c7823e1ed872d6b60da"
             }
         },
         {
@@ -188,6 +926,24 @@
             }
         },
         {
+            "name": "src/layout.ts#length",
+            "digest": {
+                "tokenSha256": "1658518482745e189d2c170692d40a2f83991d0a58c254f809184500acd1729e"
+            }
+        },
+        {
+            "name": "src/layout.ts#LIVE_DETAIL_PREFIX",
+            "digest": {
+                "tokenSha256": "1538c12e61ad7ff4f1d63b6414a222f7d86e1fa6792f277ecd4745f575ec1200"
+            }
+        },
+        {
+            "name": "src/layout.ts#LIVE_DETAIL_PREFIX_WIDTH",
+            "digest": {
+                "tokenSha256": "6f48be944eeb2d7081e4ba24dd1bde20c4fd6a9f6ecb765929a43263484a2fb4"
+            }
+        },
+        {
             "name": "src/layout.ts#liveLine",
             "digest": {
                 "tokenSha256": "aa20772998628f75c4dcfe913cc1b6c2549efa0a422103d48017522c8feb4c3c"
@@ -200,15 +956,87 @@
             }
         },
         {
+            "name": "src/layout.ts#paint",
+            "digest": {
+                "tokenSha256": "ca0eb7ace832185c407c239e0609c87580891a7c5ab89f3c63f78e225f7c6370"
+            }
+        },
+        {
             "name": "src/layout.ts#pickLines",
             "digest": {
                 "tokenSha256": "e03835d76dab2d766c54cd23206af32c3a5f9f94a3cc2eed858da7cd8b39199d"
             }
         },
         {
+            "name": "src/layout.ts#plainFieldLines",
+            "digest": {
+                "tokenSha256": "49dd027c1db7aa3199d125f2e54c2f538917f571607bfa50a4897fa713fb36fb"
+            }
+        },
+        {
+            "name": "src/layout.ts#plainItemLines",
+            "digest": {
+                "tokenSha256": "e4d196bf61784657ebfeb1c60ae511fd4a8f51cd45c4970b515fb09675ae5c33"
+            }
+        },
+        {
+            "name": "src/layout.ts#plainRowLine",
+            "digest": {
+                "tokenSha256": "ae7edf37d7685b39b4858376c69eb487cf6bcde90fd41823a8a43ed61f6a4953"
+            }
+        },
+        {
+            "name": "src/layout.ts#plainSectionLines",
+            "digest": {
+                "tokenSha256": "b706a9bdad9dc31df5a1fe00b93fdd93d19de2a084483b0ef66ca95032d4c239"
+            }
+        },
+        {
+            "name": "src/layout.ts#plainWord",
+            "digest": {
+                "tokenSha256": "1c1e1b1099cc3fc929f785abc0bbe0fbc3e0ef32f5a5d706ec9a40a129774b03"
+            }
+        },
+        {
+            "name": "src/layout.ts#planSummary",
+            "digest": {
+                "tokenSha256": "05620cf511048cffcce2d194ca0d4170b23c3a2e5824f61ed53efc72e23d8ef6"
+            }
+        },
+        {
+            "name": "src/layout.ts#questionLines",
+            "digest": {
+                "tokenSha256": "b6acccb01f6775bda5c910856ece2a6ec06a34bab5895abea62a33b8b743ee2c"
+            }
+        },
+        {
+            "name": "src/layout.ts#quietLine",
+            "digest": {
+                "tokenSha256": "71deeeac2077abb0add235b8e15bf881a5caeb98018b0ea2594c43ad2b561311"
+            }
+        },
+        {
+            "name": "src/layout.ts#RED",
+            "digest": {
+                "tokenSha256": "ccfdc60bc7113d8f298530e84d5c787b4e82a46c681e1d616d62b4c945a545c7"
+            }
+        },
+        {
+            "name": "src/layout.ts#RESET",
+            "digest": {
+                "tokenSha256": "f0976dfc569466ad5a42eda24d1d60319709d01055c7a7c9b4a660f6bdf415f6"
+            }
+        },
+        {
             "name": "src/layout.ts#rowLines",
             "digest": {
                 "tokenSha256": "59e896a8c7e61385d867d268587d879fa993b2150fb79a84deb9973d2323c220"
+            }
+        },
+        {
+            "name": "src/layout.ts#sectionLines",
+            "digest": {
+                "tokenSha256": "956591ac2499ba16760b90c14cba2fc14810212d8f78a2fa9bb921bf7d95552b"
             }
         },
         {
@@ -248,9 +1076,51 @@
             }
         },
         {
+            "name": "src/layout.ts#UNICODE",
+            "digest": {
+                "tokenSha256": "080c4a4decd1a5dd987a1d000465a1a82048aee5d787da0514dc02dd978baf3a"
+            }
+        },
+        {
+            "name": "src/layout.ts#verdictLines",
+            "digest": {
+                "tokenSha256": "6617afecb66ee469d7a55a1ec84be47b809b262f671a8f39794d8067f12e2e14"
+            }
+        },
+        {
+            "name": "src/layout.ts#WIDE",
+            "digest": {
+                "tokenSha256": "503143fcc945199cc05d43b2702e2d79c1d2c86a67c1ac140e1cacd182aba088"
+            }
+        },
+        {
             "name": "src/layout.ts#wrap",
             "digest": {
                 "tokenSha256": "fc52481a2edb28b05134898cbf1dcb6c8f5148cfa21416758c8b40314e41e880"
+            }
+        },
+        {
+            "name": "src/layout.ts#YELLOW",
+            "digest": {
+                "tokenSha256": "e4c896dd88fa109d3ab8b24dd2d08771a6ad1ee5f4ee6f50e2df412e000a7ec1"
+            }
+        },
+        {
+            "name": "src/layout.ts#ZERO",
+            "digest": {
+                "tokenSha256": "a797ea818744b2fa26b21fb2bb8043b10f933a861d8dfa0a220bb15b1bc9cdb2"
+            }
+        },
+        {
+            "name": "src/linger.ts#{ dirname, join }",
+            "digest": {
+                "tokenSha256": "40cea6f919a4af60e19310dd32eed883aaf7bf78d299c67a42eed735a161f78a"
+            }
+        },
+        {
+            "name": "src/linger.ts#disableLinger",
+            "digest": {
+                "tokenSha256": "75c8b29658d5997d27c0ee7f00e2027af75ea2343adfba8af15cb6814cca4786"
             }
         },
         {
@@ -260,21 +1130,63 @@
             }
         },
         {
-            "name": "src/session-display.ts#matchDisplayKey",
+            "name": "src/linger.ts#lingerArgs",
             "digest": {
-                "tokenSha256": "9bd2ee13eb13a279f1a2740a29fd4cdd5ba693edaf1a2786f761fbbdb3b14547"
+                "tokenSha256": "083c8dee4b78d297dde42d291614e6dfe60690fcf14c84ec87f235dbb67c8b18"
+            }
+        },
+        {
+            "name": "src/linger.ts#lingerFile",
+            "digest": {
+                "tokenSha256": "8cae33e698595da4bfacb17ff14854d65523f936a26ca3e603d25ac31e6d447e"
+            }
+        },
+        {
+            "name": "src/linger.ts#lingerMarkerPath",
+            "digest": {
+                "tokenSha256": "1767fe896a0d36cc259eaf21a45cfe9450aabe317e0e884dc2b871525a1fcede"
+            }
+        },
+        {
+            "name": "src/linger.ts#lingerOn",
+            "digest": {
+                "tokenSha256": "7e75cd80191fa49b4f0472920cbfbd8e7b63c80e3591fc50b10992131a01fd04"
+            }
+        },
+        {
+            "name": "src/linger.ts#LOGINCTL_TIMEOUT_MS",
+            "digest": {
+                "tokenSha256": "608b79a70e6a78a58b7a83f8f4b1d9adc23630a233a598393cf8f620545de013"
+            }
+        },
+        {
+            "name": "src/linger.ts#userName",
+            "digest": {
+                "tokenSha256": "707590ea8ff462838e0c399ac1be5fd6c9f20c313851a8e12c2b1e15908a45ab"
+            }
+        },
+        {
+            "name": "src/session-display.ts#extractDisplayValue",
+            "digest": {
+                "tokenSha256": "04b69c89e5f97b8b0212bd3f963d61c167737886e6e2b8985776fc4a54514318"
             }
         },
         {
             "name": "src/session-display.ts#sessionDisplayIn",
             "digest": {
-                "tokenSha256": "3ed598631a56219ad8cde4035d20f141d0b76825aedd59b8e0eda0604e288c46"
+                "tokenSha256": "f76d235c8f4dcee7c186440e263d62d1e00a4f90212f60fddd8a14fc1ddedd06"
             }
         },
         {
             "name": "src/session-display.ts#takeSessionDisplay",
             "digest": {
                 "tokenSha256": "1f658c18ff51a3088531ae47736f0b0d72ead5ba0cd595bb67cd8c75e86e6bcf"
+            }
+        },
+        {
+            "name": "src/text.ts#agentException",
+            "digest": {
+                "tokenSha256": "fb97a7db6dd6347da987405f0d25d4501e5ad5dac5d934e279104441ae183bc5"
             }
         },
         {
@@ -296,9 +1208,123 @@
             }
         },
         {
+            "name": "src/ui.ts#detectMode",
+            "digest": {
+                "tokenSha256": "adcb7b92d8288d780f9611bc34aef5dd10429689f722749b01c9d60c10af60f9"
+            }
+        },
+        {
+            "name": "src/ui.ts#estimate",
+            "digest": {
+                "tokenSha256": "b4bc3ba50a65da3ab757431075cdc8ebc44144fbd9732a48442f66afe845a497"
+            }
+        },
+        {
+            "name": "src/ui.ts#ESTIMATE_FLOOR_SECONDS",
+            "digest": {
+                "tokenSha256": "35c7f1884721b38830f8b2e7ba5d77b7a05bee0505117a71f74acde5e21174d0"
+            }
+        },
+        {
+            "name": "src/ui.ts#export ./layout.js",
+            "digest": {
+                "tokenSha256": "4d5f94bba33c7209814b4b78e695100e0a47ffd672e783fbde28569419446f68"
+            }
+        },
+        {
+            "name": "src/ui.ts#humanDuration",
+            "digest": {
+                "tokenSha256": "4233466c70ef51f43186bad69dfeeff457c966fd37dd89500c1b75b2facaa4eb"
+            }
+        },
+        {
+            "name": "src/ui.ts#MAX_WIDTH",
+            "digest": {
+                "tokenSha256": "32521cb63f4664391ee543bd68184afe2f004de3c60db1a712060711e889d42a"
+            }
+        },
+        {
+            "name": "src/ui.ts#MIN_WIDTH",
+            "digest": {
+                "tokenSha256": "b1f74b012a826a221aad13388bc26e917c500153f212d3b9a62ef39e857c7507"
+            }
+        },
+        {
+            "name": "src/ui.ts#NAMES",
+            "digest": {
+                "tokenSha256": "0daab59f4701145a8131be23dd66152f53d922f6e34700d561520d5247dd26c9"
+            }
+        },
+        {
+            "name": "src/ui.ts#TICK_MS",
+            "digest": {
+                "tokenSha256": "78530465500ead4eb302183b575249c8671c49c1ac8fc1af23a34f9e1611c5c0"
+            }
+        },
+        {
+            "name": "src/ui.ts#toneOf",
+            "digest": {
+                "tokenSha256": "070a9fbb036f34d1b9344f2a1d41eee05118b3daf12b1df66dbc1d299826833f"
+            }
+        },
+        {
+            "name": "src/ui.ts#unicodeSafe",
+            "digest": {
+                "tokenSha256": "a0b053d372cfc3b3cb11246e42f6d09d2ebac25fec38483ea0ef68145ad15752"
+            }
+        },
+        {
+            "name": "src/ui.ts#widthFrom",
+            "digest": {
+                "tokenSha256": "136546c9d1337b459ec62479ea05304190760302ad69617befb3482de3539318"
+            }
+        },
+        {
+            "name": "src/user-manager.ts#adoptUserRuntimeDir",
+            "digest": {
+                "tokenSha256": "447d6b71b06d9e55d2bd6a82d9da92b215f5dea49081eb93b0c0363c81a65d4d"
+            }
+        },
+        {
             "name": "src/user-manager.ts#ensureUserManager",
             "digest": {
                 "tokenSha256": "64d162dd6d33358b4db0b60b84065acc8ac51308325a0d02d55c0b10958a0c9e"
+            }
+        },
+        {
+            "name": "src/user-manager.ts#MANAGER_POLL_MS",
+            "digest": {
+                "tokenSha256": "149d17766e0a34df0ec9b8cbd449b50cda21540bd7d5fd3c4598cd1f3d53cf9d"
+            }
+        },
+        {
+            "name": "src/user-manager.ts#MANAGER_START_MS",
+            "digest": {
+                "tokenSha256": "eacef869583a0e0b58b3d18a1723f32858981cdea5cbc198fe43f6a06005be00"
+            }
+        },
+        {
+            "name": "src/user-manager.ts#runtimeDirToAdopt",
+            "digest": {
+                "tokenSha256": "6d32aa57a8defb63452dc4a247e6d197546dd3f59448094f16103b64fe34b62d"
+            }
+        },
+        {
+            "name": "src/user-manager.ts#SYSTEMCTL_TIMEOUT_MS",
+            "digest": {
+                "tokenSha256": "3caf89e453e28bf1811ae79375c9784d203a58bcfdf2b2baf7dbb6c50cbc623d"
+            }
+        },
+        {
+            "name": "src/user-manager.ts#SYSTEMD_BOOTED_MARKER",
+            "digest": {
+                "tokenSha256": "7aac358d45e96b436694ea8bd07563c8b5a0018173e8e84385292b6ab818d9ee"
+            }
+        },
+        {
+            "name": "src/user-manager.ts#SYSTEMD_LIVE_STATES",
+            "digest": {
+                "tokenSha256": "c0ed76eec1551c375cb292eb21b31225804ea15f079fa62c22ad8f6cc9e2a6b8"
             }
         },
         {
@@ -333,37 +1359,25 @@
                         {
                             "name": "_devices/local-agent/src/autostart-spawns.perf.integration.test.ts",
                             "digest": {
-                                "sha256": "b7b35c9f431bb884a5977ea2139be0c5983c81e584e864ed2d001addebe80692"
+                                "sha256": "36f86b079d5e8c23460f60171f89339911f35a6e96168f88d3acfefff6fd144c"
                             }
                         },
                         {
                             "name": "_devices/local-agent/src/autostart-xml.perf.test.ts",
                             "digest": {
-                                "sha256": "7993adb0a7c2db7ceca921c19401eadfff3b188e4f98bcf065b8a9a559bf83da"
+                                "sha256": "e6d0ff2528b4693638cfa40319f3018527a8e64fa7c2528da63b0d845242e5b8"
                             }
                         },
                         {
-                            "name": "_devices/local-agent/src/autostart.ts",
+                            "name": "_devices/local-agent/src/detached-stub.perf.integration.test.ts",
                             "digest": {
-                                "sha256": "c6347a8a3dd760ae28e5b13368b65e9e45ed186fa1b82528cebf2309580b7283"
+                                "sha256": "2dec69aad19fc2d2c17b0aba31d9644845742653ac7046e58065b19baf69448f"
                             }
                         },
                         {
                             "name": "_devices/local-agent/src/detached.perf.integration.test.ts",
                             "digest": {
                                 "sha256": "6f30121c10815d12b032d7d15a81d7627986e0bf02d8f4889c4e900dc8ade79d"
-                            }
-                        },
-                        {
-                            "name": "_devices/local-agent/src/detached.ts",
-                            "digest": {
-                                "sha256": "68da724af8e228bff462e47a6bbe6d48678469440b16b0fb1e2722d3564617f5"
-                            }
-                        },
-                        {
-                            "name": "_devices/local-agent/src/launcher.ts",
-                            "digest": {
-                                "sha256": "99095e13ede391ad2c602955c7a972132a1bbfe1851618f8feda7d6b5a3ab55f"
                             }
                         },
                         {
@@ -375,13 +1389,7 @@
                         {
                             "name": "_devices/local-agent/src/layout-text.perf.test.ts",
                             "digest": {
-                                "sha256": "1d267304ba2a28eba01c3cc8e0a661eb3584a288a2a0497ecf7e703bc9bbd9db"
-                            }
-                        },
-                        {
-                            "name": "_devices/local-agent/src/layout.ts",
-                            "digest": {
-                                "sha256": "b8f45443e8f5540910c02d67efefc25757eee8d2c9a7e94ccbf120c6b14c3fc4"
+                                "sha256": "1dcedec212e94b47ed97e105ee9c24ff49516ff625e7a9218a06cf93b3ecd411"
                             }
                         },
                         {
@@ -391,21 +1399,9 @@
                             }
                         },
                         {
-                            "name": "_devices/local-agent/src/linger.ts",
-                            "digest": {
-                                "sha256": "bbdd8ab708b60619f8a41fea2b0acff554e3b6b898b6ae70a169fff2d36ecf35"
-                            }
-                        },
-                        {
                             "name": "_devices/local-agent/src/session-display.perf.test.ts",
                             "digest": {
                                 "sha256": "0768b700b7bc5028a539969cb6573e8ee419b24368ac0dec9e13b51547fbaeff"
-                            }
-                        },
-                        {
-                            "name": "_devices/local-agent/src/session-display.ts",
-                            "digest": {
-                                "sha256": "2a955c084e0f568271c28a9fda2747c1d073ce30002648dc509b7ff371dbbdda"
                             }
                         },
                         {
@@ -418,18 +1414,6 @@
                             "name": "_devices/local-agent/src/ui.perf.test.ts",
                             "digest": {
                                 "sha256": "9d5abcedc842abb876bce66040e9b0bd9aaab032e7688a314258474bc182c6aa"
-                            }
-                        },
-                        {
-                            "name": "_devices/local-agent/src/ui.ts",
-                            "digest": {
-                                "sha256": "e9f8328acb586f4caec928dfb4d11565724934db739567f12b94f1b824e1d4f5"
-                            }
-                        },
-                        {
-                            "name": "_devices/local-agent/src/user-manager.ts",
-                            "digest": {
-                                "sha256": "3d24a33639460e97b6e8a5228dc45bf6b815272a7570b4416ad7ea925ef48af7"
                             }
                         },
                         {
@@ -453,13 +1437,13 @@
                         {
                             "name": "_tools/perf/operations/local-agent-autostart-spawns.json",
                             "digest": {
-                                "sha256": "13270d8c7cf69b720700e1accd30bd347fc22d378802d0648c907471cd1fd4f5"
+                                "sha256": "4110dcc01566ae34cb2ade514822541d28b8dc236742fcee58de6b7f32cec890"
                             }
                         },
                         {
                             "name": "_tools/perf/operations/local-agent-autostart-xml.json",
                             "digest": {
-                                "sha256": "d638b3e71102ae7c1925040f1ebb9eb5e9c16eda1c5526b486779ceb1f3e8e8a"
+                                "sha256": "52891facaa881853c7e6c9c2f45dec10b761dd3783bef8cfa9c4050696a55485"
                             }
                         },
                         {
@@ -471,7 +1455,7 @@
                         {
                             "name": "_tools/perf/operations/local-agent-layout-text.json",
                             "digest": {
-                                "sha256": "6c7c16955d1886643de4596bab304d39a561475cbdd629815406f4c221268885"
+                                "sha256": "e4b586aabe393b08bfbf2d935d6dc89591cc21fa8516195bd82f04b9e4e646cd"
                             }
                         },
                         {
@@ -489,7 +1473,7 @@
                         {
                             "name": "_tools/perf/operations/local-agent-session-display.json",
                             "digest": {
-                                "sha256": "3fee3024467501f3559743407b85565ab84fdd8207a63c1c73927f116d247160"
+                                "sha256": "a69ae49008a5f992a5691ea3ddb3a24510c1986fe82dc59cb66fd24bf7abb9cb"
                             }
                         },
                         {
@@ -499,9 +1483,33 @@
                             }
                         },
                         {
+                            "name": "_tools/perf/operations/local-agent-stub-fail.json",
+                            "digest": {
+                                "sha256": "b07afc98bc5d0b3ae56616abca15896828ba033999bd48fd068a0b71f0ef17c3"
+                            }
+                        },
+                        {
                             "name": "_tools/perf/operations/local-agent-ui-batch.json",
                             "digest": {
                                 "sha256": "49a4525fa44b6d7cba530539c991c2708178f1e6c4f97bb5eab8158a1a418561"
+                            }
+                        },
+                        {
+                            "name": "_tools/perf/src/instr/instr-budgets.ts",
+                            "digest": {
+                                "sha256": "32a6db1538675a384962e6635dcd6db5116435bfb7234c059731eda70ba32dbf"
+                            }
+                        },
+                        {
+                            "name": "_tools/perf/src/instr/scenarios/local-agent-layout.ts",
+                            "digest": {
+                                "sha256": "1b1e02860cc087d3ab171a9872defb9c9883e8bdda1ab67a5dec243ce6468088"
+                            }
+                        },
+                        {
+                            "name": "_tools/perf/src/instr/scenarios/local-agent-session-display.ts",
+                            "digest": {
+                                "sha256": "edf7603bbfe7d355a1b90f7177d4a3c3eb89afc11cc7c1cf32a2e9819b3b377e"
                             }
                         }
                     ]
@@ -509,7 +1517,7 @@
                 "evidence": {
                     "name": "speed.md",
                     "digest": {
-                        "sha256": "9db0c0a9faaf3f734c981c50c94b90a999fce6cfa43848c4ecea68b980e42ca2"
+                        "sha256": "ae03afca9e34e06a8afcf0835224eb361d493bfc5f9e53391bbb55849a6d808f"
                     },
                     "mediaType": "text/markdown",
                     "annotations": {

@@ -4,6 +4,7 @@
     "max": 0,
     "covers": [
         "_devices/local-agent/src/layout.ts#charWidth",
+        "_devices/local-agent/src/layout.ts#inTable",
         "_devices/local-agent/src/layout.ts#escapeEnd",
         "_devices/local-agent/src/layout.ts#displayWidth",
         "_devices/local-agent/src/layout.ts#clean",
@@ -17,6 +18,7 @@
         "_devices/local-agent/src/layout.ts#settledLine",
         "_devices/local-agent/src/layout.ts#liveLine",
         "_devices/local-agent/src/layout.ts#rowLines",
+        "_devices/local-agent/src/layout.ts#questionLines",
         "_devices/local-agent/src/layout.ts#stopLines"
     ],
     "test": "_devices/local-agent/src/layout-text.perf.test.ts"

@@ -1,0 +1,7 @@
+{
+    "what": "Reject five failing stub launches once stderr ends without waiting the full 250 ms drain timer",
+    "metric": "node:timers/promises setTimeout drain waits",
+    "max": 0,
+    "covers": ["_devices/local-agent/src/detached.ts#spawnThroughStub"],
+    "test": "_devices/local-agent/src/detached-stub.perf.integration.test.ts"
+}

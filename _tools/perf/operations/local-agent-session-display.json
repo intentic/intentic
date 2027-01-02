@@ -4,7 +4,7 @@
     "max": 2500,
     "covers": [
         "_devices/local-agent/src/session-display.ts#sessionDisplayIn",
-        "_devices/local-agent/src/session-display.ts#matchDisplayKey"
+        "_devices/local-agent/src/session-display.ts#extractDisplayValue"
     ],
     "test": "_devices/local-agent/src/session-display.perf.test.ts"
 }

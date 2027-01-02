@@ -13,6 +13,7 @@
     "references": [
         { "path": "../base" },
         { "path": "../code-read" },
+        { "path": "../../_devices/local-agent" },
         { "path": "../../_shared/sandbox-contract" },
         { "path": "../../_shared/workspace-ignore" }
     ],

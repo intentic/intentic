@@ -11,5 +11,7 @@ describe("the session's display, as the user manager has it", () => {
         expect(sessionDisplayIn("HOME=/home/ana\nPATH=/usr/bin\n")).toEqual({});
         expect(sessionDisplayIn("XAUTHORITY=$'/tmp/odd\\nname'\nDISPLAY=:1")).toEqual({ DISPLAY: ":1" });
         expect(sessionDisplayIn("DISPLAY=$\n'quoted\n")).toEqual({ DISPLAY: "$" });
+        expect(sessionDisplayIn("MY_DISPLAY=:9\nFOO=DISPLAY=:8\nDISPLAY=:0\nDISPLAY=:1\nDISPLAY=\n")).toEqual({ DISPLAY: ":1" });
+        expect(sessionDisplayIn("DISPLAY=DISPLAY=:0\n")).toEqual({ DISPLAY: "DISPLAY=:0" });
     });
 });
