@@ -77,6 +77,7 @@ it(`stands a running batch under Working and above Up next, folded to its counts
         groups: [{ name: `main`, waiting: 738 }],
         months: [],
         batchNow: [{ id: `b1`, title: `Fix shell on Windows`, state: `working` as const, at: 1, tries: 0 }],
+        standing: { kind: `running` as const, settled: 0, of: 1, last: false },
     };
     setAgents(roster, 100);
     queryClient.setQueryData(rpcKey(`backlogs.list`), { backlogs: [batch] });

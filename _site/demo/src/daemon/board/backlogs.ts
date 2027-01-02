@@ -1,4 +1,4 @@
-import type { Backlog, BacklogItem, BacklogItemState, BacklogPace, BacklogSummary } from "@intentic/sandbox-contract/schemas/backlogs";
+import { type Backlog, type BacklogItem, type BacklogItemState, type BacklogPace, type BacklogSummary, deriveStanding } from "@intentic/sandbox-contract/schemas/backlogs";
 import { refuse } from "@intentic/contract-serve";
 import { type DemoBacklog, demoBacklogs } from "../../fixture/backlogs";
 import { pushRuntime } from "../runtimePush";
@@ -58,18 +58,20 @@ const summaryOf = (list: DemoBacklog): BacklogSummary => {
     for (const item of items) {
         groups.set(item.group ?? ``, (groups.get(item.group ?? ``) ?? 0) + (item.state === `waiting` ? 1 : 0));
     }
-    const at = nextAt(list, Date.now());
+    const now = Date.now();
+    const at = nextAt(list, now);
+    const batchNow = items.filter((item) => batch.includes(item.id)).map(({ id: item, title: name, url, state }) => ({ id: item, title: name, state, ...(url === undefined ? {} : { url }) }));
+    const fields = { pace, batchNow, counts, ...(at === undefined ? {} : { nextAt: at }) };
     return {
         id,
         title,
         batch: size,
         order,
-        pace,
-        counts,
+        ...fields,
         ...(group === undefined ? {} : { group }),
         groups: [...groups].filter(([name]) => name !== ``).map(([name, waiting]) => ({ name, waiting })).toSorted((a, b) => b.waiting - a.waiting),
         months: [...months].map(([month, sums]) => ({ month, ...sums })).toSorted((a, b) => a.month.localeCompare(b.month)),
-        batchNow: items.filter((item) => batch.includes(item.id)).map(({ id: item, title: name, url, state }) => ({ id: item, title: name, state, ...(url === undefined ? {} : { url }) })),
+        standing: deriveStanding(fields, now),
         ...(conversationId === undefined ? {} : { conversationId }),
         ...(at === undefined ? {} : { nextAt: at }),
         ...(lastAt === undefined ? {} : { lastAt }),

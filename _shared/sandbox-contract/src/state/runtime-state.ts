@@ -57,6 +57,9 @@ const RUNTIME_DOMAINS = [
     // Watched because rows act on their own while nobody's watching (coming due, a turn writing back).
     { domain: "approvals", invalidates: [["approvals"]] },
 
+    // A batch list whose driving session starts or stops or holds (limit, outage) without the ledger file being rewritten: web and native backlog cards read one standing.
+    { domain: "backlogs", invalidates: [["backlogs"]] },
+
     // Landed commit subjects and tracked writers' start and finish can follow the roster change.
     { domain: "landings", invalidates: [["git", "changes"]] },
 

@@ -1,41 +1,10 @@
 import type { BacklogPace, BacklogSummary, BacklogUntil } from "@intentic/sandbox-contract/schemas/backlogs";
 
-// Where a list worked through in batches stands, for the card that says it: what runs now, or when the next batch does.
+// Where a list worked through in batches stands, for the card that says it. `standingOf` and `underWay` are the contract's
+// own: the daemon derives the summary's `standing` from its ledger and the driving session's live facts (AgentNext), and no
+// surface rebuilds "running" from batchNow, which stays non-empty while a held batch's turn waits for its allowance or retry.
 
-export type BacklogStanding =
-    // `last`: no batch follows this one.
-    | { readonly kind: `running`; readonly settled: number; readonly of: number; readonly last: boolean }
-    | { readonly kind: `waits`; readonly at: number }
-    // Between two batches of a run.
-    | { readonly kind: `soon` }
-    // Nothing waits; what arrives is taken by itself.
-    | { readonly kind: `caughtUp` }
-    | { readonly kind: `off` };
-
-// A batch due now is told as due at the moment it was asked, and the board's clock steps by half a minute.
-export const SOON_MS = 60_000;
-
-const endsNow = (pace: BacklogPace): boolean => pace.kind === `off` || (pace.kind === `going` && pace.until?.kind === `batches` && pace.until.left <= 1);
-
-export const standingOf = ({ batchNow, pace, counts, nextAt }: BacklogSummary, now: number): BacklogStanding => {
-    if (batchNow.length > 0) {
-        const settled = batchNow.filter(({ state }) => state !== `working` && state !== `waiting`).length;
-        return { kind: `running`, settled, of: batchNow.length, last: endsNow(pace) };
-    }
-    if (nextAt !== undefined && nextAt - now > SOON_MS) {
-        return { kind: `waits`, at: nextAt };
-    }
-    if (nextAt !== undefined) {
-        return { kind: `soon` };
-    }
-    return pace.kind === `off` || counts.waiting > 0 ? { kind: `off` } : { kind: `caughtUp` };
-};
-
-/** Whether it is work under way, drawn in Active below its working turns; anything else it does by itself is up next. */
-export const underWay = (standing: BacklogStanding): boolean => standing.kind === `running` || standing.kind === `soon`;
-
-/** Whether the board draws it at all: a list switched off with nothing in line has nothing to say, and none to press. */
-export const onBoard = ({ pace, counts, batchNow }: BacklogSummary): boolean => pace.kind !== `off` || counts.waiting > 0 || batchNow.length > 0;
+export { onBoard, SOON_MS, standingOf, type BacklogStanding, underWay } from "@intentic/sandbox-contract/schemas/backlogs";
 
 /** How many items are left to where the run ends: a month's end leaves out what came after it. */
 export const leftOf = ({ pace, counts, months }: BacklogSummary): number => {

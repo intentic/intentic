@@ -1370,6 +1370,7 @@
             "lastRunning": "{settled} of {of}, then stops",
             "soon": "starting",
             "caughtUp": "caught up",
+            "heldForYou": "waiting for you",
             "goesIn": "in {when}",
             "done": "{count} done",
             "nothing": "{count} nothing to do",

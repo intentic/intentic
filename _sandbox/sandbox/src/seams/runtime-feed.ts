@@ -29,6 +29,8 @@ const THROTTLE_MS: Record<RuntimeDomain, number> = {
     subagents: 1000,
     // An executor pass writes a batch in a burst; one frame at the end of it is the whole news.
     approvals: 250,
+    // A batch's session holding or starting again is a wall met or a re-run begun, not a stream of ticks.
+    backlogs: 250,
     // A landing is minutes of work; this window only coalesces the multi-repo burst writing one sentence.
     landings: 250,
     // A connecting machine fires attach, hello, and describe as three publishes for one arrival; the window folds that

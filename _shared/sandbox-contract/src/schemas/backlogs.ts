@@ -1,6 +1,7 @@
 // backlogs: a long list worked through in batches, by one chat, at a pace its owner sets
 import { z } from "zod";
 import { ConversationIdSchema } from "./agent.js";
+import { AgentNextSchema, type AgentNext } from "./agent-next.js";
 import { entryId } from "./internal.js";
 import { ClockTimeSchema } from "./when-away.js";
 
@@ -80,13 +81,35 @@ export const BacklogSchema = z.object({
 });
 export type Backlog = z.infer<typeof BacklogSchema>;
 
+// WHAT THE DRIVING SESSION IS DOING WHILE A BATCH IS OPEN ON THE LEDGER. A batch's turn that hits a spent allowance or an
+// outage is held by its conversation (AgentNext, resume.held) and re-run later — the ledger's batch stays open the whole
+// wait, so batchNow alone cannot tell a turn running from a turn parked. The daemon reads the session's live facts:
+// `live` when a run is in flight in it now, else `next` (what starts it again by itself, absent where only a person's press does).
+export type BatchSession = { readonly live: true } | { readonly live: false; readonly next?: AgentNext };
+
+export const BacklogStandingSchema = z.discriminatedUnion("kind", [
+    z.object({ kind: z.literal("running"), settled: z.number().int().nonnegative(), of: z.number().int().nonnegative(), last: z.boolean() }),
+    z.object({
+        kind: z.literal("held").describe("A batch is open on the list, and its session is not running a turn: held for its re-run or waiting on a person."),
+        settled: z.number().int().nonnegative(),
+        of: z.number().int().nonnegative(),
+        next: AgentNextSchema.optional().describe("What moves the session on by itself (its re-run's instant, or memory room); absent where it waits on a person's press."),
+    }),
+    z.object({ kind: z.literal("waits"), at: z.number() }),
+    z.object({ kind: z.literal("soon") }),
+    z.object({ kind: z.literal("caughtUp") }),
+    z.object({ kind: z.literal("off") }),
+]);
+export type BacklogStanding = z.infer<typeof BacklogStandingSchema>;
+
 export const BacklogSummarySchema = BacklogSchema.omit({ brief: true }).extend({
     pace: BacklogPaceSchema,
     group: z.string().optional().describe("The one source it is kept to now."),
     counts: z.record(BacklogItemStateSchema, z.number().int().nonnegative()).describe("How many items stand where, in the source it is kept to."),
     groups: z.array(z.object({ name: z.string(), waiting: z.number().int().nonnegative() })).describe("Every source it has items from, most waiting first."),
     months: z.array(z.object({ month: BacklogMonthSchema, waiting: z.number().int().nonnegative(), settled: z.number().int().nonnegative() })).describe("How far it is through each month its items are from, UTC, oldest first."),
-    batchNow: z.array(z.object({ id: itemId, title: z.string(), url: z.string().optional(), state: BacklogItemStateSchema })).describe("The batch being worked on; empty between batches."),
+    batchNow: z.array(z.object({ id: itemId, title: z.string(), url: z.string().optional(), state: BacklogItemStateSchema })).describe("The batch's items, settled or not; non-empty for as long as a batch is open, held ones included."),
+    standing: BacklogStandingSchema.describe("What the list is doing now, derived by the daemon from its ledger and the driving session's own standing; surfaces read it rather than batchNow."),
     conversationId: ConversationIdSchema.optional().describe("The chat its batches run in."),
     nextAt: z.number().int().optional().describe("When the next batch starts, in milliseconds, where that is known."),
     lastAt: z.number().int().optional().describe("When the last batch ended, in milliseconds."),
@@ -95,6 +118,47 @@ export const BacklogSummarySchema = BacklogSchema.omit({ brief: true }).extend({
 export type BacklogSummary = z.infer<typeof BacklogSummarySchema>;
 
 export const BacklogsListSchema = z.object({ backlogs: z.array(BacklogSummarySchema) });
+
+// A batch due within this window reads as starting rather than at its clock time, as standingWords counts it.
+export const SOON_MS = 60_000;
+
+const endsNow = (pace: BacklogPace): boolean => pace.kind === "off" || (pace.kind === "going" && pace.until?.kind === "batches" && pace.until.left <= 1);
+
+/** THE ONE DERIVATION OF A LIST'S STANDING (BacklogSummary.standing). The daemon calls it with `session` while a batch is
+ * open; no surface derives a running batch from batchNow on its own. */
+export const deriveStanding = (input: Pick<BacklogSummary, "pace" | "batchNow" | "nextAt" | "counts">, now: number, session?: BatchSession): BacklogStanding => {
+    if (input.batchNow.length > 0) {
+        const settled = input.batchNow.filter(({ state }) => state !== "working" && state !== "waiting").length;
+        const last = endsNow(input.pace);
+        if (session?.live !== false) {
+            return { kind: "running", settled, of: input.batchNow.length, last };
+        }
+        return { kind: "held", settled, of: input.batchNow.length, ...(session.next === undefined ? {} : { next: session.next }) };
+    }
+    if (input.nextAt !== undefined && input.nextAt - now > SOON_MS) {
+        return { kind: "waits", at: input.nextAt };
+    }
+    if (input.nextAt !== undefined) {
+        return { kind: "soon" };
+    }
+    return input.pace.kind === "off" || input.counts.waiting > 0 ? { kind: "off" } : { kind: "caughtUp" };
+};
+
+/** Whether a list's standing is work under way on the lane (a batch running, or starting now); a held or waiting one is not. */
+export const underWay = (standing: BacklogStanding): boolean => standing.kind === "running" || standing.kind === "soon";
+
+/** Whether the board draws a list at all: a list switched off with nothing in line and no batch open has nothing to say. */
+export const onBoard = ({ pace, counts, batchNow }: Pick<BacklogSummary, "pace" | "counts" | "batchNow">): boolean =>
+    pace.kind !== "off" || counts.waiting > 0 || batchNow.length > 0;
+
+/** A list's standing on any surface: the daemon's own `standing` for an open batch (a held batch is not running), and the
+ * clock read off the shared fields between batches so "at 08:00" turns to "starting" as the minute comes round. */
+export const standingOf = (backlog: BacklogSummary, now: number): BacklogStanding => {
+    if (backlog.batchNow.length > 0 && backlog.standing !== undefined && (backlog.standing.kind === "running" || backlog.standing.kind === "held")) {
+        return backlog.standing;
+    }
+    return deriveStanding(backlog, now);
+};
 
 export const BacklogIdParamSchema = z.object({ id: entryId });
 export const BacklogItemsQuerySchema = z.object({

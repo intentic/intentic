@@ -2,6 +2,7 @@ import type { CompositionCore } from "../composition.js";
 import { liveRunOf } from "../conversations/actor/conversation-holdings.js";
 import { notResumedDetail } from "../agent/run/turn/recovery/restart-resume-policy.js";
 import { defineInFlight } from "../seams/restart/in-flight.js";
+import { publishRuntimeChange } from "../seams/runtime-feed.js";
 import { defineSlice } from "../seams/slice.js";
 import { sandboxZone } from "../workload/zone-clock.js";
 import { type Backlogs, createBacklogs } from "./backlogs-service.js";
@@ -22,6 +23,18 @@ export const backlogsSlice = defineSlice<BacklogsSlice>({
             run: (turn) => runBatch(whole(), turn),
             busy: (conversationId) => liveRunOf(whole().conversations, conversationId) !== undefined,
             open: (conversationId) => whole().agents.entry(conversationId) !== undefined && !whole().conversations.archived(conversationId),
+            nextOf: (conversationId) => whole().agents.get(conversationId)?.next,
+            observeSession: (listener) => {
+                const unlisten = whole().conversations.observe((id) => listener(id));
+                const unbegun = whole().events.subscribe("run.began", ({ conversationId }) => listener(conversationId));
+                const unsettled = whole().events.subscribe("run.settled", ({ conversationId }) => listener(conversationId));
+                return () => {
+                    unlisten();
+                    unbegun();
+                    unsettled();
+                };
+            },
+            moved: () => publishRuntimeChange("backlogs"),
         }),
     }),
     stop: ({ backlogs }) => backlogs.stop(),

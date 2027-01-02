@@ -52,8 +52,15 @@ const list = async () => {
         print("There is no backlog.");
         return;
     }
-    for (const { id, title, pace, group, counts, batchNow, nextAt, trouble } of backlogs) {
-        const now = batchNow.length > 0 ? `, a batch of ${batchNow.length} is running` : nextAt === undefined ? "" : `, next batch ${minute(nextAt)}`;
+    for (const { id, title, pace, group, counts, standing, nextAt, trouble } of backlogs) {
+        const now =
+            standing.kind === "running"
+                ? `, a batch of ${standing.of} is running`
+                : standing.kind === "held"
+                    ? `, a batch is held${standing.next?.kind === "rerun" ? `, back ${minute(standing.next.at)}` : ""}`
+                    : nextAt === undefined
+                        ? ""
+                        : `, next batch ${minute(nextAt)}`;
         print(`${id}  "${title}"  ${paceWords(pace)}${group === undefined ? "" : `, only ${group}`}${now}`);
         print(`    ${counts.waiting} waiting, ${counts.ask} for the owner, ${counts.done} done, ${counts.nothing} nothing to do`);
         if (trouble !== undefined) {

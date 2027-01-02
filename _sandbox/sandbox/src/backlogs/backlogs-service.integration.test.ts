@@ -2,6 +2,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Backlog, BacklogPace } from "@intentic/sandbox-contract/schemas/backlogs";
+import type { AgentNext } from "@intentic/sandbox-contract/schemas/agent-next";
 import type { BatchEnd } from "./backlog-rules.js";
 import type { Backlogs, BacklogsDeps, BatchTurn } from "./backlogs-service.js";
 import { agentWho, backlogsAt, day, handed, item } from "./backlogs-slice.testing.js";
@@ -299,4 +300,85 @@ test("a list arrives with what was settled elsewhere, months and sources counted
     expect(await backlogs().add("videos", [item("a")])).toBeUndefined();
     await backlogs().save(LIST);
     expect((await only()).counts.waiting).toBe(0);
+});
+
+test("a batch whose session is held for its allowance is held, not running, and windows hear the session's turn", async () => {
+    const root = mkdtempSync(join(tmpdir(), "backlogs-held-"));
+    const clock = { now: Date.parse("2026-12-30T10:00:00Z") };
+    const session: { live: boolean; next?: AgentNext | undefined } = { live: false };
+    let listener: ((conversationId: string) => void) | undefined;
+    let release: (() => void) | undefined;
+    let chatId = "";
+    let pushes = 0;
+    const backlogs = backlogsAt(root, {
+        now: () => clock.now,
+        busy: () => session.live,
+        nextOf: () => session.next,
+        observeSession: (fn) => {
+            listener = fn;
+            return () => {
+                listener = undefined;
+            };
+        },
+        moved: () => {
+            pushes += 1;
+        },
+        run: async (turn) => {
+            chatId = turn.conversationId;
+            session.live = true;
+            await new Promise<void>((resolve) => {
+                release = resolve;
+            });
+            return { kind: "ended" };
+        },
+    });
+    const flush = async (): Promise<void> => {
+        for (let i = 0; i < 5; i += 1) {
+            await new Promise((resolve) => setTimeout(resolve, 0));
+        }
+    };
+    backlogs.start();
+    try {
+        await backlogs.save(LIST);
+        await backlogs.add("videos", [item("a"), item("b")]);
+        await backlogs.setPace("videos", GOING);
+        await backlogs.pass();
+        await flush();
+        expect(chatId).not.toBe("");
+        const open = async () => (await backlogs.list())[0]!;
+        expect((await open()).standing).toMatchObject({ kind: "running", of: 2 });
+
+        // The turn hits its allowance wall: no run is live now, and AgentNext carries its re-run. Ledger has not changed.
+        session.live = false;
+        session.next = { kind: "rerun", at: clock.now + 2 * HOUR };
+        const beforePush = pushes;
+        listener?.(chatId);
+        await flush();
+        expect(pushes).toBeGreaterThan(beforePush);
+        const held = await open();
+        expect(held.batchNow).toHaveLength(2);
+        expect(held.standing).toEqual({ kind: "held", settled: 0, of: 2, next: { kind: "rerun", at: clock.now + 2 * HOUR } });
+
+        // A limit whose owner's answer is to wait for their press: no next by itself, still held.
+        session.next = undefined;
+        listener?.(chatId);
+        await flush();
+        expect((await open()).standing).toEqual({ kind: "held", settled: 0, of: 2 });
+
+        // The re-run begins: back to running, and only now.
+        session.live = true;
+        listener?.(chatId);
+        await flush();
+        expect((await open()).standing).toMatchObject({ kind: "running" });
+
+        session.live = false;
+        listener?.(chatId);
+        await flush();
+        expect((await open()).standing.kind).toBe("held");
+    } finally {
+        release?.();
+        await backlogs.settledBatches();
+        backlogs.stop();
+    }
+    expect(listener).toBeUndefined();
 });

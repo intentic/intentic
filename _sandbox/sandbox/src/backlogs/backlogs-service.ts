@@ -1,13 +1,7 @@
 import { errorMessage } from "@intentic/base/errors";
 import { newConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
-import type {
-    Backlog,
-    BacklogItem,
-    BacklogItemAdd,
-    BacklogItemState,
-    BacklogPace,
-    BacklogSummary,
-} from "@intentic/sandbox-contract/schemas/backlogs";
+import type { AgentNext } from "@intentic/sandbox-contract/schemas/agent-next";
+import type { Backlog, BacklogItem, BacklogItemAdd, BacklogItemState, BacklogPace, BacklogSummary, BatchSession } from "@intentic/sandbox-contract/schemas/backlogs";
 import type { Zone } from "@intentic/sandbox-contract/time/zone";
 import type { Logger } from "pino";
 import { opt } from "../opt.js";
@@ -45,6 +39,12 @@ export interface BacklogsDeps {
     readonly busy: (conversationId: string) => boolean;
     // Whether the chat still takes a batch: not filed away or deleted.
     readonly open: (conversationId: string) => boolean;
+    // What moves the batch's session on by itself (AgentSummary.next) while no run is live in it.
+    readonly nextOf: (conversationId: string) => AgentNext | undefined;
+    // Tells of a session's change (conversation event, run began/settled), so a hold or a resume moves the list's standing at once.
+    readonly observeSession: (listener: (conversationId: string) => void) => () => void;
+    // Pushes `backlogs` to open windows for a change no ledger write pushes on its own (a session held or let go between batches).
+    readonly moved: () => void;
     readonly now?: () => number;
 }
 
@@ -78,7 +78,7 @@ export interface Settled {
     readonly unknown: string[];
 }
 
-export const createBacklogs = ({ store, logger, zone, run, busy, open, now = Date.now }: BacklogsDeps): Backlogs => {
+export const createBacklogs = ({ store, logger, zone, run, busy, open, nextOf, observeSession, moved, now = Date.now }: BacklogsDeps): Backlogs => {
     // The lists with a batch in progress in this process.
     const running = new Map<string, { readonly abort: AbortController; readonly done: Promise<void> }>();
     // Each ledger as last written here, for what has to be answered without waiting for a file.
@@ -89,10 +89,86 @@ export const createBacklogs = ({ store, logger, zone, run, busy, open, now = Dat
     const update = async (id: string, change: (ledger: BacklogLedger) => BacklogLedger): Promise<BacklogLedger> => {
         const ledger = await store.update(id, change);
         written.set(id, ledger);
+        rememberBatch(id, ledger);
+        moved();
         return ledger;
     };
 
-    const summary = async (backlog: Backlog, ledger?: BacklogLedger): Promise<BacklogSummary> => summaryOf(backlog, ledger ?? (await store.ledger(backlog.id)), now(), await zone());
+    const sessionOf = (conversationId: string): BatchSession => {
+        if (busy(conversationId)) {
+            return { live: true };
+        }
+        const next = nextOf(conversationId);
+        return { live: false, ...(next === undefined ? {} : { next }) };
+    };
+
+    const summary = async (backlog: Backlog, ledger?: BacklogLedger): Promise<BacklogSummary> => {
+        const current = ledger ?? (await store.ledger(backlog.id));
+        const session = current.batch === undefined ? undefined : sessionOf(current.batch.conversationId);
+        return summaryOf(backlog, current, now(), await zone(), session);
+    };
+
+    // WHICH CHATS HAVE AN OPEN BATCH, and each's session fingerprint (`live` vs what it holds next). Only these chats'
+    // events are looked at, so a busy fleet's stream costs one Set lookup per event while no batch is open.
+    const chatByBacklog = new Map<string, string>();
+    const openBatchChats = new Set<string>();
+    const sessionKeys = new Map<string, string>();
+    const sessionKey = (conversationId: string): string => (busy(conversationId) ? "live" : JSON.stringify(nextOf(conversationId) ?? null));
+
+    const seenAt = new Map<string, number>();
+    let seq = 0;
+    const rememberBatch = (id: string, ledger: BacklogLedger, at: number = ++seq): void => {
+        if ((seenAt.get(id) ?? 0) > at) {
+            return;
+        }
+        seenAt.set(id, at);
+        const after = ledger.batch?.conversationId;
+        if (after === undefined) {
+            chatByBacklog.delete(id);
+        } else {
+            chatByBacklog.set(id, after);
+            sessionKeys.set(after, sessionKey(after));
+        }
+        // Rebuilt from the map so a chat another list still uses stays watched, and an ended one drops out.
+        openBatchChats.clear();
+        for (const chat of chatByBacklog.values()) {
+            openBatchChats.add(chat);
+        }
+    };
+
+    const pendingChats = new Set<string>();
+    let checkQueued = false;
+    let unobserve: (() => void) | undefined;
+    const flushChats = (): void => {
+        checkQueued = false;
+        const chats = [...pendingChats];
+        pendingChats.clear();
+        let changed = false;
+        for (const chatId of chats) {
+            if (!openBatchChats.has(chatId)) {
+                continue;
+            }
+            const key = sessionKey(chatId);
+            if (sessionKeys.get(chatId) !== key) {
+                sessionKeys.set(chatId, key);
+                changed = true;
+            }
+        }
+        if (changed) {
+            moved();
+        }
+    };
+    const hearSession = (conversationId: string): void => {
+        // On microtask, as loop-round.ts does: a run is held or let go as its claim is answered, just after the event.
+        if (!openBatchChats.has(conversationId) || pendingChats.has(conversationId)) {
+            return;
+        }
+        pendingChats.add(conversationId);
+        if (!checkQueued) {
+            checkQueued = true;
+            queueMicrotask(flushChats);
+        }
+    };
 
     // One batch, already on the ledger, seen to its end.
     const drive = (backlog: Backlog, batch: NonNullable<BacklogLedger["batch"]>): void => {
@@ -276,10 +352,24 @@ export const createBacklogs = ({ store, logger, zone, run, busy, open, now = Dat
             }
         },
         start: () => {
+            if (unobserve === undefined) {
+                unobserve = observeSession(hearSession);
+            }
+            void (async () => {
+                for (const backlog of await store.list()) {
+                    const at = ++seq;
+                    rememberBatch(backlog.id, await store.ledger(backlog.id), at);
+                }
+            })().catch((error: unknown) => logger.warn({ err: error }, "backlogs: could not read open batches at start"));
             pump.start();
             pump.nudge();
         },
-        stop: pump.stop,
+        stop: () => {
+            unobserve?.();
+            unobserve = undefined;
+            pendingChats.clear();
+            pump.stop();
+        },
         pass: () => pump.run(),
         settledBatches: async () => {
             while (running.size > 0) {

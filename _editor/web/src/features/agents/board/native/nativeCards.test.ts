@@ -1,5 +1,5 @@
 import type { AutomationApproval } from "@intentic/sandbox-contract/schemas/automations";
-import type { BacklogItem, BacklogSummary } from "@intentic/sandbox-contract/schemas/backlogs";
+import { type BacklogItem, type BacklogSummary, deriveStanding } from "@intentic/sandbox-contract/schemas/backlogs";
 import type { WorkflowRun } from "@intentic/sandbox-contract/schemas/workflows";
 import { t } from "@intentic/ui/i18n";
 import { bareCard, keepCards, nativeCardPressed } from "../../../../app/environments/nativeCardPresses";
@@ -11,7 +11,8 @@ import { aheadCard, backlogAskCard, backlogCard, heldCard, launchCard, owedCard,
 
 const page = (card: string, row?: string): string => `/cards/${card}${row === undefined ? `` : `?row=${row}`}`;
 const item = (id: string, over: Partial<BacklogItem> = {}): BacklogItem => ({ id, title: `Item ${id}`, at: 1, state: `waiting`, tries: 0, ...over });
-const list = (over: Partial<BacklogSummary> = {}): BacklogSummary => ({
+const list = (over: Partial<BacklogSummary> = {}): BacklogSummary => {
+    const base: Omit<BacklogSummary, `standing`> = {
     id: `videos`,
     title: `Videos`,
     batch: 5,
@@ -22,7 +23,9 @@ const list = (over: Partial<BacklogSummary> = {}): BacklogSummary => ({
     months: [],
     batchNow: [item(`a`, { state: `working` }), item(`b`, { state: `done` })],
     ...over,
-});
+};
+    return { ...base, standing: over.standing ?? deriveStanding(base, Date.now()) };
+};
 
 it(`holds an automation's wake over the lane, its yes last, and carries each answer to what releases it`, () => {
     const release = jest.fn();

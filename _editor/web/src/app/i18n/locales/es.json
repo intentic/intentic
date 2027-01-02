@@ -1370,6 +1370,7 @@
             "lastRunning": "{settled} de {of}, y se detiene",
             "soon": "empezando",
             "caughtUp": "al día",
+            "heldForYou": "esperándote",
             "goesIn": "en {when}",
             "done": "{count} hechos",
             "nothing": "{count} sin nada que hacer",

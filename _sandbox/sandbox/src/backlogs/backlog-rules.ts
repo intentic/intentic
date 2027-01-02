@@ -1,4 +1,4 @@
-import type { Backlog, BacklogItem, BacklogItemAdd, BacklogItemState, BacklogOrder, BacklogPace, BacklogSummary } from "@intentic/sandbox-contract/schemas/backlogs";
+import { type Backlog, type BacklogItem, type BacklogItemAdd, type BacklogItemState, type BacklogOrder, type BacklogPace, type BacklogSummary, type BatchSession, deriveStanding } from "@intentic/sandbox-contract/schemas/backlogs";
 import type { Zone } from "@intentic/sandbox-contract/time/zone";
 import { opt, present } from "../opt.js";
 import { nextDaily } from "../workload/zone-clock.js";
@@ -230,7 +230,7 @@ export const isSettled = ({ state }: Pick<BacklogItem, "state">): boolean => sta
 
 const NONE: Record<BacklogItemState, number> = { waiting: 0, working: 0, done: 0, nothing: 0, ask: 0 };
 
-export const summaryOf = ({ brief: _brief, ...backlog }: Backlog, ledger: BacklogLedger, now: number, zone: Zone): BacklogSummary => {
+export const summaryOf = ({ brief: _brief, ...backlog }: Backlog, ledger: BacklogLedger, now: number, zone: Zone, session?: BatchSession): BacklogSummary => {
     const mine = ledger.items.filter((item) => ledger.group === undefined || item.group === ledger.group);
     const counts = { ...NONE };
     const months = new Map<string, { waiting: number; settled: number }>();
@@ -248,20 +248,22 @@ export const summaryOf = ({ brief: _brief, ...backlog }: Backlog, ledger: Backlo
     }
     const step = ledger.batch === undefined ? nextStep(backlog, ledger, now, zone) : undefined;
     const byId = new Map(ledger.items.map((item) => [item.id, item]));
+    const batchNow = (ledger.batch?.items ?? []).flatMap((id) => {
+        const item = byId.get(id);
+        return item === undefined ? [] : [{ id, title: item.title, state: item.state, ...opt("url", item.url) }];
+    });
+    const fields = { pace: ledger.pace, batchNow, counts, ...present({ nextAt: step?.kind === "wait" ? step.at : step?.kind === "take" ? now : undefined }) };
     return {
         ...backlog,
-        pace: ledger.pace,
-        counts,
+        ...fields,
         groups: [...groups].map(([name, waiting]) => ({ name, waiting })).toSorted((a, b) => b.waiting - a.waiting || a.name.localeCompare(b.name)),
         months: [...months].map(([month, count]) => ({ month, ...count })).toSorted((a, b) => a.month.localeCompare(b.month)),
-        batchNow: (ledger.batch?.items ?? []).flatMap((id) => {
-            const item = byId.get(id);
-            return item === undefined ? [] : [{ id, title: item.title, state: item.state, ...opt("url", item.url) }];
-        }),
+        // One answer for every surface: a turn held after a wall (a spent allowance's re-run, an outage) is held, not running,
+        // though its items stay on the open batch's ledger until the turn runs again.
+        standing: deriveStanding(fields, now, ledger.batch === undefined ? undefined : (session ?? { live: true })),
         ...present({
             group: ledger.group,
             conversationId: ledger.chat?.conversationId,
-            nextAt: step?.kind === "wait" ? step.at : step?.kind === "take" ? now : undefined,
             lastAt: ledger.lastAt,
             trouble: ledger.trouble,
         }),

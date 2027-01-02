@@ -1,4 +1,4 @@
-import type { BacklogSummary } from "@intentic/sandbox-contract/schemas/backlogs";
+import { type BacklogSummary, deriveStanding } from "@intentic/sandbox-contract/schemas/backlogs";
 import { effectScope, ref, shallowRef } from "vue";
 import type { ScheduledRun } from "../../../../../models/fleet/batches/upcoming";
 import type { BoardAsk } from "../../../../asks/boardAsks";
@@ -17,7 +17,8 @@ jest.doMock(`../../../../../models/fleet/batches/useScheduledRuns`, () => ({ use
 const { useBoardBatches } = await import("../boardBatches");
 const { registerAskSource } = await import("../../../../asks/askSources");
 
-const list = (id: string, over: Partial<BacklogSummary> = {}): BacklogSummary => ({
+const list = (id: string, over: Partial<BacklogSummary> = {}): BacklogSummary => {
+    const base: Omit<BacklogSummary, `standing`> = {
     id,
     title: id,
     batch: 5,
@@ -28,7 +29,9 @@ const list = (id: string, over: Partial<BacklogSummary> = {}): BacklogSummary =>
     months: [],
     batchNow: [],
     ...over,
-});
+};
+    return { ...base, standing: over.standing ?? deriveStanding(base, now) };
+};
 const run = (id: string, at: number): ScheduledRun => ({ id, title: id, at, checks: false });
 // SAFETY: the board counts the asks and hands them on; it reads nothing of one.
 const ask = { key: `access:ann@example.com` } as BoardAsk;
@@ -56,6 +59,27 @@ it(`holds what came of a yes: what is still to happen as one row of Up next, soo
     } finally {
         effects.stop();
         source.dispose();
+    }
+});
+
+it(`draws a batch running in Active and one held for its session's limit in Up next, off the same summary's standing`, () => {
+    const items = [{ id: `a`, title: `A`, state: `working` as const }];
+    const at = now + 2 * HOUR;
+    backlogs.value = [
+        list(`running-one`, { batchNow: items, standing: { kind: `running`, settled: 0, of: 1, last: false } }),
+        list(`held-one`, { batchNow: items, standing: { kind: `held`, settled: 0, of: 1, next: { kind: `rerun`, at } } }),
+    ];
+    const quiet = ref(false);
+    const effects = effectScope();
+    const batches = effects.run(() => useBoardBatches(quiet, ref([]), shallowRef([])))!;
+    try {
+        expect(batches.running.value.map(({ id }) => id)).toEqual([`running-one`]);
+        expect(batches.waiting.value.map(({ id }) => id)).toEqual([`held-one`]);
+        // Held still joins Up next's count and its soonest instant.
+        expect(batches.next.value.count).toBe(1);
+        expect(batches.rowsIn(`active`)).toBe(2);
+    } finally {
+        effects.stop();
     }
 });
 

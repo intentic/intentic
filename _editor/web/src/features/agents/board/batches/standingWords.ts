@@ -17,6 +17,14 @@ export const useStandingWords = () => {
                 return standing.last ? t(`agents.batches.lastRunning`, { settled: standing.settled, of: standing.of }) : t(`agents.batches.running`, { settled: standing.settled, of: standing.of });
             case `waits`:
                 return goesAt(standing.at, now);
+            case `held`: {
+                const next = standing.next;
+                // A turn held for its re-run names its instant from AgentNext (a limit's reopen, an outage's retry); a person books the rest.
+                if (next?.kind === `rerun` || next?.kind === `send`) {
+                    return goesAt(next.at, now);
+                }
+                return t(`agents.batches.heldForYou`);
+            }
             case `soon`:
                 return t(`agents.batches.soon`);
             case `caughtUp`:

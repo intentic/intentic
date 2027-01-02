@@ -19,6 +19,9 @@ export const backlogsAt = (root: string, over: Partial<BacklogsDeps> = {}): Back
         run: async () => ({ kind: "ended" }),
         busy: () => false,
         open: () => true,
+        nextOf: () => undefined,
+        observeSession: () => () => {},
+        moved: () => {},
         ...over,
     });
 

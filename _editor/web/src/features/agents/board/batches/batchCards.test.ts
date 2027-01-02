@@ -1,6 +1,6 @@
 import "@intentic/testing/dom";
 import { waitFor } from "@intentic/testing/bun";
-import type { BacklogSummary } from "@intentic/sandbox-contract/schemas/backlogs";
+import { type BacklogSummary, deriveStanding } from "@intentic/sandbox-contract/schemas/backlogs";
 import type { Findings } from "@intentic/sandbox-contract/schemas/findings";
 import { VueQueryPlugin } from "@tanstack/vue-query";
 import PrimeVue from "primevue/config";
@@ -13,7 +13,8 @@ import { mounting } from "../../../../testing/mounting";
 import { fakeSandboxRpc } from "../../../../testing/sandboxRpcFake";
 
 const NOW = Date.now();
-const list = (over: Partial<BacklogSummary> = {}): BacklogSummary => ({
+const list = (over: Partial<BacklogSummary> = {}): BacklogSummary => {
+    const base: Omit<BacklogSummary, `standing`> = {
     id: `videos`,
     title: `Videos`,
     batch: 5,
@@ -24,7 +25,9 @@ const list = (over: Partial<BacklogSummary> = {}): BacklogSummary => ({
     months: [{ month: `2026-11`, waiting: 10, settled: 12 }],
     batchNow: [],
     ...over,
-});
+};
+    return { ...base, standing: over.standing ?? deriveStanding(base, NOW) };
+};
 const asked = [
     { id: `a`, title: `Try the new codec`, note: `It doubles the upload time. Worth it?`, at: 1, state: `ask` as const, tries: 0 },
     { id: `b`, title: `Subtitle every video`, at: 2, state: `ask` as const, tries: 0 },
@@ -159,6 +162,26 @@ it(`folds a running batch to its counts until opened, keeps that fold, and opens
     await press(again, `Videos`);
     const third = mount(BacklogCard, { backlog, now: NOW });
     expect(third.textContent).not.toContain(`Fix login crash`);
+});
+
+it(`shows a held batch as held with its session's next time or waiting-for-you words, and no running count`, () => {
+    const items = [{ id: `x`, title: `Fix login crash`, state: `working` as const }, { id: `y`, title: `Add export button`, state: `working` as const }];
+    const batch = list({ batchNow: items });
+    const timed = mount(BacklogCard, {
+        backlog: { ...batch, standing: { kind: `held`, settled: 0, of: 2, next: { kind: `rerun`, at: NOW + 2 * 3_600_000 } } },
+        row: true,
+        now: NOW,
+    });
+    expect(timed.textContent).not.toContain(`0 of 2`);
+    expect(timed.textContent ?? ``).toMatch(/\d{1,2}:\d{2}|\d+\s*(m|h)/u);
+
+    const unbooked = mount(BacklogCard, {
+        backlog: { ...batch, standing: { kind: `held`, settled: 0, of: 2 } },
+        row: true,
+        now: NOW,
+    });
+    expect(unbooked.textContent).toContain(`waiting for you`);
+    expect(unbooked.textContent).not.toContain(`0 of 2`);
 });
 
 it(`leads to the chat by its address where the card stands on a page of its own`, async () => {
