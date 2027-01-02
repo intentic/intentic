@@ -4,14 +4,7 @@ import { withOpenCodeToolNames } from "../opencode/opencode-mcp.js";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { AgentTurn } from "@intentic/sandbox-contract/schemas/agent";
 import { PROVIDER_ACCESS } from "@intentic/sandbox-contract/models/agent-catalog";
-import {
-    attemptProbe,
-    type AgentAdapter,
-    healthReady,
-    healthUnavailable,
-    healthUnknown,
-    privacyTurnRefusal,
-} from "../../agent/providers/adapter.js";
+import { attemptProbe, type AgentAdapter, healthReady, healthUnavailable, healthUnknown, privacyTurnRefusal } from "../../agent/providers/adapter.js";
 import type { AgentRequest, ContainerCredential } from "../../agent/providers/agent-request.js";
 import { doorServed, type DoorToolsDeps } from "../daemon-tools/door-tools.js";
 import {
@@ -61,20 +54,30 @@ export const createGeminiSlice = (input: {
 export type GeminiAdapterDeps = DoorToolsDeps & Pick<Services, "cliProxy" | "config" | "geminiAgent" | "geminiModels" | "openCode" | "privacyShield">;
 
 export const planGeminiTurn = doorServed<GeminiAdapterDeps, ContainerCredential, AgentTurn>(async (services, input, context) => {
+    // Coded like Codex's and Cursor's sign-in gates: uncoded, a refusal at the door reads as an unclassified turn death
+    // (`carry` on the stop ladder, `whose: "ours"`) and pages the problem feed after one person's single failure.
     if (services.config.translator.url === "") {
         return {
             ok: false,
+            code: "subscription-required",
             message: "This sandbox has no model translator, so Gemini can't run here. Run a sandbox built from the published image.",
         };
     }
     if ((await services.cliProxy.accounts()).gemini.length === 0) {
         // Reads the wording off the provider's spec row, matching what the connect prompt and picker already say.
-        return { ok: false, message: `Connect your ${PROVIDER_ACCESS.gemini.requirement} in Sandbox ▸ Agent to run Gemini here.` };
+        return {
+            ok: false,
+            code: "subscription-required",
+            message: `Connect your ${PROVIDER_ACCESS.gemini.requirement} in Sandbox ▸ Agent to run Gemini here.`,
+        };
     }
     // A translator with no usable Google sign-in lists no Google model and answers every one "unknown provider".
+    // `provider-outage`, not `model-unavailable`: the pin is fine, and a model-unavailable would file a plan refusal
+    // against it. Outage retries briefly by itself (what the sentence asks for) and reports `whose: "provider"`.
     if ((await services.geminiModels.live()) === undefined) {
         return {
             ok: false,
+            code: "provider-outage",
             message:
                 "Google is connected, but the model translator isn't serving any Google model to this sandbox, so nothing can run on it. Send again in a minute; if it keeps happening, reconnect Google in Sandbox ▸ Agent.",
         };

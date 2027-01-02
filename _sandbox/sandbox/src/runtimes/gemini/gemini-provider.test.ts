@@ -56,7 +56,29 @@ test("refuses a turn the translator has no Google model to serve, instead of sen
     // A connected account the translator cannot use (not loaded, or switched off): the picker still shows the seed.
     const plan = await planGeminiTurn(geminiServices(OFFERED, { live: undefined }), turn({ model: "claude-opus-4-6-thinking" }), context, []);
 
-    expect(plan).toEqual({ ok: false, message: expect.stringContaining("isn't serving any Google model") });
+    // Coded as the provider's: `uncoded` climbs the stop ladder as a turn death and reports as ours to the problem feed.
+    expect(plan).toEqual({ ok: false, code: "provider-outage", message: expect.stringContaining("isn't serving any Google model") });
+});
+
+test("refuses without a translator or a Google account under subscription-required, never uncoded", async () => {
+    const noTranslator = geminiServices(OFFERED, { live: undefined }, { config: { ...testConfig, translator: { url: "", token: "" } } });
+    const noAccount = geminiServices(
+        OFFERED,
+        { live: undefined },
+        {
+            cliProxy: unstubbed<Services["cliProxy"]>("cliProxy", {
+                accounts: async () => ({ codex: [], grok: [], kimi: [], gemini: [] }),
+            }),
+        },
+    );
+
+    const plans = [
+        await planGeminiTurn(noTranslator, turn({ model: "claude-opus-4-6-thinking" }), context, []),
+        await planGeminiTurn(noAccount, turn({ model: "claude-opus-4-6-thinking" }), context, []),
+    ];
+    for (const plan of plans) {
+        expect(plan).toMatchObject({ ok: false, code: "subscription-required" });
+    }
 });
 
 // Gemini rides OpenCode: the turn's leased mounts are forwarded, followed by the daemon's own servers.
