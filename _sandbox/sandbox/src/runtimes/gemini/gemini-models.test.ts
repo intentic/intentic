@@ -155,7 +155,56 @@ test("infers a family's scale from its level ids, on the bare id, else on its st
     ]);
 });
 
-test("leaves a scaled row with nothing to fold, a level its scale lacks, and a family two scaled rows claim alone", () => {
+test("folds single-level variants and duplicate full-scale rows into one head per family", () => {
+    const folded = foldLevels([
+        row("claude-opus-5-5-high", "Claude Opus 5.5 (High)", ["low", "medium", "high"]),
+        row("claude-opus-5-5-low", "Claude Opus 5.5 (Low)", ["low"]),
+        row("claude-opus-5-5-medium", "Claude Opus 5.5 (Medium)", ["medium"]),
+        row("gemini-3.8-flash", "Gemini 3.8 Flash", ["low", "medium", "high"]),
+        row("gemini-3.8-flash-tiered", "Gemini 3.8 Flash (Tiered)", ["low", "medium", "high"]),
+        row("gemini-4-carbon", "Gemini 4 Carbon", ["low", "medium", "high"]),
+        row("gemini-4-carbon-high", "Gemini 4 Carbon", ["low", "medium", "high"]),
+        row("gemini-4-carbon-low", "Gemini Carbon (Low)", ["low"]),
+        row("gemini-4-carbon-medium", "Gemini Carbon (Medium)", ["medium"]),
+        row("gemini-4-neon", "Gemini Neon", ["low", "medium", "high", "xhigh"]),
+        row("gemini-4-neon-high", "Gemini Neon (High)", ["high"]),
+        row("gemini-4-neon-low", "Gemini Neon (Low)", ["low"]),
+        row("gemini-4-neon-medium", "Gemini Neon (Medium)", ["medium"]),
+        row("gemini-4-neon-xhigh", "Gemini 4 Neon", ["low", "medium", "high", "xhigh"]),
+        row("gemini-helium", "Gemini Helium", ["low", "medium", "high", "xhigh"]),
+        row("gemini-helium-tiered-high", "Gemini Helium (High)", ["high"]),
+        row("gemini-helium-tiered-xhigh", "Gemini Helium (XHigh)", ["xhigh"]),
+        row("gemini-helium-xhigh", "Gemini Helium (XHigh)", ["xhigh"]),
+        // Unrelated model names remain untouched.
+        row("gemini-pro-orchestrator-g1-pro", "Gemini Pro Orchestrator G1 Pro"),
+        row("gemini-pro-orchestrator-neon", "Orchestrator (Neon)", ["xhigh"]),
+    ]);
+
+    expect(folded.map((model) => [model.id, model.label, model.foldedInto])).toEqual([
+        ["claude-opus-5-5-high", "Claude Opus 5.5", undefined],
+        ["claude-opus-5-5-low", "Claude Opus 5.5 (Low)", "claude-opus-5-5-high"],
+        ["claude-opus-5-5-medium", "Claude Opus 5.5 (Medium)", "claude-opus-5-5-high"],
+        ["gemini-3.8-flash", "Gemini 3.8 Flash", undefined],
+        ["gemini-3.8-flash-tiered", "Gemini 3.8 Flash (Tiered)", "gemini-3.8-flash"],
+        ["gemini-4-carbon", "Gemini 4 Carbon", undefined],
+        ["gemini-4-carbon-high", "Gemini 4 Carbon", "gemini-4-carbon"],
+        ["gemini-4-carbon-low", "Gemini Carbon (Low)", "gemini-4-carbon"],
+        ["gemini-4-carbon-medium", "Gemini Carbon (Medium)", "gemini-4-carbon"],
+        ["gemini-4-neon", "Gemini Neon", undefined],
+        ["gemini-4-neon-high", "Gemini Neon (High)", "gemini-4-neon"],
+        ["gemini-4-neon-low", "Gemini Neon (Low)", "gemini-4-neon"],
+        ["gemini-4-neon-medium", "Gemini Neon (Medium)", "gemini-4-neon"],
+        ["gemini-4-neon-xhigh", "Gemini 4 Neon", "gemini-4-neon"],
+        ["gemini-helium", "Gemini Helium", undefined],
+        ["gemini-helium-tiered-high", "Gemini Helium (High)", "gemini-helium"],
+        ["gemini-helium-tiered-xhigh", "Gemini Helium (XHigh)", "gemini-helium"],
+        ["gemini-helium-xhigh", "Gemini Helium (XHigh)", "gemini-helium"],
+        ["gemini-pro-orchestrator-g1-pro", "Gemini Pro Orchestrator G1 Pro", undefined],
+        ["gemini-pro-orchestrator-neon", "Orchestrator (Neon)", undefined],
+    ]);
+});
+
+test("leaves a scaled row with nothing to fold, a level its scale lacks, conflicting multi-level scales, and single-effort bare rows alone", () => {
     const alone = row("gpt-oss-120b-medium", "GPT-OSS 120B (Medium)", ["medium"]);
     const folded = foldLevels([
         alone,
@@ -165,10 +214,34 @@ test("leaves a scaled row with nothing to fold, a level its scale lacks, and a f
         row("gemini-9-twin-low", "Gemini 9 Twin (Low)", ["low"]),
         row("gemini-9-twin-high", "Gemini 9 Twin (High)", ["high"]),
         row("gemini-9-twin-medium", "Gemini 9 Twin (Medium)"),
+        // Two multi-level rows with different scales are ambiguous.
+        row("gemini-9-split-low", "Gemini 9 Split (Low)", ["low", "medium"]),
+        row("gemini-9-split-high", "Gemini 9 Split (High)", ["high", "xhigh"]),
+        row("gemini-9-split-medium", "Gemini 9 Split (Medium)"),
+        // A bare row advertising a single fixed effort does not describe a level suffix and stays separate.
+        row("gemini-9-fixed", "Gemini 9 Fixed", ["high"]),
+        row("gemini-9-fixed-high", "Gemini 9 Fixed (High)", ["low", "high"]),
+        // A single-level row whose effort disagrees with its suffix stays separate too.
+        row("gemini-9-odd-low", "Gemini 9 Odd (Low)", ["high"]),
+        row("gemini-9-odd-high", "Gemini 9 Odd (High)", ["low", "high"]),
     ]);
 
     expect(folded[0]).toEqual(alone);
-    expect(folded.map((model) => model.foldedInto)).toEqual([undefined, undefined, undefined, undefined, undefined, undefined]);
+    expect(folded.map((model) => model.foldedInto)).toEqual([
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+    ]);
     // Nothing folded into it, so it keeps its level.
     expect(folded[2]?.label).toBe("Gemini 4 Carbon (High)");
 });
