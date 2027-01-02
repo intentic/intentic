@@ -520,7 +520,7 @@ export const ownHandover = (progress: TurnProgress, event: OpenCodeEvent, own: s
  * about to wake the session with. `done` once nothing is left to wait on.
  */
 export const settling = (progress: TurnProgress, shells: number, clock: TurnWatchdog, now = Date.now()): "done" | "wait" => {
-    if (progress.steers.size > 0 || progress.sending > 0 || progress.forms > 0) {
+    if (progress.running.size > 0 || progress.steers.size > 0 || progress.sending > 0 || progress.forms > 0) {
         return "wait";
     }
     if (shells > 0 && !progress.backgroundOver) {

@@ -292,6 +292,9 @@ const finished = async (consumed: Consumed, progress: TurnProgress): Promise<boo
 // (opencode-turn.ts backgroundWaitOver); any other looks again at whether it is done.
 const settled = async (consumed: Consumed, progress: TurnProgress): Promise<boolean> => {
     progress.followUpUntil = undefined;
+    if (!progress.ownEnded || progress.running.size > 0) {
+        return false;
+    }
     return progress.backgroundUntil === undefined ? finished(consumed, progress) : backgroundWaitOver(progress, consumed.reading.clock, consumed.handBack);
 };
 
@@ -422,11 +425,14 @@ async function* ownEvent(
     }
     noteCall(progress, item, clock);
     noteOutside(progress, item, consumed.outsideName, consumed.turn.taint.mark);
-    // A background shell or subagent that ended after the turn's own work did is what the session is woken with.
+    // A background shell or subagent that ended after the turn's own work did is what the session is woken with, once
+    // nothing else in the family is still running (a subagent's own shell exits mid-run, and a sibling may still work).
     const backgroundEnded = item.type === "shell.exited" || item.type === "shell.deleted" || (session !== sessionId && isExecutionEnd(item));
-    if (backgroundEnded && progress.ownEnded) {
+    if (backgroundEnded && progress.ownEnded && progress.running.size === 0) {
         progress.followUpUntil = Date.now() + FOLLOW_UP_MS;
-        progress.backgroundUntil = undefined;
+        if (consumed.family.shells().size === 0) {
+            progress.backgroundUntil = undefined;
+        }
     }
     if (item.type === "form.created") {
         // One raised before this daemon came is asked about if it still stands once the turn has caught up (goOn).

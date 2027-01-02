@@ -225,8 +225,12 @@ describe("a call whose result brings the outside in", () => {
 });
 
 describe("a turn whose own work ended", () => {
-    test("waits on a steer still on its way, and on a form open on a card", () => {
+    test("waits on a running family session, a steer still on its way, and a form open on a card", () => {
         const clock = turnWatchdog(TIMEOUTS);
+        const child = turnProgress();
+        child.running.add("child-1");
+        expect(settling(child, 0, clock)).toBe("wait");
+
         const steering = turnProgress();
         steering.steers.add("msg_2");
         expect(settling(steering, 0, clock)).toBe("wait");

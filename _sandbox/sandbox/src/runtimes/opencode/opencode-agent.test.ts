@@ -1322,6 +1322,79 @@ test("a subagent still running when the turn's own work ends is waited for, then
     expect(seen).toEqual([ran("s1"), ...reply, ...report]);
 });
 
+// soil-mkdx, 2027-01-02: a running subagent's own shell exited after the parent succeeded, arming the 5s follow-up wait
+// while five subagents were still working; SETTLED then ended the turn without checking progress.running.
+test("a shell or sibling ending while another subagent still runs never ends the turn early", async () => {
+    jest.useFakeTimers();
+    const reply = [
+        started("s1"),
+        sessionCreated("child-1", "s1"),
+        sessionCreated("child-2", "s1"),
+        started("child-1"),
+        started("child-2"),
+        succeeded("s1"),
+    ];
+    const fake = fakeOpenCode({ replies: [reply] });
+    const seen: OpenCodeTurnEvent[] = [];
+    let ended = false;
+    const finished = drainInto(createOpenCodeRunner(fake.openCode)(runnerTurn), seen).finally(() => {
+        ended = true;
+    });
+
+    await advanceTimersByTimeAsync(0);
+    const childShell = [
+        toolStarted("child-1", "c1", "shell"),
+        toolCalled("child-1", "c1", { command: "rg foo" }),
+        toolProgress("child-1", "c1", { shellID: "sh-child" }),
+    ];
+    fake.emit(...childShell, shellExited("sh-child"), toolSucceeded("child-1", "c1", "ok"));
+    await advanceTimersByTimeAsync(FOLLOW_UP_MS * 2);
+    expect(ended).toBe(false);
+
+    const firstDone = succeeded("child-1");
+    fake.emit(firstDone);
+    await advanceTimersByTimeAsync(FOLLOW_UP_MS * 2);
+    expect(ended).toBe(false);
+
+    const secondDone = succeeded("child-2");
+    fake.emit(secondDone);
+    await advanceTimersByTimeAsync(FOLLOW_UP_MS - 1);
+    expect(ended).toBe(false);
+    await advanceTimersByTimeAsync(1);
+    await finished;
+    expect(seen.slice(-2)).toEqual([firstDone, secondDone]);
+});
+
+// Leaving two background shells running: the first exiting must not reset the 10-minute wait for the second.
+test("one of two background shells exiting keeps the original background wait deadline", async () => {
+    jest.useFakeTimers();
+    const reply = [
+        started("s1"),
+        toolStarted("s1", "c1", "shell"),
+        toolCalled("s1", "c1", { command: "sleep 60", background: true }),
+        toolProgress("s1", "c1", { shellID: "sh1" }),
+        toolSucceeded("s1", "c1", "Started."),
+        toolStarted("s1", "c2", "shell"),
+        toolCalled("s1", "c2", { command: "pnpm dev", background: true }),
+        toolProgress("s1", "c2", { shellID: "sh2" }),
+        toolSucceeded("s1", "c2", "Started."),
+        succeeded("s1"),
+    ];
+    const fake = fakeOpenCode({ replies: [reply], shells: { sh2: "pnpm dev" } });
+    let ended = false;
+    const finished = drain(createOpenCodeRunner(fake.openCode)(runnerTurn)).finally(() => {
+        ended = true;
+    });
+
+    await advanceTimersByTimeAsync(BACKGROUND_WAIT_MS - 60_000);
+    fake.emit(shellExited("sh1"));
+    await advanceTimersByTimeAsync(59_999);
+    expect(ended).toBe(false);
+    await advanceTimersByTimeAsync(1);
+    await finished;
+    expect(fake.calls.removeShell).toEqual([{ id: "sh2", location: { directory: WORKSPACE_ROOT } }]);
+});
+
 // A turn waiting on a background shell has no execution for OpenCode to say it interrupted; the Stop itself ends the wait,
 // and a shell outliving its turn would wake the session with nobody judging what it does next.
 test("stopping a turn that waits on a background shell ends it, and the shell is removed", async () => {
