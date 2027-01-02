@@ -22,10 +22,7 @@
         "count": 6,
         "why": "standing when the check arrived (2026-10-16)"
     },
-    "_devices/local-agent/src/layout.ts": {
-        "count": 2,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
+    "_devices/local-agent/src/layout.ts": "standing when the check arrived (2026-10-16)",
     "_devices/local-files/src/asks.ts": "standing when the check arrived (2026-10-16)",
     "_devices/local-files/src/derived.ts": "standing when the check arrived (2026-10-16)",
     "_devices/local-files/src/files.ts": "standing when the check arrived (2026-10-16)",
