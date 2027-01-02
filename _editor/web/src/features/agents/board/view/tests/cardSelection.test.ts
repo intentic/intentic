@@ -3,7 +3,7 @@ import { unstubbed } from "@intentic/testing";
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import type { WorkflowRun } from "@intentic/sandbox-contract/schemas/workflows";
 import { type EffectScope, effectScope, nextTick, reactive, ref, shallowRef } from "vue";
-import type { LocationQuery, RouteLocationRaw, Router } from "vue-router";
+import type { LocationQuery, NavigationFailure, RouteLocationRaw, Router } from "vue-router";
 import { lookedFor } from "../../../../../models/conversations/panel/lookedFor";
 import { chatTucked, setChatTucked } from "../../../../../models/conversations/panel/chatPanelLayout";
 import { agentTabOf } from "../../../../../models/conversations/panel/useChat-reveal";
@@ -83,7 +83,7 @@ describe(`a press on a card`, () => {
         activeSandboxId.value = BOX;
         const cards = shallowRef(roster);
         const summon = jest.fn((_summons: Summons) => undefined);
-        const push = jest.fn(async (_to: RouteLocationRaw) => undefined);
+        const push = jest.fn(async (_to: RouteLocationRaw): Promise<NavigationFailure | undefined> => undefined);
         const replace = jest.fn(async (_to: RouteLocationRaw) => undefined);
         const resolve = (to: RouteLocationRaw) => ({ href: typeof to === `string` ? to : JSON.stringify(to) });
         const router = unstubbed<Router>(`router`, { push, replace, resolve: resolve as unknown as Router[`resolve`] });
@@ -253,7 +253,7 @@ describe(`a press on a card`, () => {
 
     it(`clears openingId when leaving to a review is aborted or another card is focused`, async () => {
         const board = boardOf([a1, a2]);
-        board.push.mockResolvedValueOnce(new Error(`cancelled`));
+        board.push.mockResolvedValueOnce(new Error(`cancelled`) as NavigationFailure);
         board.focus.reviewAgent(a1);
         expect(board.focus.openingId.value).toBe(`a1`);
         await nextTick();
