@@ -118,15 +118,18 @@ const loadProviderModelsOnce = async (target: AgentProvider): Promise<void> => {
     if (!current()) {
         return;
     }
-    answered(target, `loaded`);
     // Before the guard below: an endpoint may serve a decision model and nothing a chat can run on.
     otherModels.value = { ...otherModels.value, [target]: (body.others ?? []).map(optionOf) };
+    if (body.models.length > 0) {
+        providerModels.value = { ...providerModels.value, [target]: body.models.map(optionOf) };
+        providerDefaultModel.value = { ...providerDefaultModel.value, [target]: body.default };
+    }
+    // Marked loaded only after the catalog and default are in place, so sync watchers never observe `loaded` over an empty list.
+    answered(target, `loaded`);
     // The daemon's catalog is never empty; this guard stops a selection from ever being pinned to nothing.
     if (body.models.length === 0) {
         return;
     }
-    providerModels.value = { ...providerModels.value, [target]: body.models.map(optionOf) };
-    providerDefaultModel.value = { ...providerDefaultModel.value, [target]: body.default };
     // Moves an open chat off a model this catalog no longer offers (renamed, retired, or a rung the provider has
     // stopped serving) and back onto it when the next read lists it again. Reversible because the two cases are
     // indistinguishable from here: a routed channel de-lists a model for as long as it is out of capacity for it, and

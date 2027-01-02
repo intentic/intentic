@@ -118,10 +118,13 @@ export const PROVIDER_TRAITS = {
         translatorSignIn: "device",
         signInCodePrefilled: true,
     },
+    // Kimi models publish their own scales (`low`/`high`/`max` or `low`/`high`) and never take `medium` or `xhigh`; the
+    // standard 4-rung floor showed Low/Medium/High/X-High before the catalog answered or on a row omitting `efforts`.
     kimi: {
         ...plain,
         destination: { hosts: ["api.kimi.com"], operator: "Moonshot AI", region: "CN", thirdCountry: true },
         openWeight: true,
+        effortScale: "published",
         translatorSignIn: "device",
     },
     // A level goes out only as one of the variants the OpenCode config declares from a model's published scale

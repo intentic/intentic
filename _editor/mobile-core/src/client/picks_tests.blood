@@ -47,6 +47,8 @@ test "every native provider is listed, then the endpoints, then the agents" {
         let worn = providers.map({ one => "${one.id}|${one.mark.clone() ?? "none"}|${match one.ladder { .Some(steps) => steps.len(), .None => 0u64 }}" })
         assert worn[0] == "claude|claude|5"
         assert worn[1] == "codex|codex|4"
+        assert worn[3] == "kimi|kimi|0"
+        assert worn[4] == "gemini|gemini|0"
         assert worn[9..].to_vec() == ["endpoint/anthropic|claude|5", "endpoint/qwen-local|cpu|0", "goose|sparkles|0"]
         assert providers[0].ladder == .Some(["low", "medium", "high", "xhigh", "max"])
         // Two models under one label: the one whose id it covers keeps it, the other reads as its id.

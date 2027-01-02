@@ -47,9 +47,9 @@ describe(`the effort scale`, () => {
         expect(values(effortsFor(`claude`, `claude-unlisted-model`))).toEqual([`low`, `medium`, `high`, `xhigh`, `max`]);
     });
 
-    // A Google level goes out only as a variant the OpenCode config declares from the row's published scale; the floor
-    // drew a meter on every row with none, beside the per-level rows the picker listed, and moving it changed nothing.
-    it(`draws Gemini's meter only where the row publishes a scale`, () => {
+    // A Google or Kimi level goes out only where the model's row publishes a scale; the 4-rung floor drew a meter on
+    // Google rows with none, and showed Low/Medium/High/X-High on Kimi before its catalog answered or without `efforts`.
+    it(`draws Gemini's and Kimi's meters only where the row publishes a scale`, () => {
         providerModels.value = {
             ...providerModels.value,
             gemini: [
@@ -57,10 +57,17 @@ describe(`the effort scale`, () => {
                 { label: `Gemini 4 Neon (High)`, value: `gemini-4-neon-high`, foldedInto: `gemini-4-neon-xhigh` },
                 { label: `Gemini 3.8 Flash`, value: `gemini-3.8-flash` },
             ],
+            kimi: [
+                { label: `Kimi K3.1 Pro`, value: `kimi-k3.1-pro`, efforts: [`low`, `high`, `max`] },
+                { label: `Kimi Unlisted Tiers`, value: `kimi-no-efforts` },
+            ],
         };
         expect(values(effortsFor(`gemini`, `gemini-4-neon-xhigh`))).toEqual([`low`, `medium`, `high`, `xhigh`]);
         expect(effortsFor(`gemini`, `gemini-4-neon-high`)).toEqual([]);
         expect(effortsFor(`gemini`, `gemini-3.8-flash`)).toEqual([]);
+        expect(values(effortsFor(`kimi`, `kimi-k3.1-pro`))).toEqual([`low`, `high`, `max`]);
+        expect(effortsFor(`kimi`, `kimi-no-efforts`)).toEqual([]);
+        expect(effortsFor(`kimi`, `kimi-not-loaded-yet`)).toEqual([]);
     });
 
     // An ACP agent owns its own reasoning settings; with no scale to offer there is nothing to clamp against.
@@ -79,6 +86,7 @@ describe(`the effort scale`, () => {
         it(`climbs the ladder of the sign-in it sits beside`, () => {
             endpointProviders.value = [
                 { id: `endpoint/anthropic`, label: `anthropic`, kind: `endpoint`, beside: `claude` },
+                { id: `endpoint/moonshot`, label: `moonshot`, kind: `endpoint`, beside: `kimi` },
                 { id: `endpoint/ollama`, label: `Ollama`, kind: `localmodel` },
             ];
 
@@ -89,6 +97,8 @@ describe(`the effort scale`, () => {
             providerModels.value = { ...providerModels.value, "endpoint/anthropic": [{ label: `Opus 5`, value: `claude-opus-5`, efforts: [`low`, `high`] }] };
             expect(values(effortsFor(`endpoint/anthropic`, `claude-opus-5`))).toEqual([`low`, `high`]);
             expect(clampEffort(`xhigh`, `endpoint/anthropic`, `claude-opus-5`)).toBe(`high`);
+            // A Kimi key inherits no 4-rung floor when neither catalog has published efforts for the model yet.
+            expect(effortsFor(`endpoint/moonshot`, `kimi-k3.1-pro`)).toEqual([]);
 
             expect(effortsFor(`endpoint/ollama`, `qwen3`)).toEqual([]);
         });
@@ -165,11 +175,12 @@ describe(`the effort scale`, () => {
     it(`follows a catalog that loads under a seeded conversation`, () => {
         providerModels.value = { ...providerModels.value, kimi: [] };
         const conversation = new Conversation(`c-late-catalog`);
-        conversation.selection.apply({ kind: `set`, picks: { provider: `kimi`, model: `kimi-k3`, effortPick: `xhigh` } });
-        // Pre-load, the static scale has 'xhigh' and nothing is wrong with the pick.
-        expect(conversation.selection.effort.value).toBe(`xhigh`);
+        conversation.selection.apply({ kind: `set`, picks: { provider: `kimi`, model: `kimi-k3.1-pro`, effortPick: `xhigh` } });
+        // Pre-load, Kimi publishes no fake 4-rung ladder (Low/Medium/High/X-High).
+        expect(effortsFor(`kimi`, `kimi-k3.1-pro`)).toEqual([]);
 
-        providerModels.value = { ...providerModels.value, kimi: [{ label: `Kimi K3`, value: `kimi-k3`, efforts: [`low`, `high`] }] };
+        providerModels.value = { ...providerModels.value, kimi: [{ label: `Kimi K3.1 Pro`, value: `kimi-k3.1-pro`, efforts: [`low`, `high`, `max`] }] };
+        expect(values(effortsFor(`kimi`, `kimi-k3.1-pro`))).toEqual([`low`, `high`, `max`]);
         expect(conversation.selection.effort.value).toBe(`high`);
     });
 

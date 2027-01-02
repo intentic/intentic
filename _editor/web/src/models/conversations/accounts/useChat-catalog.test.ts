@@ -1,4 +1,5 @@
 import "@intentic/testing/dom";
+import { watch } from "vue";
 import { RunnableProvidersSchema } from "@intentic/sandbox-contract/contracts/providers.contract";
 import { SandboxHttpError } from "../../../client/sandbox/sandboxHttpError";
 import { fakeSandboxRpc } from "../../../testing/sandboxRpcFake";
@@ -18,7 +19,7 @@ jest.doMock("../../../client/sandbox/sandboxRpc", () => ({
 
 const { loadActiveProviderModels, loadRunnableProviders, loadProviderModels, readOrKeep } = await import("./useChat-catalog");
 const { NATIVE_PROVIDERS } = await import("@intentic/sandbox-contract/models/provider-specs");
-const { acpProviders, endpointProviders, endpointsLoaded, modelLabelFor, nativeReady, otherModels, providerModels: chatModels } = await import(
+const { acpProviders, answeredCatalogs, endpointProviders, endpointsLoaded, modelLabelFor, nativeReady, otherModels, providerDefaultModel, providerModels: chatModels, providerModelsState } = await import(
     "../../providers/providerCatalog"
 );
 const { conversations, setConversations } = await import("../tabs/useChat-tabs");
@@ -253,4 +254,32 @@ test(`forgives a failed read by keeping the last value, and never forgives the a
             throw new TypeError(`body.commands is undefined`);
         }),
     ).rejects.toThrow(`body.commands is undefined`);
+});
+
+test(`writes models and default before marking a catalog loaded`, async () => {
+    providerModels.mockResolvedValue({
+        models: [{ id: `kimi-k3.1-pro`, label: `Kimi K3.1 Pro`, efforts: [`low`, `high`, `max`] }],
+        default: `kimi-k3.1-pro`,
+    });
+    const observed: Array<{ ids: string[]; fallback: string; answered: boolean }> = [];
+    const stop = watch(
+        () => providerModelsState.value.kimi,
+        (state) => {
+            if (state === `loaded`) {
+                observed.push({
+                    ids: (chatModels.value.kimi ?? []).map((entry) => entry.value),
+                    fallback: providerDefaultModel.value.kimi ?? ``,
+                    answered: answeredCatalogs.value.has(`kimi`),
+                });
+            }
+        },
+        { flush: `sync` },
+    );
+    try {
+        await loadProviderModels(`kimi`);
+    } finally {
+        stop();
+    }
+    expect(observed).toEqual([{ ids: [`kimi-k3.1-pro`], fallback: `kimi-k3.1-pro`, answered: false }]);
+    expect(answeredCatalogs.value.has(`kimi`)).toBe(true);
 });

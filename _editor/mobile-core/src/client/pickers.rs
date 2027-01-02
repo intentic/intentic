@@ -268,7 +268,7 @@ fn model_providers(
         );
         native.models = in_lines(native.models);
         native.mark = Some(id.to_string());
-        native.ladder = Some(ladder(id));
+        native.ladder = ladder(id);
         native
     });
     // One whose model writes no text runs no chat.
@@ -300,7 +300,7 @@ fn model_providers(
             }
             .to_owned(),
         );
-        keyed.ladder = owner.map(ladder);
+        keyed.ladder = owner.and_then(ladder);
         if owner.is_some() {
             keyed.models = in_lines(keyed.models);
         }
@@ -374,8 +374,11 @@ fn loops(
 }
 
 /// The tiers a sign-in's models climb where their row names none (`effortScale.ts` floorFor): every native one's to Extra
-/// high, Claude's on to Max, the one scale that claims it.
-fn ladder(native: &str) -> Vec<String> {
+/// high, Claude's on to Max, the one scale that claims it, and none for providers whose models take only published tiers (Gemini, Kimi).
+fn ladder(native: &str) -> Option<Vec<String>> {
+    if matches!(native, "gemini" | "kimi") {
+        return None;
+    }
     let top = if native == "claude" { "max" } else { "xhigh" };
     let low = EFFORT_TIERS
         .iter()
@@ -385,10 +388,12 @@ fn ladder(native: &str) -> Vec<String> {
         .iter()
         .position(|tier| *tier == top)
         .unwrap_or(low);
-    EFFORT_TIERS[low..=high]
-        .iter()
-        .map(|tier| (*tier).to_owned())
-        .collect()
+    Some(
+        EFFORT_TIERS[low..=high]
+            .iter()
+            .map(|tier| (*tier).to_owned())
+            .collect(),
+    )
 }
 
 fn provider(id: &str, label: String, runnable: bool, read: &Catalog) -> ModelProvider {
@@ -1082,6 +1087,8 @@ mod tests {
             .collect();
         assert_eq!(worn[0], ("claude", Some("claude"), 5));
         assert_eq!(worn[1], ("codex", Some("codex"), 4));
+        assert_eq!(worn[3], ("kimi", Some("kimi"), 0));
+        assert_eq!(worn[4], ("gemini", Some("gemini"), 0));
         assert_eq!(
             worn[9..],
             [

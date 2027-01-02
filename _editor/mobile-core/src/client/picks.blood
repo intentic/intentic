@@ -42,7 +42,7 @@ pub fn model_providers(listing: mobile.wire.RunnableProviders, catalogs: std.BTr
         let native = provider(id, label, listing.native.contains(id), read_of(catalogs, id, empty))
         native.models = in_lines(move native.models)
         native.mark = .Some(id.clone())
-        native.ladder = .Some(ladder(id))
+        native.ladder = ladder(id)
         all.push(native)
     }
     for endpoint in listing.endpoints {
@@ -56,7 +56,7 @@ pub fn model_providers(listing: mobile.wire.RunnableProviders, catalogs: std.BTr
             .Some(vendor) => vendor.clone()
             .None => if endpoint.kind is .LocalModel { "cpu" } else { "server" }
         })
-        keyed.ladder = match owner { .Some(native) => .Some(ladder(native)), .None => .None }
+        keyed.ladder = match owner { .Some(native) => ladder(native), .None => .None }
         if owner is .Some(_) { keyed.models = in_lines(move keyed.models) }
         keyed.beside = owner
         all.push(keyed)
@@ -129,10 +129,11 @@ priv fn is_vendor(card: str) -> bool {
 }
 
 /// The tiers a sign-in's models climb where their row names none (`effortScale.ts` floorFor): every native one's to Extra high,
-/// Claude's on to Max, the one scale that claims it.
-priv fn ladder(native: str) -> Vec<str> {
+/// Claude's on to Max, the one scale that claims it, and none for providers whose models take only published tiers (Gemini, Kimi).
+priv fn ladder(native: str) -> Option<Vec<str>> {
+    if native == "gemini" || native == "kimi" { return .None }
     let top = rank(if native == "claude" { "max" } else { "xhigh" })
-    EFFORT_TIERS[rank("low")..top + 1].to_vec()
+    .Some(EFFORT_TIERS[rank("low")..top + 1].to_vec())
 }
 
 /// A tier's place, weakest first; one not known here comes last.

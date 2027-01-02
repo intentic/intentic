@@ -24,8 +24,8 @@ const EFFORT_LABELS: Record<string, () => string> = {
 };
 
 // Default floor tiers, deliberately without 'max' (a provider must claim it); Claude's is the exception. A provider whose
-// models take only the levels their rows publish (Gemini) has none: its floor drew a meter on every Google row whose
-// level reached no request.
+// models take only the levels their rows publish (Gemini, Kimi) has none: the 4-rung floor drew a meter on Google rows
+// whose level reached no request, and showed Low/Medium/High/X-High on Kimi before its catalog answered.
 const STATIC_EFFORTS: readonly string[] = [`low`, `medium`, `high`, `xhigh`];
 const CLAUDE_EFFORTS: readonly string[] = [...STATIC_EFFORTS, `max`];
 const FLOORS: Record<ProviderTraits[`effortScale`], readonly string[]> = { anthropic: CLAUDE_EFFORTS, standard: STATIC_EFFORTS, published: [] };
