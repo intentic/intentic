@@ -34,8 +34,7 @@ const activePhase = (agent: PhaseFacts): ActivePhase => {
     if (goesBySelf(agent) || watching(agent)) {
         return `next`;
     }
-    // In Active by no reading of its own: a child stopped under it that its parent has not taken in yet (childFold lifts
-    // the parent for it), which the parent is still supervising.
+    // A parent can also be Active while supervising a workflow or a child that has no card yet.
     return `working`;
 };
 

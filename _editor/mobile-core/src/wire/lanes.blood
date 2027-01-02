@@ -216,7 +216,9 @@ pub fn fold(agents: [AgentSummary]) -> Fold {
             let called: i64 = all.called_at.get_cloned(card.id) ?? 0
             all.called_at.insert(card.id.clone(), if a.updated_at.at > called { a.updated_at.at } else { called })
         }
-        if asks is .Active {
+        // A stopped child can ask for Active because its parent will hear the report. Only its own activity
+        // counts toward the family's phase and start time (web childFold.ts).
+        if asks is .Active && (a.lane() is .Active || a.turn_in_flight()) {
             let member = a.reading()
             // A card lifted into Active stands for its riders' work alone; one there by its own standing counts its own in.
             let family: Reading = if all.reading.get_cloned(card.id) is .Some(family) { joined(family, member) }

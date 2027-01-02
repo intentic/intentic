@@ -308,7 +308,9 @@ pub fn fold(agents: &[AgentSummary]) -> Fold {
             let at = fold.called_at.entry(card.id.clone()).or_default();
             *at = (*at).max(agent.updated_at.0);
         }
-        if asks == Lane::Active {
+        // A stopped child can ask for Active because its parent will hear the report. Only its own activity
+        // counts toward the family's phase and start time (web childFold.ts).
+        if asks == Lane::Active && (agent.lane() == Lane::Active || agent.turn_in_flight()) {
             let member = Reading::of(agent);
             // A card lifted into Active stands for its riders' work alone; one there by its own standing counts its own in.
             let family = match fold.reading.get(&card.id) {

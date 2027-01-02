@@ -1,7 +1,7 @@
 import { cardIn, moreUrgent, placesOf } from "@intentic/sandbox-contract/models/board/places";
 import type { SubagentSession } from "@intentic/sandbox-contract/schemas/terminal";
 import { type FleetLane, laneOf } from "../../agent-status/agentStatus-lanes";
-import { limited, onlyOwnerCanAnswer, turnWorking } from "../../agent-status/agentStatus-standing";
+import { limited, onlyOwnerCanAnswer, turnInFlight, turnWorking } from "../../agent-status/agentStatus-standing";
 import { subagentLive } from "../subagentRoster";
 import { attentionLaneOrder, type FleetAgent } from "../useAgents-fleet";
 import { type ActiveReading, activeOrderBy, joinReadings, ownReading } from "./activePhase";
@@ -75,7 +75,9 @@ const ordered = (cards: FleetAgent[], order: (a: FleetAgent, b: FleetAgent) => n
 const liftWith = (lift: Lift, child: FleetAgent, asks: FleetLane): Lift => ({
     lane: moreUrgent(lift.lane, asks),
     calledAt: asks === `attention` ? Math.max(lift.calledAt, child.updatedAt) : lift.calledAt,
-    family: asks === `active` ? joinReadings(lift.family, ownReading(child)) : lift.family,
+    // A stopped child can ask for Active because its parent will hear the report. It contributes no work or
+    // start time of its own. A live turn can still be in Attention with a question for the parent.
+    family: asks === `active` && (laneOf(child) === `active` || turnInFlight(child)) ? joinReadings(lift.family, ownReading(child)) : lift.family,
 });
 
 // What each riding conversation asks of the card it is drawn on, by its cardKey. Each box's cards are placed among

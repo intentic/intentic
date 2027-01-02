@@ -330,6 +330,60 @@
             }
         },
         {
+            "id": "booked-parent",
+            "title": "booked-parent",
+            "status": "error",
+            "provider": "claude",
+            "harness": "native",
+            "updatedAt": 6600,
+            "attention": {
+                "plan": false,
+                "question": false,
+                "permission": false,
+                "capability": false,
+                "credential": false,
+                "conflict": false
+            },
+            "failure": "The allowance is spent.",
+            "failureCode": "rate_limit",
+            "next": {
+                "kind": "send",
+                "at": 55000,
+                "count": 1
+            },
+            "board": {
+                "lane": "active",
+                "why": "limit"
+            }
+        },
+        {
+            "id": "stopped-under",
+            "title": "stopped-under",
+            "status": "error",
+            "provider": "claude",
+            "harness": "native",
+            "updatedAt": 6700,
+            "attention": {
+                "plan": false,
+                "question": false,
+                "permission": false,
+                "capability": false,
+                "credential": false,
+                "conflict": false
+            },
+            "startedBy": "agent:booked-parent",
+            "failure": "The allowance is spent.",
+            "failureCode": "rate_limit",
+            "board": {
+                "lane": "attention",
+                "why": "limit",
+                "rides": {
+                    "under": "booked-parent",
+                    "asks": "active"
+                }
+            }
+        },
+        {
             "id": "family-waits",
             "title": "family-waits",
             "status": "idle",
@@ -633,6 +687,7 @@
             "booked-soon",
             "family-waits",
             "watches",
+            "booked-parent",
             "booked-late",
             "awaits-land"
         ],
@@ -653,6 +708,7 @@
         "runs-under": "family-runs",
         "limited-under": "family-waits",
         "settled-under": "answered",
-        "a-zebra-0": "a-zebra-1"
+        "a-zebra-0": "a-zebra-1",
+        "stopped-under": "booked-parent"
     }
 }

@@ -1,4 +1,5 @@
 import { childAgent, fleetAgent as card, idsOf } from "../../../testing/fleetAgent";
+import { NO_ATTENTION } from "../../agent-status/agentStatus-lanes";
 import { type FleetAgent, laneGroups } from "../useAgents-fleet";
 import { activeGroups, ownReading } from "./activePhase";
 import { cardKey, foldChildren, steadyFold } from "./childFold";
@@ -47,6 +48,19 @@ describe(`a family's place in Active`, () => {
         expect(activeGroups(held.lanes.active, (agent) => reading(agent).phase).map((group) => idsOf(group.cards))).toEqual([[`r`], [`b`, `p`]]);
         expect(idsOf(fold({}, resend(9_000), running(300)).lanes.active)).toEqual([`p`, `r`, `b`]);
         expect(fold(booked(9_000), running(300)).families.get(`p`)).toEqual({ phase: `working`, startedAt: 300, goesAt: 9_000 });
+    });
+
+    it(`keeps a watched parent up next when its child stops, and counts only live turns when work resumes`, () => {
+        const parent: Partial<FleetAgent> = {
+            ...resend(9_000),
+            awaitingWake: true,
+            watches: [{ id: `w`, note: `ci`, intervalSeconds: 60, deadlineAt: 6_000 }],
+        };
+        const stopped: Partial<FleetAgent> = { status: `error`, failureCode: `rate_limit`, updatedAt: 600 };
+        const waiting = steadyFold(fold(parent, running(300)), fold(parent, stopped));
+        expect(waiting.families.get(`p`)).toEqual({ phase: `next`, startedAt: Infinity, goesAt: 6_000 });
+        const asking = { ...running(700), attention: { ...NO_ATTENTION, question: true } };
+        expect(fold(parent, stopped, asking).families.get(`p`)).toEqual({ phase: `working`, startedAt: 700, goesAt: 6_000 });
     });
 
     it(`moves when a child runs into a spent allowance, though no card did`, () => {
