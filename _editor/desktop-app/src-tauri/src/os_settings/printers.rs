@@ -694,12 +694,21 @@ mod tests {
     #[cfg(unix)]
     impl Scripted {
         fn new(script: &str) -> (Scripted, Image) {
-            use std::os::unix::fs::PermissionsExt as _;
             let folder = std::env::temp_dir().join(format!("intentic-ic-{}", uuid::Uuid::new_v4()));
             std::fs::create_dir_all(&folder).unwrap();
             let ic = folder.join("ic");
-            std::fs::write(&ic, format!("#!/bin/sh\n{script}\n")).unwrap();
-            std::fs::set_permissions(&ic, std::fs::Permissions::from_mode(0o755)).unwrap();
+            // Written by a shell, never by this process: a child another test forks meanwhile would hold the file open
+            // for writing too, and running it then is "Text file busy".
+            let wrote = std::process::Command::new("/bin/sh")
+                .args([
+                    "-c",
+                    r#"printf '#!/bin/sh\n%s\n' "$1" >"$0" && chmod 755 "$0""#,
+                ])
+                .arg(&ic)
+                .arg(script)
+                .status()
+                .unwrap();
+            assert!(wrote.success());
             let release = folder.join("release.json");
             (Scripted(folder), Image { release, ic })
         }
