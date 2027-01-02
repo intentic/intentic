@@ -1,0 +1,366 @@
+/// `ic os past keep`: takes the pictures and answers for them, for as long as the machine agent that started it listens. A
+/// screen is asked for a picture once something on it changed, so one that stands still costs nothing; and after each there
+/// is a pause that grows with what the picture took, and while most of the screen moves, so a film or a game is seen every
+/// few seconds and drawn as it always is in between.
+namespace ic.os.past
+
+// The sources in this program's hub.
+const ASKED: u32 = 1
+const SWAY: u32 = 2
+const WINDOWS: u32 = 3
+const SIGNS: u32 = 4
+const SETTING: u32 = 5
+
+const SPEAKS: i64 = 1
+
+/// The pause after a picture: at least this, and so many times what the picture took, which keeps it to a part of one
+/// processor.
+const PAUSE: u64 = 250 * 1_000_000
+const SHARE: u64 = 25
+/// At most this. On battery each is twice as long.
+const LONGEST: u64 = 4_000 * 1_000_000
+/// After a screen that would not be copied: it is off, or changing.
+const AGAIN: u64 = 1_000 * 1_000_000
+/// How often what is too old is looked for, at the most.
+const SWEEP: u64 = 5_000 * 1_000_000
+const SUPPLY: u64 = 30_000 * 1_000_000
+/// A program says that it shows a password as it does, so a picture may have had it a moment before that was heard.
+const SAID_LATE: u64 = 2_000 * 1_000_000
+
+/// The pause after a picture that took `cost`, the `busy`th in a row of a screen most of which had changed.
+fn pause(cost: u64, busy: u64, on_battery: bool) -> u64 {
+    let least = PAUSE * (1 << std.num.min(busy / 4, 4))
+    std.num.min(std.num.max(least, cost * SHARE), LONGEST) * if on_battery { 2 } else { 1 }
+}
+
+/// How it goes with a screen.
+@derive(Copy, Eq, Show)
+struct Turn {
+    /// The registry's name for it.
+    of: u32
+    /// The picture that is asked for, 0 for none.
+    asked: u32 = 0
+    /// When the next may be.
+    due: u64 = 0
+    busy: u64 = 0
+    /// Something of it was not looked at, so the next picture is read whole.
+    missed: bool = true
+}
+
+/// It has to reach [[Keeper.close]].
+linear struct Keeper {
+    eyes: ic.os.hands.Hands
+    paths: ic.os.Paths
+    socket: str
+    store: Store = Store {}
+    turns: Vec<Turn> = []
+    seen: Seen = Seen {}
+    /// Why nothing of any screen is kept, as it was last looked at.
+    all: Option<str> = .None
+    began: u64
+    on_battery: bool = false
+    supply_due: u64 = 0
+    sweep_due: u64 = 0
+}
+
+pub fn keep() needs { ic.Device } fails { ic.Fail } {
+    ic.os.sway.require_screen()?
+    if ic.os.screen.from_an_agent() { fail ic.Fail { said: "The machine agent of this machine runs this, and sandboxes read it from there." } }
+    let paths = ic.os.Paths.here()
+    if !is_on(paths) { fail ic.Fail { said: "Nothing is kept of the screen on this machine (ic os past on)." } }
+    serve(paths, ic.os.sway.require_socket()?)?
+}
+
+fn serve(paths: ic.os.Paths, socket: str) needs {
+    ic.os.events.Events, ic.os.hands.session.Session, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, sway_ipc.Compositor,
+} fails { ic.Fail } {
+    let hub = ic.os.events.Events.open()?
+    defer ic.os.events.Events.close(move hub)
+    let windows = try { ic.os.sway.listen(mut hub, WINDOWS, socket, ["window", "workspace"])? } catch {
+        e => fail ic.Fail { said: "sway says nothing of its windows: ${e.why}." },
+    }
+    let eyes = try ic.os.hands.eyes()
+    let ended: Result<(), ic.Fail> = match move eyes {
+        .Ok(eyes) => {
+            let keeper = Keeper { eyes: move eyes, paths: paths.clone(), socket: socket.clone(), began: std.sys.Clock.now() }
+            let ended = try keeper.listen(mut hub, mut windows)
+            keeper.close(ended is .Err(_))
+            ended
+        },
+        .Err(e) => .Err(e),
+    }
+    windows.stop(mut hub)
+    ended?
+}
+
+fn Keeper.close(move k: Keeper, lost: bool) needs { ic.os.hands.session.Session, std.sys.Clock } {
+    let Keeper { eyes, .. } = move k
+    eyes.close(lost)
+}
+
+priv fn Keeper.listen(mut k: Keeper, mut hub: ic.os.events.Hub, mut windows: ic.os.sway.Listening) needs {
+    ic.os.events.Events, ic.os.hands.session.Session, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, sway_ipc.Compositor,
+} fails { ic.Fail } {
+    ic.os.events.Events.input(mut hub, ASKED)
+    ic.os.events.Events.readable(mut hub, SWAY, k.eyes.link.raw())
+    for dir in [ic.os.rest.room(k.paths), unseen_dir(k.paths)] { let _told = ic.os.events.Events.folder(mut hub, SIGNS, dir) }
+    let _told = ic.os.events.Events.folder(mut hub, SETTING, ic.files.parent(k.paths.policy_owner()) ?? "/")
+    k.look_around()?
+    let reads = ic.os.hands.said(ic.json.object([("ready", ic.json.bool(true)), ("speaks", std.json.Value.from_i64(SPEAKS))]), [])
+    while reads {
+        let due = try { k.turn()? } catch { e => fail gone(e) }
+        let now = std.sys.Clock.now()
+        match ic.os.events.Events.next(mut hub, if due is .Some(at) { .Some(std.time.nanos(at.saturating_sub(now))) } else { .None }) {
+            .Line { text, .. } => if text.trim() != "" {
+                k.mind()
+                reads = k.answer(text)
+            },
+            .Ready { tag: SWAY } => {
+                let _came = try { k.eyes.hear(std.sys.Clock.now())? } catch { e => fail gone(e) }
+                // A window is told of before the screen shows it, so what these pictures show is known once this was read.
+                k.news(mut windows)?
+                k.take()
+            },
+            .Ready { .. } => k.news(mut windows)?,
+            .Changed { tag: SETTING } => if !is_on(k.paths) { return },
+            .Ended { .. } | .Over => return,
+            _ => {},
+        }
+    }
+}
+
+priv fn gone(why: ic.os.hands.session.Gone) -> ic.Fail { ic.Fail { said: "sway is gone: ${why.said}." } }
+
+/// Reads what sway says of its windows, and looks at them all again when anything did.
+fn Keeper.news(mut k: Keeper, mut windows: ic.os.sway.Listening) needs { sway_ipc.Compositor } fails { ic.Fail } {
+    let any = false
+    while true {
+        let heard = windows.heard()
+        if heard.fell { fail ic.Fail { said: "sway is gone." } }
+        any = any || !heard.frames.is_empty()
+        if !heard.more { break }
+    }
+    if any { k.look_around()? }
+}
+
+fn Keeper.look_around(mut k: Keeper) needs { sway_ipc.Compositor } fails { ic.Fail } {
+    let tree = try { sway_ipc.Compositor.request(k.socket, sway_ipc.GET_TREE, "")? } catch { e => fail ic.Fail { said: "sway is gone: ${e.why}." } }
+    k.seen = seen_in(tree)
+}
+
+/// Looks whether anything may be kept now, and takes back what a password may be in.
+fn Keeper.mind(mut k: Keeper) needs { std.sys.Clock, std.sys.Env, std.sys.Fs } {
+    let all = nothing_now(k.paths)
+    if all == .Some("passwords") && k.all != all { k.store.take_back(std.sys.Clock.now().saturating_sub(SAID_LATE)) }
+    k.all = all
+}
+
+/// Why nothing is kept of a screen now.
+priv fn Keeper.why_not(k: Keeper, called: str) -> Option<str> {
+    if k.all is .Some(why) { return .Some(why.clone()) }
+    for one in k.seen.closed { if one.0 == called { return .Some(one.1.clone()) } }
+    .None
+}
+
+/// Asks the screens whose turn it is for a picture, and takes back what was asked of one that is not to be kept now. Answers
+/// when there is something to do next.
+fn Keeper.turn(mut k: Keeper) -> Option<u64>
+    needs { ic.os.hands.session.Session, std.sys.Clock, std.sys.Env, std.sys.Fs } fails { ic.os.hands.session.Gone }
+{
+    let now = std.sys.Clock.now()
+    if now >= k.supply_due {
+        k.on_battery = ic.os.rest.charge(k.paths).on_battery
+        k.supply_due = now + SUPPLY
+    }
+    k.mind()
+    for turn in k.turns.clone() { if k.eyes.desk(turn.of) is .None { k.turns.retain({ one => one.of != turn.of }) } }
+    for v in k.store.views.map({ v => v.called.clone() }) {
+        if !k.eyes.desks.any({ desk => desk.called == v }) { k.store.leave(v, now) }
+    }
+    let due = k.store.catch_up(now, k.seen.front.clone())
+    for desk in k.eyes.desks.clone() {
+        if desk.width <= 0 || desk.height <= 0 { continue }
+        let found = k.turns.find_index({ turn => turn.of == desk.name })
+        if found is .None { k.turns.push(Turn { of: desk.name }) }
+        let i = found ?? k.turns.len() - 1
+        let why = k.why_not(desk.called)
+        k.store.gap(desk.called, why, now)
+        if why is .Some(_) {
+            if k.turns[i].asked != 0 {
+                // It may be in its memory already.
+                k.eyes.drop_frame(k.turns[i].asked)
+                k.eyes.forget_picture(desk.name)
+            }
+            k.turns[i] = Turn { asked: 0, missed: true, ..k.turns[i] }
+            continue
+        }
+        if k.turns[i].asked != 0 { continue }
+        if now < k.turns[i].due {
+            due = .Some(std.num.min(due ?? k.turns[i].due, k.turns[i].due))
+            continue
+        }
+        k.eyes.ask_copy(desk, .Past)
+        k.turns[i].asked = k.eyes.frames[k.eyes.frames.len() - 1].number
+    }
+    if now >= k.sweep_due {
+        k.sweep_due = if k.store.forget(now) is .Some(at) { std.num.max(at, now + SWEEP) } else { now + SWEEP * 12 }
+    }
+    k.eyes.send()?
+    if k.store.moments.is_empty() { due } else { .Some(std.num.min(due ?? k.sweep_due, k.sweep_due)) }
+}
+
+/// Keeps the pictures that came.
+fn Keeper.take(mut k: Keeper) needs { ic.os.hands.session.Session, std.sys.Clock, std.sys.Env, std.sys.Fs } {
+    k.mind()
+    for frame in k.eyes.frames.clone() {
+        if !(frame.purpose is .Past && (frame.stage is .Ready || frame.stage is .Failed)) { continue }
+        k.eyes.drop_frame(frame.number)
+        let .Some(i) = k.turns.find_index({ turn => turn.of == frame.of }) else { continue }
+        let started = std.sys.Clock.now()
+        // What the last one left out is made up for by reading all of this one, and until it is read it is left out too.
+        let missed = k.turns[i].missed
+        let turn = Turn { asked: 0, due: started + AGAIN, missed: true, ..k.turns[i] }
+        k.turns[i] = turn
+        let .Some(desk) = k.eyes.desk(frame.of) else { continue }
+        if frame.stage is .Failed { continue }
+        if k.why_not(desk.called) is .Some(_) {
+            // It may show what came meanwhile, so neither is it read nor does its memory stay.
+            k.eyes.forget_picture(desk.name)
+            continue
+        }
+        let view = k.store.view(desk.called, desk.x, desk.y, desk.width.to_u64(), desk.height.to_u64(), started)
+        let whole = missed || k.store.views[view].is_new()
+        let drawn = try { k.eyes.draw_into(mut k.store.views[view].next, frame, desk, whole)? } catch { _ => continue }
+        let came = if drawn is .Some(part) { k.store.keep(view, part, started, k.seen.front.clone()) } else { 0 }
+        let places = k.store.views[view].across() * k.store.views[view].down()
+        let busy = if came * 2 >= places { turn.busy + 1 } else { 0 }
+        let now = std.sys.Clock.now()
+        k.turns[i] = Turn { asked: 0, due: now + pause(now - started, busy, k.on_battery), busy, missed: false, ..turn }
+    }
+}
+
+/// Lets go of the memory a screen's last picture went into.
+fn ic.os.hands.Hands.forget_picture(mut h: ic.os.hands.Hands, name: u32) needs { ic.os.hands.session.Session } {
+    let .Some(i) = h.desks.find_index({ desk => desk.name == name }) else { return }
+    if h.desks[i].whole is .Some(pool) { h.drop_pool(pool) }
+    h.desks[i].whole = .None
+}
+
+/// Draws a picture that came into `canvas`, which shows the whole screen: what changed of it, or all. Answers the pieces it
+/// may have changed.
+fn ic.os.hands.Hands.draw_into(
+    mut h: ic.os.hands.Hands, mut canvas: ic.os.hands.picture.Canvas, frame: ic.os.hands.Frame, desk: ic.os.hands.Desk, whole: bool,
+) -> Option<Part> needs { ic.os.hands.session.Session } fails { ic.Fail } {
+    let .Some(pool) = desk.whole else { return .None }
+    let .Some(how) = ic.os.hands.picture.reading_of(pool.sheet.format) else { fail ic.Fail { said: "a format ic does not read" } }
+    let (width, height) = (desk.width.to_u64(), desk.height.to_u64())
+    let turn = ic.os.hands.picture.turn_of(desk.transform)
+    let (along, over) = ic.os.hands.turned(turn.swapped, width, height)
+    let across = ic.os.hands.picture.spans(all_of(along), pool.sheet.width, all_of(along), along)
+    let down = ic.os.hands.picture.spans(all_of(over), pool.sheet.height, all_of(over), over)
+    if turn.across_back { across = ic.os.hands.picture.reversed(across, pool.sheet.width) }
+    if turn.down_back != frame.upside_down { down = ic.os.hands.picture.reversed(down, pool.sheet.height) }
+    if !whole {
+        let (left, right, top, bottom): (u64, u64, u64, u64) = (u64.MAX, 0, u64.MAX, 0)
+        for part in frame.damage {
+            left = std.num.min(left, part.x)
+            right = std.num.max(right, part.x + part.width)
+            let (from, end) = (part.y, std.num.min(part.y + part.height, pool.sheet.height))
+            top = std.num.min(top, if frame.upside_down { pool.sheet.height - end } else { from })
+            bottom = std.num.max(bottom, if frame.upside_down { pool.sheet.height - from } else { end })
+        }
+        across = across.filter({ span => span.from < right && span.end > left })
+        down = down.filter({ span => span.from < bottom && span.end > top })
+    }
+    if across.is_empty() || down.is_empty() { return .None }
+    canvas.draw(pool.sheet, how, turn.swapped, across, down, { at, mut into => ic.os.hands.session.Session.read(pool.memory, at, mut into)? })?
+    let (xs, ys) = ic.os.hands.turned(turn.swapped, ends(across), ends(down))
+    .Some(Part { left: xs.0 / tiles.SIDE, right: xs.1 / tiles.SIDE + 1, top: ys.0 / tiles.SIDE, bottom: ys.1 / tiles.SIDE + 1 })
+}
+
+priv fn all_of(pixels: u64) -> ic.os.hands.picture.Stretch { ic.os.hands.picture.Stretch { at: 0.0, size: pixels.to_f64() } }
+
+/// The first and the last place these draw to.
+priv fn ends(spans: [ic.os.hands.picture.Span]) -> (u64, u64) {
+    let (one, other) = (spans[0].to, spans[spans.len() - 1].to)
+    (std.num.min(one, other), std.num.max(one, other))
+}
+
+/// Answers one request. False when nobody reads any more.
+priv fn Keeper.answer(k: Keeper, line: str) -> bool needs { std.sys.Clock, std.sys.Stdio } {
+    let asked = ic.json.parse(line) ?? .Null
+    let id = if ic.json.integer(asked, "/id") is .Some(number) { std.json.Value.from_i64(number) } else { std.json.Value.Null }
+    let fields: Vec<(str, std.json.Value)> = [("id", id)]
+    match ic.json.text(asked, "/do") ?? "" {
+        "moments" => {
+            fields.append_move(k.told(std.sys.Clock.now()))
+            ic.os.hands.said(ic.json.object(move fields), [])
+        },
+        "picture" => match k.picture(asked) {
+            .Ok((width, height, pixels)) => {
+                fields.append_move([("width", ic.json.num(width)), ("height", ic.json.num(height)), ("bytes", ic.json.num(pixels.len()))])
+                ic.os.hands.said(ic.json.object(move fields), pixels)
+            },
+            .Err(why) => {
+                fields.push(("error", ic.json.str(why)))
+                ic.os.hands.said(ic.json.object(move fields), [])
+            },
+        },
+        _ => {
+            fields.push(("error", ic.json.str("`do` is moments or picture.")))
+            ic.os.hands.said(ic.json.object(move fields), [])
+        },
+    }
+}
+
+/// A time as it is told: how many milliseconds ago.
+priv fn ago(now: u64, at: u64) -> std.json.Value { ic.json.num(now.saturating_sub(at) / 1_000_000) }
+
+/// Everything that is known but the pictures.
+fn Keeper.told(k: Keeper, now: u64) -> Vec<(str, std.json.Value)> {
+    let screens = [
+        ic.json.object([
+            ("called", ic.json.str(v.called)), ("x", std.json.Value.from_i64(v.x.to_i64())), ("y", std.json.Value.from_i64(v.y.to_i64())),
+            ("width", ic.json.num(v.width)), ("height", ic.json.num(v.height)),
+        ]) for v in k.store.views
+    ]
+    let moments: Vec<std.json.Value> = []
+    for i in 0..k.store.moments.len() {
+        let m = k.store.moments[i]
+        let ((x, y, width, height), share) = k.store.part(i)
+        let one: Vec<(str, std.json.Value)> = [
+            ("number", ic.json.num(m.number)), ("ago", ago(now, m.at)), ("screen", ic.json.num(m.view)),
+            ("part", ic.json.items([ic.json.num(side) for side in [x, y, width, height]])), ("share", ic.json.num(share)),
+            ("app", ic.json.str(m.front.app)), ("title", ic.json.str(m.front.title)),
+        ]
+        if k.store.lasted(i) is .Some(ns) { one.push(("lasted", ic.json.num(ns / 1_000_000))) }
+        moments.push(ic.json.object(move one))
+    }
+    let gaps: Vec<std.json.Value> = []
+    for gap in k.store.gaps {
+        let one: Vec<(str, std.json.Value)> = [("screen", ic.json.str(gap.called)), ("why", ic.json.str(gap.why)), ("from", ago(now, gap.from))]
+        if gap.end is .Some(end) { one.push(("end", ago(now, end))) }
+        gaps.push(ic.json.object(move one))
+    }
+    [
+        ("since", ago(now, std.num.max(k.began, now.saturating_sub(REACH)))), ("size", ic.json.num(k.store.size())),
+        ("screens", ic.json.items(screens)), ("moments", ic.json.items(moments)), ("gaps", ic.json.items(gaps)),
+    ]
+}
+
+/// The picture of a moment, or a region of it.
+priv fn Keeper.picture(k: Keeper, asked: std.json.Value) -> Result<(u64, u64, Vec<u8>), str> {
+    let number = ic.json.count(asked, "/moment") ?? 0
+    let .Some(i) = k.store.moments.find_index({ m => m.number == number }) else {
+        return .Err("Moment $number is not kept: it is over five minutes ago, or never was.")
+    }
+    let v = k.store.views[k.store.moments[i].view]
+    let given = [ic.json.count(asked, "/region/$side") for side in ["0", "1", "2", "3"]]
+    if !ic.json.has(asked, "/region") { return .Ok((v.width, v.height, k.store.shown(i, 0, 0, v.width, v.height))) }
+    let (x, y) = (given[0] ?? v.width, given[1] ?? v.height)
+    let (width, height) = (given[2] ?? 0, given[3] ?? 0)
+    if x >= v.width || y >= v.height || width == 0 || height == 0 || width > v.width - x || height > v.height - y {
+        return .Err("`region` is not inside the screen, which is ${v.width}x${v.height}.")
+    }
+    .Ok((width, height, k.store.shown(i, x, y, width, height)))
+}

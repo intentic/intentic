@@ -120,11 +120,26 @@ export interface Size {
     readonly height: number;
 }
 
+// How long a screen is waited on: for its first change, for it to hold still after one, and for one that never does.
+export interface Patience {
+    readonly noneMs: number;
+    readonly quietMs: number;
+    readonly movingMs: number;
+}
+
+// A picture of `area`, at the size its reader asked for.
+export interface Look {
+    readonly area: Rect;
+    readonly shown: Pixels;
+}
+
 // An active watch on screen changes, started BEFORE an action so a fast paint that lands during the action is never missed.
 export interface ChangeWatch {
-    // Waits up to `maxMs` for a change followed by `quietMs` of stillness; undefined if the watch cannot answer. Asked
-    // again after "settled", it answers for what changed since.
-    readonly wait: (maxMs: number, quietMs: number) => Promise<"settled" | "unchanged" | "moving" | undefined>;
+    // Waits for a change followed by stillness, for as long as `patience` says; undefined if the watch cannot answer. Asked
+    // again after "settled", it answers for what changed since. `fit` is the size a picture of it is wanted in.
+    readonly wait: (patience: Patience, fit?: (size: Size) => Size) => Promise<"settled" | "unchanged" | "moving" | undefined>;
+    // The picture that shows what the last wait ended on, where the desktop took one along with its word.
+    readonly shown?: () => Look | undefined;
     readonly close: () => void;
 }
 
@@ -140,7 +155,7 @@ export interface Desktop {
     readonly capturePixels?: (region?: Rect) => Promise<Pixels>;
     // `region` (the whole screen when undefined) read already at the size `fit` gives for it, which Intentic OS does in a
     // fraction of the time a whole picture takes to be read and shrunk here. Undefined where nothing reads it so.
-    readonly look?: (region: Rect | undefined, fit: (size: Size) => Size) => Promise<{ readonly area: Rect; readonly shown: Pixels } | undefined>;
+    readonly look?: (region: Rect | undefined, fit: (size: Size) => Size) => Promise<Look | undefined>;
     // Optional event-driven change watch (X11 XDamage, sway through linux/hands.ts) armed before an action runs, filtered to `region` when given.
     // Undefined where there is no change stream, and the caller polls digests instead.
     readonly watchChanges?: (region?: Rect) => Promise<ChangeWatch | undefined>;

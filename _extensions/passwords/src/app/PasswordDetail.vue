@@ -315,10 +315,12 @@ const fieldLabel = computed(() => (item.kind === `text` ? t(`app.detail.text`) :
             <div class="flex items-center gap-3 px-4 py-3">
                 <div class="flex min-w-0 flex-1 flex-col">
                     <span class="text-2xs text-subtle">{{ fieldLabel }}</span>
-                    <!-- The value itself is where a new one is set: pressing it opens the panel for it, anchored here. -->
+                    <!-- The value itself is where a new one is set: pressing it opens the panel for it, anchored here. While it can be read,
+                         Intentic OS keeps nothing of the screen (data-shows-secret). -->
                     <button
                         ref="valueAnchor"
                         type="button"
+                        :data-shows-secret="revealed === undefined ? undefined : ``"
                         :class="ui.value(`self-start text-sm text-content`, revealed !== undefined ? `break-all font-mono` : `tracking-widest`)"
                         :aria-label="item.kind === `text` ? t(`app.detail.newText`) : t(`app.detail.newPassword`)"
                         v-tooltip.top="item.kind === `text` ? t(`app.detail.newText`) : t(`app.detail.newPassword`)"

@@ -2764,6 +2764,139 @@ def test_desktop():
         vm.ended()
 
 
+class Past:
+    """`ic os past keep` in the owner's session, asked the way the machine's agent asks it."""
+
+    def __init__(self, vm):
+        self.vm, self.asked = vm, 0
+        vm.run("rm -f /var/tmp/past.*; mkfifo -m 644 /var/tmp/past.ask")
+        # Somebody has it open for writing the whole time: with its input it would end.
+        vm.run("(sleep 100000 > /var/tmp/past.ask & echo $! > /var/tmp/past.pid) > /dev/null 2>&1 &")
+        vm.run(session("(setsid ic os past keep < /var/tmp/past.ask > /var/tmp/past.said 2> /var/tmp/past.why &)"))
+        vm.until("grep -q '\"ready\":true' /var/tmp/past.said", 10)
+
+    def ask(self, what, **more):
+        """Its answer, and the bytes that came with it."""
+        self.asked += 1
+        end = self.vm.run("wc -c < /var/tmp/past.said").strip()
+        self.vm.run(f"echo '{json.dumps({'id': self.asked, 'do': what, **more})}' > /var/tmp/past.ask")
+        read = f"tail -c +{int(end) + 1} /var/tmp/past.said"
+        self.vm.until(f"{read} | head -n 1 | grep -aq '\"id\":{self.asked}[,}}]'", 10)
+        said = json.loads(self.vm.run(f"{read} | head -n 1"))
+        assert "error" not in said, said
+        size = said.get("bytes", 0)
+        if not size:
+            return said, b""
+        self.vm.until(f"test $({read} | tail -n +2 | wc -c) -ge {size}", 10)
+        return said, base64.b64decode(self.vm.run(f"{read} | tail -n +2 | base64 -w0", 60))
+
+    def becomes(self, why):
+        """Until the last thing it has of the screen is that it keeps nothing, and why, or with None that it keeps it again."""
+        until = time.time() + 15
+        while True:
+            said, _ = self.ask("moments")
+            last = said["gaps"][-1] if said["gaps"] else {"why": None, "end": 0}
+            if (last["why"] == why and "end" not in last) if why else "end" in last:
+                return said
+            assert time.time() < until, (why, said["gaps"], said["moments"][-3:])
+            time.sleep(0.2)
+
+
+def test_past():
+    """On the desktop `desktop` installed: once the owner turns it on, the last five minutes of the screen, and nothing of a
+    private window, of a password that can be read or of the lock screen."""
+    folder, page = work / "desktop", person.Page()
+    with VM(folder, [("main", folder / "disk.img", "nvme")]) as vm:
+        vm.ready()
+        # Not `drawn`, which has sway read its settings again: it then forgets where the app told it to put each window.
+        vm.until(f"{SWAY} -t get_tree 2> /dev/null | grep -q '\"name\": \"Intentic Browser\"'", 90, 0.1)
+
+        def unlocks():
+            time.sleep(2)
+            vm.type("4711\n")
+            vm.until("! pgrep -x swaylock", 20)
+
+        try:
+            # `desktop` leaves it with a PIN.
+            if vm.run("test -e /run/user/1000/rest/locked && echo locked || true"):
+                unlocks()
+            kept = lambda: json.loads(vm.run(session("ic os past status --json")))["screenHistory"]
+            vm.run(session("ic os past off"))
+            assert not kept()
+            assert "on this machine" in vm.run(session("ic os past keep") + " 2>&1", check=False)
+            # No agent turns it on, and none gets at it beside the machine's own.
+            for words in "on", "off", "keep":
+                said = vm.run(session(f"INTENTIC_AGENT_COMMAND=1 ic os past {words} < /dev/null") + " 2>&1; true")
+                assert re.search("Only the owner|machine agent", said), said
+            assert not kept()
+            vm.run(session("ic os past on"))
+            assert kept()
+            past = Past(vm)
+            opens(vm, page)
+            page.wait("owner", "ready", timeout=60)
+            time.sleep(2)
+            # Something flashes up, and is gone.
+            newest = past.ask("moments")[0]["moments"][-1]["number"]
+            person.press(vm, "q")
+            page.wait("owner", "key", lambda key: key == "q")
+            time.sleep(1.5)
+            said, _ = past.ask("moments")
+            came = [one for one in said["moments"] if one["number"] > newest]
+            assert came and came[0]["app"] == "intentic-browser" and came[0]["title"] == "Intentic Browser" and came[0]["ago"] < 4000, said["moments"][-4:]
+            shown, pixels = past.ask("picture", moment=came[0]["number"], region=came[0]["part"])
+            seen = {pixels[at : at + 3] for at in range(0, len(pixels), 3)}
+            assert len(pixels) == shown["width"] * shown["height"] * 3 and len(seen) > 4, (shown, len(seen))
+            # What its being kept costs while nothing on the screen moves.
+            spent = lambda: int(vm.run("awk '{ print $14 + $15 }' /proc/$(pgrep -f '[i]c os past keep' | tail -n 1)/stat"))
+            before = spent()
+            time.sleep(10)
+            note("past, the processor's time of ten seconds of nothing", (spent() - before) / 100)
+            note("past, its memory in KiB", int(vm.run("awk '/^VmRSS/ { print $2 }' /proc/$(pgrep -f '[i]c os past keep' | tail -n 1)/status")))
+
+            def unseen(why, comes, goes):
+                """Nothing is kept from when it comes until it goes, and then again."""
+                comes()
+                said = past.becomes(why)
+                last = said["moments"][-1]["number"]
+                # Whatever happens on the screen meanwhile.
+                person.press(vm, "q")
+                time.sleep(2)
+                said, _ = past.ask("moments")
+                assert said["moments"][-1]["number"] <= last, (why, said["moments"][-3:])
+                goes()
+                past.becomes(None)
+                print(f"    nothing was kept of it: {why}", flush=True)
+
+            # A field of dots is a field like any other.
+            person.press(vm, "p")
+            page.wait("owner", "secret", lambda kind: kind == "password")
+            time.sleep(1)
+            assert not past.ask("moments")[0]["gaps"], past.ask("moments")[0]["gaps"]
+
+            def shows():
+                person.press(vm, "p")
+                page.wait("owner", "secret", lambda kind: kind == "text")
+
+            unseen("passwords", shows, lambda: person.press(vm, "p"))
+            unseen("private", lambda: person.press(vm, "ctrl", "shift", "n"), lambda: person.press(vm, "ctrl", "w"))
+            vm.run(owner("echo 4711 | XDG_RUNTIME_DIR=/run/user/1000 ic os lock set-pin"))
+            unseen("locked", lambda: vm.run(f"{SWAY} exec /usr/lib/os/desktop/screen-lock") and vm.until("test -s /run/user/1000/rest/locked", 60), unlocks)
+            # Turned off, it ends, and with it goes what it had.
+            vm.run(session("ic os past off"))
+            vm.until("! pgrep -f '[i]c os past keep'", 10)
+            # Nothing of it went wrong, and nothing of it is anywhere else.
+            assert not vm.run("cat /var/tmp/past.why")
+        except Exception:
+            picture(vm, "failed")
+            print(vm.run(f"cat /var/tmp/past.why; tail -n 20 /var/log/os/session.log; {SWAY} -t get_tree | grep -E 'name|app_id' | head -20", check=False))
+            raise
+        finally:
+            vm.run("kill $(cat /var/tmp/past.pid); rm -f /var/tmp/past.*", check=False)
+        vm.run(session("ic os lock off"))
+        vm.os("off")
+        vm.ended()
+
+
 def test_lost_screen():
     """Settings that keep every window off the screen: a new system that starts with them is left again, and the recovery
     menu puts them aside."""

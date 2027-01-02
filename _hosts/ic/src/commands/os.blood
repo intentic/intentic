@@ -32,6 +32,7 @@ pub enum Os {
     Clock(OsClock),
     Language(OsLanguage),
     Telemetry(OsTelemetry),
+    Past(OsPast),
     Bluetooth(OsBluetooth),
     Printers(OsPrinters),
     Scanners(OsScanners),
@@ -83,6 +84,7 @@ pub fn Os.read(m: ic.cli.Matches, at: u64) -> Os fails { Unread } {
         "clock" => .Clock(OsClock.read(m, at + 1)?),
         "language" => .Language(OsLanguage.read(m, at + 1)?),
         "telemetry" => .Telemetry(OsTelemetry.read(m, at + 1)?),
+        "past" => .Past(OsPast.read(m, at + 1)?),
         "bluetooth" => .Bluetooth(OsBluetooth.read(m, at + 1)?),
         "printers" => .Printers(OsPrinters.read(m, at + 1)?),
         "scanners" => .Scanners(OsScanners.read(m, at + 1)?),
@@ -516,6 +518,19 @@ pub fn OsLanguage.read(m: ic.cli.Matches, at: u64) -> OsLanguage fails { Unread 
     match m.word(at) {
         "status" => .Status { json: m.on("json") },
         "set" => .Set { code: m.must("code") },
+        word => fail Unread { word: word.clone() }
+    }
+}
+
+@derive(Eq, Show)
+pub enum OsPast { Keep, On, Off, Status { json: bool } }
+
+pub fn OsPast.read(m: ic.cli.Matches, at: u64) -> OsPast fails { Unread } {
+    match m.word(at) {
+        "keep" => .Keep,
+        "on" => .On,
+        "off" => .Off,
+        "status" => .Status { json: m.on("json") },
         word => fail Unread { word: word.clone() }
     }
 }

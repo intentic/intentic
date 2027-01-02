@@ -12,6 +12,8 @@
         "perf:instr": "node dist/instr/perf-instr.js",
         "perf:browser": "node dist/browser/perf-browser.js",
         "perf:sandbox": "bun src/sandbox/perf-sandbox.ts",
+        "perf:screen": "bun --conditions=@intentic/src src/os/screen/perf-screen.ts",
+        "perf:screen-history": "bun --conditions=@intentic/src src/os/screen/perf-history.ts",
         "perf:mobile": "node dist/mobile/perf-mobile.js",
         "perf:chat": "node dist/chat/perf-chat.js",
         "perf:pointer": "bun --conditions=@intentic/src src/os/pointer/perf-pointer.ts"
@@ -23,7 +25,8 @@
         "@intentic/desktop-automation": "workspace:*",
         "@intentic/sandbox-contract": "workspace:*",
         "@intentic/workspace-ignore": "workspace:*",
-        "playwright": "catalog:"
+        "playwright": "catalog:",
+        "zod": "catalog:"
     },
     "devDependencies": {
         "@intentic/testing": "workspace:*",

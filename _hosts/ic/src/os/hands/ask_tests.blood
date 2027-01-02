@@ -19,7 +19,9 @@ test "each request is read as what it asks" {
         scene: Scene { scale: 2.0, x: 0, y: 0, width: 8, height: 8 },
     })
     assert asked(r#"{"id":5,"do":"settle","quietMs":80,"noneMs":600,"movingMs":0}"#) ==
-        .Ok(.Settle { quiet: 80_000_000, none: 600_000_000, moving: 0 })
+        .Ok(.Settle { quiet: 80_000_000, none: 600_000_000, moving: 0, to: .None })
+    assert asked(r#"{"id":5,"do":"settle","quietMs":80,"noneMs":600,"movingMs":0,"to":[20,10]}"#) ==
+        .Ok(.Settle { quiet: 80_000_000, none: 600_000_000, moving: 0, to: .Some((20, 10)) })
     assert asked(r#"{"id":6,"do":"pointer","size":[100,50],"acts":[["move",99,49],["press",272],["release",272],["wheel",1,-3],["rest",15]]}"#) ==
         .Ok(.Pointer {
             size: Size { width: 100, height: 50 },

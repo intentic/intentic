@@ -199,7 +199,15 @@ const scopedTo = (env: NodeJS.ProcessEnv, desktop: Desktop): Desktop => {
         scoped = { ...scoped, look: within(desktop.look) };
     }
     if ("watchChanges" in desktop && desktop.watchChanges !== undefined) {
-        scoped = { ...scoped, watchChanges: within(desktop.watchChanges) };
+        const watchChanges = within(desktop.watchChanges);
+        // The watch asks its desktop again while it waits, which is after this call has ended.
+        scoped = {
+            ...scoped,
+            watchChanges: async (region) => {
+                const watch = await watchChanges(region);
+                return watch === undefined ? undefined : { ...watch, wait: within(watch.wait) };
+            },
+        };
     }
     return scoped;
 };

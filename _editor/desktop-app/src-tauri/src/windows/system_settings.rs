@@ -188,6 +188,7 @@ fn build(app: &AppHandle, parent: Option<&Window>, asked: Asked) -> Result<(), S
             .initialization_script(card_init_script(app, worn))
             .initialization_script(card_edge_script())
             .initialization_script(format!("window.__INTENTIC_SYSTEM_SETTINGS__ = {handed};"))
+            .initialization_script(crate::shown_passwords::script_of_own(app))
             .additional_browser_args(BROWSER_ARGS)
             .visible(false);
     if let Some(parent) = parent {
@@ -195,6 +196,11 @@ fn build(app: &AppHandle, parent: Option<&Window>, asked: Asked) -> Result<(), S
             .map_err(|error| format!("it could not be owned by the app's window: {error}"))?;
     }
     let window = builder.build().map_err(|error| error.to_string())?;
+    window.on_window_event(|event| {
+        if matches!(event, tauri::WindowEvent::Destroyed) {
+            crate::shown_passwords::over(SYSTEM_SETTINGS);
+        }
+    });
     center_over(&window, parent, size);
     let _ = window.show();
     let _ = window.set_focus();

@@ -72,10 +72,10 @@ export const elementNow = async (screen: Desktop, refs: ElementRefs, ref: string
 // a screenshot of it would have when the agent has not been shown one yet. Frame ids are only checked here, where a
 // coordinate is read; an element ref carries its own place.
 export const pointingFor = (screen: Desktop, log: FrameLog, named: string | undefined, refs: ElementRefs): Pointing => {
-    // Read once, on the first coordinate: a call that points only at an element never consults a frame at all.
+    // Without a screenshot its size is read once, on the first coordinate: a call that points only at an element never is.
     let frame: Promise<Frame> | undefined;
     return {
-        point: async (at) => toDesktop(await (frame ??= (async () => log.resolve(named) ?? (await defaultFrame(screen)))()), at),
+        point: async (at) => toDesktop(log.resolve(named, at) ?? (await (frame ??= defaultFrame(screen))), at),
         element: async (ref) => {
             const { element, described } = await elementNow(screen, refs, ref);
             if (element.bounds.width <= 0 || element.bounds.height <= 0) {
@@ -93,7 +93,8 @@ export type ScreenshotTarget =
     | { readonly kind: "desktop" }
     | { readonly kind: "display"; readonly index: number }
     | { readonly kind: "window"; readonly id: string }
-    | { readonly kind: "region"; readonly rect: Rect };
+    // `frame` is the screenshot it was read off, as for a point.
+    | { readonly kind: "region"; readonly rect: Rect; readonly frame?: string | undefined };
 
 const clip = (rect: Rect, size: { width: number; height: number }): Rect => {
     const x = Math.max(0, rect.x);
@@ -129,7 +130,7 @@ export const regionFor = async (screen: Desktop, log: FrameLog, target: Screensh
             return { region: clip(window.bounds, (await framePromise) ?? (await screen.frame())), what: `the window "${window.title}" [${window.app}]` };
         }
         case "region": {
-            const frame = log.latest() ?? (await defaultFrame(screen));
+            const frame = log.resolve(target.frame) ?? (await defaultFrame(screen));
             return { region: regionOf(frame, target.rect), what: `a region of screenshot ${frame.id === "" ? "of the whole desktop" : frame.id}` };
         }
     }
@@ -154,6 +155,11 @@ export const describeShot = (shot: Shot, what: string): string => {
         scale > 1.5 ? ` Small text here is hard to read: screenshot a display, a window or a region of this image to see it closer.` : ""}`
     );
 };
+
+// What goes with the picture of a part that changed, sent in place of the whole: where it is, and that the rest still holds.
+export const describePart = (whole: Frame, part: Rect, frame: Frame): string =>
+    `Only the part at (${part.x}, ${part.y}), ${part.width}×${part.height}, of screenshot ${whole.id} changed. ` +
+    `Screenshot ${frame.id}: ${frame.width}×${frame.height}, that part as it is now. For a place in it pass frame "${frame.id}" and pixels of this image; everywhere else "${whole.id}" still holds.`;
 
 // Unencoded confirming look: lets callers skip PNG encoding altogether when the pixels match the previous frame.
 export const reshootPixels = async (screen: Desktop, log: FrameLog, region?: Rect): Promise<ShotPixels> =>

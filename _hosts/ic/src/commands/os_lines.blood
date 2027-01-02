@@ -145,6 +145,7 @@ priv fn os_spec() -> ic.cli.Spec {
         os_clock_spec(),
         os_language_spec(),
         os_telemetry_spec(),
+        os_past_spec(),
         os_bluetooth_spec(),
         os_printers_spec(),
         os_scanners_spec(),
@@ -715,6 +716,24 @@ priv fn os_language_spec() -> ic.cli.Spec {
 
 /// The latest moment there is, in the milliseconds since 1970 that every caller counts in.
 const LATEST: u64 = 9_007_199_254_740_991
+
+/// `ic os past`: its commands, and what the help says of them.
+priv fn os_past_spec() -> ic.cli.Spec {
+    ic.cli.family("past", "The last five minutes of the screen, kept in this machine's memory for an agent to look back at (desktop edition)", [
+        ic.cli.command("on", """
+            Keep them from now on. A sandbox that may see the screen can look at them. The lock screen, private windows and
+            passwords are never kept. It is the owner's to say, at the machine
+            """, []),
+        ic.cli.command("off", "Keep nothing, which is how this machine starts out, and let go of what was kept", []),
+        ic.cli.command("status", "Whether they are kept", [
+            ic.cli.flag("json", "One line of JSON: {\"screenHistory\"}; every human line goes to stderr"),
+        ]),
+        ic.cli.command("keep", """
+            What keeps them, for the machine agent: requests as lines of JSON on standard input, answers on standard
+            output, until the input ends
+            """, []).unlisted(),
+    ])
+}
 
 /// `ic os telemetry`: its commands and arguments, and what the help says of them.
 priv fn os_telemetry_spec() -> ic.cli.Spec {

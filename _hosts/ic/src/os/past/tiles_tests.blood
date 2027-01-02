@@ -1,0 +1,48 @@
+namespace ic.os.past.tiles
+
+fn round(pixels: [u32], across: u64) -> u64 {
+    let bytes: Vec<u8> = []
+    pack(pixels, across, mut bytes)
+    let back: Vec<u32> = []
+    unpack(bytes, across, mut back)
+    assert back == pixels
+    bytes.len()
+}
+
+test "a plain piece takes a handful of bytes, and lines and text a few more" {
+    assert round(Vec.filled<u32>(SIDE * SIDE, 0), SIDE) == 26
+    assert round(Vec.filled<u32>(SIDE * SIDE, 0xfafafa), SIDE) == 28
+    let ruled: Vec<u32> = []
+    for i in 0..SIDE * SIDE { ruled.push(if i / SIDE % 16 == 0 { 0x0000ff } else { 0xffffff }) }
+    assert round(ruled, SIDE) < 60
+}
+
+test "every colour comes back, next to any other and at the edges of a byte" {
+    let all: Vec<u32> = []
+    for i in 0..4096u32 { all.push(i * 4099 & 0xffffff) }
+    for colour in [0u32, 0xffffff, 0xff0000, 0x00ffff, 0x010101, 0xff01ff, 0x1f2040, 0x3f6080, 0x3e5f7e] { all.push(colour) }
+    for across in [1u64, 5, 64] { let _size = round(all[..all.len() / across * across], across) }
+}
+
+test "whatever is on it comes back" (seed: u64, mut tape: std.Tape) {
+    let across = tape.pick(9) + 1
+    let shades = [0xffu32, 0x3, 0x1][tape.pick(3)]
+    let pixels: Vec<u32> = []
+    for _ in 0..across * tape.pick(30) {
+        pixels.push((tape.pick(256).to_u32() & shades) << 16 | (tape.pick(256).to_u32() & shades) << 8 | tape.pick(256).to_u32() & shades)
+    }
+    let _size = round(pixels, across)
+}
+
+test "a run is as long as it is, over one byte and two" {
+    for length in [1u64, 61, 62, 63, 64, 317, 318, 319, 700] {
+        let row = Vec.filled<u32>(length, 0x123456)
+        row.push(0x654321)
+        let _size = round(row, length + 1)
+    }
+}
+
+test "half the size is the mean of four, and of fewer at an odd edge" {
+    assert halved([0x000000, 0x040404, 0x0a0a0a, 0x080808, 0x0c0c0c, 0x141414], 3) == [0x060606, 0x0f0f0f]
+    assert halved([0x010203], 1) == [0x010203]
+}

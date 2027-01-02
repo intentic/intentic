@@ -388,7 +388,7 @@ fn settled(mut hands: Hands, scene: Scene) -> (Outcome, u64)
     needs { session.Session, std.sys.Clock } fails { session.Gone, ic.Fail }
 {
     let asked = std.sys.Clock.now()
-    let outcome = hands.settle(80_000_000, 600_000_000, 400_000_000)?
+    let (outcome, _) = hands.settle(80_000_000, 600_000_000, 400_000_000, .None)?
     (outcome, (std.sys.Clock.now() - asked) / 1_000_000)
 }
 
@@ -428,6 +428,35 @@ test "what changed between the arming and the question counts from when it did" 
         let _came = hands.hear(std.sys.Clock.now())?
         std.sys.Clock.sleep(std.time.millis(50))
         assert settled(mut hands, all)? == (.Settled, 30)
+    }
+}
+
+test "the picture of what it settled as comes with the answer, and takes no longer" {
+    provide { Scripted } {
+        let hands = hands_at([a_screen("DP-1", 0, 2, (0, 0, 1))])?
+        defer hands.close(false)
+        let all = a_scene(1.0, 0, 0, 2, 2)
+        // The second change comes when the picture of the first was asked for already.
+        for second in [20i64, 75] {
+            session.Stand.shows(a_screen("DP-1", 0, 2, (0, 0, 1)))
+            hands.arm(all)?
+            session.Stand.changes(std.time.millis(5), "DP-1", [0, 0, 1, 1])
+            session.Stand.changes(std.time.millis(second), "DP-1", [0, 0, 1, 1])
+            session.Stand.shows(a_screen("DP-1", 0, 2, (0, 0, 9)))
+            let asked = std.sys.Clock.now()
+            let (outcome, pixels) = hands.settle(80_000_000, 600_000_000, 400_000_000, .Some((1, 1)))?
+            assert outcome == .Settled && pixels == [9u8, 0, 0]
+            assert (std.sys.Clock.now() - asked) / 1_000_000 == second.to_u64() + 80
+            assert session.Stand.holds().0 == 0
+        }
+        for (ms, outcome, took) in [(0i64, Outcome.Unchanged, 600u64), (16, .Moving, 400)] {
+            hands.arm(all)?
+            if ms > 0 { for i in 0..100i64 { session.Stand.changes(std.time.millis(i * ms), "DP-1", [0, 0, 1, 1]) } }
+            let asked = std.sys.Clock.now()
+            let (came, pixels) = hands.settle(80_000_000, 600_000_000, 400_000_000, .Some((2, 1)))?
+            assert came == outcome && pixels.len() == 6
+            assert (std.sys.Clock.now() - asked) / 1_000_000 == took
+        }
     }
 }
 

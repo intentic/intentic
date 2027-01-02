@@ -368,7 +368,7 @@ test.skipIf(!x11Env.runs)(x11Env.title("XDamage settle ignores stale paints, fil
         }
         try {
             const started = Date.now();
-            expect(await quiet.wait(160, 30)).toBe("unchanged");
+            expect(await quiet.wait({ noneMs: 160, quietMs: 30, movingMs: 100 })).toBe("unchanged");
             expect(Date.now() - started).toBeGreaterThanOrEqual(130);
         } finally {
             quiet.close();
@@ -381,7 +381,7 @@ test.skipIf(!x11Env.runs)(x11Env.title("XDamage settle ignores stale paints, fil
         }
         try {
             await painter.paint(0, 0, 50, 50, 0x445566);
-            expect(await croppedWatch.wait(150, 30)).toBe("unchanged");
+            expect(await croppedWatch.wait({ noneMs: 150, quietMs: 30, movingMs: 100 })).toBe("unchanged");
         } finally {
             croppedWatch.close();
         }
@@ -394,12 +394,12 @@ test.skipIf(!x11Env.runs)(x11Env.title("XDamage settle ignores stale paints, fil
         try {
             await painter.paint(610, 610, 20, 20, 0x778899);
             const started = Date.now();
-            expect(await activeWatch.wait(1_000, 40)).toBe("settled");
+            expect(await activeWatch.wait({ noneMs: 1_000, quietMs: 40, movingMs: 300 })).toBe("settled");
             expect(Date.now() - started).toBeLessThan(400);
             // What it settled on is over: the next wait hears only of what is drawn after it.
-            expect(await activeWatch.wait(120, 40)).toBe("unchanged");
+            expect(await activeWatch.wait({ noneMs: 120, quietMs: 40, movingMs: 300 })).toBe("unchanged");
             await painter.paint(620, 620, 20, 20, 0x99aabb);
-            expect(await activeWatch.wait(1_000, 40)).toBe("settled");
+            expect(await activeWatch.wait({ noneMs: 1_000, quietMs: 40, movingMs: 300 })).toBe("settled");
         } finally {
             activeWatch.close();
         }
@@ -465,8 +465,10 @@ test.skipIf(!x11Env.runs)(x11Env.title("screenTools click -> live paint -> confi
     if (image?.data === undefined) {
         throw new Error("expected a confirming screenshot image after the click painted");
     }
+    // The part that was painted, with what is around it: 240×120 at (110, 170).
     const decoded = decodePng(Buffer.from(image.data, "base64"));
-    const at = (200 * 1280 + 200) * 3;
+    expect([decoded.width, decoded.height]).toEqual([240, 120]);
+    const at = ((200 - 170) * 240 + (200 - 110)) * 3;
     expect([decoded.data[at], decoded.data[at + 1], decoded.data[at + 2]]).toEqual([0xaa, 0x33, 0xcc]);
 });
 
@@ -561,15 +563,22 @@ test.skipIf(!openboxEnv.runs)(openboxEnv.title("direct X11 lists EWMH windows an
             cw.writeUInt16LE(320, 16);
             cw.writeUInt16LE(200, 18);
             cw.writeUInt16LE(1, 22);
-            const mw = Buffer.alloc(8);
-            mw[0] = 8;
-            mw.writeUInt16LE(2, 2);
-            mw.writeUInt32LE(wid, 4);
-            sock.write(Buffer.concat([cw, propStr(wid, 39, `Win ${i}`), propStr(wid, 67, `inst${i}\0App${i}\0`), mw]));
+            sock.write(Buffer.concat([cw, propStr(wid, 39, `Win ${i}`), propStr(wid, 67, `inst${i}\0App${i}\0`)]));
         }
+        const show = (): void => {
+            for (let i = 1; i <= 2; i += 1) {
+                const mw = Buffer.alloc(8);
+                mw[0] = 8;
+                mw.writeUInt16LE(2, 2);
+                mw.writeUInt32LE((setup.idBase | i) >>> 0, 4);
+                sock.write(mw);
+            }
+        };
         await withEnvironment(wmEnv, async () => {
             const listed = await waitFor(
                 async () => {
+                    // Asked again each time: openbox loses what is asked of it between its first list and the end of its own start.
+                    show();
                     const wins = await x11Windows();
                     expect(wins?.length).toBe(2);
                     return wins!;

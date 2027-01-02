@@ -447,9 +447,10 @@ const NO_LIST: &str =
 /// Read of the browser's own page of a window, and of System settings. No other window of the app's is: those ask the
 /// person something.
 async fn shell(app: &AppHandle, title: &str) -> Result<Value, String> {
-    let is_it = |nth: u8| screen::title(nth) == title;
     let strips = screen::all();
-    let strip = strips.into_iter().find(|(_, nth, _)| is_it(*nth));
+    let strip = strips
+        .into_iter()
+        .find(|(_, nth, on)| screen::title(*nth, on.is_none()) == title);
     let read = match strip.and_then(|(label, ..)| super::sheet(app, &label)) {
         Some(sheet) => read_strip(app, &sheet).await?,
         None => read_settings(app, title).await?,

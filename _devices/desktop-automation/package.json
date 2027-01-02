@@ -39,6 +39,17 @@
                 "default": "./dist/linux/desktop-entries.js"
             }
         },
+        "./history": {
+            "types": "./dist/history/index.d.ts",
+            "import": {
+                "@intentic/src": "./src/history/index.ts",
+                "default": "./dist/history/index.js"
+            },
+            "require": {
+                "@intentic/src": "./src/history/index.ts",
+                "default": "./dist/history/index.js"
+            }
+        },
         "./marks": {
             "types": "./dist/marks.d.ts",
             "import": {

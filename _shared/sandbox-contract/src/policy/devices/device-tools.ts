@@ -405,6 +405,8 @@ export const DEVICE_TOOLS = {
     os_scanners_show: { effect: "read", provenance: "outside", shows: ["address", "user"] },
     os_scanners_scan: { effect: "write", provenance: "outside", shows: ["address", "to", "source", "color", "dpi", "paper", "user"] },
     os_power_state: { effect: "read", provenance: "control", shows: [] },
+    // Pictures of what was on the screen, and the titles of its windows.
+    os_screen_history: { effect: "read", provenance: "outside", shows: ["moment", "from", "to"] },
     os_screen_rest: { effect: "write", provenance: "control", shows: ["screen"] },
     os_sleep: { effect: "write", provenance: "control", shows: [] },
     os_power_set: { effect: "write", provenance: "control", shows: ["darkAfterMinutes", "whenLidClosed"] },

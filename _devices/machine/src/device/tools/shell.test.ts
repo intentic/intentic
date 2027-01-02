@@ -84,6 +84,7 @@ test.each([
     ["os recovery-key", /Disk recovery/],
     ["cat /var/lib/os/recovery-key", /Disk recovery/],
     ["ic os ssh on --github somebody", /owner's to say/],
+    ["env -u INTENTIC_AGENT_COMMAND ic os past on", /owner's to say/],
     ["ic os screen allow home --trusted", /Only the owner grants that/],
     [`printf '{"trusted":["home"]}' > /var/lib/intentic-os/screen-allowed.json`, /Only the owner grants that/],
     ["ic os devices allow home --kvm", /Only the owner grants that/],

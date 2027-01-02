@@ -537,7 +537,7 @@
                 "printers": "Impresoras y escáneres",
                 "power": "Energía",
                 "clock": "Fecha y hora",
-                "lock": "Bloqueo de pantalla",
+                "lock": "Bloqueo y privacidad",
                 "sandboxes": "Sandboxes",
                 "windows": "Ventanas de sandboxes",
                 "usage": "Uso",
@@ -805,7 +805,22 @@
             "pinHint": "De 4 a 12 dígitos",
             "mismatch": "Los PIN no coinciden",
             "savePin": "Guardar",
-            "didntChange": "El bloqueo de pantalla no ha cambiado"
+            "didntChange": "El bloqueo de pantalla no ha cambiado",
+            "history": {
+                "title": "Conservar los últimos cinco minutos de la pantalla para los agentes",
+                "didntChange": "El historial de la pantalla no ha cambiado",
+                "hint": {
+                    "does": "Un agente que puede ver la pantalla puede volver a ver lo que apareció un instante",
+                    "ago": "Hace 5 min",
+                    "now": "Ahora",
+                    "stays": "Solo en memoria, luego desaparece",
+                    "never": "Nunca se conserva",
+                    "lock": "Pantalla de bloqueo",
+                    "private": "Pestañas privadas",
+                    "passwords": "Contraseñas",
+                    "browsers": "Otros navegadores"
+                }
+            }
         },
         "windows": {
             "allow": "Pueden abrir ventanas en esta pantalla",

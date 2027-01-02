@@ -48,6 +48,8 @@ enum Purpose {
     Change,
     /// Word that sway has drawn it once more, changed or not.
     Beat,
+    /// A picture of the whole screen as soon as it changed, for what is kept of its last minutes ([[ic.os.past]]).
+    Past,
 }
 
 /// A part of a screen, in pixels of its memory.
@@ -189,10 +191,15 @@ fn Hands.sync(mut h: Hands) needs { session.Session, std.sys.Clock } fails { ses
 
 /// The hands at a compositor: what it offers bound, and a keyboard and a pointer of our own made, which is what makes a
 /// seat without either one that a program listens to.
-fn begin() -> Hands needs { session.Session, std.sys.Clock } fails { ic.Fail } {
+fn begin() -> Hands needs { session.Session, std.sys.Clock } fails { ic.Fail } { met(true)? }
+
+/// Only the eyes of them, for a program that never types or points: the seat is left as it is.
+fn eyes() -> Hands needs { session.Session, std.sys.Clock } fails { ic.Fail } { met(false)? }
+
+priv fn met(seated: bool) -> Hands needs { session.Session, std.sys.Clock } fails { ic.Fail } {
     let h = Hands { link: session.Session.connect()? }
     errdefer h.close(true)
-    try { h.greet()? } catch {
+    try { h.greet(seated)? } catch {
         ic.Fail { said, .. } => fail ic.Fail { said },
         session.Gone { said } => fail ic.Fail { said: "Could not start with sway: $said." },
     }
@@ -214,7 +221,7 @@ const FIRST_LAYOUT: str = """
     };
     """
 
-priv fn Hands.greet(mut h: Hands) needs { session.Session, std.sys.Clock } fails { session.Gone, ic.Fail } {
+priv fn Hands.greet(mut h: Hands, seated: bool) needs { session.Session, std.sys.Clock } fails { session.Gone, ic.Fail } {
     let registry = h.link.numbers.give()
     ic.os.screen.wayland.push_greeting(mut h.out, registry)
     h.sync()?
@@ -223,6 +230,10 @@ priv fn Hands.greet(mut h: Hands) needs { session.Session, std.sys.Clock } fails
     h.copier = copier.0
     h.copier_version = copier.1
     h.places = h.bind("zxdg_output_manager_v1", 3).0
+    if !seated {
+        for offer in h.offers.clone() { h.meet(offer) }
+        return h.sync()?
+    }
     h.seat = h.bind("wl_seat", 1).0
     let keyboards = h.bind("zwp_virtual_keyboard_manager_v1", 1).0
     let pointers = h.bind("zwlr_virtual_pointer_manager_v1", 1).0

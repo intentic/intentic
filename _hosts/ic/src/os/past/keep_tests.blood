@@ -1,0 +1,195 @@
+namespace ic.os.past
+
+bundle Scripted = {
+    ic.os.events.Events.Scripted,
+    ic.os.hands.session.Session.Scripted,
+    std.sys.Clock.Test,
+    std.sys.Env.Test,
+    std.sys.MemFs,
+    std.sys.Stdio.Capture,
+    sway_ipc.Compositor.Scripted,
+}
+
+fn here() -> ic.os.Paths { ic.os.Paths { root: "/os" } }
+
+/// A screen of `pixels` a side, all of one grey.
+fn a_screen(called: str, pixels: u32, grey: u8) -> ic.os.hands.session.Shown {
+    let memory: Vec<u8> = []
+    for _ in 0..pixels * pixels { memory.push_bytes([grey, grey, grey, 0]) }
+    ic.os.hands.session.Shown { called: called.clone(), width: pixels.to_i32(), height: pixels.to_i32(), across: pixels, down: pixels, memory }
+}
+
+/// A tree with one window on the screen.
+fn tree(title: str) -> str {
+    "{\"type\":\"root\",\"nodes\":[{\"type\":\"output\",\"name\":\"DP-1\",\"nodes\":[{\"type\":\"workspace\",\"nodes\":[{\"type\":\"con\",\"id\":2,\"pid\":1,\"app_id\":\"intentic\",\"name\":\"$title\",\"focused\":true,\"visible\":true}]}]}]}"
+}
+
+fn happens(move news: ic.os.events.News) needs { ic.os.events.Happenings } { ic.os.events.Happenings.happens(move news) }
+
+bundle Stands = { ic.os.hands.session.Session, std.sys.Clock, std.sys.Env, std.sys.Fs, sway_ipc.Compositor, sway_ipc.Session }
+
+/// What the keeper and sway say to each other about a picture: it is asked for, its memory is handed over, it comes.
+fn a_picture(mut k: Keeper, mut windows: ic.os.sway.Listening) needs { Stands } {
+    for _ in 0..3 {
+        assert (try k.turn()).is_ok()
+        assert (try k.eyes.hear(std.sys.Clock.now())).is_ok()
+        sway_ipc.Session.rests()
+        assert (try k.news(mut windows)).is_ok()
+        k.take()
+    }
+}
+
+/// The whole screen turned to `grey` once the pause was over, and sway says so of its first `side` pixels each way.
+fn turns(grey: u8, side: u32 = 70) needs { ic.os.hands.session.Stand, std.sys.Clock } {
+    std.sys.Clock.sleep(std.time.seconds(5))
+    ic.os.hands.session.Stand.shows(a_screen("DP-1", 70, grey))
+    ic.os.hands.session.Stand.changes(std.time.nanos(0), "DP-1", [0, 0, side, side])
+}
+
+/// Does `what` with a keeper that has seen one grey screen with a chat on it, and answers what it knows after that.
+fn watching(what: (mut Keeper, mut ic.os.sway.Listening) -> ()) -> std.json.Value
+    needs { Stands, ic.os.events.Events, ic.os.hands.session.Stand } fails { ic.Fail, ic.os.hands.session.Gone, sway_ipc.Failed }
+{
+    sway_ipc.Session.on(sway_ipc.GET_TREE, tree("Chat"))
+    ic.os.hands.session.Stand.shows(a_screen("DP-1", 70, 10))
+    let hub = ic.os.events.Events.open()?
+    defer ic.os.events.Events.close(move hub)
+    let k = Keeper { eyes: ic.os.hands.eyes()?, paths: here(), socket: "/sway.sock", began: std.sys.Clock.now() }
+    errdefer k.close(true)
+    let windows = ic.os.sway.listen(mut hub, WINDOWS, "/sway.sock", ["window"])?
+    assert (try k.look_around()).is_ok()
+    a_picture(mut k, mut windows)
+    what(mut k, mut windows)
+    let said = ic.json.object(k.told(std.sys.Clock.now()))
+    k.close(false)
+    windows.stop(mut hub)
+    said
+}
+
+fn whys(said: std.json.Value) -> Vec<str> { [ic.json.text(gap, "/why") ?? "" for gap in ic.json.list(said, "/gaps")] }
+
+test "a message that came and went is a moment that says so" {
+    provide { Scripted } {
+        let said = watching({ mut k, mut windows =>
+            for grey in [99u8, 10] {
+                turns(grey)
+                a_picture(mut k, mut windows)
+            }
+        })?
+        let moments = ic.json.list(said, "/moments")
+        assert [ic.json.count(m, "/share") ?? 0 for m in moments] == [1000, 1000, 1000]
+        assert [ic.json.count(m, "/lasted") ?? 0 for m in moments] == [0, 5000, 0]
+        assert ic.json.text(moments[1], "/title") == .Some("Chat")
+        assert whys(said).is_empty()
+        assert ic.os.hands.session.Stand.holds().1 == 0
+    }
+}
+
+test "only what sway says changed is read of a picture, and all of the first one after a time nothing was kept" {
+    provide { Scripted } {
+        let said = watching({ mut k, mut windows =>
+            let mark = ic.files.join(ic.os.rest.room(here()), "locked")
+            for grey in [99u8, 77, 78] {
+                if grey == 77 { ic.fake.file(mark, "x") }
+                if grey == 78 { let _gone = try std.sys.Fs.remove(mark) }
+                turns(grey, 10)
+                a_picture(mut k, mut windows)
+            }
+        })?
+        assert [ic.json.count(m, "/share") ?? 0 for m in ic.json.list(said, "/moments")] == [1000, 250, 1000]
+    }
+}
+
+test "what a private window shows is never kept, and the gap says why" {
+    provide { Scripted } {
+        let said = watching({ mut k, mut windows =>
+            std.sys.Clock.sleep(std.time.seconds(5))
+            // It opens after the picture was asked for, and is on it when it comes.
+            assert (try k.turn()).is_ok()
+            sway_ipc.Session.on(sway_ipc.GET_TREE, tree("Intentic Browser (private)"))
+            sway_ipc.Session.happens(sway_ipc.EVENT_WINDOW, r#"{"change":"new"}"#)
+            turns(77)
+            a_picture(mut k, mut windows)
+            turns(78)
+            a_picture(mut k, mut windows)
+            // Nothing of it is left in the memory the picture went into.
+            assert ic.os.hands.session.Stand.holds() == (0, 0)
+        })?
+        assert ic.json.list(said, "/moments").len() == 1
+        assert whys(said) == ["private"]
+    }
+}
+
+test "nothing is asked for while the screen is locked, or about to be" {
+    for sign in ["covering", "locked"] {
+        provide { Scripted } {
+            let said = watching({ mut k, mut windows =>
+                let mark = ic.files.join(ic.os.rest.room(here()), sign)
+                ic.fake.file(mark, "x")
+                turns(77)
+                a_picture(mut k, mut windows)
+                assert ic.os.hands.session.Stand.holds().0 == 0
+                ic.fake.file(mark, "")
+                let _gone = try std.sys.Fs.remove(mark)
+                turns(78)
+                a_picture(mut k, mut windows)
+            })?
+            assert ic.json.list(said, "/moments").len() == 2
+            assert whys(said) == ["locked"]
+        }
+    }
+}
+
+test "a password on the screen keeps it from being kept, for as long as its program runs" {
+    for (runs, moments) in [(true, 1u64), (false, 3)] {
+        provide { Scripted } {
+            let said = watching({ mut k, mut windows =>
+                // What shows it is on the screen a moment before its program says so.
+                turns(77)
+                a_picture(mut k, mut windows)
+                assert ic.json.list(ic.json.object(k.told(std.sys.Clock.now())), "/moments").len() == 2
+                ic.fake.file(ic.files.join(unseen_dir(here()), "412"), "")
+                if runs { ic.fake.file("/os/proc/412/stat", "") }
+                k.mind()
+                assert ic.json.list(ic.json.object(k.told(std.sys.Clock.now())), "/moments").len() == if runs { 1u64 } else { 2 }
+                turns(78)
+                a_picture(mut k, mut windows)
+            })?
+            assert ic.json.list(said, "/moments").len() == moments
+        }
+    }
+}
+
+test "it answers what it kept and the picture of it, and ends with its input" {
+    provide { Scripted } {
+        sway_ipc.Session.on(sway_ipc.GET_TREE, tree("Chat"))
+        ic.os.hands.session.Stand.shows(a_screen("DP-1", 2, 65))
+        for _ in 0..3 {
+            happens(.Ready { tag: SWAY })
+            sway_ipc.Session.rests()
+        }
+        for line in [
+            r#"{"id":1,"do":"picture","moment":1,"region":[1,0,1,2]}"#, r#"{"id":2,"do":"picture","moment":1,"region":[1,0,2,2]}"#,
+            r#"{"id":3,"do":"picture","moment":9}"#, r#"{"id":4,"do":"type"}"#,
+        ] { happens(.Line { tag: ASKED, text: line.clone() }) }
+        happens(.Ended { tag: ASKED })
+        serve(here(), "/sway.sock")?
+        assert std.sys.Stdio.CaptureControl.stdout_text()? == """
+            {"ready":true,"speaks":1}
+            {"bytes":6,"height":2,"id":1,"width":1}
+            AAAAAA{"error":"`region` is not inside the screen, which is 2x2.","id":2}
+            {"error":"Moment 9 is not kept: it is over five minutes ago, or never was.","id":3}
+            {"error":"`do` is moments or picture.","id":4}
+
+            """
+        assert ic.os.hands.session.Stand.holds() == (0, 0)
+    }
+}
+
+test "a pause grows with what a picture took and while everything moves, and is longer on battery" {
+    assert pause(1_000_000, 0, false) == PAUSE
+    assert pause(20_000_000, 0, false) == 500_000_000
+    assert pause(1_000_000, 8, false) == 1_000_000_000
+    assert pause(1_000_000, 90, false) == 4_000_000_000
+    assert pause(900_000_000, 0, true) == 8_000_000_000
+}

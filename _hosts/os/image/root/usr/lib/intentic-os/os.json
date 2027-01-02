@@ -1,1 +1,1 @@
-{ "isolation": "auto", "pairOnLan": false, "updates": "stage", "ownSandbox": true, "screenLock": true, "telemetry": "local" }
+{ "isolation": "auto", "pairOnLan": false, "updates": "stage", "ownSandbox": true, "screenLock": true, "screenHistory": false, "telemetry": "local" }

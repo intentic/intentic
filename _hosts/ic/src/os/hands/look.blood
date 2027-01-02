@@ -55,7 +55,7 @@ fn Hands.desk(h: Hands, name: u32) -> Option<Desk> {
 fn Hands.ask_copy(mut h: Hands, desk: Desk, purpose: Purpose) {
     let number = h.link.numbers.give()
     match purpose {
-        .Picture => h.ask(h.copier, COPY_OUTPUT, [number, 0, desk.number]),
+        .Picture | .Past => h.ask(h.copier, COPY_OUTPUT, [number, 0, desk.number]),
         _ => h.ask(h.copier, COPY_REGION, [number, 0, desk.number, 0, 0, CORNER, CORNER]),
     }
     h.frames.push(Frame { number, of: desk.name, purpose })
@@ -85,7 +85,7 @@ fn Hands.advance(mut h: Hands) needs { session.Session } fails { session.Gone } 
             session.Gone { said } => fail session.Gone { said },
         }
         h.frames[i].stage = .Coming
-        h.ask(frame.number, if frame.purpose is .Change { FRAME_COPY_WITH_DAMAGE } else { FRAME_COPY }, [made.buffer])
+        h.ask(frame.number, if frame.purpose is .Change || frame.purpose is .Past { FRAME_COPY_WITH_DAMAGE } else { FRAME_COPY }, [made.buffer])
     }
 }
 
@@ -93,7 +93,7 @@ fn Hands.advance(mut h: Hands) needs { session.Session } fails { session.Gone } 
 priv fn Hands.pool_for(mut h: Hands, frame: Frame) -> Pool needs { session.Session } fails { session.Gone, ic.Fail } {
     let .Some(sheet) = frame.sheet else { fail ic.Fail { said: "sway offers no memory for it that ic can read" } }
     let .Some(i) = h.desks.find_index({ desk => desk.name == frame.of }) else { fail ic.Fail { said: "it is gone" } }
-    let whole = frame.purpose is .Picture
+    let whole = frame.purpose is .Picture || frame.purpose is .Past
     if (if whole { h.desks[i].whole } else { h.desks[i].corner }) is .Some(kept) {
         if kept.sheet == sheet { return kept }
         h.drop_pool(kept)
@@ -123,14 +123,19 @@ priv fn Hands.pool(mut h: Hands, sheet: picture.Sheet) -> Pool needs { session.S
 fn Hands.look(mut h: Hands, scene: Scene, width: u64, height: u64) -> Vec<u8>
     needs { session.Session, std.sys.Clock } fails { session.Gone, ic.Fail }
 {
-    if h.copier == 0 || h.memory == 0 || h.places == 0 { fail ic.Fail { said: "This compositor hands out no pictures of its screens." } }
-    for place in h.meeting(scene) { if h.desk(place.name) is .Some(desk) { h.ask_copy(desk, .Picture) } }
     defer h.drop_frames(.Picture)
+    h.ask_pictures(scene)?
     h.taken(scene, width, height)?
 }
 
+/// Asks for a copy of every screen the region meets.
+fn Hands.ask_pictures(mut h: Hands, scene: Scene) fails { ic.Fail } {
+    if h.copier == 0 || h.memory == 0 || h.places == 0 { fail ic.Fail { said: "This compositor hands out no pictures of its screens." } }
+    for place in h.meeting(scene) { if h.desk(place.name) is .Some(desk) { h.ask_copy(desk, .Picture) } }
+}
+
 /// Waits for the copies, and makes the answer of them.
-priv fn Hands.taken(mut h: Hands, scene: Scene, width: u64, height: u64) -> Vec<u8>
+fn Hands.taken(mut h: Hands, scene: Scene, width: u64, height: u64) -> Vec<u8>
     needs { session.Session, std.sys.Clock } fails { session.Gone, ic.Fail }
 {
     let end = std.sys.Clock.now() + PICTURE_LIMIT.ns.to_u64()

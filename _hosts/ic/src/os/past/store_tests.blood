@@ -1,0 +1,147 @@
+namespace ic.os.past
+
+const S: u64 = 1_000_000_000
+
+/// A store with one screen of two by two pieces, all of one shade.
+fn with_screen() -> Store {
+    let s = Store {}
+    let _first = s.view("DP-1", 0, 0, 100, 70, 0)
+    shade(mut s, 0, 0, 0, 100, 70, 10)
+    let _all = s.keep(0, ALL, 0, Front {})
+    s
+}
+
+const ALL: Part = Part { left: 0, top: 0, right: 2, bottom: 2 }
+
+/// Draws on the next picture of a view.
+fn shade(mut s: Store, view: u64, x: u64, y: u64, width: u64, height: u64, grey: u8) {
+    for row in y..y + height {
+        for i in (row * 100 + x) * 3..(row * 100 + x + width) * 3 { s.views[view].next.pixels[i] = grey }
+    }
+}
+
+/// The shade a moment shows at a place.
+fn at_place(s: Store, number: u64, x: u64, y: u64) -> u8 {
+    let .Some(i) = s.moments.find_index({ m => m.number == number }) else { return 0 }
+    s.shown(i, x, y, 1, 1)[0]
+}
+
+test "each moment shows what was there then, and a piece that is the same is kept once" {
+    let s = with_screen()
+    shade(mut s, 0, 70, 0, 20, 20, 200)
+    assert s.keep(0, ALL, 2 * S, Front { app: "intentic", title: "Chat" }) == 1
+    // Nothing of it changed, whatever sway says.
+    assert s.keep(0, ALL, 3 * S, Front {}) == 0
+    assert [m.number for m in s.moments] == [1, 2]
+    assert (at_place(s, 1, 75, 5), at_place(s, 2, 75, 5), at_place(s, 2, 5, 5)) == (10, 200, 10)
+    assert s.part(1) == ((64, 0, 36, 64), 250)
+    // Two sizes of the first shade a row, and the one that was drawn on.
+    assert s.pieces.len() == 5
+    assert s.moments[1].front.title == "Chat"
+}
+
+test "what went away again is told apart from what stayed, and a clock beside it does not matter" {
+    let s = with_screen()
+    shade(mut s, 0, 0, 0, 64, 64, 99)
+    let _message = s.keep(0, ALL, 10 * S, Front {})
+    shade(mut s, 0, 90, 66, 4, 4, 1)
+    let _clock = s.keep(0, ALL, 11 * S, Front {})
+    shade(mut s, 0, 0, 0, 64, 64, 10)
+    let _gone = s.keep(0, ALL, 12 * S, Front {})
+    assert s.lasted(1) == .Some(2 * S)
+    assert s.lasted(2) == .None
+    assert s.lasted(0) == .None
+}
+
+test "older than five minutes is gone, and what was on the screen until then is not" {
+    let s = with_screen()
+    for i in 1..4u64 {
+        shade(mut s, 0, 0, 0, 10, 10, i.to_u8() * 20)
+        let _one = s.keep(0, ALL, i * 100 * S, Front {})
+    }
+    // The first was there until the second came.
+    assert s.forget(399 * S) == .Some(400 * S)
+    assert s.moments.len() == 4
+    assert s.forget(400 * S) == .Some(500 * S)
+    assert [m.number for m in s.moments] == [2, 3, 4]
+    // What is on the screen now has been since.
+    assert s.forget(9_000 * S) == .None
+    assert [m.number for m in s.moments] == [4]
+    assert at_place(s, 4, 5, 5) == 60
+    // A screen that is gone takes its last moment with it in time.
+    s.leave("DP-1", 9_000 * S)
+    assert s.forget(9_299 * S) == .Some(9_300 * S)
+    assert s.forget(9_300 * S) == .None
+    assert s.moments.is_empty()
+    assert s.pieces.all({ piece => piece.users == 0 && piece.bytes.is_empty() })
+    assert s.taken == 0
+}
+
+test "what moves is kept once in a while, and as it is once it stands still" {
+    let s = with_screen()
+    let t = 10 * S
+    for i in 0..40u64 {
+        shade(mut s, 0, 0, 0, 64, 64, (i * 5 + 20).to_u8())
+        assert s.keep(0, ALL, t, Front {}) == 1
+        t += S / 4
+    }
+    // The first three, then one every three seconds.
+    assert s.moments.len() == 1 + 3 + 3
+    let last = t - S / 4
+    assert s.catch_up(last, Front {}) == .Some(last + STILL)
+    assert s.catch_up(last + STILL, Front {}) == .None
+    let m = s.moments[s.moments.len() - 1]
+    assert (m.at, at_place(s, m.number, 9, 9)) == (last, 215)
+    assert s.catch_up(last + 9 * S, Front {}) == .None
+}
+
+test "it takes no more than its room, whatever the screens do" {
+    let s = with_screen()
+    s.taken = ROOM - 200
+    for i in 1..9u64 {
+        for at in 0..s.views[0].next.pixels.len() { s.views[0].next.pixels[at] = (at * i * 31 & 0xff).to_u8() }
+        let _one = s.keep(0, ALL, i * 2 * S, Front {})
+    }
+    assert s.taken <= ROOM || s.moments.len() == 1
+    assert s.moments[s.moments.len() - 1].number == 9
+}
+
+test "a screen of another size is another view, and the old moments keep theirs" {
+    let s = with_screen()
+    assert s.view("DP-1", 0, 0, 100, 70, 0) == 0
+    let two = s.view("DP-1", 0, 0, 64, 64, 0)
+    assert (two, s.views[0].now.pixels.len(), s.views[1].is_new()) == (1, 0, true)
+    assert at_place(s, 1, 99, 69) == 10
+}
+
+test "a gap is told once, and ends" {
+    let s = Store {}
+    s.gap("DP-1", .Some("private"), 5 * S)
+    s.gap("DP-1", .Some("private"), 6 * S)
+    s.gap("DP-1", .Some("locked"), 7 * S)
+    s.gap("DP-1", .None, 8 * S)
+    s.gap("DP-1", .None, 9 * S)
+    assert s.gaps == [
+        Gap { called: "DP-1", why: "private", from: 5 * S, end: .Some(7 * S) }, Gap { called: "DP-1", why: "locked", from: 7 * S, end: .Some(8 * S) },
+    ]
+    let _due = s.forget(308 * S)
+    assert s.gaps.is_empty()
+}
+
+test "what was kept just before something that must not be is taken back, and the screen is kept anew after it" {
+    let s = with_screen()
+    shade(mut s, 0, 0, 0, 10, 10, 50)
+    let _before = s.keep(0, ALL, 5 * S, Front {})
+    shade(mut s, 0, 0, 0, 10, 10, 99)
+    let _password = s.keep(0, ALL, 9 * S, Front {})
+    s.take_back(8 * S)
+    assert [m.number for m in s.moments] == [1, 2]
+    assert at_place(s, 2, 5, 5) == 50
+    // Nothing that is still held has its pixels.
+    assert s.views.all({ v => v.now.pixels.is_empty() && v.next.pixels.is_empty() })
+    assert s.view("DP-1", 0, 0, 100, 70, 10 * S) == 1
+    assert s.views[1].is_new()
+    // What was there until then was there until then.
+    assert s.forget(305 * S) == .Some(308 * S)
+    assert [m.number for m in s.moments] == [2]
+}

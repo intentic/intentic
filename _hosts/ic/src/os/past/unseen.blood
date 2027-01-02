@@ -1,0 +1,73 @@
+/// What is never kept of a screen: the lock screen, a window whose pages are private, and what shows passwords.
+namespace ic.os.past
+
+/// Programs that show pages and say of no window whether it is private. The desktop's own browser says so in the window's
+/// title, so only its private windows are left out.
+priv const BROWSERS: [str; 29] = [
+    "arc", "brave", "chrome", "chromium", "cromite", "duckduckgo", "edge", "epiphany", "falkon", "firefox", "floorp", "helium", "icecat",
+    "konqueror", "ladybird", "librewolf", "midori", "min", "mullvad", "navigator", "opera", "palemoon", "qutebrowser", "thorium", "tor",
+    "vivaldi", "waterfox", "yandex", "zen",
+]
+
+/// Programs whose windows are full of passwords.
+priv const KEEPERS: [str; 14] = [
+    "1password", "authenticator", "bitwarden", "buttercup", "dashlane", "enpass", "goldwarden", "keepass", "keepassxc", "keeweb", "lastpass",
+    "nordpass", "seahorse", "secrets",
+]
+
+/// What a window's title says when its pages are private, in lower case: the desktop's own browser's, and others'.
+priv const PRIVATE: [str; 4] = ["(private)", "private browsing", "(incognito)", "inprivate"]
+
+/// The words of a program's name, `org.mozilla.firefox` or `google-chrome` or `chrome-mail.example-Default`.
+priv fn words_of(app: str) -> Vec<str> {
+    let apart = [
+        if std.text.is_ascii_digit(b) || (b >= 'a' && b <= 'z') { b } else { ' ' } for b in std.bytes.of_str(std.text.ascii_lower_str(app))
+    ]
+    let said = (try apart.to_str()).ok() ?? ""
+    [word.clone() for word in said.split_whitespace()]
+}
+
+/// Why a window of this program with this title is not kept.
+fn why_not(app: str, title: str) -> Option<str> {
+    let words = words_of(app)
+    let titled = std.text.ascii_lower_str(title)
+    if PRIVATE.any({ mark => titled.contains(mark) }) { return .Some("private") }
+    if words.any({ word => KEEPERS.any({ one => one == word }) }) { return .Some("passwords") }
+    if words.any({ word => BROWSERS.any({ one => one == word }) }) { return .Some("browser") }
+    .None
+}
+
+/// What sway's tree says: the window with the keyboard, and the screens that show a window which is not kept, and why. The
+/// whole screen is left out with it, for a menu or a list that a window opens reaches past the window's own edge.
+@derive(Default, Eq, Show)
+struct Seen { front: Front = Front {}, closed: Vec<(str, str)> = [] }
+
+fn seen_in(tree: std.json.Value) -> Seen {
+    let seen = Seen {}
+    for output in ic.json.list(tree, "/nodes") {
+        let screen = ic.json.text(output, "/name") ?? ""
+        for window in sway_ipc.windows(output) {
+            if ic.json.flag(window, "/visible") == .Some(false) { continue }
+            let title = ic.json.text(window, "/name") ?? ""
+            let app = ic.json.text(window, "/app_id") ?? ic.json.text(window, "/window_properties/class") ?? ""
+            if ic.json.flag(window, "/focused") == .Some(true) { seen.front = Front { app: app.clone(), title: title.clone() } }
+            if why_not(app, title) is .Some(why) { seen.closed.push((screen.clone(), why)) }
+        }
+    }
+    seen
+}
+
+/// Where a program that shows a password says so, with a file named by its process number for as long as it does.
+fn unseen_dir(paths: ic.os.Paths) -> str { paths.at("${ic.os.tool.session_runtime_dir(ic.os.tool.uid())}/unseen") }
+
+/// Why nothing of any screen may be kept now: it is locked or about to be (`/usr/lib/os/desktop/screen-lock`), or a
+/// password is shown.
+fn nothing_now(paths: ic.os.Paths) -> Option<str> needs { std.sys.Fs } {
+    let room = ic.os.rest.room(paths)
+    if ic.files.exists(ic.files.join(room, "covering")) || ic.os.rest.is_locked(room) { return .Some("locked") }
+    for one in ic.files.list(unseen_dir(paths)) {
+        // One whose program ended without taking it away says nothing.
+        if ic.files.exists(paths.at("/proc/${one.name}")) { return .Some("passwords") }
+    }
+    .None
+}

@@ -1,0 +1,28 @@
+namespace ic.os.past
+
+test "a private window, a browser that does not say, and a password manager are not kept" {
+    for (app, title, why) in [
+        ("intentic", "Intentic Browser (private)", Option<str>.Some("private")),
+        ("intentic", "Intentic Browser 2", .None),
+        ("org.mozilla.firefox", "Bank — Mozilla Firefox", .Some("browser")),
+        ("google-chrome", "New Tab", .Some("browser")),
+        ("chrome-mail.example.com__-Default", "Mail", .Some("browser")),
+        ("org.keepassxc.KeePassXC", "home.kdbx", .Some("passwords")),
+        ("foot", "operator@pc: ~", .None),
+        ("org.gnome.TextEditor", "minutes of the meeting", .None),
+        ("work", "Chromium - Private browsing", .Some("private")),
+        ("", "", .None),
+    ] { assert why_not(app, title) == why }
+}
+
+test "a screen is left out with the window that is not kept, where that is to be seen" {
+    let tree = ic.json.parse(r#"{"type":"root","nodes":[
+        {"type":"output","name":"DP-1","nodes":[{"type":"workspace","nodes":[
+            {"type":"con","id":2,"pid":1,"app_id":"intentic","name":"Chat","focused":true,"visible":true}]}]},
+        {"type":"output","name":"DP-2","nodes":[{"type":"workspace","nodes":[
+            {"type":"con","id":3,"pid":1,"app_id":"intentic","name":"Intentic Browser (private)","visible":true},
+            {"type":"con","id":4,"pid":1,"app_id":"firefox","name":"x","visible":false}]}]},
+        {"type":"output","name":"DP-3","nodes":[{"type":"workspace","nodes":[
+            {"type":"con","id":5,"pid":1,"app_id":null,"window_properties":{"class":"Brave-browser"},"name":"x","visible":true}]}]}]}"#) ?? .Null
+    assert seen_in(tree) == Seen { front: Front { app: "intentic", title: "Chat" }, closed: [("DP-2", "private"), ("DP-3", "browser")] }
+}

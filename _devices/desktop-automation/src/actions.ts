@@ -41,6 +41,9 @@ export interface InputCall {
     readonly amount?: number | undefined;
     readonly scale?: number | undefined;
     readonly ms?: number | undefined;
+    // What a `wait` waits for instead of a time, and the part of the screenshot that counts.
+    readonly until?: "change" | "still" | undefined;
+    readonly region?: readonly [number, number, number, number] | undefined;
 }
 
 // What `wait` waits when given no ms. It was also the fixed beat before every confirming screenshot, until that became
@@ -48,6 +51,8 @@ export interface InputCall {
 const SETTLE_MS = 400;
 // A cap on `wait`, so a mis-typed 600000 cannot hold the machine (and the call) for ten minutes.
 const MAX_WAIT_MS = 10_000;
+// And one on a wait for the screen itself, which is under the minute some agents give any one call.
+export const MAX_UNTIL_MS = 45_000;
 
 // A cap on `scroll`, for the same reason: xdotool clicks the wheel once per notch and is stopped after 15 s, so a model's
 // 100000000 held the call that long and then failed.

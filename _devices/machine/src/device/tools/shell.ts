@@ -14,6 +14,7 @@ import {
     sandboxPowerCommands,
     screenTrustCommands,
     touchesOsRecovery,
+    touchesScreenHistory,
     touchesScreenPin,
     touchesSshAccess,
 } from "@intentic/sandbox-contract/policy/sandbox-power";
@@ -186,6 +187,11 @@ export const assertNoSandboxPower = (commandLine: string, scopes: DeviceScopes, 
     if (touchesSshAccess(commandLine)) {
         throw new ScopeError(
             "Who may sign in to this device over SSH is its owner's to say, in System settings, System, or with `ic os ssh` typed at the machine. No agent can. `ic os ssh status --json` says how it stands.",
+        );
+    }
+    if (touchesScreenHistory(commandLine)) {
+        throw new ScopeError(
+            "Whether the last five minutes of this device's screen are kept is its owner's to say, in System settings, Lock and privacy, or with `ic os past` typed at the machine. No agent can. `ic os past status --json` says whether they are.",
         );
     }
     const hits = sandboxPowerIn(commandLine);

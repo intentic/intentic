@@ -1,14 +1,14 @@
 import { sleep } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
 import { z } from "zod";
-import { describeInput, INPUT_ACTIONS, type InputCall, keyboardText, perform } from "./actions.js";
+import { describeInput, INPUT_ACTIONS, type InputCall, keyboardText, MAX_UNTIL_MS, perform } from "./actions.js";
 import { actOnElement, assertActValue, assertWindowId, listElements } from "./elements.js";
-import { defaultFrame, type FrameLog, keepPicture, type Shot, type ShotPixels, shoot, shootPixels, toImage } from "./frames.js";
+import { defaultFrame, type FrameLog, type ImageLimits, keepPicture, type Picture, regionOf, type Shot, shoot, takePicture, toImage } from "./frames.js";
 import { markedShot } from "./marks.js";
-import { encodePng } from "./png.js";
-import { pictureOnceSettled, settlePicture } from "./settle.js";
-import { type ChangeWatch, type Desktop, DesktopError, type DisplayInfo, type Rect } from "./types.js";
-import { describeDisplays, describeShot, type ElementRefs, frameName, pointingFor, regionFor, reshootPixels, reshootRegion, type ScreenshotTarget, viewFrame } from "./view.js";
+import { crop, encodePng } from "./png.js";
+import { pictureOnceSettled, settlePicture, waitUntil } from "./settle.js";
+import { type ChangeWatch, type Desktop, DesktopError, type DisplayInfo, type Patience, type Rect } from "./types.js";
+import { describeDisplays, describePart, describeShot, type ElementRefs, frameName, pointingFor, regionFor, reshootRegion, type ScreenshotTarget, viewFrame } from "./view.js";
 
 /* THE SCREEN TOOLS an agent drives a desktop with: screenshot, the window list, focus, the clipboard, a window's controls,
    and the pointer and keyboard. One implementation for the sandbox's own desktop and for a person's computer, which had
@@ -115,22 +115,43 @@ const armWatch = async (screen: Desktop, log: FrameLog, unseen: string | undefin
 };
 
 // The part of the screen the newest screenshot showed, once what was done to it has shown.
-const lookAfter = async (seat: ScreenSeat, { screen }: Opened, armed: ArmedWatch | typeof NOTHING_DONE | undefined): Promise<ShotPixels> => {
+const lookAfter = async (seat: ScreenSeat, { screen }: Opened, armed: ArmedWatch | typeof NOTHING_DONE | undefined): Promise<Picture> => {
     if (armed === NOTHING_DONE) {
-        return await reshootPixels(screen, seat.frames);
+        return await takePicture(screen, await reshootRegion(screen, seat.frames));
     }
     const picture = armed?.watch === undefined ? undefined : await pictureOnceSettled(screen, seat.frames, armed.region, armed.watch);
     if (picture !== undefined) {
-        return keepPicture(seat.frames, picture);
+        return picture;
     }
     const target = armed?.regionResolved === true ? armed.region : await reshootRegion(screen, seat.frames);
     if ((await seat.settled?.()) !== true) {
         const settled = await settlePicture(screen, seat.frames, target);
         if (settled.picture !== undefined) {
-            return keepPicture(seat.frames, settled.picture);
+            return settled.picture;
         }
     }
-    return await shootPixels(screen, seat.frames, target);
+    return await takePicture(screen, target);
+};
+
+// From here on a part is read from the screen once more, at its own size: shrunk with the whole, its small text is lost.
+const SHRUNK_TOO_FAR = 1.5;
+// And at most this large: a third of what a whole picture costs.
+const PART_LIMITS: ImageLimits = { maxEdge: 1_000, maxPixels: 380_000 };
+
+// The answer where only a small part changed: that part alone, which is a fraction of what the whole picture costs the model
+// and is easier to read. Undefined where the whole is what there is to send.
+const partAnswer = async ({ frames }: ScreenSeat, { screen }: Opened, picture: Picture): Promise<unknown[] | undefined> => {
+    const [latest, part] = [frames.latest(), frames.changedPart(picture)];
+    if (latest === undefined || part === undefined) {
+        return undefined;
+    }
+    const region = regionOf(latest, part);
+    const shown = latest.region.width / latest.width >= SHRUNK_TOO_FAR ? (await takePicture(screen, region, PART_LIMITS)).shown : crop(picture.shown, part);
+    const { whole, frame } = frames.patch(picture, part, region, shown);
+    return [
+        { type: "text", text: describePart(whole, part, frame) },
+        { type: "image", data: encodePng(shown).toString("base64"), mimeType: "image/png" },
+    ];
 };
 
 // The look an action answers with: the same part of the screen the newest screenshot showed, or a sentence instead when
@@ -140,10 +161,15 @@ const confirmingLook = async (seat: ScreenSeat, opened: Opened, done: string, un
     if (unseen !== undefined) {
         return said(`${done} ${unseen}`);
     }
-    const { frame, pixels, unchanged } = await lookAfter(seat, opened, armed);
+    const picture = await lookAfter(seat, opened, armed);
+    const part = await partAnswer(seat, opened, picture);
+    if (part !== undefined) {
+        return { content: [{ type: "text", text: done }, ...part], isError: false };
+    }
+    const { frame, pixels, unchanged } = keepPicture(seat.frames, picture);
     if (unchanged && seat.frames.unchangedStreak() <= MAX_UNCHANGED) {
         return said(
-            `${done} The screen did not change: screenshot ${frame.id} is still exactly what it shows, so its coordinates still hold. If something should have happened, it did not.`,
+            `${done} The screen did not change: screenshot ${frame.id} is still exactly what it shows, so its coordinates still hold. If something should have happened, it did not, or it is still to come.`,
         );
     }
     const shot: Shot = { frame, png: encodePng(pixels), unchanged };
@@ -158,6 +184,7 @@ const screenshotInput = (seat: ScreenSeat) => {
             .tuple([z.number(), z.number(), z.number().positive(), z.number().positive()])
             .optional()
             .describe("[x, y, width, height] in pixels of the latest screenshot: zoom in on that part of it."),
+        frame: required.optional().describe("The id of the screenshot `region` was read off, needed where two are current."),
         marks: z
             .boolean()
             .optional()
@@ -173,14 +200,14 @@ const screenshotInput = (seat: ScreenSeat) => {
 };
 
 // Which part of the screen a screenshot call names.
-const targetOf = ({ display, window, region }: z.output<ReturnType<typeof screenshotInput>>): ScreenshotTarget => {
+const targetOf = ({ display, window, region, frame }: z.output<ReturnType<typeof screenshotInput>>): ScreenshotTarget => {
     if (display !== undefined) {
         return { kind: "display", index: display };
     }
     if (window !== undefined) {
         return { kind: "window", id: window };
     }
-    return region === undefined ? WHOLE_DESKTOP : { kind: "region", rect: { x: region[0], y: region[1], width: region[2], height: region[3] } };
+    return region === undefined ? WHOLE_DESKTOP : { kind: "region", rect: { x: region[0], y: region[1], width: region[2], height: region[3] }, frame };
 };
 
 // Looking at the screen and at the windows on it, which changes nothing.
@@ -277,6 +304,8 @@ const inputStep = {
     amount: z.number().positive().optional(),
     scale: z.number().positive().optional(),
     ms: z.number().optional(),
+    until: z.enum(["change", "still"]).optional(),
+    region: z.tuple([z.number(), z.number(), z.number().positive(), z.number().positive()]).optional(),
 };
 
 // The most one call does: what goes wrong in the middle of it is seen no sooner than at its end.
@@ -289,7 +318,7 @@ const pointerInput = z.object({
     frame: required
         .optional()
         .describe(
-            "The id of the screenshot the coordinate was read off. Refused if a newer one was taken since, rather than clicking where the screen used to be.",
+            "The id of the screenshot the coordinate was read off: say it always, and it is needed where two are current (an action that changed a small part answers with that part alone). Refused if a newer one was taken since, rather than clicking where the screen used to be.",
         ),
     to: inputStep.to.describe("[x, y] a left_click_drag or a swipe ends at."),
     via: inputStep.via.describe("Places a drag or a swipe goes through on its way to `to`."),
@@ -299,7 +328,13 @@ const pointerInput = z.object({
     amount: inputStep.amount.describe("Wheel notches to scroll, or a part of one, like 0.2. Default 3."),
     scale: inputStep.scale.describe("How far a pinch goes: 2 is twice as large, 0.5 half."),
     ms: inputStep.ms.describe(
-        "How long: a wait (default 400, maximum 10000), a button or a finger held down (a long press is about 800), a drag held over its end, a swipe (default 250).",
+        `How long: a wait (default 400, maximum 10000; with \`until\` the longest to wait, default 15000, maximum ${MAX_UNTIL_MS}), a button or a finger held down (a long press is about 800), a drag held over its end, a swipe (default 250).`,
+    ),
+    until: inputStep.until.describe(
+        'action "wait": end as soon as the screen changes from the latest screenshot, or changes further after the step before it in this call ("change": an answer, a page, a dialog comes), or once nothing on it moves any more ("still": a spinner or progress bar is done). One call instead of looking again and again.',
+    ),
+    region: inputStep.region.describe(
+        'action "wait" with `until`: only this part counts, [x, y, width, height] in pixels of the latest screenshot. Leaves out a clock or a video beside it.',
     ),
     next: z
         .array(z.object(inputStep))
@@ -309,6 +344,30 @@ const pointerInput = z.object({
             "More steps done right after this one in the same call, each with the fields above and read in the same screenshot: click a field, type, Tab, type, Return. The screen is given a moment to react between them. It stops at the first that fails and says which.",
         ),
 });
+
+interface ScreenWait {
+    readonly frame: string | undefined;
+    // The digest of what the agent saw last, where that is what a change is from; the screen as it now is otherwise.
+    readonly before: string | undefined;
+    readonly withinMs: number;
+}
+
+// Waits for the screen itself, and says whether it came.
+const waitForScreen = async (seat: ScreenSeat, { screen }: Opened, call: InputCall, { frame, before, withinMs }: ScreenWait): Promise<string> => {
+    const { until = "change", region, ms = MAX_UNTIL_MS / 3 } = call;
+    const maxMs = Math.min(Math.max(0, ms), MAX_UNTIL_MS, Math.max(0, withinMs));
+    const part =
+        region === undefined
+            ? undefined
+            : regionOf(seat.frames.resolve(frame) ?? (await defaultFrame(screen)), { x: region[0], y: region[1], width: region[2], height: region[3] });
+    const from = Date.now();
+    const came = await waitUntil(screen, part ?? (await reshootRegion(screen, seat.frames)), { until, maxMs, before: part === undefined ? before : undefined });
+    const took = `${((Date.now() - from) / 1000).toFixed(1)} s`;
+    if (until === "still") {
+        return came ? `The screen is still (${took}).` : `Something on the screen was still moving after ${took}.`;
+    }
+    return came ? `The screen changed (${took}).` : `Nothing changed within ${took}.`;
+};
 
 // What the gate is asked before a pointer or keyboard call; which coordinate the action needs, and whether it is on the
 // screen, is perform's to answer.
@@ -328,7 +387,7 @@ const judged = async <Ctx>(gate: ScreenGate<Ctx>, input: InputCall, ctx: Ctx): P
 // What a screen is given to react to one step before the next: a menu opens within a frame or two, and a step that changes
 // nothing (a key that only moves the focus somewhere unseen) costs the first of them whole.
 const REACTS_WITHIN_MS = 250;
-const REACTED_QUIET_MS = 50;
+const STEP_PATIENCE: Patience = { noneMs: REACTS_WITHIN_MS, quietMs: 50, movingMs: REACTS_WITHIN_MS };
 // Where the desktop does not say what is drawn.
 const REACTS_BLIND_MS = 150;
 // No step is begun later than this: whoever asked waits for no more than the two minutes of a call.
@@ -338,17 +397,23 @@ interface Doing {
     readonly unseen: string | undefined;
     readonly acting: () => Promise<void>;
     readonly perform: (step: InputCall) => Promise<string | undefined>;
+    // Waits for the screen itself, and says whether it came.
+    readonly waiting: (step: InputCall, turn: { readonly first: boolean; readonly withinMs: number }) => Promise<string>;
 }
 
 // Does the steps one after another, and looks once, at the end or where one of them failed.
-const takeSteps = async (seat: ScreenSeat, opened: Opened, steps: readonly InputCall[], { unseen, acting, perform: act }: Doing): Promise<Answer> => {
+const takeSteps = async (seat: ScreenSeat, opened: Opened, steps: readonly InputCall[], { unseen, acting, perform: act, waiting }: Doing): Promise<Answer> => {
     const started = Date.now();
     const done: string[] = [];
     for (const [index, step] of steps.entries()) {
         const last = index === steps.length - 1;
         if (step.action === "wait") {
-            await act(step);
-            done.push(describeInput(step));
+            if (step.until === undefined) {
+                await act(step);
+                done.push(describeInput(step));
+            } else {
+                done.push(await waiting(step, { first: index === 0, withinMs: STEPS_WITHIN_MS - (Date.now() - started) }));
+            }
             if (last) {
                 return await confirmingLook(seat, opened, done.join(" "), unseen, NOTHING_DONE);
             }
@@ -374,7 +439,7 @@ const takeSteps = async (seat: ScreenSeat, opened: Opened, steps: readonly Input
             if (last) {
                 return await confirmingLook(seat, opened, done.join(" "), unseen, armed);
             }
-            await (armed.watch === undefined ? sleep(REACTS_BLIND_MS) : armed.watch.wait(REACTS_WITHIN_MS, REACTED_QUIET_MS).catch(() => undefined));
+            await (armed.watch === undefined ? sleep(REACTS_BLIND_MS) : armed.watch.wait(STEP_PATIENCE).catch(() => undefined));
         } finally {
             armed?.watch?.close();
         }
@@ -396,6 +461,8 @@ const handTools = <Ctx>(seat: ScreenSeat, gate: ScreenGate<Ctx>) => ({
         return await takeSteps(seat, opened, steps, {
             unseen,
             acting: async () => await gate.acting?.(),
+            waiting: async (step, { first: atOnce, withinMs }) =>
+                await waitForScreen(seat, opened, step, { frame, withinMs, before: atOnce ? seat.frames.latest()?.digest : undefined }),
             perform: async (step) => await perform(opened.screen, step, pointing),
         });
     }),

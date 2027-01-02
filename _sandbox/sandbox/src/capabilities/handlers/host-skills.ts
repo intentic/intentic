@@ -146,6 +146,7 @@ const INTENTIC_OS_SCREEN = browserSection(`- **This is Intentic Browser, the per
   Read is only read, and a click or a submit that pays, deletes or takes a password waits for the person's yes in the
   browser. That is their answer, not a fault: the pointer is no way around it.
 - \`browser_evaluate\` runs only in a page of this computer (\`localhost\`), since every other one is signed in as them.
+- **What was on the screen in the last five minutes** is \`os_screen_history\`, where the owner turned that on.
 - **The browser's own controls** (its tabs, the launcher, System settings) are \`ui_elements\` of its windows, pressed with
   \`ui_act\`. Each web page is one element there.
 `);

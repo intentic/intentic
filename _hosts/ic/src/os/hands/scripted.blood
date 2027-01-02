@@ -51,9 +51,9 @@ pub shareable service Stand {
 @derive(Copy, Eq, Show)
 priv enum Thing { Memory, Pool(i32), Buffer { fd: i32, size: u64 }, Copier, Places, Place(u32), Output(u32), Seat, Keyboards, Keyboard, Pointers, Pointer, Copy, More, Touch, Touchpad }
 
-/// A copy that waits for a change.
+/// A copy that waits for a change, and the memory it goes into where it is of a whole screen.
 @derive(Copy, Eq, Show)
-priv struct Waiting { frame: u32, output: u32, buffer: u32 }
+priv struct Waiting { frame: u32, output: u32, whole: Option<i32> }
 
 @derive(Eq, Show)
 priv struct Coming { at: u64, called: str, part: [u32; 4] }
@@ -468,7 +468,7 @@ priv fn Stage.copy_into(mut s: Stage, frame: u32, buffer: u32, on_change: bool) 
     let needed = if corner { (CORNER_ROW * CORNER_ROWS).to_u64() } else { screen.memory.len() }
     if size != needed { return .Some("invalid buffer dimensions") }
     if on_change {
-        s.waiting.push(Waiting { frame, output: name, buffer })
+        s.waiting.push(Waiting { frame, output: name, whole: if corner { .None } else { .Some(fd) } })
         s.serve()
         return .None
     }
@@ -486,6 +486,7 @@ priv fn Stage.serve(mut s: Stage) {
         if parts.is_empty() { continue }
         s.changed.retain({ one => one.0 != copy.output })
         s.waiting.retain({ one => one.frame != copy.frame })
+        if copy.whole is .Some(fd) && s.screen(copy.output) is .Some(screen) { s.shared[fd.to_u64()] = .Some(screen.memory.clone()) }
         s.say(copy.frame, ic.os.hands.FRAME_FLAGS, words([0]))
         for part in parts { s.say(copy.frame, ic.os.hands.FRAME_DAMAGE, words(part)) }
         s.say(copy.frame, ic.os.hands.FRAME_READY, words([0, 0, 0]))

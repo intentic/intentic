@@ -1,0 +1,416 @@
+/// The last five minutes of every screen, as one moment after another: what stood on a screen from when it changed until it
+/// changed again. A moment is a list of the pieces the screen is laid out in ([[tiles]]), and a piece that looks the same is
+/// kept once, so a moment costs what changed in it. All times are the clock's, in nanoseconds.
+///
+/// Nothing here outlives the process: no file, no socket. What was on a screen for the last time five minutes ago is let go
+/// of, and its pieces with it.
+namespace ic.os.past
+
+/// How far back it goes.
+const REACH: u64 = 300 * 1_000_000_000
+
+/// The most all pieces together may take. Past it the oldest moments go sooner: five minutes of films on several screens.
+const ROOM: u64 = 128 * 1024 * 1024
+
+/// A piece that changed this many times, each no longer than this after the one before, is one of something that moves: a
+/// film, a game, a page that is scrolled. Every picture of it would be another set of pieces, so it is kept once in a while
+/// ([[Store.apart]]), at half its size, and as it is once it stands still.
+priv const MOVES: u32 = 4
+priv const STILL: u64 = 1_200 * 1_000_000
+
+@derive(Eq, Show)
+priv struct Piece { bytes: Vec<u8> = [], halved: bool = false, users: u32 = 0, name: u64 = 0 }
+
+/// How a place on a screen goes on.
+@derive(Copy, Eq, Show)
+priv struct Cell {
+    /// When it last changed and when it was last kept.
+    changed: u64 = 0
+    kept: u64 = 0
+    /// How many times in a row it changed.
+    busy: u32 = 0
+    /// What is kept of it is older than what it shows, or half its size.
+    behind: bool = false
+}
+
+/// A screen of one size. One that is taken away or gets another size stays for as long as a moment shows it.
+struct View {
+    /// Its connector, and its place in the layout, in sway's units.
+    called: str
+    x: i32
+    y: i32
+    /// The pixels it is kept in: as many as sway's units, so that one drawn at twice the size takes a fourth of the room.
+    width: u64
+    height: u64
+    /// What it shows, and where the next picture of it is made.
+    now: ic.os.hands.picture.Canvas
+    next: ic.os.hands.picture.Canvas
+    priv cells: Vec<Cell>
+    /// What the latest moment shows, nothing before the first.
+    priv grid: Vec<u32> = []
+    /// Until when its latest moment was there, once it is no longer looked at.
+    priv until: u64 = 0
+}
+
+/// The window with the keyboard.
+@derive(Default, Eq, Show)
+struct Front { app: str = "", title: str = "" }
+
+/// Pieces of a screen from the first of each up to the last, by column and row.
+@derive(Copy, Eq, Show)
+struct Part { left: u64, top: u64, right: u64, bottom: u64 }
+
+struct Moment {
+    number: u64
+    at: u64
+    view: u64
+    front: Front
+    priv grid: Vec<u32>
+    /// The places that changed.
+    priv changed: Vec<u32>
+}
+
+/// A time nothing was kept of a screen, or of any when `called` is empty.
+@derive(Eq, Show)
+struct Gap { called: str, why: str, from: u64, end: Option<u64> = .None }
+
+struct Store {
+    views: Vec<View> = []
+    moments: Vec<Moment> = []
+    gaps: Vec<Gap> = []
+    priv pieces: Vec<Piece> = []
+    priv unused: Vec<u32> = []
+    /// Each kept piece by [[Piece.name]].
+    priv known: Map<u64, u32> = Map.new<u64, u32>()
+    priv taken: u64 = 0
+    priv given: u64 = 0
+}
+
+/// Whether nothing was kept of it yet.
+fn View.is_new(v: View) -> bool { v.grid.is_empty() }
+
+fn View.across(v: View) -> u64 { (v.width + tiles.SIDE - 1) / tiles.SIDE }
+fn View.down(v: View) -> u64 { (v.height + tiles.SIDE - 1) / tiles.SIDE }
+
+/// The view of a screen as it stands now, a new one where none has this place and size.
+fn Store.view(mut s: Store, called: str, x: i32, y: i32, width: u64, height: u64, now: u64) -> u64 {
+    let found = s.views.find_index({ v =>
+        v.called == called && v.x == x && v.y == y && v.width == width && v.height == height && !v.now.pixels.is_empty()
+    })
+    if found is .Some(i) { return i }
+    s.leave(called, now)
+    let v = View {
+        called: called.clone(), x, y, width, height, now: ic.os.hands.picture.Canvas.new(width, height), next: ic.os.hands.picture.Canvas.new(width, height), cells: [],
+    }
+    v.cells = Vec.filled<Cell>(v.across() * v.down(), Cell {})
+    s.views.push(v)
+    s.views.len() - 1
+}
+
+/// Forgets how a screen looks that is gone or is no longer what it was. What is known of its past stays.
+fn Store.leave(mut s: Store, called: str, now: u64) {
+    for i in 0..s.views.len() {
+        if s.views[i].called != called || s.views[i].now.pixels.is_empty() { continue }
+        s.views[i].until = now
+        s.views[i].now.pixels = []
+        s.views[i].next.pixels = []
+        s.views[i].cells = []
+    }
+}
+
+/// Takes back what was kept since then, and looks at every screen anew: something was on one that is not to be kept.
+fn Store.take_back(mut s: Store, since: u64) {
+    let i = s.moments.len()
+    while i > 0 {
+        i -= 1
+        if s.moments[i].at >= since { s.drop_moment(i) }
+    }
+    for called in s.views.map({ v => v.called.clone() }) { s.leave(called, since) }
+}
+
+/// How long a piece that moves is not kept again: the longer the more of them there are, so that five minutes of a film
+/// fill half of the room and not more.
+priv fn apart(moving: u64) -> u64 { std.num.max(3_000, moving * 10) * 1_000_000 }
+
+/// Keeps what changed in `part` of a view, whose `next` shows it. Answers how many places did.
+fn Store.keep(mut s: Store, view: u64, part: Part, at: u64, front: Front) -> u64 {
+    let across = s.views[view].across()
+    let first = s.views[view].grid.is_empty()
+    let grid = s.views[view].grid.clone()
+    if first { grid = Vec.filled<u32>(s.views[view].cells.len(), 0) }
+    let moving = s.moving(view, at)
+    let (changed, came): (Vec<u32>, u64) = ([], 0)
+    let colours: Vec<u32> = []
+    for row in part.top..part.bottom {
+        for column in part.left..part.right {
+            let place = row * across + column
+            if !s.views[view].moved_on(column, row) && !first { continue }
+            came += 1
+            let cell = s.views[view].cells[place]
+            cell.busy = if at - cell.changed <= STILL { cell.busy + 1 } else { 1 }
+            cell.changed = at
+            let moves = cell.busy >= MOVES
+            cell.behind = moves
+            if !moves || at - cell.kept >= apart(moving) {
+                cell.kept = at
+                s.views[view].read(column, row, mut colours)
+                grid[place] = s.piece(colours, s.views[view].wide(column), moves)
+                changed.push(place.to_u32())
+            }
+            s.views[view].cells[place] = cell
+        }
+    }
+    s.add(view, at, front, grid, changed)
+    came
+}
+
+/// Keeps what stands still again of what moved, as it is. Answers when to look next, where something still moves.
+fn Store.catch_up(mut s: Store, now: u64, front: Front) -> Option<u64> {
+    let soonest: Option<u64> = .None
+    let colours: Vec<u32> = []
+    for view in 0..s.views.len() {
+        let across = s.views[view].across()
+        let grid = s.views[view].grid.clone()
+        let (changed, latest): (Vec<u32>, u64) = ([], 0)
+        for place in 0..s.views[view].cells.len() {
+            let cell = s.views[view].cells[place]
+            if !cell.behind { continue }
+            let due = cell.changed + STILL
+            if now < due {
+                soonest = .Some(std.num.min(soonest ?? due, due))
+                continue
+            }
+            s.views[view].cells[place] = Cell { behind: false, kept: cell.changed, ..cell }
+            s.views[view].read(place % across, place / across, mut colours)
+            let now_kept = s.piece(colours, s.views[view].wide(place % across), false)
+            if grid[place] == now_kept { continue }
+            grid[place] = now_kept
+            changed.push(place.to_u32())
+            latest = std.num.max(latest, cell.changed)
+        }
+        // It looked like this from its last change on, unless a moment since says otherwise.
+        let since = if s.last_of(view) is .Some(m) { s.moments[m].at } else { 0 }
+        s.add(view, std.num.max(latest, since), front, grid, changed)
+    }
+    soonest
+}
+
+priv fn Store.add(mut s: Store, view: u64, at: u64, front: Front, move grid: Vec<u32>, move changed: Vec<u32>) {
+    if changed.is_empty() { return }
+    for place in grid { s.pieces[place.to_u64()].users += 1 }
+    s.taken += (grid.len() + changed.len()) * 4
+    s.views[view].grid = grid.clone()
+    s.given += 1
+    s.moments.push(Moment { number: s.given, at, view, front: front.clone(), grid, changed })
+    while s.taken > ROOM && s.moments.len() > s.views.len() { s.drop_moment(0) }
+}
+
+/// The pieces of a view that move now.
+priv fn Store.moving(s: Store, view: u64, now: u64) -> u64 {
+    let count: u64 = 0
+    for cell in s.views[view].cells { if cell.busy >= MOVES && now - cell.changed <= STILL { count += 1 } }
+    count
+}
+
+/// The latest moment of a view.
+priv fn Store.last_of(s: Store, view: u64) -> Option<u64> {
+    let i = s.moments.len()
+    while i > 0 {
+        i -= 1
+        if s.moments[i].view == view { return .Some(i) }
+    }
+    .None
+}
+
+/// Whether `next` shows something else in a place than `now`, which then shows it too.
+priv fn View.moved_on(mut v: View, column: u64, row: u64) -> bool {
+    let (from, size) = (column * tiles.SIDE, v.wide(column) * 3)
+    let moved = false
+    for y in row * tiles.SIDE..std.num.min((row + 1) * tiles.SIDE, v.height) {
+        let at = (y * v.width + from) * 3
+        if std.bytes.eq(v.now.pixels[at..at + size], v.next.pixels[at..at + size]) { continue }
+        v.now.pixels.copy_from_slice(at, v.next.pixels[..], at, size)
+        moved = true
+    }
+    moved
+}
+
+/// How wide the pieces of a column are.
+priv fn View.wide(v: View, column: u64) -> u64 { std.num.min(tiles.SIDE, v.width - column * tiles.SIDE) }
+
+/// The colours of a piece as it is now.
+priv fn View.read(v: View, column: u64, row: u64, mut into: Vec<u32>) {
+    into.clear()
+    let size = v.wide(column) * 3
+    for y in row * tiles.SIDE..std.num.min((row + 1) * tiles.SIDE, v.height) {
+        let from = (y * v.width + column * tiles.SIDE) * 3
+        let line = v.now.pixels[from..from + size]
+        let at: u64 = 0
+        while at + 3 <= line.len() {
+            into.push(line[at].to_u32() << 16 | line[at + 1].to_u32() << 8 | line[at + 2].to_u32())
+            at += 3
+        }
+    }
+}
+
+/// A piece that looks like this, kept or known already.
+priv fn Store.piece(mut s: Store, colours: [u32], across: u64, halved: bool) -> u32 {
+    let bytes: Vec<u8> = []
+    if halved { tiles.pack(tiles.halved(colours, across), (across + 1) / 2, mut bytes) } else { tiles.pack(colours, across, mut bytes) }
+    // Of two that look the same to this, one would be shown for the other; one pair in ten thousand million million is.
+    let name = std.hash.xxh64(bytes, across * 2 + if halved { 1 } else { 0 })
+    if s.known.get_cloned(name) is .Some(there) { return there }
+    let at = if s.unused.is_empty() {
+        s.pieces.push(Piece {})
+        (s.pieces.len() - 1).to_u32()
+    } else {
+        let last = s.unused.len() - 1
+        let free = s.unused[last]
+        s.unused.truncate(last)
+        free
+    }
+    s.taken += bytes.len() + PIECE_KEPT
+    s.pieces[at.to_u64()] = Piece { bytes, halved, name }
+    s.known.insert(name, at)
+    at
+}
+
+/// What a piece takes beside its bytes.
+priv const PIECE_KEPT: u64 = 80
+
+priv fn Store.drop_moment(mut s: Store, i: u64) {
+    let grid = std.mem.take(mut s.moments[i].grid)
+    s.taken -= (grid.len() + s.moments[i].changed.len()) * 4
+    for one in grid {
+        let at = one.to_u64()
+        s.pieces[at].users -= 1
+        if s.pieces[at].users > 0 { continue }
+        s.known.remove(s.pieces[at].name)
+        s.taken -= s.pieces[at].bytes.len() + PIECE_KEPT
+        s.pieces[at] = Piece {}
+        s.unused.push(one)
+    }
+    let _gone = try s.moments.remove(i)
+}
+
+/// Lets go of what was on the screens for the last time more than [[REACH]] ago. Answers when the next is due.
+fn Store.forget(mut s: Store, now: u64) -> Option<u64> {
+    let soonest: Option<u64> = .None
+    for view in 0..s.views.len() {
+        while true {
+            let first = s.moments.find_index({ m => m.view == view })
+            let .Some(i) = first else { break }
+            // It was there until the next one came.
+            let next = i + 1
+            while next < s.moments.len() && s.moments[next].view != view { next += 1 }
+            // The latest of a screen that is still there is what it shows now.
+            if next == s.moments.len() && !s.views[view].cells.is_empty() { break }
+            let end = if next < s.moments.len() { s.moments[next].at } else { std.num.max(s.moments[i].at, s.views[view].until) }
+            if end + REACH > now {
+                soonest = .Some(std.num.min(soonest ?? end + REACH, end + REACH))
+                break
+            }
+            s.drop_moment(i)
+        }
+    }
+    s.gaps.retain({ gap => gap.end is .None || (gap.end ?? 0) + REACH > now })
+    soonest
+}
+
+/// Notes that nothing is kept of a screen from now on, or of any, and why; or with no reason that it is again.
+fn Store.gap(mut s: Store, called: str, why: Option<str>, now: u64) {
+    let open = s.gaps.find_index({ gap => gap.called == called && gap.end is .None })
+    if open is .Some(i) {
+        if why == .Some(s.gaps[i].why.clone()) { return }
+        s.gaps[i].end = .Some(now)
+    }
+    if why is .Some(reason) { s.gaps.push(Gap { called: called.clone(), why: reason.clone(), from: now }) }
+}
+
+/// What it takes, in bytes.
+fn Store.size(s: Store) -> u64 {
+    let all = s.taken
+    for v in s.views { all += v.now.pixels.len() + v.next.pixels.len() }
+    all
+}
+
+/// Where in a moment something changed, in its view's pixels: left, top, width and height; and how much of it did, of 1000.
+fn Store.part(s: Store, moment: u64) -> ((u64, u64, u64, u64), u64) {
+    let m = s.moments[moment]
+    let v = s.views[m.view]
+    let (left, top, right, bottom): (u64, u64, u64, u64) = (u64.MAX, u64.MAX, 0, 0)
+    for one in m.changed {
+        let (column, row) = (one.to_u64() % v.across(), one.to_u64() / v.across())
+        left = std.num.min(left, column)
+        top = std.num.min(top, row)
+        right = std.num.max(right, column + 1)
+        bottom = std.num.max(bottom, row + 1)
+    }
+    let (x, y) = (left * tiles.SIDE, top * tiles.SIDE)
+    let (width, height) = (std.num.min(right * tiles.SIDE, v.width) - x, std.num.min(bottom * tiles.SIDE, v.height) - y)
+    ((x, y, width, height), m.changed.len() * 1000 / m.grid.len())
+}
+
+/// How far ahead it is looked whether something went away again, and of how many of its places.
+priv const AHEAD_MOST: u64 = 60 * 1_000_000_000
+priv const LOOKED_AT: u64 = 48
+
+/// How long what a moment brought was there, where the screen then looked as it had before: a message that flashed up, a menu.
+fn Store.lasted(s: Store, moment: u64) -> Option<u64> {
+    let m = s.moments[moment]
+    let before = s.before(moment)?
+    let step = m.changed.len() / LOOKED_AT + 1
+    for i in moment + 1..s.moments.len() {
+        let later = s.moments[i]
+        if later.view != m.view { continue }
+        if later.at - m.at > AHEAD_MOST { return .None }
+        let (back, all): (u64, u64) = (0, 0)
+        let at: u64 = 0
+        while at < m.changed.len() {
+            let place = m.changed[at].to_u64()
+            all += 1
+            if later.grid[place] == s.moments[before].grid[place] { back += 1 }
+            at += step
+        }
+        // Nearly all of it: a clock beside it may have gone on.
+        if back * 10 >= all * 8 { return .Some(later.at - m.at) }
+    }
+    .None
+}
+
+/// The moment of the same view before this one.
+priv fn Store.before(s: Store, moment: u64) -> Option<u64> {
+    let i = moment
+    while i > 0 {
+        i -= 1
+        if s.moments[i].view == s.moments[moment].view { return .Some(i) }
+    }
+    .None
+}
+
+/// A region of what a moment showed, three bytes a pixel, red first.
+fn Store.shown(s: Store, moment: u64, x: u64, y: u64, width: u64, height: u64) -> Vec<u8> {
+    let m = s.moments[moment]
+    let v = s.views[m.view]
+    let out = Vec.zeroed_u8(width * height * 3)
+    let colours: Vec<u32> = []
+    for row in y / tiles.SIDE..(y + height + tiles.SIDE - 1) / tiles.SIDE {
+        for column in x / tiles.SIDE..(x + width + tiles.SIDE - 1) / tiles.SIDE {
+            let piece = s.pieces[m.grid[row * v.across() + column].to_u64()]
+            let wide = v.wide(column)
+            let half = (wide + 1) / 2
+            tiles.unpack(piece.bytes, if piece.halved { half } else { wide }, mut colours)
+            let (left, top) = (column * tiles.SIDE, row * tiles.SIDE)
+            for py in std.num.max(top, y)..std.num.min(std.num.min(top + tiles.SIDE, v.height), y + height) {
+                for px in std.num.max(left, x)..std.num.min(left + wide, x + width) {
+                    let colour = if piece.halved { colours[(py - top) / 2 * half + (px - left) / 2] } else { colours[(py - top) * wide + px - left] }
+                    let at = ((py - y) * width + px - x) * 3
+                    out[at] = (colour >> 16).to_u8()
+                    out[at + 1] = (colour >> 8 & 0xff).to_u8()
+                    out[at + 2] = (colour & 0xff).to_u8()
+                }
+            }
+        }
+    }
+    out
+}

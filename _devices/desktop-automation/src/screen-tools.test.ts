@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import { z } from "zod";
 import { FrameLog } from "./frames.js";
 import { type ScreenGate, screenTools } from "./screen-tools.js";
@@ -29,7 +30,7 @@ const seated = (gate: Partial<ScreenGate<undefined>> = {}, fails?: string) => {
             looks += 1;
             return { ...SIZE, data: new Uint8Array(SIZE.width * SIZE.height * 3).fill(shade) };
         },
-        watchChanges: async (): Promise<ChangeWatch> => ({ wait: async () => "settled", close: () => done.push("·") }),
+        watchChanges: async (): Promise<ChangeWatch> => ({ wait: async () => await sleep(1).then(() => "settled" as const), close: () => done.push("·") }),
         displays: async () => [],
         click: async (to: Point) => await act(`click ${at(to)}`),
         type: async (text: string) => await act(`type ${text}`),
@@ -50,6 +51,7 @@ const seated = (gate: Partial<ScreenGate<undefined>> = {}, fails?: string) => {
     return {
         done,
         looks: () => looks,
+        changes: () => void (shade += 1),
         call: async (args: z.input<typeof tool.input>) => {
             const { content, isError } = AnswerSchema.parse(await tool.run(tool.input.parse(args), undefined));
             return {
@@ -61,7 +63,7 @@ const seated = (gate: Partial<ScreenGate<undefined>> = {}, fails?: string) => {
     };
 };
 
-const FILL_IN = {
+const filled: Parameters<ReturnType<typeof seated>["call"]>[0] = {
     action: "left_click",
     coordinate: [10, 20],
     next: [
@@ -70,8 +72,7 @@ const FILL_IN = {
         { action: "type", text: "lee" },
         { action: "key", text: "Return" },
     ],
-} as const;
-const filled = { ...FILL_IN, coordinate: [...FILL_IN.coordinate] as [number, number], next: [...FILL_IN.next] };
+};
 
 test("the steps are done in order, each once the screen has reacted to the one before, with one picture at the end", async () => {
     const { call, done, looks } = seated();
@@ -129,4 +130,16 @@ test("waits among the steps do not hide what the last one did, and a call takes 
     expect(answer.said).toStartWith("left click at (1, 2). Waited 1ms.");
     expect(answer.pictures).toBe(1);
     await expect(call({ action: "wait", ms: 1, next: Array.from({ length: 16 }, () => ({ action: "wait" as const, ms: 1 })) })).rejects.toThrow();
+});
+
+test("a wait for a change counts from the last picture, and after another step from what that step came to", async () => {
+    const { call, changes } = seated();
+    await call({ action: "left_click", coordinate: [1, 2] });
+    changes();
+    expect((await call({ action: "wait", until: "change", ms: 5_000 })).said).toMatch(/^The screen changed \(0\.\d s\)\./);
+    const waited = { action: "wait" as const, until: "change" as const, ms: 100 };
+    expect((await call({ action: "left_click", coordinate: [1, 2], next: [waited] })).said).toStartWith("left click at (1, 2). Nothing changed within 0.1 s.");
+    const answered = call({ action: "left_click", coordinate: [1, 2], next: [{ ...waited, ms: 5_000 }, { action: "key", text: "Return" }] });
+    setTimeout(changes, 50);
+    expect((await answered).said).toMatch(/^left click at \(1, 2\)\. The screen changed \(0\.\d s\)\. Pressed Return\./);
 });

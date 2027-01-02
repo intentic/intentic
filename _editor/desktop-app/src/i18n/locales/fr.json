@@ -537,7 +537,7 @@
                 "printers": "Imprimantes et scanners",
                 "power": "Énergie",
                 "clock": "Date et heure",
-                "lock": "Verrouillage de l’écran",
+                "lock": "Verrouillage et confidentialité",
                 "sandboxes": "Sandboxes",
                 "windows": "Fenêtres des sandboxes",
                 "usage": "Utilisation",
@@ -805,7 +805,22 @@
             "pinHint": "De 4 à 12 chiffres",
             "mismatch": "Les codes ne correspondent pas",
             "savePin": "Enregistrer",
-            "didntChange": "Le verrouillage de l’écran n’a pas changé"
+            "didntChange": "Le verrouillage de l’écran n’a pas changé",
+            "history": {
+                "title": "Garder les cinq dernières minutes de l’écran pour les agents",
+                "didntChange": "L’historique de l’écran n’a pas changé",
+                "hint": {
+                    "does": "Un agent qui peut voir l’écran peut revoir ce qui est apparu un instant",
+                    "ago": "Il y a 5 min",
+                    "now": "Maintenant",
+                    "stays": "En mémoire seulement, puis effacé",
+                    "never": "Jamais gardé",
+                    "lock": "Écran de verrouillage",
+                    "private": "Onglets privés",
+                    "passwords": "Mots de passe",
+                    "browsers": "Autres navigateurs"
+                }
+            }
         },
         "windows": {
             "allow": "Peuvent ouvrir des fenêtres sur cet écran",

@@ -20,6 +20,14 @@ addEventListener('keydown', e => {
     });
 });
 const asks = Object.assign(document.createElement('input'), { type: 'file', multiple: true });
+// P puts a field with a password there, then shows it, then hides it again.
+const secret = Object.assign(document.createElement('input'), { type: 'password', value: 'sesame' });
+addEventListener('keydown', e => {
+    if (e.key !== 'p') return;
+    if (secret.isConnected) secret.type = secret.type === 'text' ? 'password' : 'text';
+    else document.body.prepend(secret);
+    say('secret', secret.type);
+});
 asks.onchange = async () => say('given', await Promise.all([...asks.files].map(async file => [file.name, await file.text()])));
 document.addEventListener('visibilitychange', () => say('seen', !document.hidden));
 addEventListener('wheel', e => say('wheel', e.deltaY));

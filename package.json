@@ -62,6 +62,8 @@
         "perf:instr": "turbo run build --filter=@intentic/perf... --output-logs=errors-only && pnpm --filter @intentic/perf perf:instr",
         "perf:browser": "turbo run build --filter=@intentic/perf... --output-logs=errors-only && pnpm --filter @intentic/perf perf:browser",
         "perf:sandbox": "turbo run build --filter=@intentic/constants --output-logs=errors-only && pnpm --filter @intentic/perf perf:sandbox",
+        "perf:screen": "pnpm --filter @intentic/perf perf:screen",
+        "perf:screen-history": "pnpm --filter @intentic/perf perf:screen-history",
         "perf:mobile": "turbo run build --filter=@intentic/perf... --output-logs=errors-only && pnpm --filter @intentic/perf perf:mobile",
         "perf:chat": "turbo run build --filter=@intentic/perf... --output-logs=errors-only && pnpm --filter @intentic/perf perf:chat",
         "perf:pointer": "pnpm --filter @intentic/perf perf:pointer"

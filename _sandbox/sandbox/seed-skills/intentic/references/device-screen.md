@@ -23,8 +23,9 @@ The loop is always the same:
    may be a blur. Look closer with `display`, `window` or `region` (a rectangle of the latest screenshot).
 5. **Coordinates are pixels in the latest screenshot**, whatever it showed, top-left (0,0). Pass its id as
    `frame`: a click read off an older screenshot is refused instead of landing where the screen used to be.
-6. Call `device` with an action. Every action answers with a fresh screenshot of the same part of the screen, or
-   says the screen did not change, which means the action did nothing visible.
+6. Call `device` with an action. Every action answers once the screen has reacted: with a fresh screenshot of the same
+   part of the screen, with only the part that changed where that is small (it has an id of its own), or saying that the
+   screen did not change, which means the action did nothing visible.
 7. Look at what came back before the next action. A menu that did not open means the click missed.
 
 A worked example: "check my email and tell me if the invoice arrived":
@@ -72,6 +73,13 @@ device { action: "left_click", coordinate: [840, 512], next: [
 
 Every step is judged before the first is done, so one that is refused leaves nothing half filled in. The first that fails
 ends the call, and the answer names it.
+
+What takes longer than a moment (a page, a build, an upload) is waited for in one call, which ends when it happens:
+
+```
+device { action: "wait", until: "change", ms: 30000 }                             # something new came
+device { action: "wait", until: "still", region: [0, 0, 600, 80] }                # a progress bar is done
+```
 
 `tap`, `swipe` and `pinch` are fingers, for a page or an app made for a touch screen. Intentic OS and Windows take them from
 a program; X11, macOS and the other Linux desktops do not. On those two a click while the person holds a mouse button waits up

@@ -144,17 +144,25 @@ pub fn is_at(label: &str) {
 /// workspace after it.
 pub const STRIP: &str = "Intentic Browser";
 
+/// What the private tabs' window says after its name. Whatever keeps pictures of the screen leaves one that says so out
+/// (`ic os past`), so the window has it before it is there to be seen.
+pub const PRIVATE: &str = " (private)";
+
 /// What the window that is strip `nth` is called, by which the compositor knows where it goes. Pure.
-pub fn title(nth: u8) -> String {
-    if nth == 0 {
-        STRIP.to_string()
+pub fn title(nth: u8, is_private: bool) -> String {
+    let number = if nth == 0 {
+        String::new()
     } else {
-        format!("{STRIP} {}", nth + 1)
-    }
+        format!(" {}", nth + 1)
+    };
+    let private = if is_private { PRIVATE } else { "" };
+    format!("{STRIP}{number}{private}")
 }
 
 pub(super) fn title_of(label: &str) -> Option<String> {
-    screens().strip(label).map(|strip| title(strip.nth))
+    screens()
+        .strip(label)
+        .map(|strip| title(strip.nth, strip.on.is_none()))
 }
 
 /// Every strip's window, by the number it is known by, with the monitor it is on.
@@ -818,8 +826,12 @@ mod tests {
     #[test]
     fn a_strips_window_is_called_as_the_compositor_knows_it() {
         assert_eq!(
-            (title(0).as_str(), title(1).as_str()),
-            ("Intentic Browser", "Intentic Browser 2")
+            [title(0, false), title(1, false), title(2, true)],
+            [
+                "Intentic Browser",
+                "Intentic Browser 2",
+                "Intentic Browser 3 (private)"
+            ]
         );
     }
 }

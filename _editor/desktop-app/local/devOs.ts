@@ -62,6 +62,7 @@ let sound: IntenticOsSoundStatus = { volume: 40, muted: false, output: `Built-in
 let outputs: IntenticOsSoundOutputs = {
     outputs: [{ id: 41, name: `Built-in speakers`, default: true }, ...(isWired ? [] : [{ id: 52, name: `Harbor Headphones`, default: false }])],
 };
+let keepsScreen = false;
 let effects: IntenticOsSoundEffects = { fuller: false, even: true, surround: false };
 let wifi: IntenticOsWifiList = isWired
     ? { adapter: false, enabled: false, networks: [] }
@@ -278,6 +279,12 @@ const VERBS: Readonly<Record<string, (given: Given) => unknown>> = {
     ...scannerVerbs((search.get(`scanners`) ?? `two`) as Scanning),
     os_status: () => null,
     os_power_state: () => power,
+    os_lock_status: () => ({ enabled: !isWired, asked: true }),
+    os_screen_history: () => keepsScreen,
+    os_screen_history_set: ({ on = false }) => {
+        keepsScreen = on;
+        return null;
+    },
     os_power_rest: () => null,
     os_power_sleep: () => sleep(600).then(() => null),
     os_reboot: () => stopped(`reboot`),

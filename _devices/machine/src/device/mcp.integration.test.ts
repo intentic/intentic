@@ -8,6 +8,7 @@ import type { DeviceScopes } from "@intentic/sandbox-contract/schemas/capabiliti
 import { handleMcpMessage, machineTools } from "./mcp.js";
 import { grantWith } from "./device-testing.js";
 import { osTools } from "./tools/os/os.js";
+import { pastTools } from "./tools/os/past.js";
 import { osSettingsTools } from "./tools/os/settings.js";
 
 /* The tools as an MCP call reaches them: what is served, held against the contract, and what only this layer decides. What
@@ -32,7 +33,7 @@ const call = async (
 test("the machine serves exactly the contract's catalogue, and a row shows only arguments its tool takes", () => {
     // Any file that exists stands in for Intentic OS's release.json, which is all the os_* tools are built on.
     const release = import.meta.filename;
-    const served = new Map([...machineTools(), ...osTools(release), ...osSettingsTools(release)].map((each) => [each.name, each]));
+    const served = new Map([...machineTools(), ...osTools(release), ...osSettingsTools(release), ...pastTools(release)].map((each) => [each.name, each]));
     expect(new Set(served.keys())).toEqual(new Set(Object.keys(DEVICE_TOOLS)));
     for (const [name, row] of Object.entries(DEVICE_TOOLS)) {
         const takes = Object.keys(served.get(name)?.inputSchema["properties"] ?? {});

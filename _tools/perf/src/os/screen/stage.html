@@ -1,0 +1,92 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Screen benchmark</title>
+<!-- What the screen benchmark looks at: a page of ordinary words and controls, and one answer of each kind a program gives to a press. -->
+<style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #f6f4ef; color: #1c1f2a; font: 15px/1.5 "Noto Sans", "DejaVu Sans", sans-serif; }
+    header { display: flex; gap: 12px; padding: 16px; background: #20242f; }
+    button { width: 150px; height: 44px; border: 0; border-radius: 8px; font: inherit; background: #e5c489; cursor: default; }
+    main { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 24px; padding: 24px; }
+    h2 { margin: 0 0 8px; font-size: 20px; }
+    #moving { position: fixed; right: 24px; bottom: 24px; width: 640px; height: 360px; display: none; }
+    #error { position: fixed; left: 50%; top: 40%; width: 460px; margin-left: -230px; padding: 24px; border-radius: 12px; background: #fff; box-shadow: 0 12px 48px #0006; display: none; }
+    #menu { position: fixed; left: 16px; top: 80px; width: 320px; padding: 12px; background: #fff; border: 1px solid #0003; display: none; }
+</style>
+<header>
+    <button id="at-once">At once</button>
+    <button id="late">Late</button>
+    <button id="nothing">Nothing</button>
+    <button id="moves">Moves</button>
+</header>
+<main id="words"></main>
+<canvas id="moving" width="640" height="360"></canvas>
+<div id="menu"></div>
+<div id="error"><h2>Could not save the file</h2><p id="why"></p></div>
+<script>
+    const get = (id) => document.getElementById(id);
+    const WORDS = "the report was saved to your documents folder and shared with four people yesterday at noon while another copy waits for review".split(" ");
+    let seed = 7;
+    const some = (most) => ((seed = (seed * 1103515245 + 12345) % 2147483648), seed % most);
+    for (let at = 0; at < 21; at += 1) {
+        const part = document.createElement("section");
+        const text = Array.from({ length: 62 }, () => WORDS[some(WORDS.length)]).join(" ");
+        part.innerHTML = `<h2>Chapter ${at + 1}, page ${some(400)}</h2><p>${text}.</p>`;
+        get("words").append(part);
+    }
+    let presses = 0;
+    const answers = () => {
+        presses += 1;
+        get("menu").style.display = "block";
+        get("menu").textContent = `Answer ${presses}`;
+    };
+    let plays = false;
+    let scrolled = 0;
+    const draw = (at) => {
+        if (!plays) return;
+        const on = get("moving").getContext("2d");
+        for (let x = 0; x < 640; x += 16) {
+            for (let y = 0; y < 360; y += 12) {
+                on.fillStyle = `hsl(${(x + y + at / 8) % 360} 60% ${40 + ((x * y + at) % 30)}%)`;
+                on.fillRect(x, y, 16, 12);
+            }
+        }
+        requestAnimationFrame(draw);
+    };
+    const stage = {
+        answers,
+        /** Something that moves in a corner, or over the whole page. */
+        plays(yes, everywhere = false) {
+            plays = yes;
+            get("moving").style.cssText = `display: ${yes ? "block" : "none"}; ${everywhere ? "inset: 0; width: 100vw; height: 100vh" : ""}`;
+            if (yes) requestAnimationFrame(draw);
+        },
+        /** An error that comes after `inMs` and goes again after `forMs`; for good without one. */
+        error(code, inMs, forMs) {
+            setTimeout(() => {
+                get("why").textContent = `The disk answered with code ${code}. Nothing was written.`;
+                get("error").style.display = "block";
+                if (forMs !== undefined) setTimeout(() => (get("error").style.display = "none"), forMs);
+            }, inMs);
+        },
+        /** One more letter in the first chapter, as somebody writes it. */
+        types() {
+            get("words").querySelector("p").append("abcdefgh "[some(9)]);
+        },
+        /** The words, a little further up. */
+        scrolls() {
+            scrolled = (scrolled + 24) % 720;
+            get("words").style.marginTop = `${-scrolled}px`;
+        },
+        clear() {
+            scrolled = 0;
+            get("words").style.marginTop = "";
+            get("menu").style.display = "none";
+            get("error").style.display = "none";
+            stage.plays(false);
+        },
+    };
+    get("at-once").onmousedown = answers;
+    get("late").onmousedown = () => setTimeout(answers, 250);
+    get("moves").onmousedown = () => stage.plays(true);
+</script>

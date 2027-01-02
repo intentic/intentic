@@ -105,24 +105,59 @@ priv fn Hands.reaches(h: Hands, frame: Frame, scene: Scene) -> bool {
     })
 }
 
-/// Waits until the armed region is still again, for as long as the question allows.
-fn Hands.settle(mut h: Hands, quiet: u64, none: u64, moving: u64) -> Outcome
+/// How long before the wait would end its picture is asked for. A screen hands one over with the next it draws, a sixtieth of
+/// a second on, and then it is read: done ahead, that is over when the wait is.
+const AHEAD: std.time.Duration = std.time.millis(40)
+
+/// Waits until the armed region is still again, for as long as the question allows. With a size in `to`, the picture that
+/// shows what it came to goes with the answer.
+fn Hands.settle(mut h: Hands, quiet: u64, none: u64, moving: u64, to: Option<(u64, u64)>) -> (Outcome, Vec<u8>)
     needs { session.Session, std.sys.Clock } fails { session.Gone, ic.Fail }
 {
     let .Some(scene) = h.watch.scene else { fail ic.Fail { said: "Nothing was armed; send arm, do what is to be done, then settle." } }
     let asked = std.sys.Clock.now()
     h.listen_again(scene, asked)
+    defer h.drop_frames(.Picture)
+    // When the picture was asked for.
+    let ahead: Option<u64> = .None
     while true {
-        match h.watch.outcome(std.sys.Clock.now(), asked, quiet, none, moving) {
+        let now = std.sys.Clock.now()
+        match h.watch.outcome(now, asked, quiet, none, moving) {
             .Ok(outcome) => {
+                let pixels: Vec<u8> = []
+                if to is .Some(size) {
+                    // What goes on moving is as good a moment earlier; what is still has to be as it is now.
+                    if !(ahead is .Some(at) && (outcome is .Moving || at > h.watch.last)) {
+                        h.drop_frames(.Picture)
+                        h.ask_pictures(scene)?
+                    }
+                    pixels = h.taken(scene, size.0, size.1)?
+                }
                 h.disarm()
+                h.drop_frames(.Picture)
                 h.sync()?
-                return outcome
+                return (outcome, pixels)
             },
-            .Err(end) => { let _came = h.hear(end)? },
+            .Err(over) => {
+                let end = over
+                if to is .Some(_) {
+                    // One that will still be moving at the end is not looked at again with each change.
+                    if ahead is .Some(at) && at <= h.watch.last && h.watch.last + quiet <= over {
+                        h.drop_frames(.Picture)
+                        ahead = .None
+                    }
+                    let soon = over.saturating_sub(AHEAD.ns.to_u64())
+                    if ahead is .None && now >= soon {
+                        h.ask_pictures(scene)?
+                        ahead = .Some(now)
+                    }
+                    if ahead is .None { end = soon }
+                }
+                let _came = h.hear(end)?
+            },
         }
     }
-    .Moving
+    (.Moving, [])
 }
 
 /// Listens to the screens that are not listened to any more ([[LISTEN]]). When they last changed meanwhile nobody knows.

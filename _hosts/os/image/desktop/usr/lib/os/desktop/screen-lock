@@ -12,9 +12,11 @@ flock -n 9 || exit 0
 $(os say lock.enter lock.checking lock.wrong lock.minutes lock.seconds)
 T
 export LOCK_ENTER LOCK_CHECKING LOCK_WRONG LOCK_MINUTES LOCK_SECONDS
+# From before its first picture, for whoever keeps some of the screen (`ic os past`).
+: > "$room/covering"
 while [ -S "$SWAYSOCK" ]; do
     # It writes a line once it covers every monitor, so an empty file is a screen that is not locked yet.
     swaylock --config /usr/lib/os/desktop/lock.conf --ready-fd 3 3> "$room/locked" 9>&- && break
     sleep 1
 done
-rm -f "$room/locked"
+rm -f "$room/locked" "$room/covering"

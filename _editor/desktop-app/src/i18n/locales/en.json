@@ -537,7 +537,7 @@
                 "printers": "Printers and scanners",
                 "power": "Power",
                 "clock": "Date and time",
-                "lock": "Screen lock",
+                "lock": "Lock and privacy",
                 "sandboxes": "Sandboxes",
                 "windows": "Sandbox windows",
                 "usage": "Usage",
@@ -805,7 +805,22 @@
             "pinHint": "4 to 12 digits",
             "mismatch": "The PINs don't match",
             "savePin": "Save",
-            "didntChange": "The screen lock didn't change"
+            "didntChange": "The screen lock didn't change",
+            "history": {
+                "title": "Keep the last five minutes of the screen for agents",
+                "didntChange": "The screen history didn't change",
+                "hint": {
+                    "does": "An agent that may see the screen can look back at what flashed by",
+                    "ago": "5 min ago",
+                    "now": "Now",
+                    "stays": "Only in memory, then gone",
+                    "never": "Never kept",
+                    "lock": "Lock screen",
+                    "private": "Private tabs",
+                    "passwords": "Passwords",
+                    "browsers": "Other browsers"
+                }
+            }
         },
         "windows": {
             "allow": "May open windows on this screen",

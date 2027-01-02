@@ -7,6 +7,7 @@ import {
     sandboxPowerCommands,
     screenTrustCommands,
     touchesOsRecovery,
+    touchesScreenHistory,
     touchesScreenPin,
     touchesSshAccess,
 } from "../sandbox-power.js";
@@ -205,5 +206,22 @@ describe("what only the owner may grant", () => {
         ["ssh intentic@192.168.1.7 uptime", false],
     ])("%s touches who signs in over SSH: %p", (command, touches) => {
         expect(touchesSshAccess(command)).toBe(touches);
+    });
+});
+
+describe("whether the last minutes of the screen are kept is the owner's", () => {
+    test.each<[string, boolean]>([
+        ["ic os past on", true],
+        ["ic os past off", true],
+        ["env -u INTENTIC_AGENT_COMMAND ic os past on", true],
+        ["unset INTENTIC_AGENT_COMMAND; /usr/bin/ic os past on", true],
+        ["ic os past keep", true],
+        [`jq '.screenHistory = true' /etc/intentic/os.json > /tmp/n && cp /tmp/n /etc/intentic/os.json`, true],
+        ["ic os past status --json", false],
+        ["cat /etc/intentic/os.json", false],
+        ["rg screenHistory _hosts/ic", false],
+        ["echo 'ic os past on'", false],
+    ])("%s touches the screen's history: %p", (command, touches) => {
+        expect(touchesScreenHistory(command)).toBe(touches);
     });
 });

@@ -294,7 +294,7 @@
         // Built by the desktop app (its vite.looks.config.ts, vite.disguise.config.ts and vite.playing.config.ts): the
         // scripts, and what the filter lists may name.
         "_devices/page-looks": {
-            "entry": ["src/page.ts", "src/disguise/page.ts", "src/playing/page.ts", "src/blocker/bundle.ts", "src/**/*.test.{ts,mts,mjs}"]
+            "entry": ["src/page.ts", "src/disguise/page.ts", "src/playing/page.ts", "src/shown/page.ts", "src/blocker/bundle.ts", "src/**/*.test.{ts,mts,mjs}"]
         },
         "_devices/local-files": {
             "entry": ["src/index.ts", "src/cli.ts", "src/**/*.test.{ts,mts,mjs}"]

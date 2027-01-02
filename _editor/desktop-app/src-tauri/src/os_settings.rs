@@ -30,6 +30,7 @@ pub mod brightness;
 pub mod games;
 pub mod language;
 mod looking;
+pub mod past;
 pub mod pc;
 pub mod printers;
 pub mod scanners;

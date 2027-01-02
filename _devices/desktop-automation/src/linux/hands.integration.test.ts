@@ -17,14 +17,17 @@ import { appendFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 const said = (answer) => process.stdout.write(JSON.stringify(answer) + "\\n");
 said({ ready: true, speaks: 2 });
-// allow(timing-hazards): the loop hears one request after another; its one pause parts a picture in two, as a pipe does
+// allow(timing-hazards): the loop hears one request after another; its pauses part a picture in two, as a pipe does, and hold a long wait
 for await (const line of createInterface({ input: process.stdin })) {
     const { id, ...asked } = JSON.parse(line);
-    appendFileSync(process.env.ASKED, JSON.stringify(asked) + "\\n");
-    if (asked.do === "look") {
+    appendFileSync(process.env.ASKED, JSON.stringify({ ...asked, by: process.pid }) + "\\n");
+    if (asked.do === "settle" && asked.noneMs > 1000) {
+        await new Promise((resolve) => setTimeout(resolve, asked.noneMs));
+    }
+    if (asked.do === "look" || (asked.do === "settle" && asked.to)) {
         const [width, height] = asked.to;
         const picture = Buffer.alloc(width * height * 3, 7);
-        process.stdout.write(JSON.stringify({ id, width, height, bytes: picture.length }) + "\\n");
+        process.stdout.write(JSON.stringify({ id, width, height, bytes: picture.length, ...(asked.do === "settle" ? { outcome: "settled" } : {}) }) + "\\n");
         process.stdout.write(picture.subarray(0, 1000));
         await new Promise((resolve) => setTimeout(resolve, 5));
         process.stdout.write(picture.subarray(1000));
@@ -48,12 +51,15 @@ const withHelper = async () => {
     writeFileSync(join(dir, "asked"), "");
     stubEnv("ASKED", join(dir, "asked"));
     const sway = await fakeSway(OUTPUTS);
-    const asked = async (): Promise<Record<string, unknown>[]> =>
+    const told = async (): Promise<Record<string, unknown>[]> =>
         (await readFile(join(dir, "asked"), "utf8"))
             .trim()
             .split("\n")
             .map((line) => JSON.parse(line) as Record<string, unknown>);
-    return { screen: desktop({ hands: [process.execPath, join(dir, "helper.mjs")] }), asked, sway };
+    const asked = async (): Promise<Record<string, unknown>[]> => (await told()).map(({ by: _by, ...request }) => request);
+    // Which of the helpers was asked each thing.
+    const askers = async (): Promise<unknown[][]> => (await told()).map(({ do: what, by }) => [what, by]);
+    return { screen: desktop({ hands: [process.execPath, join(dir, "helper.mjs")] }), asked, askers, sway };
 };
 
 beforeEach(() => stubWayland("sway"));
@@ -114,10 +120,39 @@ test("what the helper refuses is said in its words, and it goes on", async () =>
     await expect(screen.key("Escape")).rejects.toThrow("the compositor took the keyboard away");
     await screen.key("Return");
     const watch = await screen.watchChanges?.();
-    expect(await watch?.wait(1_500, 80)).toBe("settled");
+    const patience = { noneMs: 700, quietMs: 80, movingMs: 300 };
+    expect(await watch?.wait(patience)).toBe("settled");
+    expect(watch?.shown?.()).toBeUndefined();
     // It hears on, so a second wait answers for what is drawn from now on.
     expect((await asked()).slice(-3).map(({ do: what }) => what)).toEqual(["arm", "settle", "arm"]);
-    expect((await asked()).at(-2)).toEqual({ do: "settle", quietMs: 80, noneMs: 700, movingMs: 300 });
+    expect((await asked()).at(-2)).toEqual({ do: "settle", ...patience });
+    // Asked for the picture it settled as, it comes with the answer.
+    expect(await watch?.wait(patience, () => ({ width: 64, height: 36 }))).toBe("settled");
+    expect((await asked()).at(-2)).toEqual({ do: "settle", ...patience, to: [64, 36] });
+    const seen = watch?.shown?.();
+    expect([seen?.area, seen?.shown.width, seen?.shown.data.length]).toEqual([{ x: 0, y: 0, width: 7680, height: 2160 }, 64, 64 * 36 * 3]);
+    sway.close();
+});
+
+test("one agent's wait holds up nobody's press, and two that wait at once hear of their own parts", async () => {
+    const { screen, askers, sway } = await withHelper();
+    const first = await screen.watchChanges?.({ x: 0, y: 0, width: 10, height: 10 });
+    const second = await screen.watchChanges?.({ x: 50, y: 0, width: 10, height: 10 });
+    const held = first?.wait({ noneMs: 60_000, quietMs: 80, movingMs: 300 }).catch(() => "ended with its helper");
+    await screen.click({ x: 5, y: 6 }, "left");
+    expect(await second?.wait({ noneMs: 700, quietMs: 80, movingMs: 300 })).toBe("settled");
+    const [[, one], [, other], ...rest] = (await askers()) as [[string, number], [string, number], ...[string, number][]];
+    const acting = rest.find(([what]) => what === "pointer")?.[1];
+    expect(new Set([one, other, acting]).size).toBe(3);
+    expect(rest.filter(([what]) => what === "settle" || what === "arm").map(([, by]) => by).sort()).toEqual([one, other, other].sort());
+    // Given back, twice or not, it is the next one's.
+    second?.close();
+    second?.close();
+    const third = await screen.watchChanges?.();
+    expect((await askers()).at(-1)).toEqual(["arm", other]);
+    third?.close();
+    closeHands();
+    expect(await held).toBe("ended with its helper");
     sway.close();
 });
 

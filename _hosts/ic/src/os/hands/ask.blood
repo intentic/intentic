@@ -40,7 +40,7 @@ enum Ask {
     Look { scene: Scene, width: u64, height: u64 },
     Arm { scene: Scene },
     /// In nanoseconds, as the clock counts.
-    Settle { quiet: u64, none: u64, moving: u64 },
+    Settle { quiet: u64, none: u64, moving: u64, to: Option<(u64, u64)> },
 }
 
 /// A line's number, `.None` for one that has none, and what it asks or why that is refused.
@@ -95,10 +95,8 @@ priv fn ask_of(asked: std.json.Value) -> Ask fails { ic.Fail } {
         },
         "look" => {
             let scene = scene_of(asked)?
-            let to = whole_all(asked, "to", 2, 1, SIDE_MOST)?
-            let (width, height) = (to[0].to_u64(), to[1].to_u64())
-            if width > scene.width || height > scene.height { fail ic.Fail { said: "`to` is larger than `region`; a picture is only made smaller." } }
-            if width * height > PIXELS_MOST { fail ic.Fail { said: "`to` is more than $PIXELS_MOST pixels." } }
+            let (width, height) = size_of(asked)?
+            if width > scene.width || height > scene.height { fail ic.Fail { said: LARGER } }
             .Look { scene, width, height }
         },
         "arm" => .Arm { scene: scene_of(asked)? },
@@ -106,6 +104,7 @@ priv fn ask_of(asked: std.json.Value) -> Ask fails { ic.Fail } {
             quiet: wait_of(asked, "quietMs")?,
             none: wait_of(asked, "noneMs")?,
             moving: wait_of(asked, "movingMs")?,
+            to: if ic.json.has(asked, "/to") { .Some(size_of(asked)?) } else { .None },
         },
         other => fail ic.Fail {
             said: "`do` is ${ic.sandbox.backup_repo.quoted(other)}; this ic knows keymap, keys, pointer, look, arm and settle.",
@@ -128,6 +127,16 @@ priv fn whole_all(asked: std.json.Value, field: str, count: u64, lo: i64, hi: i6
     for value in given { if whole(value, lo, hi) is .Some(number) { all.push(number) } }
     if given.len() != count || all.len() != count { fail wrong(field, "$count whole numbers from $lo to $hi") }
     all
+}
+
+const LARGER: str = "`to` is larger than `region`; a picture is only made smaller."
+
+/// The size of the picture an answer is to have.
+priv fn size_of(asked: std.json.Value) -> (u64, u64) fails { ic.Fail } {
+    let to = whole_all(asked, "to", 2, 1, SIDE_MOST)?
+    let (width, height) = (to[0].to_u64(), to[1].to_u64())
+    if width * height > PIXELS_MOST { fail ic.Fail { said: "`to` is more than $PIXELS_MOST pixels." } }
+    (width, height)
 }
 
 priv fn wait_of(asked: std.json.Value, field: str) -> u64 fails { ic.Fail } {

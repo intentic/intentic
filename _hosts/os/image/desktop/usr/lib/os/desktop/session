@@ -11,7 +11,7 @@ export GSETTINGS_BACKEND=keyfile GSETTINGS_SCHEMA_DIR=/usr/lib/os/programs/schem
 export WLR_RENDERER_ALLOW_SOFTWARE=1
 cd "$HOME" || exit 1
 # What an earlier session's lock screen left would be taken for this one's.
-rm -f "$XDG_RUNTIME_DIR/rest/locked"
+rm -f "$XDG_RUNTIME_DIR/rest/locked" "$XDG_RUNTIME_DIR/rest/covering"
 # All the browser sees of this session: sound here, and what the app puts beside it.
 mkdir -p -m 700 "$XDG_RUNTIME_DIR/intentic-browser"
 /usr/lib/os/desktop/part helpers dbus-daemon --config-file=/usr/lib/os/programs/dbus/session.conf --address="$DBUS_SESSION_BUS_ADDRESS" --fork --nopidfile

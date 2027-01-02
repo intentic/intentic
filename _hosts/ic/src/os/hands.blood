@@ -21,7 +21,8 @@
 /// - `arm` `scale` `region`: from now on, what changes there counts.
 /// - `settle` `quietMs` `noneMs` `movingMs`: `{"id":N,"outcome":…}`: `settled` once something changed and then nothing for
 ///   `quietMs`, `unchanged` when nothing did within `noneMs` of the arming, `moving` when it goes on for `movingMs`. The last
-///   two are said no sooner than `quietMs` and `movingMs` after the question, for an action that took long.
+///   two are said no sooner than `quietMs` and `movingMs` after the question, for an action that took long. With `to`, the
+///   picture of the armed region that showed it comes along, as with `look`.
 ///
 /// `keymap`, `keys` and `pointer` are answered once sway has done them. What is still down when this program ends, or loses
 /// sway, is let go of.
@@ -117,6 +118,13 @@ struct Answer {
 
 fn refused(why: str) -> Answer { Answer { error: .Some(why.clone()) } }
 
+/// An answer a picture of this size follows.
+priv fn pictured(fields: Vec<(str, std.json.Value)>, size: (u64, u64), move picture: Vec<u8>) -> Answer {
+    let all = fields.clone()
+    all.append_move([("width", ic.json.num(size.0)), ("height", ic.json.num(size.1)), ("bytes", ic.json.num(picture.len()))])
+    Answer { fields: all, picture }
+}
+
 /// Does what is asked.
 fn Hands.answer(mut hands: Hands, ask: Result<Ask, str>) -> Answer
     needs { session.Session, std.sys.Clock } fails { session.Gone, ic.Fail }
@@ -133,14 +141,15 @@ fn Hands.answer(mut hands: Hands, ask: Result<Ask, str>) -> Answer
         },
         .Look { scene, width, height } => {
             let picture = hands.look(scene, width, height)?
-            return Answer {
-                fields: [("width", ic.json.num(width)), ("height", ic.json.num(height)), ("bytes", ic.json.num(picture.len()))],
-                picture,
-            }
+            return pictured([], (width, height), move picture)
         },
         .Arm { scene } => hands.arm(scene)?,
-        .Settle { quiet, none, moving } =>
-            return Answer { fields: [("outcome", ic.json.str(hands.settle(quiet, none, moving)?.word()))] },
+        .Settle { quiet, none, moving, to } => {
+            if to is .Some(size) && hands.watch.scene is .Some(scene) && (size.0 > scene.width || size.1 > scene.height) { return refused(LARGER) }
+            let (outcome, picture) = hands.settle(quiet, none, moving, to)?
+            let said: Vec<(str, std.json.Value)> = [("outcome", ic.json.str(outcome.word()))]
+            return if to is .Some(size) { pictured(said, size, move picture) } else { Answer { fields: said } }
+        },
     }
     Answer {}
 }
@@ -153,7 +162,7 @@ priv fn told(id: Option<i64>, answer: Answer) -> bool needs { std.sys.Stdio } {
 }
 
 /// One line out, and the bytes that follow it. False when nobody reads any more.
-priv fn said(line: std.json.Value, bytes: [u8]) -> bool needs { std.sys.Stdio } {
+fn said(line: std.json.Value, bytes: [u8]) -> bool needs { std.sys.Stdio } {
     let out = std.bytes.of_str("${jsonx.encode(line)}\n")
     out.push_bytes(bytes)
     // allow(terminal-output): the answer to one request, on the pipe to the machine agent.

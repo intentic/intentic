@@ -3,7 +3,7 @@
 The command-line tool on a computer that starts, updates, repairs and removes that computer's sandboxes.
 
 It runs on the host, never inside a sandbox. It also gets Docker there (on Windows its own [engine](engine/README.md)),
-drives Intentic OS and uninstalls intentic. The setup scripts, the desktop app and the machine agent all act through it.
+drives Intentic OS and uninstalls intentic. Setup scripts, the desktop app and the machine agent act through it.
 
 ## Rules
 
@@ -17,9 +17,8 @@ drives Intentic OS and uninstalls intentic. The setup scripts, the desktop app a
   for lack of room.
 - A sandbox is taken over only on a person's press, after 10 minutes' silence.
 - A sandbox Docker Compose runs stays Compose's: no parked old container, and no at-rest key its file does not mount.
-- Setup scripts download the newest ic each run, so an older machine agent may be driving it. Keep old flags and
-  `--json` shapes working.
-- Files shared with the daemon and the platform are pinned by golden files. Change both sides together.
+- Setup scripts download the newest ic, so an older machine agent may drive it. Keep old flags and `--json` shapes.
+- Golden files pin what the daemon and the platform share. Change both sides together.
 
 ## At-rest key
 
@@ -46,7 +45,8 @@ Rust. There `src/x.blood` has its `src/x.rs`: change both.
 - [src/sandbox/backup/keep.blood](src/sandbox/backup/keep.blood): which backups stay.
 - [src/sandbox/second.blood](src/sandbox/second.blood): taking a sandbox over.
 - [src/sandbox/fix.blood](src/sandbox/fix.blood): `ic sandbox fix` and `doctor`.
-- [src/os/hands.blood](src/os/hands.blood): agents' hands on Intentic OS.
+- [src/os/hands.blood](src/os/hands.blood): agents' hands and eyes on Intentic OS.
+- [src/os/past.blood](src/os/past.blood): the last five minutes of its screen.
 
 ## Commands
 

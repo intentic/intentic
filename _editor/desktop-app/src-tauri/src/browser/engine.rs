@@ -38,6 +38,7 @@ pub mod protected;
 mod protocol;
 pub mod sharing;
 mod sheets;
+mod shown;
 mod supply;
 mod tells;
 mod usage;

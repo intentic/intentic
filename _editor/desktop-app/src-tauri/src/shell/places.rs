@@ -207,12 +207,17 @@ fn sway(command: &str) -> bool {
 /// tab; the app's others float. The commands of a rule are in quotes: sway ends a rule at a bare comma, and does what follows
 /// at once. Pure.
 fn rules(pid: u32) -> String {
-    let title = screen::title;
+    // The private tabs' window goes where any other of that number would.
+    let private = format!(
+        "({})?",
+        screen::PRIVATE.replace('(', "[(]").replace(')', "[)]")
+    );
     let strips = (0..STRIPS).map(|nth| {
-        let (title, workspace) = (title(nth), workspace(nth));
-        format!("assign [title=\"^{title}$\"] workspace \"{workspace}\"")
+        let (title, workspace) = (screen::title(nth, false), workspace(nth));
+        format!("assign [title=\"^{title}{private}$\"] workspace \"{workspace}\"")
     });
     let browser = screen::STRIP;
+    let strip = format!("{browser}( [0-9])?{private}");
     let class = crate::browser::engine::CLASS;
     // The browser's own come through a socket too, that of the container it is in.
     let engine = crate::browser::engine::container::ENGINE;
@@ -223,9 +228,11 @@ fn rules(pid: u32) -> String {
         .chain([
             format!("assign [pid={pid} title=\"^{own}$\"] workspace \"{APART}\""),
             format!("assign [sandbox_engine=\"^(?!{engine}$).+\"] workspace \"{APART}\""),
-            format!("for_window [pid={pid} title=\"^(?!({browser}( [0-9])?|{own})$)\"] {floats}"),
+            format!("for_window [pid={pid} title=\"^(?!({strip}|{own})$)\"] {floats}"),
             // A sign-in of a page's, which stands over the tab of that.
-            format!("for_window [app_id=\"^{class}$\" title=\"^(?!{browser}( [0-9])?$)\"] \"floating enable\""),
+            format!(
+                "for_window [app_id=\"^{class}$\" title=\"^(?!{strip}$)\"] \"floating enable\""
+            ),
             // The small window of a video whose tab was left (programs.rs), while the person types into another.
             format!("for_window {small} \"floating enable\""),
             format!("no_focus {small}"),
@@ -480,8 +487,8 @@ fn left(workspaces: &Value, all: &[(String, u8, Option<String>)]) -> Vec<String>
 /// floats. Pure.
 fn strips(tree: &Value, all: &[(String, u8, Option<String>)]) -> Vec<Strip> {
     let windows = intentic_sway_ipc::windows(tree);
-    let strip = |(label, nth, _): &(String, u8, Option<String>)| {
-        let title = screen::title(*nth);
+    let strip = |(label, nth, on): &(String, u8, Option<String>)| {
+        let title = screen::title(*nth, on.is_none());
         let window = windows.iter().find(|window| {
             window["type"] == "con"
                 && window["name"] == title.as_str()
@@ -1240,6 +1247,9 @@ mod tests {
             (1, 7, 1920)
         );
         assert_eq!(strips[0].workspace, "2:Intentic Browser");
+        // The private tabs' window says so in its title, which is how it is left out of what is kept of the screen.
+        let private = vec![("browser-8".to_string(), 1, None)];
+        assert_eq!(self::strips(&tree, &private), Vec::new());
         assert_eq!(output_of(&tree, 7), Some("DP-2"));
         assert_eq!(output_of(&tree, 8), None);
     }
@@ -1285,8 +1295,9 @@ mod tests {
     fn each_strip_has_a_workspace_and_every_other_window_waits_out_of_sight_or_floats() {
         let rules = rules(12);
         for rule in [
-            "assign [title=\"^Intentic Browser$\"] workspace \"1:Intentic Browser\"",
-            "assign [title=\"^Intentic Browser 9$\"] workspace \"9:Intentic Browser\"",
+            "assign [title=\"^Intentic Browser( [(]private[)])?$\"] workspace \"1:Intentic Browser\"",
+            "assign [title=\"^Intentic Browser 9( [(]private[)])?$\"] workspace \"9:Intentic Browser\"",
+            "title=\"^(?!(Intentic Browser( [0-9])?( [(]private[)])?|Intentic page)$)\"]",
             "assign [pid=12 title=\"^Intentic page$\"] workspace \"99:Out of sight\"",
             "assign [sandbox_engine=\"^(?!dev.intentic.browser$).+\"] workspace \"99:Out of sight\"",
             "for_window [sandbox_engine=\"^dev.intentic.browser$\" app_id=\"^$\"] \"floating enable\"",

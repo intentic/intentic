@@ -1,0 +1,58 @@
+/// `ic os past`: THE LAST FIVE MINUTES OF THE SCREEN, for an agent that is asked about something which is not there any more:
+/// "an error flashed up a minute ago". Off until the owner turns it on, in System settings or with `ic os past on`.
+///
+/// It stays on this machine and in memory. One process has it, `ic os past keep`, which the machine agent starts while it is
+/// on and speaks to in lines, as with [[ic.os.hands]]; what it knows is given to nobody else, and is gone with it. The agent
+/// lets a sandbox read it where that sandbox may see the screen, and the setting is no agent's to change.
+///
+/// - kept: what stood on each screen, whenever it changed ([[Store]]), no longer than five minutes ([[REACH]]).
+/// - never kept: the lock screen; a screen with a private window on it, or one of a browser that does not say which of its
+///   windows are; one that shows a password ([[why_not]], [[nothing_now]]). What the base draws itself, a PIN or the recovery
+///   key, is drawn when sway has no screen, so no picture of it can be had.
+///
+/// It says `{"ready":true,"speaks":1}`, and answers two requests, each a line of JSON with an `id` and a `do`:
+///
+/// - `moments`: `since`, how many milliseconds it goes back, `size` in bytes, and the `screens`, `moments` and `gaps`. A moment
+///   has its `number`, how long `ago` it began, the index of its `screen`, the `part` that changed then (x, y, width, height
+///   in the screen's pixels), what `share` of the screen that is, of 1000, the `app` and `title` of the window in front, and
+///   in `lasted` after how long the screen looked there as it had before, where it did within a minute. A gap says `why`
+///   (`locked`, `private`, `browser`, `passwords`), `from` when, and until when if it is over.
+/// - `picture` `moment` `region`: what the screen showed then, or a region of it: `width`, `height` and `bytes`, and after the
+///   line so many bytes, three a pixel, red first.
+namespace ic.os.past
+
+/// Its key in os.json ([[ic.os.policy]]).
+const KEY: str = "screenHistory"
+
+/// Whether the owner turned it on.
+pub fn is_on(paths: ic.os.Paths) -> bool needs { std.sys.Fs } {
+    let on = false
+    for file in [paths.policy_defaults(), paths.policy_owner()] {
+        if ic.json.flag(ic.os.read_json(file) ?? .Null, "/$KEY") is .Some(said) { on = said }
+    }
+    on
+}
+
+/// `ic os past <on|off>`.
+pub fn set(on: bool) needs { ic.Device } fails { ic.Fail } {
+    ic.os.sway.require_screen()?
+    if ic.os.screen.from_an_agent() {
+        fail ic.Fail {
+            said: "Only the owner, at this machine, can say whether the last five minutes of its screen are kept: in System settings, Lock and privacy, or with this command typed at it.",
+        }
+    }
+    ic.os.policy.keep(KEY, ic.json.bool(on))?
+    ic.ui.Screen.done(if on {
+        "The last five minutes of the screen are kept in this machine's memory from now on. Sandboxes that may see the screen can look at them."
+    } else {
+        "Nothing is kept of the screen any more, and what was is gone."
+    })
+}
+
+/// `ic os past status [--json]`.
+pub fn status(json: bool) needs { ic.Device } fails { ic.Fail } {
+    if json { ic.ui.Screen.human_to_stderr() }
+    let on = is_on(ic.os.Paths.here())
+    if json { return ic.os.emit_json(ic.json.object([(KEY, ic.json.bool(on))])) }
+    ic.ui.Screen.note(if on { "The last five minutes of the screen are kept in this machine's memory." } else { "Nothing is kept of the screen." })
+}

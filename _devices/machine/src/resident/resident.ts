@@ -18,6 +18,7 @@ import { startProbationWatch } from "../device/sandbox-rounds/probation-watch.js
 import { startSecondRound } from "../device/sandbox-rounds/second-round.js";
 import { startEgressFollower } from "../device/egress/follower.js";
 import { startUsageReports } from "../device/os-usage/usage-reports.js";
+import { startScreenPast } from "../device/tools/os/past.js";
 import { machineRemote } from "../device/remote/remote.js";
 import { readChannelSlugs } from "../device/sandbox-rounds/swap-records.js";
 import { fleet } from "../device/tools/sandboxes.js";
@@ -387,6 +388,7 @@ const runtimeOf = (supervised: boolean, trial: Trial, kept: KeptCheck, lease: Pi
         startLogRoll(runLogPath, log),
         startMemoryLog(memoryLogPath, log),
         ...usageRound(connections, log),
+        ...[startScreenPast(log) ?? []].flat(),
     ];
     const autoUpgrade = supervised ? undefined : startAutoUpgrade(log);
     const unproven = trial.prove(log);

@@ -177,6 +177,12 @@ fn settings(verb: ic.commands.Os) needs { ic.Device } fails { ic.Fail } {
             .Status { json } => ic.os.language.status(json),
             .Set { code } => ic.os.language.set(code)?,
         },
+        .Past(past) => match past {
+            .Keep => ic.os.past.keep()?,
+            .On => ic.os.past.set(true)?,
+            .Off => ic.os.past.set(false)?,
+            .Status { json } => ic.os.past.status(json)?,
+        },
         .Telemetry(telemetry) => match telemetry {
             .Show { since, until, steps, names, json } => ic.os.telemetry.show(since, until, steps, names, json)?,
             .Set { to } => ic.os.telemetry.set(to)?,

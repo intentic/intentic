@@ -537,7 +537,7 @@
                 "printers": "Drucker und Scanner",
                 "power": "Energie",
                 "clock": "Datum und Uhrzeit",
-                "lock": "Bildschirmsperre",
+                "lock": "Sperre und Privatsphäre",
                 "sandboxes": "Sandboxes",
                 "windows": "Sandbox-Fenster",
                 "usage": "Auslastung",
@@ -805,7 +805,22 @@
             "pinHint": "4 bis 12 Ziffern",
             "mismatch": "Die PINs stimmen nicht überein",
             "savePin": "Speichern",
-            "didntChange": "Die Bildschirmsperre wurde nicht geändert"
+            "didntChange": "Die Bildschirmsperre wurde nicht geändert",
+            "history": {
+                "title": "Die letzten fünf Minuten des Bildschirms für Agenten behalten",
+                "didntChange": "Der Bildschirmverlauf wurde nicht geändert",
+                "hint": {
+                    "does": "Ein Agent, der den Bildschirm sehen darf, kann nachsehen, was kurz zu sehen war",
+                    "ago": "Vor 5 Min.",
+                    "now": "Jetzt",
+                    "stays": "Nur im Arbeitsspeicher, dann weg",
+                    "never": "Nie behalten",
+                    "lock": "Sperrbildschirm",
+                    "private": "Private Tabs",
+                    "passwords": "Passwörter",
+                    "browsers": "Andere Browser"
+                }
+            }
         },
         "windows": {
             "allow": "Dürfen Fenster auf diesem Bildschirm öffnen",

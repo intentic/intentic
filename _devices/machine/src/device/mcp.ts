@@ -44,6 +44,7 @@ import {
 } from "./tools/sandboxes.js";
 import { InspectCommandSchema, inspectSandbox, MAX_INSPECT_ARG_LENGTH, MAX_INSPECT_ARGS } from "./tools/inspect/inspect-sandbox.js";
 import { osTools } from "./tools/os/os.js";
+import { pastTools } from "./tools/os/past.js";
 import { osSettingsTools } from "./tools/os/settings.js";
 import { DEFAULT_TIMEOUT_MS, describeResult, MAX_TIMEOUT_MS, runCommand } from "./tools/shell.js";
 import { stackTools } from "./tools/stacks/stack-tools.js";
@@ -279,7 +280,7 @@ const TOOLS: readonly McpTool<DeviceScopes>[] = [
     deviceTool({
         name: "device",
         description:
-            "Use this device's mouse and keyboard: click (twice, three times, with keys held, or held down for `ms`), type into the focused window, press a key combination, scroll, drag, and on Intentic OS and Windows touch the screen (tap, swipe, pinch). One call can do several steps in a row (`next`). Coordinates are PIXELS IN THE LATEST SCREENSHOT, whatever it showed (the whole desktop, one display, a window or a zoomed region): take one first, read them off it, and pass its id as `frame`. Better still, point at an element ref from ui_elements or a marked screenshot (screenshot with `marks`), which needs no coordinate at all. Every action answers with a fresh screenshot of the same part of the screen, or says the screen did not change. Typing a command that would delete needs the 'Run destructive commands' switch, as running it would, and keys that lock or leave the desktop are refused. Requires the 'Use the mouse and keyboard' permission, which is OFF unless the user turned it on. Prefer a command over the GUI when both would work: a command is exact, and a click is a guess about where something is.",
+            "Use this device's mouse and keyboard: click (twice, three times, with keys held, or held down for `ms`), type into the focused window, press a key combination, scroll, drag, and on Intentic OS and Windows touch the screen (tap, swipe, pinch). One call can do several steps in a row (`next`). Coordinates are PIXELS IN THE LATEST SCREENSHOT, whatever it showed (the whole desktop, one display, a window or a zoomed region): take one first, read them off it, and pass its id as `frame`. Better still, point at an element ref from ui_elements or a marked screenshot (screenshot with `marks`), which needs no coordinate at all. Every action answers once the screen has reacted: with a fresh screenshot of the same part of the screen, with the part of it that changed where that is small, or saying that it did not change. For what takes longer, `wait` with `until` ends when the screen changes, or is still. Typing a command that would delete needs the 'Run destructive commands' switch, as running it would, and keys that lock or leave the desktop are refused. Requires the 'Use the mouse and keyboard' permission, which is OFF unless the user turned it on. Prefer a command over the GUI when both would work: a command is exact, and a click is a guess about where something is.",
         ...screen.pointer,
     }),
     deviceTool({
@@ -288,6 +289,8 @@ const TOOLS: readonly McpTool<DeviceScopes>[] = [
             "Capture what is on this device's screen right now, as an image. Use it to read a dialog, check on a window, or see what the user is describing. A big or multi-monitor desktop is shrunk to fit what you can read whole, so small text may be unreadable: pass `display`, `window` or `region` to look closer at one part, at up to full resolution. Each screenshot has an id; coordinates you send to device are read in the latest one. When what to click is unclear, pass `marks: true`: the window's controls are numbered on the image with a legend of element refs, which device and ui_act take instead of a guessed coordinate. Requires the 'See the screen' permission.",
         ...screen.screenshot,
     }),
+    // os_screen_history, on Intentic OS: what was there in the last five minutes (tools/os/past.ts).
+    ...pastTools(),
     deviceTool({
         name: "ui_elements",
         description:

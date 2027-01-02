@@ -537,7 +537,7 @@
                 "printers": "Drukarki i skanery",
                 "power": "Zasilanie",
                 "clock": "Data i godzina",
-                "lock": "Blokada ekranu",
+                "lock": "Blokada i prywatność",
                 "sandboxes": "Sandboxy",
                 "windows": "Okna sandboxów",
                 "usage": "Zużycie",
@@ -805,7 +805,22 @@
             "pinHint": "Od 4 do 12 cyfr",
             "mismatch": "Kody PIN nie są takie same",
             "savePin": "Zapisz",
-            "didntChange": "Blokada ekranu nie została zmieniona"
+            "didntChange": "Blokada ekranu nie została zmieniona",
+            "history": {
+                "title": "Zachowuj dla agentów ostatnie pięć minut ekranu",
+                "didntChange": "Historia ekranu nie została zmieniona",
+                "hint": {
+                    "does": "Agent, który może widzieć ekran, może cofnąć się do tego, co na nim mignęło",
+                    "ago": "5 min temu",
+                    "now": "Teraz",
+                    "stays": "Tylko w pamięci, potem znika",
+                    "never": "Nigdy nie zachowuje",
+                    "lock": "Ekran blokady",
+                    "private": "Karty prywatne",
+                    "passwords": "Hasła",
+                    "browsers": "Inne przeglądarki"
+                }
+            }
         },
         "windows": {
             "allow": "Mogą otwierać okna na tym ekranie",

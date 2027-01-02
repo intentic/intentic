@@ -319,6 +319,16 @@ export const touchesScreenPin = (command: string): boolean => mentionsOf(command
 const SSH_ACCESS = /(?<![\w.$-])ic(?:\.exe)?["']?\s+os\s+ssh\s+(?:on|off|add|remove|from|end)(?![\w-])|\/var\/lib\/os\/ssh(?![\w-])/gi;
 export const touchesSshAccess = (command: string): boolean => mentionsOf(command, SSH_ACCESS, inertRegions(command)).some((hit) => hit.live);
 
+// Whether the last minutes of Intentic OS's screen are kept is its owner's: the verbs that switch it and the program that keeps
+// them, and its key beside the settings' file. `ic os past status` stays readable, and so does that file.
+const SCREEN_HISTORY = /(?<![\w.$-])ic(?:\.exe)?["']?\s+os\s+past\s+(?:on|off|keep)(?![\w-])/gi;
+const SETTINGS_FILE = /\/etc\/intentic\/os\.json(?![\w-])/gi;
+export const touchesScreenHistory = (command: string): boolean => {
+    const regions = inertRegions(command);
+    const live = (what: RegExp): boolean => mentionsOf(command, what, regions).some((hit) => hit.live);
+    return live(SCREEN_HISTORY) || (live(SETTINGS_FILE) && command.includes("screenHistory"));
+};
+
 /* TRUST ON INTENTIC OS'S SCREEN IS THE OWNER'S ALONE (2026-12-07). `ic os screen allow <slug> --trusted` lets a sandbox's
    windows act as the owner's own apps (the keyboard as they open, fullscreen, no amber frame), and the list it writes,
    /var/lib/intentic-os/screen-allowed.json, says the same to the screen service. No switch on a device's card covers

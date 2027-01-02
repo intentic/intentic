@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, LeaveAsk, ui, Notice } from "@intentic/ui";
+import { Button, LeaveAsk, ui, Notice, useShownSecret } from "@intentic/ui";
 import { computed, getCurrentInstance, onBeforeUnmount, ref } from "vue";
 import { useOperation } from "../../workbench/operations/operations";
 import { devFillGet } from "../../app/devFill";
@@ -54,6 +54,8 @@ const framed = (size: "sm" | undefined): string =>
 const { set } = useSecrets();
 const setCapabilitySecret = useCapabilitySecret();
 const show = ref(false);
+// A box of lines shows them while it is typed in.
+useShownSecret(() => value.value !== `` && (show.value || props.multiline));
 // What it is a field for, whatever the placeholder says: a placeholder may only describe a good value.
 const named = computed(() =>
     props.secretKey === `` && props.placeholder !== undefined ? props.placeholder : t(`capabilities.secretField.pasteValue`, { secretKey: props.secretKey }),

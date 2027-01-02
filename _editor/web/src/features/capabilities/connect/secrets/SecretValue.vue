@@ -1,6 +1,6 @@
 <!-- A secret's value, as its open row shows it: hidden until asked for, and every way to use it beside it (show, copy, replace, type into a window), each opening where it was pressed. -->
 <script setup lang="ts">
-import { Button, CopyButton, Notice, type NoticeModel, ui } from "@intentic/ui";
+import { Button, CopyButton, Notice, type NoticeModel, ui, useShownSecret } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import type { SecretRow } from "../../../sandbox/secrets/secretRows";
@@ -32,6 +32,7 @@ const {
 
 // Held by the row, so the header's own buttons on a closed row open it straight onto the same place.
 const revealed = defineModel<string | undefined>("revealed", { required: true });
+useShownSecret(() => revealed.value !== undefined);
 const replacing = defineModel<boolean>("replacing", { required: true });
 const typing = defineModel<boolean>("typing", { required: true });
 const emit = defineEmits<{ reveal: [] }>();

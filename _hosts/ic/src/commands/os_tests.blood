@@ -300,6 +300,10 @@ test "os settings verbs parse as their callers spell them" {
             ("telemetry set send", .Telemetry(.Set { to: "send" })),
             ("telemetry capture 1798468920000", .Telemetry(.Capture { at: .Some(1798468920000) })),
             ("telemetry capture", .Telemetry(.Capture { at: .None })),
+            ("past keep", .Past(.Keep)),
+            ("past on", .Past(.On)),
+            ("past off", .Past(.Off)),
+            ("past status --json", .Past(.Status { json: true })),
         ]) == ""
         assert accepted([
             // A password on the command line is not a flag ic has.

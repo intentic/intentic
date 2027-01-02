@@ -15,6 +15,7 @@
                 "microphone",
                 "page_sandbox",
                 "rendering",
+                "shown_passwords",
                 "sway",
                 "tls"
             ]

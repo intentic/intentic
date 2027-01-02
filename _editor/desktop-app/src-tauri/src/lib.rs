@@ -61,6 +61,7 @@ mod setup_move;
 mod setup_progress;
 mod shell;
 mod shown;
+mod shown_passwords;
 mod sidecar;
 mod state;
 #[cfg(target_os = "linux")]
@@ -514,6 +515,9 @@ pub fn run() {
             os_settings::usage::os_telemetry_show,
             os_settings::usage::os_telemetry_set,
             os_settings::usage::os_telemetry_capture,
+            os_settings::past::os_screen_history,
+            os_settings::past::os_screen_history_set,
+            shown_passwords::password_shown,
             os_settings::os_drives_list,
             os_settings::os_drives_seen,
             os_settings::os_drive_words,

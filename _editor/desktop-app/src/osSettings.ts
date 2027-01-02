@@ -285,6 +285,11 @@ export const osTelemetrySet = (telemetry: IntenticOsTelemetry): Promise<void> =>
 /** One closer look the system took, as the text it wrote. */
 export const osTelemetryCapture = (at: number): Promise<string> => invoke(`os_telemetry_capture`, { at });
 
+/** Whether the last five minutes of the screen are kept, for agents that may see it. Null where no system here could. */
+export const osScreenHistory = async (): Promise<boolean | null> => (await invoke<boolean | null>(`os_screen_history`)) ?? null;
+/** `false` lets go of what was kept. */
+export const osScreenHistorySet = (on: boolean): Promise<void> => invoke(`os_screen_history_set`, { on });
+
 /** The drives plugged in, and the devices of those plugged in since the reader last looked at the Drives card. */
 export interface OsDrivesSeen {
     readonly drives: readonly IntenticOsDrive[];

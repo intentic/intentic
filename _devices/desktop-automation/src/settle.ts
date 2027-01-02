@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
-import { type FrameLog, type Picture, takePicture } from "./frames.js";
-import type { ChangeWatch, Desktop, Rect } from "./types.js";
+import { type FrameLog, type Picture, pictureOf, takePicture, toFit } from "./frames.js";
+import type { ChangeWatch, Desktop, Patience, Rect } from "./types.js";
 
 // WAITING FOR A SCREEN TO SHOW WHAT AN ACTION DID BEFORE THE CONFIRMING SCREENSHOT (2026-10-20). A fixed beat was
 // both too long (a click that redraws at once still waited it out) and too short (an app that reacts after it was
@@ -14,6 +14,9 @@ export interface SettleTiming {
     readonly quietMs: number;
     // The pause between reads; a slow read (adb) is its own pause on top.
     readonly pollMs: number;
+    // The caps for a screen that shows nothing new, and for one that goes on moving; `maxMs` where they are not said.
+    readonly noneMs?: number;
+    readonly movingMs?: number;
 }
 
 export type SettleOutcome = "settled" | "unchanged" | "moving";
@@ -34,8 +37,10 @@ export const waitForScreenToSettle = async (
     timing: SettleTiming,
     deps: SettleDeps = realDeps,
 ): Promise<SettleOutcome> => {
-    const deadline = deps.now() + timing.maxMs;
-    let last: string | undefined;
+    const asked = deps.now();
+    const last = asked + timing.maxMs;
+    let deadline = Math.min(last, asked + (timing.noneMs ?? timing.maxMs));
+    let changed: string | undefined;
     let seenAt = 0;
     let readMs = 0;
     // allow(product-polling): no screen raises an event for done drawing; cheap digests for at most `maxMs` after an action, once per action
@@ -45,8 +50,10 @@ export const waitForScreenToSettle = async (
         const at = deps.now();
         readMs = at - started;
         if (digest !== baseline || baseline === undefined) {
-            if (digest !== last) {
-                last = digest;
+            if (digest !== changed) {
+                // from its first change on it is the end of the changing that is waited for
+                deadline = changed === undefined ? Math.min(last, at + (timing.movingMs ?? timing.maxMs)) : deadline;
+                changed = digest;
                 seenAt = at;
             } else if (at - seenAt >= timing.quietMs) {
                 return "settled";
@@ -57,16 +64,14 @@ export const waitForScreenToSettle = async (
         }
         await deps.sleep(timing.pollMs);
     }
-    return last === undefined ? "unchanged" : "moving";
+    return changed === undefined ? "unchanged" : "moving";
 };
 
-// The desktop's timing. The cap is the most an app is given to react (2026-10-20); the old fixed beat was 400 ms,
-// which a menu opening on a busy machine outran.
-export const DESKTOP_SETTLE: SettleTiming = { maxMs: 1_500, quietMs: 80, pollMs: 50 };
-
-// What was drawn first may have left every pixel as it was (a pointer's shape, a button lit and dark again) while the
-// program has yet to answer: how much longer it is given to.
-const ANSWERS_LATE_MS = 700;
+// The desktop's timing: how long a screen that shows nothing new is waited on (a press a program answers is drawn within a
+// frame or two, and one that answers later is what `wait until change` is for), and one that never holds still, as with a
+// video playing on it. Both were 1.5 s on X11 and Windows until 2027-01-02, which every press beside a video cost in full.
+const PATIENCE: Patience = { noneMs: 700, quietMs: 80, movingMs: 300 };
+export const DESKTOP_SETTLE: SettleTiming = { ...PATIENCE, maxMs: 1_500, pollMs: 50 };
 
 // Waits on a watch armed before the action for what the action changed in `region`, and answers the picture that ended the
 // wait; undefined where the watch could not say. Nothing is captured until the screen's own word that something was drawn.
@@ -76,16 +81,23 @@ export const pictureOnceSettled = async (screen: Desktop, log: FrameLog, region:
     let left = DESKTOP_SETTLE.maxMs;
     // allow(product-polling): each turn waits for the screen's word that something was drawn; none is taken without it
     for (;;) {
-        const outcome = await watch.wait(left, DESKTOP_SETTLE.quietMs).catch(() => undefined);
+        const outcome = await watch.wait({ ...PATIENCE, noneMs: Math.min(PATIENCE.noneMs, left) }, toFit).catch(() => undefined);
         if (outcome === undefined) {
             return undefined;
         }
-        const picture = await takePicture(screen, region);
-        left = Math.min(deadline - Date.now(), ANSWERS_LATE_MS);
+        const picture = await pictureFrom(screen, region, watch);
+        left = deadline - Date.now();
+        // What was drawn first may have left every pixel as it was (a pointer's shape, a button lit and dark again) while the
+        // program has yet to answer.
         if (outcome !== "settled" || picture.digest !== before || left <= 0) {
             return picture;
         }
     }
+};
+
+const pictureFrom = async (screen: Desktop, region: Rect | undefined, watch: ChangeWatch): Promise<Picture> => {
+    const seen = watch.shown?.();
+    return seen === undefined ? await takePicture(screen, region) : pictureOf(seen.area, seen.shown);
 };
 
 // Waits for `region` (the whole desktop when undefined) to settle after an action, by looking again and again: for a
@@ -106,4 +118,70 @@ export const settlePicture = async (
         DESKTOP_SETTLE,
     );
     return { outcome, picture: lastPicture };
+};
+
+/* WAITING FOR THE SCREEN ITSELF (2027-01-02). An agent that waited for an install, a page or an answer looked again and
+   again: a call, a turn of the model and a whole picture each time. `change` ends once the watched part no longer shows what
+   it did, and has held still or gone on for a moment; `still` once nothing was drawn there for a while. */
+export type Until = "change" | "still";
+
+// How long nothing may be drawn for a screen to count as done: a spinner or a progress bar moves several times in it.
+const STILL_MS = 700;
+// The longest one wait for the screen's word is, after which it is looked at: what came between two arms is seen then.
+const SLICE_MS = 2_000;
+const POLL_MS = 200;
+
+// A watch for a screen that says nothing itself: it is looked at instead, a few times a second.
+const lookingWatch = async (screen: Desktop, region: Rect | undefined): Promise<ChangeWatch> => {
+    let seen = await takePicture(screen, region);
+    return {
+        wait: async (patience) =>
+            await waitForScreenToSettle(
+                async () => {
+                    seen = await takePicture(screen, region);
+                    return seen.digest;
+                },
+                seen.digest,
+                { ...patience, maxMs: patience.noneMs + patience.movingMs, pollMs: POLL_MS },
+            ),
+        close: () => undefined,
+    };
+};
+
+// Whether it came within `maxMs`. `before` is the digest the part had when the agent last saw it, where it did: what
+// changed between its look and this call is the change it asks for.
+export const waitUntil = async (
+    screen: Desktop,
+    region: Rect | undefined,
+    { until, maxMs, before }: { readonly until: Until; readonly maxMs: number; readonly before: string | undefined },
+): Promise<boolean> => {
+    const deadline = Date.now() + maxMs;
+    let was = before;
+    const changed = async (): Promise<boolean> => {
+        const { digest } = await takePicture(screen, region);
+        was ??= digest;
+        return digest !== was;
+    };
+    // allow(product-polling): each turn waits for the screen's word that something was drawn, where it gives one
+    for (;;) {
+        // Listening before the look, so nothing falls between the two.
+        const watch = ("watchChanges" in screen ? await screen.watchChanges?.(region).catch(() => undefined) : undefined) ?? (await lookingWatch(screen, region));
+        try {
+            if (until === "change" && (await changed())) {
+                return true;
+            }
+            const slice = Math.min(SLICE_MS, Math.max(0, deadline - Date.now()));
+            const outcome = await watch.wait(
+                until === "still" ? { noneMs: STILL_MS, quietMs: STILL_MS, movingMs: slice } : { ...PATIENCE, noneMs: slice, movingMs: Math.min(slice, PATIENCE.movingMs) },
+            );
+            if (until === "still" && (outcome === "settled" || outcome === "unchanged")) {
+                return true;
+            }
+        } finally {
+            watch.close();
+        }
+        if (Date.now() >= deadline) {
+            return until === "change" && (await changed());
+        }
+    }
 };

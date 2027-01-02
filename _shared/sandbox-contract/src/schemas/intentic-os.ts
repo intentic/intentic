@@ -199,6 +199,16 @@ export const icOsRollbackArgs = (apply: boolean): string[] => (apply ? ["os", "r
  *  open: JSON lines each way (@intentic/desktop-automation's linux/hands.ts speaks them). */
 export const icOsHandsArgs = (): string[] => ["os", "hands"];
 
+/** The program that keeps the last five minutes of the screen in its memory, for as long as its stdin is open, where the owner
+ *  turned that on (@intentic/desktop-automation's history/kept.ts reads them from it). */
+export const icOsPastKeepArgs = (): string[] => ["os", "past", "keep"];
+
+/** What the image says of this PC, and the owner's own settings, which win key by key. */
+export const INTENTIC_OS_DEFAULT_SETTINGS_PATH = "/usr/lib/intentic-os/os.json";
+export const INTENTIC_OS_OWNER_SETTINGS_PATH = "/etc/intentic/os.json";
+/** In both: whether the last five minutes of the screen are kept. */
+export const IntenticOsScreenHistorySchema = z.object({ screenHistory: z.boolean().optional() });
+
 export const icOsRebootArgs = (): string[] => ["os", "reboot"];
 
 // Checked here too, not only by a caller's schema: a channel is a positional, and one beginning with a hyphen would

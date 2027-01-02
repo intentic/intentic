@@ -473,6 +473,8 @@ export { type Device, useDevice } from "./composables/useDevice.js";
 // Whether this element, not the screen, is too narrow for its layout; useDevice answers about the screen only.
 export { NARROW_HYSTERESIS_REM, useNarrow } from "./composables/useNarrow.js";
 export { useListNavigation } from "./composables/useListNavigation.js";
+// A secret the reader asked to see, for what keeps pictures of the screen.
+export { useShownSecret } from "./composables/useShownSecret.js";
 export { afterResize, beginResizeGesture, layoutResizing, noteResizeMove, RESIZE_REST_MS } from "./composables/resizeGesture.js";
 // Resets a page-scrolling surface's scroll position when the shown document changes; otherwise the old offset
 // points into the new content.

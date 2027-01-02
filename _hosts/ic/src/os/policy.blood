@@ -2,7 +2,7 @@
 ///
 /// `/usr/lib/intentic-os/os.json` ships the defaults and `/etc/intentic/os.json` holds the owner's own values, which win
 /// key by key: `{ "isolation": "auto", "pairOnLan": false, "updates": "stage", "ownSandbox": true, "screenLock": true,
-/// "telemetry": "local" }` ([[ic.os.telemetry]] reads the last). A file that is missing or unreadable counts as saying nothing, so a machine with neither runs on the defaults.
+/// "telemetry": "local", "screenHistory": false }` ([[ic.os.telemetry]] and [[ic.os.past]] read the last two). A file that is missing or unreadable counts as saying nothing, so a machine with neither runs on the defaults.
 ///
 /// `isolation` is why this file exists. A sandbox started privileged (the Docker capability) holds the host's root under
 /// runc: a `--privileged` container can mount the host's disks and load kernel modules. In a Kata microVM it gets a
