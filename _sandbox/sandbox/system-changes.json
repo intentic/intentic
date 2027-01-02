@@ -4,7 +4,7 @@
         "entrypoint": "0268df4a1fd77f50",
         "netd": "9a499258ac0dbd29",
         "runtime": "07d5d510dd866b4b",
-        "tools": "5b4f4ddb33f0d4bd"
+        "tools": "6409e0919e375d98"
     },
     "changes": [
         {
@@ -47,6 +47,13 @@
             "date": "2027-01-01",
             "why": "Newer agent engines: kimi, translator.",
             "needed": true,
+            "urgent": false
+        },
+        {
+            "revision": 7,
+            "date": "2027-01-02",
+            "why": "the sandbox's browser has the DejaVu fonts, as an ordinary Linux desktop does",
+            "needed": false,
             "urgent": false
         }
     ]
