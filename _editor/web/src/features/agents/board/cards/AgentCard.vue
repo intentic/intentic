@@ -557,6 +557,7 @@ const grab = (event: PointerEvent): void => {
         v-else ref="cardRoot"
         v-peek="peeked"
         role="group"
+        data-turn-press
         :aria-label="displayTitle"
         class="session-card group relative flex w-full select-none flex-col rounded-2xl border text-left"
         :class="[

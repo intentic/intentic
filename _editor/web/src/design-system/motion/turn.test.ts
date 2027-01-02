@@ -324,6 +324,45 @@ it(`has the one that plays arrive before the next begins, and its own end is not
 });
 
 // The browser hands whatever is pressed on its pictures to the root, where nobody is listening for it.
+it(`lands a quick second click while a turn runs and still delivers dblclick`, async () => {
+    document.body.innerHTML = `<button><i>Card</i></button>`;
+    const icon = document.querySelector(`i`)!;
+    let at: Element = icon;
+    Object.assign(document, { elementFromPoint: () => at });
+    const events: string[] = [];
+    document.body.addEventListener(`dblclick`, ({ target }) => events.push(`dblclick:${target instanceof Element ? target.localName : ``}`));
+    document.body.addEventListener(`click`, ({ target }) => {
+        events.push(`click:${target instanceof Element ? target.localName : ``}`);
+        // The second click starts a new view transition before dblclick arrives.
+        at = html;
+        void turn(() => undefined);
+    });
+    void turn(() => undefined);
+    await captures[0]?.change();
+    await after();
+    pressRoot([`pointerdown`, `mousedown`, `mouseup`, `click`, `dblclick`]);
+    expect(events).toEqual([`click:i`, `dblclick:i`]);
+    Reflect.deleteProperty(document, `elementFromPoint`);
+});
+
+it(`hits a data-turn-press container while the next screen is still held under the old one`, async () => {
+    document.body.innerHTML = `<div role="group" data-turn-press><p>Card body</p></div>`;
+    const region = {};
+    const events: string[] = [];
+    document.body.addEventListener(`click`, () => events.push(`click`));
+    document.body.addEventListener(`dblclick`, () => events.push(`dblclick`));
+    void turn(() => {
+        regionWaits(region, true);
+        return undefined;
+    }, { hold: 60_000 });
+    await captures[0]?.change();
+    await after();
+    expect(isOpening()).toBe(true);
+    pressRoot([`pointerdown`, `mousedown`, `mouseup`, `click`, `dblclick`]);
+    expect(events).toEqual([`click`, `dblclick`]);
+    regionWaits(region, false);
+});
+
 it(`hands a press on to what stands under the pointer once it has arrived`, async () => {
     document.body.innerHTML = `<button><i>Roles</i></button><p>words</p>`;
     const [icon, words] = [document.querySelector(`i`), document.querySelector(`p`)];

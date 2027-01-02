@@ -16,8 +16,8 @@ let under: Element | undefined;
 let isHanding = false;
 
 const FOCUSABLE = `a[href], button, input, select, textarea, [tabindex], [contenteditable=""], [contenteditable="true"]`;
-/** What of a page answers a press. */
-export const PRESSABLE = `${FOCUSABLE}, label, summary, [role="button"]`;
+/** What of a page answers a press, including containers marked `data-turn-press`. */
+export const PRESSABLE = `${FOCUSABLE}, label, summary, [role="button"], [data-turn-press]`;
 
 const again = (event: MouseEvent, on: Element): void => {
     event.stopImmediatePropagation();
@@ -100,17 +100,18 @@ export const pressThrough = ({ isTurning, end, hurry, isHeld, stoodAt }: Turning
             return;
         }
         landNow();
-        if (under === undefined || !isLost(event)) {
+        if (event.type === `mouseup` || under === undefined || !isLost(event)) {
             return;
         }
+        const target = under;
+        const point = (): Element | null => {
+            const hit = document.elementFromPoint(event.clientX, event.clientY);
+            // A click that starts a new turn retargets elementFromPoint back to the root before dblclick arrives.
+            return event.type === `dblclick` && hit === root() && isTurning() ? target : hit;
+        };
         // Gone with its screen, or let go of somewhere else: no click, as anywhere.
-        const at =
-            event.type === `mousedown`
-                ? under
-                : isHeld()
-                  ? (stoodAt(event.clientX, event.clientY) ?? null)
-                  : document.elementFromPoint(event.clientX, event.clientY);
-        const on = at === null || under.contains(at) ? under : at.contains(under) ? at : undefined;
+        const at = event.type === `mousedown` ? target : isHeld() ? (stoodAt(event.clientX, event.clientY) ?? null) : point();
+        const on = at === null || target.contains(at) ? target : at.contains(target) ? at : undefined;
         if (at !== null && on !== undefined && on.isConnected) {
             again(event, on);
         }
@@ -122,7 +123,8 @@ export const pressThrough = ({ isTurning, end, hurry, isHeld, stoodAt }: Turning
         }
     };
     globalThis.window?.addEventListener(`pointerdown`, down, { capture: true });
-    for (const type of [`mousedown`, `click`, `auxclick`, `contextmenu`, `dblclick`] as const) {
+    // Flush queued presses on mouseup rather than click: skipping a view transition and hit-testing inside click suppresses Chromium's dblclick.
+    for (const type of [`mousedown`, `mouseup`, `click`, `auxclick`, `contextmenu`, `dblclick`] as const) {
         globalThis.window?.addEventListener(type, later, { capture: true });
     }
     globalThis.window?.addEventListener(`wheel`, wheel, { capture: true, passive: true });
