@@ -45,6 +45,8 @@
     <string name="shared_active">Active</string>
     <string name="shared_finished">Finished</string>
     <string name="agents_agent_status_untitled_agent">Untitled agent</string>
+    <string name="agents_agent_card_rename_agent">Rename agent</string>
+    <string name="agents_agent_card_archive_agent">Archive agent</string>
     <string name="agents_agents_view_no_agents_working_start">No agents working. Start one and delegate.</string>
     <string name="agents_first_agent_slot_title">Your first agent</string>
     <string name="agents_first_agent_slot_line">Give it a task. It works on its own copy while you carry on, and its card appears right here.</string>

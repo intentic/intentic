@@ -101,7 +101,7 @@ class SidewaysTest {
         sideways(preview("PreviewBoard").putExtra("link", "live")) { screen ->
             onMain { screen.shown<AgentCard>().getChildAt(0).performLongClick() }
             settle()
-            press(R.string.ui_action_rename)
+            press(AppState.snapshot.words.renameAgent)
             settle()
             typing(windowed<EditText>())
             over(windowed<TextView> { it.text.toString().equals(context.getString(R.string.ui_action_save), ignoreCase = true) })

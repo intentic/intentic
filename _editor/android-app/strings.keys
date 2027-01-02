@@ -51,6 +51,8 @@ shared.attention
 shared.active
 shared.finished
 agents.agentStatus.untitledAgent
+agents.agentCard.renameAgent
+agents.agentCard.archiveAgent
 agents.agentsView.noAgentsWorkingStart
 agents.firstAgentSlot.title
 agents.firstAgentSlot.line

@@ -381,11 +381,11 @@ export const CHECKS = [
     { id: "app-buttons", file: "app-buttons.mjs", needs: "checkout", gate: "tidy", scoped: true, about: "a button of the Android app looks as the web's button that says the same word" },
     {
         id: "app-words",
-        reads: /^_editor\/(?:web|ui)\/src\/.*\.(?:vue|ts)$|^_editor\/android-app\/strings\.keys$/u,
+        reads: /^_editor\/(?:web|ui)\/src\/.*\.(?:vue|ts)$|^_editor\/android-app\/(?:strings\.keys$|app\/src\/.*\.(?:kt|xml)$)|^_devices\/android\/.*\/res\/values\/.*\.xml$/u,
         file: "app-words.mjs",
         needs: "checkout",
         gate: "tidy",
-        about: "a word the Android app shares with the web is still said there",
+        about: "a word the Android app shares with the web is still said there, and one its code names exists",
     },
     {
         id: "app-copies",

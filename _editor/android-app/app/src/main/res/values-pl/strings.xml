@@ -45,6 +45,8 @@
     <string name="shared_active">Aktywne</string>
     <string name="shared_finished">Skończone</string>
     <string name="agents_agent_status_untitled_agent">Agent bez nazwy</string>
+    <string name="agents_agent_card_rename_agent">Zmień nazwę agenta</string>
+    <string name="agents_agent_card_archive_agent">Zarchiwizuj agenta</string>
     <string name="agents_agents_view_no_agents_working_start">Żaden agent nie pracuje. Uruchom jednego i deleguj.</string>
     <string name="agents_first_agent_slot_title">Twój pierwszy agent</string>
     <string name="agents_first_agent_slot_line">Daj mu zadanie. Pracuje na własnej kopii, a Ty robisz swoje; jego karta pojawi się właśnie tutaj.</string>
