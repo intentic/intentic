@@ -51,6 +51,10 @@ const DescribedSchema = z.object({ ok: z.boolean(), role: z.string(), name: z.st
 const DoneSchema = z.object({ ok: z.boolean(), message: z.string() });
 const PickedSchema = z.object({ picked: z.array(z.string()) });
 const WaitedSchema = z.object({ met: z.boolean() });
+const NoteSchema = z.string().nullish();
+
+const PLATFORM_HOST = new URL(PLATFORM_SITE_ORIGIN).hostname;
+const PLATFORM_HOST_SUFFIX = `.${PLATFORM_HOST}`;
 
 export const looking = async (desk: Desk): Promise<Look> => {
     const look = await desk.browser.look();
@@ -159,13 +163,12 @@ const done = (answer: unknown): void => {
 /** The page an agent named, where it is one an agent may be on at all. */
 export const addressOf = (desk: Pick<Desk, `sandboxes`>, said: string): URL => {
     const text = /^[a-z][a-z\d+.-]*:\/\//i.test(said) ? said : `https://${said}`;
-    if (!URL.canParse(text) || !/^https?:$/.test(new URL(text).protocol)) {
+    const url = URL.parse(text);
+    if (url === null || (url.protocol !== `http:` && url.protocol !== `https:`)) {
         throw new Refused(`"${said}" is not the address of a web page.`);
     }
-    const url = new URL(text);
     // The app refuses these too (agent_access.rs `own`): said here before the person is asked about one.
-    const { hostname } = new URL(PLATFORM_SITE_ORIGIN);
-    if (url.hostname === hostname || url.hostname.endsWith(`.${hostname}`)) {
+    if (url.hostname === PLATFORM_HOST || url.hostname.endsWith(PLATFORM_HOST_SUFFIX)) {
         throw new Refused(`Intentic's own pages are never a page to work on in the browser.`);
     }
     if (desk.sandboxes().includes(url.origin)) {
@@ -278,10 +281,7 @@ export const BROWSER_TOOLS: readonly McpTool<Desk>[] = [
         input: z.object({ ref, text: z.string(), submit: z.boolean().default(false), tab }),
         run: async ({ ref: at, text, submit, tab: id }, desk: Desk) => {
             const aimed = await aim(desk, id, at, (what) => ({ kind: `type`, what, text, ...(submit ? { submit } : {}) }), submit);
-            const note = z
-                .string()
-                .nullish()
-                .parse(await desk.browser.run(aimed.tab.id, aimed.site, fillScript(at, text, submit, aimed.pin)));
+            const note = NoteSchema.parse(await desk.browser.run(aimed.tab.id, aimed.site, fillScript(at, text, submit, aimed.pin)));
             return afterwards(desk, aimed, `Typed into ${quoted(aimed.name)}${note == null ? `` : ` (${note})`}`);
         },
     }),

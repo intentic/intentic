@@ -1,0 +1,12 @@
+{
+    "what": "Render 200 live AgentSummary cards with 100 todos (in_progress last) and 10 parked permission asks",
+    "metric": "todo.status and parked.kind reads",
+    "max": 22200,
+    "covers": [
+        "_devices/host-agents/src/cards.ts#cardOf",
+        "_devices/host-agents/src/cards.ts#attentionOf",
+        "_devices/host-agents/src/cards.ts#applyLiveFacts",
+        "_devices/host-agents/src/progress.ts#progressSummary"
+    ],
+    "test": "_devices/host-agents/src/tests/card-progress.perf.test.ts"
+}

@@ -2,6 +2,7 @@ import type { FixtureRouter } from "@intentic/contract-serve";
 import { errorMessage } from "@intentic/base/errors";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import type { HostFolder, HostState } from "../state.js";
+import { rowsOf } from "../store.js";
 
 const NO_CONVERSATION = `No such conversation in this folder.`;
 const STILL_RUNNING = `It is running a turn. Stop it first, then put it away.`;
@@ -26,8 +27,11 @@ const filingProcedures = (state: HostState, folder: HostFolder) =>
                 } else if (state.live.has(id)) {
                     failed.push({ id, reason: STILL_RUNNING });
                 } else {
-                    moved.push(state.card(state.amend(record, { archivedAt: state.now() })));
+                    moved.push(state.card(state.amend(record, { archivedAt: state.now() }, false)));
                 }
+            }
+            if (moved.length > 0) {
+                state.broadcast(folder.root);
             }
             return { moved, failed, rev: state.rev };
         },
@@ -39,20 +43,23 @@ const filingProcedures = (state: HostState, folder: HostFolder) =>
                     return [];
                 }
                 const { archivedAt: _filed, ...rest } = record;
-                return [state.card(state.amend(rest, {}))];
+                return [state.card(state.amend(rest, {}, false))];
             });
+            if (moved.length > 0) {
+                state.broadcast(folder.root);
+            }
             return { moved, rev: state.rev };
         },
         // The archive emptied for good: each record's file goes, and with it what the chat would draw. The harness keeps its
         // own session beside its own sign-in, which is the reader's to clear in it. One that fails stays filed away.
         purge: async () => {
             await state.loaded;
-            const filed = [...state.records.values()].filter((record) => record.folder === folder.root && record.archivedAt !== undefined);
+            const filed = state.archivedIn(folder.root);
             const removed = await Promise.all(
                 filed.map(async (record) => {
                     try {
                         await state.store.remove(record.id);
-                        state.records.delete(record.id);
+                        state.removeRecord(record.id);
                         return [record.id];
                     } catch (error) {
                         state.log(`could not delete conversation ${record.id}: ${errorMessage(error)}`);
@@ -83,7 +90,7 @@ export const agentsProcedures = (state: HostState, folder: HostFolder) =>
         transcript: async ({ id, after, afterRow }) => {
             await state.loaded;
             const record = state.recordIn(folder, id);
-            const { rows } = record;
+            const rows = rowsOf(record);
             // Reading forward from a reader's cursor: only what the record gained, where it still runs through there.
             const carriesOn = after !== undefined && after <= rows.length && (after === 0 || rows[after - 1]?.rowId === afterRow);
             const from = carriesOn ? after : 0;
@@ -121,8 +128,11 @@ export const agentsProcedures = (state: HostState, folder: HostFolder) =>
             await state.loaded;
             const marked = ids.flatMap((id) => {
                 const record = state.records.get(id);
-                return record === undefined || record.folder !== folder.root ? [] : [state.card(state.allowAll(record, on))];
+                return record === undefined || record.folder !== folder.root ? [] : [state.card(state.allowAll(record, on, false))];
             });
+            if (marked.length > 0) {
+                state.broadcast(folder.root);
+            }
             return { agents: marked };
         },
         ...filingProcedures(state, folder),

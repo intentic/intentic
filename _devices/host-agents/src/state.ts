@@ -7,14 +7,14 @@ import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import type { BrowserForAgents, BrowserOptions } from "./browser/server.js";
 import { cardOf, type LiveTurn, type WaitingMessage } from "./cards.js";
 import { createHarnessConnections, type HarnessConnections } from "./connection.js";
-import { harnessState } from "./engines.js";
+import { type HarnessLaunch, harnessState } from "./engines.js";
 import { type HarnessFacts, readHarnessFacts } from "./harness-facts.js";
 import { HARNESSES, type HarnessSpec } from "./harnesses.js";
 import { type Place, type PlaceHost, placeHosts } from "./place.js";
 import type { Progress } from "./progress.js";
 import type { Run } from "./run.js";
 import { createSignIns, type SignIns } from "./sign-in.js";
-import { type ConversationStore, conversationStore, type StoredConversation } from "./store.js";
+import { type ConversationStore, conversationStore, rowsOf, type StoredConversation, type StoredRecord, withRows } from "./store.js";
 import type { TurnReach } from "./turn.js";
 
 // WHAT ONE PROCESS KNOWS OF THE AGENTS ON THIS COMPUTER: every conversation's record, the turns running now, who
@@ -75,7 +75,7 @@ export class HostState {
     readonly connections: HarnessConnections;
     readonly signIns: SignIns;
     readonly startedAt: number;
-    readonly records = new Map<string, StoredConversation>();
+    readonly records = new Map<string, StoredRecord>();
     readonly live = new Map<string, Live>();
     // The last finished run of each conversation, for a window that attaches just after it ended.
     readonly finished = new Map<string, Run>();
@@ -88,6 +88,8 @@ export class HostState {
     // The door to that browser, once `createHostAgents` has made it.
     browser: BrowserForAgents | undefined;
     rev = 1;
+    private readonly activeByFolder = new Map<string, Set<string>>();
+    private readonly archivedByFolder = new Map<string, Set<string>>();
     private readonly listeners = new Map<string, Set<(event: SystemEvent) => void>>();
     private readonly runningListeners = new Set<(running: number) => void>();
     private readonly facts = new Map<string, Promise<HarnessFacts>>();
@@ -111,11 +113,69 @@ export class HostState {
         this.loaded = this.store.load().then(
             (all) => {
                 for (const record of all) {
-                    this.records.set(record.id, record);
+                    this.putRecord(record);
                 }
             },
             (error: Error) => this.log(`could not read conversations: ${errorMessage(error)}`),
         );
+    }
+
+    putRecord(record: StoredRecord): void {
+        const prev = this.records.get(record.id);
+        this.records.set(record.id, record);
+        const nextArchived = record.archivedAt !== undefined;
+        if (prev !== undefined) {
+            const prevArchived = prev.archivedAt !== undefined;
+            if (prev.folder === record.folder && prevArchived === nextArchived) {
+                return;
+            }
+            const oldMap = prevArchived ? this.archivedByFolder : this.activeByFolder;
+            const oldSet = oldMap.get(prev.folder);
+            if (oldSet !== undefined) {
+                oldSet.delete(record.id);
+                if (oldSet.size === 0) {
+                    oldMap.delete(prev.folder);
+                }
+            }
+        }
+        const nextMap = nextArchived ? this.archivedByFolder : this.activeByFolder;
+        let nextSet = nextMap.get(record.folder);
+        if (nextSet === undefined) {
+            nextSet = new Set();
+            nextMap.set(record.folder, nextSet);
+        }
+        nextSet.add(record.id);
+    }
+
+    removeRecord(id: string): void {
+        const prev = this.records.get(id);
+        this.records.delete(id);
+        this.finished.delete(id);
+        if (prev !== undefined) {
+            const oldMap = prev.archivedAt !== undefined ? this.archivedByFolder : this.activeByFolder;
+            const oldSet = oldMap.get(prev.folder);
+            if (oldSet !== undefined) {
+                oldSet.delete(id);
+                if (oldSet.size === 0) {
+                    oldMap.delete(prev.folder);
+                }
+            }
+        }
+    }
+
+    archivedIn(root: string): StoredRecord[] {
+        const ids = this.archivedByFolder.get(root);
+        if (ids === undefined || ids.size === 0) {
+            return [];
+        }
+        const found: StoredRecord[] = [];
+        for (const id of ids) {
+            const record = this.records.get(id);
+            if (record !== undefined) {
+                found.push(record);
+            }
+        }
+        return found;
     }
 
     harnessNamed(id: string): HarnessSpec | undefined {
@@ -133,21 +193,34 @@ export class HostState {
     }
 
     cardsOf(root: string, archived: boolean): AgentSummary[] {
-        return [...this.records.values()]
-            .filter((record) => record.folder === root && (record.archivedAt !== undefined) === archived)
-            .toSorted((a, b) => b.updatedAt - a.updatedAt)
-            .map((record) => cardOf(record, this.live.get(record.id)));
+        const ids = (archived ? this.archivedByFolder : this.activeByFolder).get(root);
+        if (ids === undefined || ids.size === 0) {
+            return [];
+        }
+        const found: StoredRecord[] = [];
+        for (const id of ids) {
+            const record = this.records.get(id);
+            if (record !== undefined) {
+                found.push(record);
+            }
+        }
+        found.sort((a, b) => b.updatedAt - a.updatedAt);
+        return found.map((record) => cardOf(record, this.live.get(record.id)));
     }
 
-    card(record: StoredConversation): AgentSummary {
+    card(record: StoredRecord): AgentSummary {
         return cardOf(record, this.live.get(record.id));
     }
 
     // The roster of one folder, whole, to every window on it. Newest `rev` wins at the reader.
     broadcast(root: string): void {
         this.rev += 1;
+        const listeners = this.listeners.get(root);
+        if (listeners === undefined || listeners.size === 0) {
+            return;
+        }
         const frame: SystemEvent = { kind: `agents`, agents: this.cardsOf(root, false), rev: this.rev };
-        for (const listener of this.listeners.get(root) ?? []) {
+        for (const listener of listeners) {
             listener(frame);
         }
     }
@@ -158,6 +231,9 @@ export class HostState {
         set.add(listener);
         return () => {
             set.delete(listener);
+            if (set.size === 0) {
+                this.listeners.delete(root);
+            }
         };
     }
 
@@ -176,8 +252,8 @@ export class HostState {
 
     // Kept in memory at once and written behind (the store lets only the newest write land): a write that fails is
     // said, and the next change writes again.
-    keep(record: StoredConversation): void {
-        this.records.set(record.id, record);
+    keep(record: StoredRecord): void {
+        this.putRecord(record);
         this.kept.add(record.id);
         void this.store.save(record).catch((error: Error) => this.log(`could not save conversation ${record.id}: ${errorMessage(error)}`));
     }
@@ -192,7 +268,12 @@ export class HostState {
             if (held === undefined) {
                 continue;
             }
-            this.records.set(id, { ...held, rows: [...held.rows, ...structuredClone(turn.run.rows())], status: `interrupted`, turns: held.turns + 1, updatedAt: this.now() });
+            this.putRecord(
+                withRows(
+                    { ...held, status: `interrupted`, turns: held.turns + 1, updatedAt: this.now() },
+                    [...rowsOf(held), ...turn.run.rows()],
+                ),
+            );
             this.kept.add(id);
         }
         this.live.clear();
@@ -210,18 +291,20 @@ export class HostState {
         this.kept.clear();
     }
 
-    amend(record: StoredConversation, patch: Partial<StoredConversation>): StoredConversation {
-        const next = { ...record, ...patch };
+    amend(record: StoredRecord, patch: Partial<Omit<StoredConversation, `rows`>>, notify = true): StoredRecord {
+        const next: StoredRecord = { ...record, ...patch };
         this.keep(next);
-        this.broadcast(record.folder);
+        if (notify) {
+            this.broadcast(record.folder);
+        }
         return next;
     }
 
     // The reader's yes to everything in a conversation, taken back or given again. A turn running now follows at once: what
     // it was waiting to be allowed goes ahead, and its agent is put in the mode that asks as much as the reader now wants.
-    allowAll(record: StoredConversation, on: boolean): StoredConversation {
+    allowAll(record: StoredRecord, on: boolean, notify = true): StoredRecord {
         const { asks: _asks, ...rest } = record;
-        const next: StoredConversation = on ? rest : { ...rest, asks: true };
+        const next: StoredRecord = on ? rest : { ...rest, asks: true };
         this.keep(next);
         const turn = this.live.get(record.id);
         turn?.reach?.repose();
@@ -234,7 +317,9 @@ export class HostState {
                 }
             }
         }
-        this.broadcast(record.folder);
+        if (notify) {
+            this.broadcast(record.folder);
+        }
         return next;
     }
 
@@ -245,7 +330,7 @@ export class HostState {
     }
 
     // A window reads only its own folder's conversations: one of another folder is, to it, not there.
-    recordIn(folder: HostFolder, id: string): StoredConversation {
+    recordIn(folder: HostFolder, id: string): StoredRecord {
         const record = this.records.get(id);
         return record === undefined || record.folder !== folder.root ? refuse(NO_CONVERSATION, 404) : record;
     }
@@ -270,7 +355,7 @@ export class HostState {
     // What a harness says of itself in one place, asked once and kept until a sign-in or a refusal changes it. Nothing
     // for a harness that is not set up there, which is looked for again each time rather than remembered as absent, and
     // said by nobody: most of the harnesses a window asks about are not on any one computer.
-    async factsFor(folder: HostFolder, harness: HarnessSpec): Promise<HarnessFacts | undefined> {
+    async factsFor(folder: HostFolder, harness: HarnessSpec, knownLaunch?: HarnessLaunch): Promise<HarnessFacts | undefined> {
         const host = this.hostFor(folder.place);
         const key = this.keyOf(host, harness);
         const known = this.facts.get(key);
@@ -278,12 +363,16 @@ export class HostState {
             // the reading's own failure was said when it failed, below; here it only means "not known"
             return known.catch(() => undefined);
         }
-        const standing = await harnessState(host, harness);
-        if (standing.state !== `ready`) {
-            return undefined;
+        let launch = knownLaunch;
+        if (launch === undefined) {
+            const standing = await harnessState(host, harness);
+            if (standing.state !== `ready`) {
+                return undefined;
+            }
+            launch = standing.launch;
         }
         // Another asker may have started the reading while this one looked for the harness.
-        const reading = this.facts.get(key) ?? this.connections.acquire(key, host, standing.launch, this.cwdOf(folder)).then((connection) => readHarnessFacts(connection, this.cwdOf(folder)));
+        const reading = this.facts.get(key) ?? this.connections.acquire(key, host, launch, this.cwdOf(folder)).then((connection) => readHarnessFacts(connection, this.cwdOf(folder)));
         this.facts.set(key, reading);
         return reading.catch((error: Error) => {
             if (this.facts.get(key) === reading) {

@@ -1,5 +1,5 @@
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
-import { activityOf, NO_PROGRESS, permissionAskOf, type Progress, progressAfter } from "../progress.js";
+import { activityOf, checklistOf, NO_PROGRESS, permissionAskOf, type Progress, progressAfter } from "../progress.js";
 
 const after = (...events: readonly AgentEvent[]): Progress => events.reduce(progressAfter, NO_PROGRESS);
 const call = (id: string, target?: string): AgentEvent => ({ kind: `tool_call`, id, name: `Bash`, category: `execute`, status: `in_progress`, ...(target === undefined ? {} : { target }) });
@@ -23,4 +23,23 @@ it(`is the same value where nothing a card says has moved, so nothing is said to
     expect(progressAfter(running, { kind: `delta`, text: `hi` })).toBe(running);
     expect(progressAfter(running, { kind: `tool_call_update`, id: `a`, status: `completed` })).toBe(running);
     expect(progressAfter(running, { kind: `resolved`, requestId: `nobody` })).toBe(running);
+});
+
+it(`counts completed and in-progress items without losing earlier progress snapshots`, () => {
+    const first = after({ kind: `permission`, requestId: `p1`, toolName: `Bash`, title: `Run` });
+    const second = progressAfter(first, { kind: `resolved`, requestId: `p1` });
+    expect(first.parked.has(`p1`)).toBe(true);
+    expect(second.parked.has(`p1`)).toBe(false);
+    expect(
+        checklistOf(
+            after({
+                kind: `todos`,
+                items: [
+                    { content: `a`, status: `completed` },
+                    { content: `b`, status: `in_progress` },
+                    { content: `c`, status: `pending` },
+                ],
+            }),
+        ),
+    ).toEqual({ done: 1, total: 3, doing: 1 });
 });

@@ -1,0 +1,385 @@
+{
+    "_type": "https://in-toto.io/Statement/v1",
+    "subject": [
+        {
+            "name": "src/asks.ts#filled",
+            "digest": {
+                "tokenSha256": "b9870bf29f01ac4f83d1a62ea006a6d6957eaa020e8db16ef890a7311dcb570a"
+            }
+        },
+        {
+            "name": "src/asks.ts#merged",
+            "digest": {
+                "tokenSha256": "5ba2d126a4a1e5c97faa459e1c00ffbcb13da5e848dc721afb010fe1696c2ddf"
+            }
+        },
+        {
+            "name": "src/asks.ts#noteCall",
+            "digest": {
+                "tokenSha256": "717834cbdcc4469a5489a243e8c4bc3cfccff889e82caf32ec53acc21cbd71dc"
+            }
+        },
+        {
+            "name": "src/browser/sandbox-links.ts#createSandboxLinks",
+            "digest": {
+                "tokenSha256": "14fc594f6f71265e5a40e9fbdab9044a8ba1f487dab8cbe2238254abf65f8a9c"
+            }
+        },
+        {
+            "name": "src/bun.ts#bunHere",
+            "digest": {
+                "tokenSha256": "f32e027ea39d661df008b74a5d24a8c6d5aa50e6a41e9a8851e506ca2e1e0503"
+            }
+        },
+        {
+            "name": "src/cards.ts#applyLiveFacts",
+            "digest": {
+                "tokenSha256": "2cf8abdcc1276d9c0ab9e7c8fa5015fdf4d37a496a00bcb101d76a7f44ed3306"
+            }
+        },
+        {
+            "name": "src/cards.ts#attentionOf",
+            "digest": {
+                "tokenSha256": "ec5612da4a784c580285678ec824fc53b578f8c2172996a71771629eab9c7558"
+            }
+        },
+        {
+            "name": "src/cards.ts#cardOf",
+            "digest": {
+                "tokenSha256": "5eebdc0f0c9743e29b9d6e0d6fd58c6c5a55d75e3131bfbfd46039d406295957"
+            }
+        },
+        {
+            "name": "src/engines.ts#firstReadyHarness",
+            "digest": {
+                "tokenSha256": "964a0869375859c76adabde20bc762a595a6d832f34a73d2b1245538452a4eb1"
+            }
+        },
+        {
+            "name": "src/engines.ts#harnessState",
+            "digest": {
+                "tokenSha256": "276fff033260d0a5d75e637a809ab3dd2d48bcadbee2b2488883f581d47f4dd7"
+            }
+        },
+        {
+            "name": "src/engines.ts#harnessStates",
+            "digest": {
+                "tokenSha256": "083fe168e51f7595655320d0a86639e997e51cdd8f335f8b038368d2e9cf2e13"
+            }
+        },
+        {
+            "name": "src/engines.ts#memoizedHost",
+            "digest": {
+                "tokenSha256": "dbe4b10c95fb77be625d7c059b0f18f30277c46f11e6b1e5672ad2ac4728fbf0"
+            }
+        },
+        {
+            "name": "src/engines.ts#prepareHost",
+            "digest": {
+                "tokenSha256": "1168860772d9b5dbec5081ea82448c46f220e1374366663f9be6eb580dd33036"
+            }
+        },
+        {
+            "name": "src/place.ts#findOnPath",
+            "digest": {
+                "tokenSha256": "5fdbccddf5f433e7195b7cd4b7b486da8fdd137493ef938b4cecf38692f62fcd"
+            }
+        },
+        {
+            "name": "src/procedures/agents.ts#agentsProcedures",
+            "digest": {
+                "tokenSha256": "69b8fd39fba38fba2a34a2b514d278c4483cdf7ff1eb2fa74df51dc07b835b7a"
+            }
+        },
+        {
+            "name": "src/procedures/agents.ts#filingProcedures",
+            "digest": {
+                "tokenSha256": "1e02e0b7456aa2a8b3f531c6fe6d09cff77975f46fcee288d486d7b5c8680bd3"
+            }
+        },
+        {
+            "name": "src/procedures/providers.ts#accountsProcedures",
+            "digest": {
+                "tokenSha256": "a293393e38ad43577d9d995664a4373061742297f8a51f152c89a87a05a7140f"
+            }
+        },
+        {
+            "name": "src/procedures/providers.ts#providersProcedures",
+            "digest": {
+                "tokenSha256": "6b63fe9da948f641291c6f9a8f6d4eb8b5a4f9da4d158d1207de81492f61af68"
+            }
+        },
+        {
+            "name": "src/procedures/providers.ts#setUp",
+            "digest": {
+                "tokenSha256": "d0c3792494afce6bb10cc86953c5332e5dabb0367ec14a8da548ac705640017a"
+            }
+        },
+        {
+            "name": "src/progress.ts#progressSummary",
+            "digest": {
+                "tokenSha256": "db20bf86b1ffbaf6e903adb75a02afad06baf3f9f186581ba2b760a43e74eb57"
+            }
+        },
+        {
+            "name": "src/state.ts#HostState",
+            "digest": {
+                "tokenSha256": "159359c03d6ac7bb5d54ce36ca4ddb83cf8fb1c43986b055b3dafe7bb8b6c52b"
+            }
+        },
+        {
+            "name": "src/store.ts#conversationStore",
+            "digest": {
+                "tokenSha256": "f9a898c898e9d0a84bb31a2b88e664bf9113770e0c758c32686240e5ba84defd"
+            }
+        },
+        {
+            "name": "src/store.ts#rowsOf",
+            "digest": {
+                "tokenSha256": "46482a890ceeb92b7267c010ebb939a35fea383badde83e7fd927edf7e47fcb4"
+            }
+        },
+        {
+            "name": "src/turns.ts#drive",
+            "digest": {
+                "tokenSha256": "5dd022abd5602797a1d07129fc3de3b104b843d84ab60b72c1978600ab716e8f"
+            }
+        },
+        {
+            "name": "src/turns.ts#harnessSettled",
+            "digest": {
+                "tokenSha256": "26d2dd0644adab8eab0ca9f4765445f09b187e84932b8cfd96c37be6ff424154"
+            }
+        },
+        {
+            "name": "src/turns.ts#settledRecord",
+            "digest": {
+                "tokenSha256": "60c8e0c06c9400cb63394fe31cfe52437ee214e93d8e66263da89226d9aa4f5f"
+            }
+        }
+    ],
+    "predicateType": "https://in-toto.io/attestation/scai/v0.3",
+    "predicate": {
+        "attributes": [
+            {
+                "attribute": "speed/within-budget",
+                "conditions": {
+                    "criterion": {
+                        "sha256": "39ca3b0219b5f140a82c62e34b25b08490361ed13464a3c06042baca5c210289"
+                    },
+                    "relies": [
+                        {
+                            "name": "_devices/host-agents/src/__fixtures__/fake-harness.ts",
+                            "digest": {
+                                "sha256": "7266619b97338ce7a1716e08afac91a513cfb6506fb32541b42fb0c5b8dc025f"
+                            }
+                        },
+                        {
+                            "name": "_devices/host-agents/src/browser/tools.ts",
+                            "digest": {
+                                "sha256": "9c57aff8981fe969fe26d1c3f10744a0f3767ce0c57cb520674209355344f4e7"
+                            }
+                        },
+                        {
+                            "name": "_devices/host-agents/src/engines.ts",
+                            "digest": {
+                                "sha256": "0b4c0f2043e83e21fb3a8fb65c45d8d1548d3012b844fb4b4275f8f4d036f91f"
+                            }
+                        },
+                        {
+                            "name": "_devices/host-agents/src/progress.ts",
+                            "digest": {
+                                "sha256": "024e400c02eaddbc4295ce39f323af6b1523a2f95702a8573d3df02c8c6e0480"
+                            }
+                        },
+                        {
+                            "name": "_devices/host-agents/src/run.ts",
+                            "digest": {
+                                "sha256": "dfc3f3fb8858957185e441a26f939916d7eac7a79b05139e8d546987da98f1bf"
+                            }
+                        },
+                        {
+                            "name": "_devices/host-agents/src/state.ts",
+                            "digest": {
+                                "sha256": "2f68f10a264bfe7bf07dcadcd40e29aa34bd52dd250203f455d05543915494cd"
+                            }
+                        },
+                        {
+                            "name": "_devices/host-agents/src/store.ts",
+                            "digest": {
+                                "sha256": "3fda272d8ebf49f61150bfa8dbd9b03dcb8bd78e2804ae9a2265524081260d42"
+                            }
+                        },
+                        {
+                            "name": "_devices/host-agents/src/tests/asks-calls.perf.test.ts",
+                            "digest": {
+                                "sha256": "4a3a38f0fb4bdf31dd3a13d1e2954baf2c17a13f72120ab6bdc27f5e9ea2a064"
+                            }
+                        },
+                        {
+                            "name": "_devices/host-agents/src/tests/browser-url.perf.test.ts",
+                            "digest": {
+                                "sha256": "8d966b5ace9d17fabb76b08a64a4fd1de21b58c8fe5c4d1d0476c818c8767356"
+                            }
+                        },
+                        {
+                            "name": "_devices/host-agents/src/tests/bun-program.perf.integration.test.ts",
+                            "digest": {
+                                "sha256": "ac5a5dabba08c2da158a6af9dd02b8d87b4f778b6c07a95f46b4440a723c26b2"
+                            }
+                        },
+                        {
+                            "name": "_devices/host-agents/src/tests/card-progress.perf.test.ts",
+                            "digest": {
+                                "sha256": "661f8e169ca93b6852a39cf6007a4d660b962d3afd81ac0932adac8de8d5ccdf"
+                            }
+                        },
+                        {
+                            "name": "_devices/host-agents/src/tests/folder-index.perf.integration.test.ts",
+                            "digest": {
+                                "sha256": "b6a4eb2b7da58eeee1a95586de143b77380ecba8bebe280308fb9a23f28815a3"
+                            }
+                        },
+                        {
+                            "name": "_devices/host-agents/src/tests/harness-lookup.perf.integration.test.ts",
+                            "digest": {
+                                "sha256": "bcc43fff6c8a8abb926fe2b3f70829dfb7fe9ecd0f02ffb0706c5857d8518729"
+                            }
+                        },
+                        {
+                            "name": "_devices/host-agents/src/tests/path-lookup.perf.test.ts",
+                            "digest": {
+                                "sha256": "de4cac5019d698e3784ed83014a93f08169a3d9e1eabce70ea3bd9c2941e8f41"
+                            }
+                        },
+                        {
+                            "name": "_devices/host-agents/src/tests/roster-batch.perf.integration.test.ts",
+                            "digest": {
+                                "sha256": "6b8eadcf9997eaa2e5ec883c2fd3ce36faf83ed076cc55305118ad810a4a373c"
+                            }
+                        },
+                        {
+                            "name": "_devices/host-agents/src/tests/run-settle.perf.integration.test.ts",
+                            "digest": {
+                                "sha256": "df192697a60d4bc3cc5b9aeeed61fe044ceb2cba494418de4ab6b67adda25e0c"
+                            }
+                        },
+                        {
+                            "name": "_devices/host-agents/src/tests/store-load.perf.integration.test.ts",
+                            "digest": {
+                                "sha256": "dfe52e6bbdee8b09a987e0912f5d4639c19b2e98c2742e547370598458ea72cf"
+                            }
+                        },
+                        {
+                            "name": "_devices/host-agents/src/tests/store-save.perf.integration.test.ts",
+                            "digest": {
+                                "sha256": "9aeaf11bb1f18cc5cc6a922bff0c7345d3fadf2f6d31f314917bdf75f1e344f6"
+                            }
+                        },
+                        {
+                            "name": "_devices/host-agents/src/tests/world.ts",
+                            "digest": {
+                                "sha256": "67e66af90aee157b6739f2d057f435f5a1c345d662a019e39bcaf749e63c57a4"
+                            }
+                        },
+                        {
+                            "name": "_devices/host-agents/src/tests/wsl-probe.perf.integration.test.ts",
+                            "digest": {
+                                "sha256": "aaa0532b108b4753c77d81cbfc8a2657c459c695783b76670e1f746e7435a9b8"
+                            }
+                        },
+                        {
+                            "name": "_tools/perf/operations.mjs",
+                            "digest": {
+                                "sha256": "325637ed841bd4da0ea1ba75da97bb738852231e4c3262b20e464e05aa5800a4"
+                            }
+                        },
+                        {
+                            "name": "_tools/perf/operations/host-agents-asks-calls.json",
+                            "digest": {
+                                "sha256": "624a4707a84c401202cf2a2a5f403c342305d2b39266197f97b8608e31b64739"
+                            }
+                        },
+                        {
+                            "name": "_tools/perf/operations/host-agents-browser-url.json",
+                            "digest": {
+                                "sha256": "a8785c2208482f5ebe356a98e7ef030184e259b0a6d89a3185a53bcf1c36fbd3"
+                            }
+                        },
+                        {
+                            "name": "_tools/perf/operations/host-agents-bun-program.json",
+                            "digest": {
+                                "sha256": "003a9dd87e27fb5e7ffc630612a8a729bb8fdfa41863849cd6662d23e349ec57"
+                            }
+                        },
+                        {
+                            "name": "_tools/perf/operations/host-agents-card-progress.json",
+                            "digest": {
+                                "sha256": "4cf08ec09eb3765269294a1bb1873e5cea9b8c6085dc42f49d0dc64a03da2816"
+                            }
+                        },
+                        {
+                            "name": "_tools/perf/operations/host-agents-folder-index.json",
+                            "digest": {
+                                "sha256": "cc7f10e8584b37f7493e7e63b455a26de6c56299cdd474955cf57dbd09f0197b"
+                            }
+                        },
+                        {
+                            "name": "_tools/perf/operations/host-agents-harness-lookup.json",
+                            "digest": {
+                                "sha256": "5137a3035d1e9499955423b25016fa1604df838cb0e86438d9e4061ca9f98891"
+                            }
+                        },
+                        {
+                            "name": "_tools/perf/operations/host-agents-path-lookup.json",
+                            "digest": {
+                                "sha256": "cd09d5f27ff9e920a76dde6cc030d214a135659c43f5bb70ba612875225dd5da"
+                            }
+                        },
+                        {
+                            "name": "_tools/perf/operations/host-agents-roster-batch.json",
+                            "digest": {
+                                "sha256": "f8ec3cf263f9ddce53af6d34ec18b9d1081ef2637b30c002938f67538e99e350"
+                            }
+                        },
+                        {
+                            "name": "_tools/perf/operations/host-agents-run-settle.json",
+                            "digest": {
+                                "sha256": "2beeca30fbae5c8f301016c5bef3dba6738a8c382065861e9a40c44d0d6719b1"
+                            }
+                        },
+                        {
+                            "name": "_tools/perf/operations/host-agents-store-load.json",
+                            "digest": {
+                                "sha256": "3b4a8675b73aa464e78d31ad4998fe156e3dfae6fd7c90abbb7d6b126bf90758"
+                            }
+                        },
+                        {
+                            "name": "_tools/perf/operations/host-agents-store-save.json",
+                            "digest": {
+                                "sha256": "19642eaea2e3056629323884768158d4d017f8646232468733f0993de7b6a484"
+                            }
+                        },
+                        {
+                            "name": "_tools/perf/operations/host-agents-wsl-probe.json",
+                            "digest": {
+                                "sha256": "554a12c01879bfada70465a4ed63f861475b8acb24f1d6853d17a266705c537b"
+                            }
+                        }
+                    ]
+                },
+                "evidence": {
+                    "name": "speed.md",
+                    "digest": {
+                        "sha256": "84784d4da8ec5975280a5436db6b80369ddd4fec7a59d36f8ceccf9e86adbf48"
+                    },
+                    "mediaType": "text/markdown",
+                    "annotations": {
+                        "by": "Gemini 4 Neon",
+                        "at": "2027-01-02"
+                    }
+                }
+            }
+        ]
+    }
+}

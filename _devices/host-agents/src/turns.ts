@@ -2,11 +2,11 @@ import { errorMessage } from "@intentic/base/errors";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { userRow } from "@intentic/sandbox-contract/transcript-fold";
 import type { HarnessConnection } from "./connection.js";
-import { harnessState } from "./engines.js";
+import { firstReadyHarness, type HarnessState, harnessState } from "./engines.js";
 import { NO_PROGRESS, progressAfter } from "./progress.js";
 import { createRun, type Run } from "./run.js";
 import type { HostFolder, HostState, Live, Queued } from "./state.js";
-import type { StoredConversation } from "./store.js";
+import { rowsOf, type StoredConversation, type StoredRecord, withRows } from "./store.js";
 import { runTurn, type TurnOutcome } from "./turn.js";
 
 // A TURN'S LIFE IN ITS CONVERSATION: started with the reader's words, driven over its harness (turn.ts), followed for
@@ -14,7 +14,7 @@ import { runTurn, type TurnOutcome } from "./turn.js";
 // reader says while it runs is said into it where the agent takes that, and otherwise waits and goes out as the next turn.
 
 // What a turn's frame changes on its record, if anything.
-const recordChange = (held: StoredConversation, event: AgentEvent): Partial<StoredConversation> | undefined => {
+const recordChange = (held: StoredRecord, event: AgentEvent): Partial<Omit<StoredConversation, `rows`>> | undefined => {
     if (event.kind === `tool_call`) {
         return { toolUses: held.toolUses + 1 };
     }
@@ -36,7 +36,7 @@ const follow = (state: HostState, id: string, turn: Live, event: AgentEvent): vo
     }
     const change = recordChange(held, event);
     if (change !== undefined) {
-        state.records.set(id, { ...held, ...change });
+        state.putRecord({ ...held, ...change });
     }
     if (event.kind === `commands`) {
         state.commands.set(held.provider, event.items);
@@ -78,7 +78,7 @@ type Said = { readonly delivered: `started` | `steered`; readonly run: string } 
  * Words for a conversation whose turn is running: said into that turn where its agent takes them now, else held for the
  * next one. Words never overtake others already waiting, nor go to another agent than the one they were written for.
  */
-export const sayInto = async (state: HostState, folder: HostFolder, turn: Live, record: StoredConversation, queued: Queued): Promise<Said> => {
+export const sayInto = async (state: HostState, folder: HostFolder, turn: Live, record: StoredRecord, queued: Queued): Promise<Said> => {
     const { prompt, attachments, ask } = queued;
     const elsewhere = ask.agent !== undefined && ask.agent !== record.provider;
     const { reach } = turn;
@@ -115,30 +115,38 @@ const failed = (run: Run, sessionId: string | undefined, message: string, own: b
     return { sessionId, ending: `failed` };
 };
 
-// The record of a conversation whose first message named no harness, pointed at the first one this place can run now.
-// The record is opened before this is known (a window asks for the conversation the moment it has sent), so it starts
-// on the first harness there is and is settled here, before anything is started.
-const harnessSettled = async (state: HostState, folder: HostFolder, record: StoredConversation, queued: Queued): Promise<StoredConversation> => {
+// The record of a conversation whose first message named no harness, pointed at the first one this place can run now,
+// along with that harness's already-probed state so `drive` never probes the same harness twice.
+const harnessSettled = async (
+    state: HostState,
+    folder: HostFolder,
+    record: StoredRecord,
+    queued: Queued,
+): Promise<{ readonly record: StoredRecord; readonly standing?: HarnessState | undefined }> => {
     if (queued.ask.agent !== undefined || record.turns > 0) {
-        return record;
+        return { record };
     }
     const host = state.hostFor(folder.place);
-    const ready = await Promise.all(state.harnesses.map(async (harness) => ((await harnessState(host, harness)).state === `ready` ? harness.id : undefined)));
-    const first = ready.find((found) => found !== undefined);
+    const chosen = await firstReadyHarness(host, state.harnesses, record.provider);
     const held = state.records.get(record.id) ?? record;
-    return first === undefined || first === held.provider ? held : state.amend(held, { provider: first });
+    const next =
+        chosen === undefined || chosen.standing.state !== `ready` || chosen.harness.id === held.provider
+            ? held
+            : state.amend(held, { provider: chosen.harness.id });
+    return chosen !== undefined && chosen.harness.id === next.provider ? { record: next, standing: chosen.standing } : { record: next };
 };
 
 const drive = async (state: HostState, folder: HostFolder, id: string, turn: Live, queued: Queued): Promise<TurnOutcome> => {
     const opened = state.records.get(id);
-    const record = opened === undefined ? undefined : await harnessSettled(state, folder, opened, queued);
+    const settled = opened === undefined ? undefined : await harnessSettled(state, folder, opened, queued);
+    const record = settled?.record;
     const harness = record === undefined ? undefined : state.harnessNamed(record.provider);
     if (record === undefined || harness === undefined) {
         return failed(turn.run, record?.sessionId, `This conversation's agent isn't one this computer can run.`, true);
     }
     const host = state.hostFor(folder.place);
     const cwd = state.cwdOf(folder);
-    const launch = await harnessState(host, harness);
+    const launch = settled?.standing ?? (await harnessState(host, harness));
     if (launch.state !== `ready`) {
         const why = launch.state === `missing` ? launch.why : `${harness.label} isn't set up on this computer yet.`;
         turn.run.publish({ kind: `error`, own: true, code: `acp-auth-required`, message: why });
@@ -207,14 +215,17 @@ const drive = async (state: HostState, folder: HostFolder, id: string, turn: Liv
 };
 
 // The record a finished turn leaves: its rows added, its ending as the card's standing.
-const settledRecord = (held: StoredConversation, turn: Live, outcome: TurnOutcome, at: number): StoredConversation => {
-    const next: StoredConversation = {
-        ...held,
-        rows: [...held.rows, ...structuredClone(turn.run.rows())],
-        status: outcome.ending === `settled` ? `idle` : outcome.ending === `stopped` ? `stopped` : `error`,
-        turns: held.turns + 1,
-        updatedAt: at,
-    };
+const settledRecord = (held: StoredRecord, turn: Live, outcome: TurnOutcome, at: number): StoredConversation => {
+    // `turn.run.finish` has already frozen the fold, so `turn.run.rows()` never mutates again and needs no clone.
+    const next: StoredConversation = withRows(
+        {
+            ...held,
+            status: outcome.ending === `settled` ? `idle` : outcome.ending === `stopped` ? `stopped` : `error`,
+            turns: held.turns + 1,
+            updatedAt: at,
+        },
+        [...rowsOf(held), ...turn.run.rows()],
+    );
     if (outcome.sessionId !== undefined) {
         next.sessionId = outcome.sessionId;
     }
@@ -273,8 +284,8 @@ const settle = (state: HostState, folder: HostFolder, id: string, turn: Live, ou
 };
 
 // The record as the turn's own request re-points it: the harness, model and effort the reader picked for this message.
-const repointed = (record: StoredConversation, queued: Queued, at: number): StoredConversation => {
-    const next: StoredConversation = { ...record, status: `idle`, updatedAt: at };
+const repointed = (record: StoredRecord, queued: Queued, at: number): StoredRecord => {
+    const next: StoredRecord = { ...record, status: `idle`, updatedAt: at };
     delete next.failure;
     delete next.failureCode;
     if (queued.ask.agent !== undefined && queued.ask.agent !== record.provider) {
@@ -292,7 +303,7 @@ const repointed = (record: StoredConversation, queued: Queued, at: number): Stor
 };
 
 /** Starts a turn in `record`'s conversation and answers its run at once; the turn itself runs on from here. */
-export const beginTurn = (state: HostState, folder: HostFolder, record: StoredConversation, queued: Queued, queueRevision = 0): Run => {
+export const beginTurn = (state: HostState, folder: HostFolder, record: StoredRecord, queued: Queued, queueRevision = 0): Run => {
     const at = state.now();
     const run = createRun(`run-${record.id}-${at.toString(36)}`, record.id, [userRow(queued.prompt, at, queued.attachments, queued.ask.messageId)], state.now);
     const turn: Live = {
@@ -305,6 +316,7 @@ export const beginTurn = (state: HostState, folder: HostFolder, record: StoredCo
         stopping: false,
         failure: undefined,
     };
+    state.finished.delete(record.id);
     state.live.set(record.id, turn);
     state.keep(repointed(record, queued, at));
     state.broadcast(record.folder);

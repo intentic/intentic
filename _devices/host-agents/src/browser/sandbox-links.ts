@@ -124,7 +124,8 @@ export const createSandboxLinks = ({ ask, version, log, tools = [], backoff = PE
     const mcp = respond(version, log, tools);
     const held = new Map<string, Held>();
     let paired: readonly PairedSandbox[] = [];
-    const origins = (): readonly string[] => paired.map(({ url }) => new URL(url).origin);
+    let pairedOrigins: readonly string[] = [];
+    const origins = (): readonly string[] => pairedOrigins;
     // What the app is told and did not take is only logged: it reads the whole state again when it asks for it.
     const tell = (said: Promise<void>): void => {
         void said.catch((error: Error) => log(`browser: the app was not told: ${errorMessage(error)}`));
@@ -132,6 +133,7 @@ export const createSandboxLinks = ({ ask, version, log, tools = [], backoff = PE
 
     const dial = (sandbox: PairedSandbox): Held => {
         const { url, token } = sandbox;
+        const { host } = new URL(url);
         const scopes = { now: WebExtScopesSchema.parse({}) };
         const mine = new Set<number>();
         const named = { now: sandbox.name };
@@ -141,7 +143,7 @@ export const createSandboxLinks = ({ ask, version, log, tools = [], backoff = PE
             sandbox: url,
             token,
             called: calledOn(version, process.platform),
-            name: () => named.now ?? new URL(url).host,
+            name: () => named.now ?? host,
             tries: new Map(),
             scopes: () => scopes.now,
             sandboxes: origins,
@@ -176,12 +178,12 @@ export const createSandboxLinks = ({ ask, version, log, tools = [], backoff = PE
             backoff: createBackoff(backoff),
             silenceMs: peerLinkSilenceMs(WEBEXT_HEARTBEAT_MS),
             // The sandbox's host, never its token.
-            log: (line) => log(`browser, ${new URL(url).host}: ${line}`),
+            log: (line) => log(`browser, ${host}: ${line}`),
             revoked: () => {
                 if (isHeld()) {
                     held.delete(url);
                 }
-                log(`browser, ${new URL(url).host}: the sandbox let go of this browser`);
+                log(`browser, ${host}: the sandbox let go of this browser`);
                 tell(app.unpaired(url));
             },
         });
@@ -191,8 +193,13 @@ export const createSandboxLinks = ({ ask, version, log, tools = [], backoff = PE
     return {
         follow: (sandboxes) => {
             paired = sandboxes;
+            pairedOrigins = sandboxes.map(({ url }) => new URL(url).origin);
+            const wanted = new Map<string, string>();
+            for (const sandbox of sandboxes) {
+                wanted.set(sandbox.url, sandbox.token);
+            }
             for (const [url, { token, link }] of held) {
-                if (!sandboxes.some((sandbox) => sandbox.url === url && sandbox.token === token)) {
+                if (wanted.get(url) !== token) {
                     held.delete(url);
                     link.stop(`unpaired`);
                 }

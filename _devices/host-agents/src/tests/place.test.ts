@@ -1,4 +1,4 @@
-import { findOnPath, parseEnvironment, windowsStart } from "../place.js";
+import { findOnPath, parseEnvironment, parseWslProbe, windowsStart } from "../place.js";
 
 // What a place is built on: the environment a login shell printed, where a program is on a PATH, and how Windows starts it.
 
@@ -52,5 +52,23 @@ describe(`windowsStart`, () => {
 
     it(`starts any other program itself`, () => {
         expect(windowsStart([`C:\\Program Files\\nodejs\\node.exe`, `a b`])).toEqual({ command: `C:\\Program Files\\nodejs\\node.exe`, args: [`a b`], verbatim: false });
+    });
+});
+
+describe(`parseWslProbe`, () => {
+    it(`reads NUL-delimited executable paths and file flags while dropping builtins and Windows drives`, () => {
+        const output = [`/usr/bin/node\n`, `/mnt/c/Program Files/nodejs/npm\n`, `echo\n`, ``, `1`, ``, `1`, ``].join(`\0`);
+        const parsed = parseWslProbe(output, [`node`, `npm`, `echo`, `missing`], [`/home/ada/.fetched`, `/home/ada/absent`, `/home/ada/entry.js`]);
+        expect([...parsed.bins]).toEqual([
+            [`node`, `/usr/bin/node`],
+            [`npm`, undefined],
+            [`echo`, undefined],
+            [`missing`, undefined],
+        ]);
+        expect([...parsed.files]).toEqual([
+            [`/home/ada/.fetched`, true],
+            [`/home/ada/absent`, false],
+            [`/home/ada/entry.js`, true],
+        ]);
     });
 });

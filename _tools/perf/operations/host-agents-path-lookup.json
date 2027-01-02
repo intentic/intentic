@@ -1,0 +1,7 @@
+{
+    "what": "Search a 40-entry Windows PATH (20 duplicate directories) for 10 missing binaries and 1 present .cmd binary",
+    "metric": "filesystem existence checks",
+    "max": 878,
+    "covers": ["_devices/host-agents/src/place.ts#findOnPath"],
+    "test": "_devices/host-agents/src/tests/path-lookup.perf.test.ts"
+}

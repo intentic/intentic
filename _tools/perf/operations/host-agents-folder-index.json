@@ -1,0 +1,7 @@
+{
+    "what": "Read active cards 100 times, trigger 100 unsubscribed broadcasts, and read archived cards once across 1,000 conversations in 5 folders",
+    "metric": "record.folder scans",
+    "max": 0,
+    "covers": ["_devices/host-agents/src/state.ts#HostState"],
+    "test": "_devices/host-agents/src/tests/folder-index.perf.integration.test.ts"
+}

@@ -1,0 +1,7 @@
+{
+    "what": "Resolve the pinned standalone Bun binary 100 times when it is already installed, then verify fallback after removal",
+    "metric": "readdir calls on the Bun folder",
+    "max": 0,
+    "covers": ["_devices/host-agents/src/bun.ts#bunHere"],
+    "test": "_devices/host-agents/src/tests/bun-program.perf.integration.test.ts"
+}

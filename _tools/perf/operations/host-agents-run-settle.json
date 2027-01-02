@@ -1,0 +1,15 @@
+{
+    "what": "Settle 4 completed turns and interrupt 1 live turn through createHostAgents, then verify late attach isolation",
+    "metric": "full-transcript array structuredClone calls on settle and interruptAll",
+    "max": 0,
+    "covers": [
+        "_devices/host-agents/src/turns.ts#settledRecord",
+        "_devices/host-agents/src/state.ts#HostState"
+    ],
+    "test": "_devices/host-agents/src/tests/run-settle.perf.integration.test.ts",
+    "fixtures": [
+        "_devices/host-agents/src/run.ts",
+        "_devices/host-agents/src/tests/world.ts",
+        "_devices/host-agents/src/__fixtures__/fake-harness.ts"
+    ]
+}

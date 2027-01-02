@@ -69,9 +69,14 @@ export const createSignIns = (now: () => number = Date.now): SignIns => {
         landed: () => void,
     ): Promise<string> => {
         let found: ((url: string) => void) | undefined;
+        let urlTimer: ReturnType<typeof setTimeout> | undefined;
         const url = new Promise<string>((resolve) => {
-            found = resolve;
-            setTimeout(() => resolve(``), URL_WAIT_MS).unref();
+            found = (address) => {
+                clearTimeout(urlTimer);
+                resolve(address);
+            };
+            urlTimer = setTimeout(() => resolve(``), URL_WAIT_MS);
+            urlTimer.unref();
         });
         let tail = ``;
         void host

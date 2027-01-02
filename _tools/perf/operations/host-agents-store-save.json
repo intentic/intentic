@@ -1,0 +1,7 @@
+{
+    "what": "Coalesce two bursts of 40 concurrent saves (cold then warm directory) to one 200-row conversation",
+    "metric": "writeFile and mkdir calls",
+    "max": 3,
+    "covers": ["_devices/host-agents/src/store.ts#conversationStore"],
+    "test": "_devices/host-agents/src/tests/store-save.perf.integration.test.ts"
+}

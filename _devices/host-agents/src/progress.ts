@@ -47,13 +47,19 @@ const parkedOf = (event: AgentEvent): readonly [string, Parked] | undefined => {
 export const progressAfter = (progress: Progress, event: AgentEvent): Progress => {
     const parked = parkedOf(event);
     if (parked !== undefined) {
-        return { ...progress, parked: new Map([...progress.parked, parked]) };
+        const next = new Map(progress.parked);
+        next.set(parked[0], parked[1]);
+        return { ...progress, parked: next };
     }
     switch (event.kind) {
-        case `resolved`:
-            return progress.parked.has(event.requestId)
-                ? { ...progress, parked: new Map([...progress.parked].filter(([requestId]) => requestId !== event.requestId)) }
-                : progress;
+        case `resolved`: {
+            if (!progress.parked.has(event.requestId)) {
+                return progress;
+            }
+            const next = new Map(progress.parked);
+            next.delete(event.requestId);
+            return { ...progress, parked: next };
+        }
         case `tool_call`:
             return { ...progress, step: event.target === undefined ? { id: event.id, tool: event.name } : { id: event.id, tool: event.name, target: event.target } };
         // An agent that opens a call before it has written its arguments says what the call is for only now.
@@ -66,6 +72,50 @@ export const progressAfter = (progress: Progress, event: AgentEvent): Progress =
         default:
             return progress;
     }
+};
+
+export interface ProgressSummary {
+    readonly activity: AgentActivity | undefined;
+    readonly checklist: AgentChecklist | undefined;
+}
+
+/** Both activity and checklist from one pass over `progress.list`. */
+export const progressSummary = ({ step, list }: Progress): ProgressSummary => {
+    let todo: string | undefined;
+    let done = 0;
+    let doing = 0;
+    if (list !== undefined) {
+        for (const item of list) {
+            const { status } = item;
+            if (status === `completed`) {
+                done += 1;
+            } else if (status === `in_progress`) {
+                doing += 1;
+                todo ??= item.content;
+            }
+        }
+    }
+    let activity: AgentActivity | undefined;
+    if (step !== undefined || todo !== undefined) {
+        activity = {};
+        if (step !== undefined) {
+            activity.tool = step.tool;
+        }
+        if (step?.target !== undefined) {
+            activity.target = step.target;
+        }
+        if (todo !== undefined) {
+            activity.todo = todo;
+        }
+    }
+    let checklist: AgentChecklist | undefined;
+    if (list !== undefined && list.length > 0) {
+        checklist = { done, total: list.length };
+        if (doing > 0) {
+            checklist.doing = doing;
+        }
+    }
+    return { activity, checklist };
 };
 
 export const activityOf = ({ step, list }: Progress): AgentActivity | undefined => {
@@ -90,8 +140,17 @@ export const checklistOf = ({ list }: Progress): AgentChecklist | undefined => {
     if (list === undefined || list.length === 0) {
         return undefined;
     }
-    const counted: AgentChecklist = { done: list.filter((item) => item.status === `completed`).length, total: list.length };
-    const doing = list.filter((item) => item.status === `in_progress`).length;
+    let done = 0;
+    let doing = 0;
+    for (const item of list) {
+        const { status } = item;
+        if (status === `completed`) {
+            done += 1;
+        } else if (status === `in_progress`) {
+            doing += 1;
+        }
+    }
+    const counted: AgentChecklist = { done, total: list.length };
     if (doing > 0) {
         counted.doing = doing;
     }

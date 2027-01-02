@@ -41,16 +41,63 @@ export interface AskScope {
 // (Claude Code asks about a plan with no plan in the ask), so the two are read together.
 type Call = Pick<ToolCallUpdate, `title` | `kind` | `rawInput` | `content` | `locations`>;
 type Calls = Map<string, Call>;
-const FIELDS = [`title`, `kind`, `rawInput`, `content`, `locations`] as const;
-const filled = (value: unknown): boolean =>
-    value !== undefined && value !== null && (Array.isArray(value) ? value.length > 0 : typeof value !== `object` || Object.keys(value).length > 0);
-const merged = (known: Call | undefined, said: Call): Call => Object.assign({}, known, Object.fromEntries(FIELDS.flatMap((field) => (filled(said[field]) ? [[field, said[field]]] : []))));
+const filled = <T>(value: T | null | undefined): value is T => {
+    if (value === undefined || value === null) {
+        return false;
+    }
+    if (Array.isArray(value)) {
+        return value.length > 0;
+    }
+    if (typeof value !== `object`) {
+        return true;
+    }
+    for (const key in value) {
+        if (Object.hasOwn(value, key)) {
+            return true;
+        }
+    }
+    return false;
+};
+const merged = (known: Call | undefined, said: Call): Call => {
+    const { title, kind, rawInput, content, locations } = said;
+    const hasTitle = filled(title);
+    const hasKind = filled(kind);
+    const hasRawInput = filled(rawInput);
+    const hasContent = filled(content);
+    const hasLocations = filled(locations);
+    if (!hasTitle && !hasKind && !hasRawInput && !hasContent && !hasLocations) {
+        return known ?? {};
+    }
+    const next: Call = known === undefined ? {} : { ...known };
+    if (hasTitle) {
+        next.title = title;
+    }
+    if (hasKind) {
+        next.kind = kind;
+    }
+    if (hasRawInput) {
+        next.rawInput = rawInput;
+    }
+    if (hasContent) {
+        next.content = content;
+    }
+    if (hasLocations) {
+        next.locations = locations;
+    }
+    return next;
+};
 
 /** Keeps what an update says of a call, for the ask that may follow. */
 export const noteCall = (calls: Calls, update: SessionUpdate): void => {
-    if (update.sessionUpdate === `tool_call` || update.sessionUpdate === `tool_call_update`) {
-        calls.set(update.toolCallId, merged(calls.get(update.toolCallId), update));
+    if (update.sessionUpdate !== `tool_call` && update.sessionUpdate !== `tool_call_update`) {
+        return;
     }
+    // A completed or failed call will never ask for permission: drop its payload instead of retaining it for the whole turn.
+    if (update.status === `completed` || update.status === `failed`) {
+        calls.delete(update.toolCallId);
+        return;
+    }
+    calls.set(update.toolCallId, merged(calls.get(update.toolCallId), update));
 };
 
 // How much of a command the card shows, as a sandbox's cards clip it.

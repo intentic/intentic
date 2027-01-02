@@ -1,0 +1,9 @@
+{
+    "what": "Validate 500 target URLs and reject a paired sandbox origin across 10 paired sandboxes",
+    "metric": "paired sandbox URL re-reads during address checks",
+    "max": 0,
+    "covers": [
+        "_devices/host-agents/src/browser/sandbox-links.ts#createSandboxLinks"
+    ],
+    "test": "_devices/host-agents/src/tests/browser-url.perf.test.ts"
+}

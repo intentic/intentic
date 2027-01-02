@@ -85,7 +85,10 @@ const askAccess = async (desk: SandboxDesk, origin: string, reason: string, acco
     const { origin: site } = addressOf(desk, origin);
     const shown = account === undefined ? shownSite(site) : `${shownSite(site)} (${account})`;
     const look = await looking(desk);
-    if (Object.entries(look.sites).some(([held, mode]) => mode === `act` && originOf(held) === site && accountOf(held) === account)) {
+    if (
+        (account === undefined && look.sites[site] === `act`) ||
+        Object.entries(look.sites).some(([held, mode]) => mode === `act` && originOf(held) === site && accountOf(held) === account)
+    ) {
         return `You are already allowed on ${shown}.`;
     }
     switch (await desk.app.askSite({ sandbox: desk.sandbox, site, why: reason, ...(account === undefined ? {} : { account }) })) {

@@ -2,9 +2,9 @@ import { chatStateOf } from "@intentic/sandbox-contract/models/board/chat-situat
 import { failureCourseOf } from "@intentic/sandbox-contract/policy/failure-codes";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import type { ChatState } from "@intentic/sandbox-contract/schemas/chat-state";
-import { activityOf, checklistOf, type Parked, permissionAskOf, type Progress } from "./progress.js";
+import { permissionAskOf, type Progress, progressSummary } from "./progress.js";
 import type { Run } from "./run.js";
-import type { StoredConversation } from "./store.js";
+import type { StoredRecord } from "./store.js";
 
 // A CONVERSATION'S CARD, as the board and the chat's header read one (the contract's AgentSummary): the record's facts,
 // and while a turn runs, that turn's. A conversation here works straight in the reader's folder, so nothing on its card
@@ -57,13 +57,32 @@ const liveStatus = (live: LiveTurn): AgentSummary[`status`] => {
     return live.progress.parked.size > 0 ? `awaiting` : `running`;
 };
 
-const waitsOn = (live: LiveTurn | undefined, kind: Parked[`kind`]): boolean =>
-    live !== undefined && [...live.progress.parked.values()].some((card) => card.kind === kind);
+const attentionOf = (live: LiveTurn | undefined): AgentSummary[`attention`] => {
+    let plan = false;
+    let question = false;
+    let permission = false;
+    if (live !== undefined) {
+        for (const card of live.progress.parked.values()) {
+            const { kind } = card;
+            if (kind === `plan`) {
+                plan = true;
+            } else if (kind === `question`) {
+                question = true;
+            } else {
+                permission = true;
+            }
+            if (plan && question && permission) {
+                break;
+            }
+        }
+    }
+    return { plan, question, permission, capability: false, credential: false, conflict: false, need: false };
+};
 
 // What the chat shows and which presses work, by the rule a sandbox states it with. Nothing here holds or books a turn,
 // so one that was stopped, cut or failed partway is carried on by a press alone, and one that failed on something to
 // repair first (an agent not signed in) offers none until that is done. A Continue is named by the turn it answers.
-const chatOf = (record: StoredConversation, live: LiveTurn | undefined, status: AgentSummary[`status`]): ChatState =>
+const chatOf = (record: StoredRecord, live: LiveTurn | undefined, status: AgentSummary[`status`]): ChatState =>
     chatStateOf({
         status,
         run: live?.run.id,
@@ -72,30 +91,29 @@ const chatOf = (record: StoredConversation, live: LiveTurn | undefined, status: 
         continues: { id: `turn-${record.turns}` },
     });
 
-// What only a running turn can say of its conversation.
-const liveFacts = (live: LiveTurn): Partial<AgentSummary> => {
-    const facts: Partial<AgentSummary> = { startedAt: live.run.startedAt, run: live.run.id };
-    const activity = activityOf(live.progress);
+// What only a running turn can say of its conversation, applied directly onto the freshly built card.
+const applyLiveFacts = (card: AgentSummary, live: LiveTurn): void => {
+    card.startedAt = live.run.startedAt;
+    card.run = live.run.id;
+    const { activity, checklist } = progressSummary(live.progress);
     if (activity !== undefined) {
-        facts.activity = activity;
+        card.activity = activity;
     }
-    const checklist = checklistOf(live.progress);
     if (checklist !== undefined) {
-        facts.checklist = checklist;
+        card.checklist = checklist;
     }
     const permissionAsk = permissionAskOf(live.progress);
     if (permissionAsk !== undefined) {
-        facts.permissionAsk = permissionAsk;
+        card.permissionAsk = permissionAsk;
     }
     // Said for as long as the turn has ever had one, the drained one included: a reader replaces its copy by
     // revision and keeps the last it heard when a card names none, so an empty queue has to be said to be seen.
     if (live.queueRevision > 0) {
-        facts.queue = queueOf(live);
+        card.queue = queueOf(live);
     }
-    return facts;
 };
 
-export const cardOf = (record: StoredConversation, live: LiveTurn | undefined): AgentSummary => {
+export const cardOf = (record: StoredRecord, live: LiveTurn | undefined): AgentSummary => {
     const status = live === undefined ? record.status : liveStatus(live);
     const card: AgentSummary = {
         id: record.id,
@@ -104,15 +122,7 @@ export const cardOf = (record: StoredConversation, live: LiveTurn | undefined): 
         provider: record.provider,
         harness: `native`,
         updatedAt: record.updatedAt,
-        attention: {
-            plan: waitsOn(live, `plan`),
-            question: waitsOn(live, `question`),
-            permission: waitsOn(live, `permission`),
-            capability: false,
-            credential: false,
-            conflict: false,
-            need: false,
-        },
+        attention: attentionOf(live),
         turns: record.turns,
         toolUses: record.toolUses,
     };
@@ -155,5 +165,8 @@ export const cardOf = (record: StoredConversation, live: LiveTurn | undefined): 
     if (record.contextWindow !== undefined) {
         card.contextWindow = record.contextWindow;
     }
-    return live === undefined ? card : { ...card, ...liveFacts(live) };
+    if (live !== undefined) {
+        applyLiveFacts(card, live);
+    }
+    return card;
 };

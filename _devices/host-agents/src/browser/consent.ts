@@ -126,8 +126,9 @@ export class Consent {
 
     /** Whether `site` may be read, or acted on, without asking. */
     covers(look: Look, site: string, need: Need): boolean {
-        const held = new Set([look.sites[site], this.#sites.get(site)]);
-        return held.has(`act`) || (need === `read` && held.has(`read`));
+        const browser = look.sites[site];
+        const session = this.#sites.get(site);
+        return browser === `act` || session === `act` || (need === `read` && (browser === `read` || session === `read`));
     }
 
     /** Whether the page a tab stands on may be read without asking. */

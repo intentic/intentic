@@ -1,0 +1,11 @@
+{
+    "what": "Replay 500 completed tool calls with updates and 1 KB payloads plus a pending switch_mode plan call through noteCall and askPermission",
+    "metric": "retained completed call entries and Object.keys scans",
+    "max": 0,
+    "covers": [
+        "_devices/host-agents/src/asks.ts#noteCall",
+        "_devices/host-agents/src/asks.ts#merged",
+        "_devices/host-agents/src/asks.ts#filled"
+    ],
+    "test": "_devices/host-agents/src/tests/asks-calls.perf.test.ts"
+}

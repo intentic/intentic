@@ -1,0 +1,22 @@
+{
+    "what": "Probe harnesses across providers.list (7 harnesses), harnessState (fetched script without Node), accounts.start (ready harness) and a default-agent turn",
+    "metric": "host.which, host.exists and host.home calls",
+    "max": 20,
+    "covers": [
+        "_devices/host-agents/src/engines.ts#harnessState",
+        "_devices/host-agents/src/engines.ts#harnessStates",
+        "_devices/host-agents/src/engines.ts#firstReadyHarness",
+        "_devices/host-agents/src/engines.ts#memoizedHost",
+        "_devices/host-agents/src/procedures/providers.ts#setUp",
+        "_devices/host-agents/src/procedures/providers.ts#accountsProcedures",
+        "_devices/host-agents/src/turns.ts#harnessSettled",
+        "_devices/host-agents/src/turns.ts#drive"
+    ],
+    "test": "_devices/host-agents/src/tests/harness-lookup.perf.integration.test.ts",
+    "fixtures": [
+        "_devices/host-agents/src/engines.ts",
+        "_devices/host-agents/src/state.ts",
+        "_devices/host-agents/src/tests/world.ts",
+        "_devices/host-agents/src/__fixtures__/fake-harness.ts"
+    ]
+}

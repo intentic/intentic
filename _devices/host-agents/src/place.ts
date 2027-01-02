@@ -40,6 +40,11 @@ export interface RunOptions {
     readonly input?: string | undefined;
 }
 
+export interface ProbeResult {
+    readonly bins: ReadonlyMap<string, string | undefined>;
+    readonly files: ReadonlyMap<string, boolean>;
+}
+
 // One side of this computer, as a harness sees it.
 export interface PlaceHost {
     readonly key: string;
@@ -49,6 +54,8 @@ export interface PlaceHost {
     // The reader's home there, where a harness keeps its sign-in and this package keeps the adapters it fetched.
     readonly home: () => Promise<string>;
     readonly which: (bin: string) => Promise<string | undefined>;
+    // Optional batch lookup of executables and paths in one round-trip (used on WSL to avoid spawning one shell per probe).
+    readonly probe?: (bins: readonly string[], files: readonly string[]) => Promise<ProbeResult>;
     // Bun on this process's own side (bun.ts). A distro has none: its own npm and Node fetch and run what is there.
     readonly bun?: PlaceBun | undefined;
     readonly exists: (path: string) => Promise<boolean>;
@@ -63,11 +70,48 @@ export interface PlaceHost {
 
 const OUTPUT_CAP = 256 * 1024;
 
+// Keeps the last `cap` characters across streamed chunks in O(total bytes) instead of re-slicing `cap` bytes per chunk.
+const tailCollector = (cap: number) => {
+    let chunks: string[] = [];
+    let head = 0;
+    let total = 0;
+    return {
+        push(chunk: string): void {
+            if (chunk.length === 0) {
+                return;
+            }
+            if (chunk.length >= cap) {
+                chunks = [chunk.slice(-cap)];
+                head = 0;
+                total = cap;
+                return;
+            }
+            chunks.push(chunk);
+            total += chunk.length;
+            while (head < chunks.length && total - chunks[head]!.length >= cap) {
+                total -= chunks[head]!.length;
+                head += 1;
+            }
+            if (head > 64 && head * 2 >= chunks.length) {
+                chunks = chunks.slice(head);
+                head = 0;
+            }
+        },
+        text(): string {
+            if (head >= chunks.length) {
+                return ``;
+            }
+            const joined = chunks.length - head === 1 ? chunks[head]! : (head === 0 ? chunks : chunks.slice(head)).join(``);
+            return joined.length > cap ? joined.slice(-cap) : joined;
+        },
+    };
+};
+
 /** Runs a started program to its end, keeping the tail of what it said. */
 const collect = (child: ChildProcess, options: RunOptions = {}): Promise<Ran> =>
     new Promise((resolve) => {
-        let stdout = ``;
-        let stderr = ``;
+        const stdout = tailCollector(OUTPUT_CAP);
+        const stderr = tailCollector(OUTPUT_CAP);
         let carry = ``;
         const lines = (chunk: string): void => {
             if (options.onLine === undefined) {
@@ -82,11 +126,11 @@ const collect = (child: ChildProcess, options: RunOptions = {}): Promise<Ran> =>
         child.stdout?.setEncoding(`utf8`);
         child.stderr?.setEncoding(`utf8`);
         child.stdout?.on(`data`, (chunk: string) => {
-            stdout = (stdout + chunk).slice(-OUTPUT_CAP);
+            stdout.push(chunk);
             lines(chunk);
         });
         child.stderr?.on(`data`, (chunk: string) => {
-            stderr = (stderr + chunk).slice(-OUTPUT_CAP);
+            stderr.push(chunk);
             lines(chunk);
         });
         if (options.keepStdin !== true) {
@@ -110,11 +154,13 @@ const collect = (child: ChildProcess, options: RunOptions = {}): Promise<Ran> =>
             if (carry !== ``) {
                 options.onLine?.(carry);
             }
-            resolve({ code: stopped ? null : code, stdout, stderr });
+            resolve({ code: stopped ? null : code, stdout: stdout.text(), stderr: stderr.text() });
         };
         // A program that is not there never ran: no code, and its error's words where stderr would be.
         child.on(`error`, (error) => {
-            stderr ||= error.message;
+            if (stderr.text() === ``) {
+                stderr.push(error.message);
+            }
             done(null);
         });
         child.on(`close`, done);
@@ -152,10 +198,12 @@ const WINDOWS_EXTENSIONS = [`.exe`, `.cmd`, `.bat`, `.com`];
 /** Where `bin` is on a PATH, as the platform would find it. */
 export const findOnPath = (bin: string, path: string, platform: NodeJS.Platform, there: (file: string) => boolean = existsSync): string | undefined => {
     const names = platform === `win32` && !/\.[a-z]{2,4}$/i.test(bin) ? WINDOWS_EXTENSIONS.map((extension) => `${bin}${extension}`) : [bin];
+    const seen = new Set<string>();
     for (const dir of path.split(platform === `win32` ? `;` : `:`)) {
-        if (dir === ``) {
+        if (dir === `` || seen.has(dir)) {
             continue;
         }
+        seen.add(dir);
         for (const name of names) {
             const candidate = join(dir, name);
             if (there(candidate)) {
@@ -259,9 +307,28 @@ const WINDOWS_DRIVE = /^\/mnt\/[a-z]\//;
 // A distro's own paths are POSIX whatever this process runs on.
 const posixJoin = (...parts: string[]): string => parts.join(`/`).replaceAll(/\/{2,}/g, `/`);
 
+// Checks any number of executables and file paths inside a distro in one shell invocation, NUL-delimited.
+const WSL_PROBE = `n=$1; shift; while [ "$n" -gt 0 ]; do command -v -- "$1" 2>/dev/null || true; printf '\\0'; shift; n=$((n - 1)); done; for f in "$@"; do [ -e "$f" ] && printf 1; printf '\\0'; done`;
+
+/** Parses the NUL-delimited answer of `WSL_PROBE` into executable paths and file existence results. */
+export const parseWslProbe = (output: string, bins: readonly string[], files: readonly string[]): ProbeResult => {
+    const parts = output.split(`\0`);
+    const foundBins = new Map<string, string | undefined>();
+    for (let index = 0; index < bins.length; index += 1) {
+        const found = parts[index]?.trim();
+        foundBins.set(bins[index]!, found?.startsWith(`/`) === true && !WINDOWS_DRIVE.test(found) ? found : undefined);
+    }
+    const foundFiles = new Map<string, boolean>();
+    for (let index = 0; index < files.length; index += 1) {
+        foundFiles.set(files[index]!, parts[bins.length + index] === `1`);
+    }
+    return { bins: foundBins, files: foundFiles };
+};
+
 const wslPlace = (distro: string): PlaceHost => {
     const through = (rest: readonly string[], cwd?: string): string[] => [`-d`, distro, ...(cwd === undefined ? [] : [`--cd`, cwd]), `--exec`, ...rest];
     let asked: Promise<Record<string, string>> | undefined;
+    let basePairs: Promise<readonly string[]> | undefined;
     // The distro user's own shell, found by a plain sh, since `$SHELL` is the distro's to name.
     const environment = (): Promise<Record<string, string>> => {
         asked ??= (async () => {
@@ -271,9 +338,16 @@ const wslPlace = (distro: string): PlaceHost => {
         })();
         return asked;
     };
+    const envPairs = (): Promise<readonly string[]> => {
+        basePairs ??= environment().then((vars) => Object.entries(vars).map(([name, value]) => `${name}=${value}`));
+        return basePairs;
+    };
     // Variables reach a distro's program as `env`'s own arguments: Windows' environment does not cross by itself.
     const start: PlaceHost[`spawn`] = async (argv, cwd, env) => {
-        const pairs = Object.entries({ ...(await environment()), ...env }).map(([name, value]) => `${name}=${value}`);
+        const pairs =
+            env === undefined || Object.keys(env).length === 0
+                ? await envPairs()
+                : Object.entries({ ...(await environment()), ...env }).map(([name, value]) => `${name}=${value}`);
         return spawn(`wsl.exe`, through(pairs.length === 0 ? argv : [`/usr/bin/env`, `-i`, ...pairs, ...argv], cwd), PIPED);
     };
     const said = async (argv: readonly string[]): Promise<string | undefined> => {
@@ -286,8 +360,15 @@ const wslPlace = (distro: string): PlaceHost => {
         arch: process.arch,
         home: async () => (await environment())[`HOME`] ?? (await said([`sh`, `-c`, `echo "$HOME"`])) ?? `/root`,
         which: async (bin) => {
-            const found = await said([`sh`, `-c`, `command -v "$0"`, bin]);
+            const found = await said([`sh`, `-c`, `command -v -- "$0"`, bin]);
             return found?.startsWith(`/`) === true && !WINDOWS_DRIVE.test(found) ? found : undefined;
+        },
+        probe: async (bins, files) => {
+            if (bins.length === 0 && files.length === 0) {
+                return { bins: new Map(), files: new Map() };
+            }
+            const ran = await collect(await start([`sh`, `-c`, WSL_PROBE, `_`, String(bins.length), ...bins, ...files], undefined), { timeoutMs: 15_000 });
+            return ran.code === 0 ? parseWslProbe(ran.stdout, bins, files) : parseWslProbe(``, bins, files);
         },
         exists: async (path) => (await said([`sh`, `-c`, `test -e "$0" && echo yes`, path])) === `yes`,
         join: posixJoin,

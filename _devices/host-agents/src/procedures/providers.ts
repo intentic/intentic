@@ -2,7 +2,7 @@ import { methods } from "@agentclientprotocol/sdk/unstable";
 import { type FixtureRouter, refuse } from "@intentic/contract-serve";
 import { errorMessage } from "@intentic/base/errors";
 import type { OauthAccount } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
-import { fetchAdapter, harnessState } from "../engines.js";
+import { fetchAdapter, harnessState, harnessStates } from "../engines.js";
 import type { HarnessFacts } from "../harness-facts.js";
 import type { HarnessSpec } from "../harnesses.js";
 import type { HostFolder, HostState } from "../state.js";
@@ -40,15 +40,15 @@ export const providersProcedures = (state: HostState, folder: HostFolder) =>
     ({
         list: async () => {
             const host = state.hostFor(folder.place);
-            const states = await Promise.all(state.harnesses.map(async (harness) => ({ harness, standing: (await harnessState(host, harness)).state })));
-            const ready = states.filter(({ standing }) => standing === `ready`).map(({ harness }) => harness);
+            const states = await harnessStates(host, state.harnesses);
+            const ready = states.filter(({ standing }) => standing.state === `ready`).map(({ harness }) => harness);
             return {
                 native: ready.flatMap((harness) => (harness.native ? [harness.id] : [])),
                 agents: ready.flatMap((harness) => (harness.native ? [] : [{ id: harness.id, label: harness.label }])),
                 endpoints: [],
                 // Every harness this place runs or could be set up to run. One named here and not above is a press away:
                 // connecting its account fetches it first.
-                loops: Object.fromEntries(states.filter(({ standing }) => standing !== `missing`).map(({ harness }) => [harness.id, [`native`]])),
+                loops: Object.fromEntries(states.filter(({ standing }) => standing.state !== `missing`).map(({ harness }) => [harness.id, [`native`]])),
             };
         },
         models: async ({ provider }) => {
@@ -65,10 +65,11 @@ export const providersProcedures = (state: HostState, folder: HostFolder) =>
 // The harness set up where it has to be fetched first; refuses with words a card shows when it cannot be.
 const setUp = async (state: HostState, folder: HostFolder, harness: HarnessSpec) => {
     const host = state.hostFor(folder.place);
-    if ((await harnessState(host, harness)).state === `fetchable`) {
+    let standing = await harnessState(host, harness);
+    if (standing.state === `fetchable`) {
         await fetchAdapter(host, harness, (line) => state.log(`[fetch ${harness.id}] ${line}`)).catch((error: Error) => refuse(errorMessage(error), 502));
+        standing = await harnessState(host, harness);
     }
-    const standing = await harnessState(host, harness);
     return standing.state === `ready` ? standing.launch : refuse(standing.state === `missing` ? standing.why : `${harness.label} could not be set up here.`, 409);
 };
 
@@ -92,7 +93,7 @@ export const accountsProcedures = (state: HostState, folder: HostFolder) =>
             state.forgetFacts(key);
             // A harness that states an account and refused its last turn all the same is not signed in for any purpose
             // here: its own sign-in is run again.
-            if (!state.signInNeeded(key) && (await state.factsFor(folder, harness))?.signedIn === `yes`) {
+            if (!state.signInNeeded(key) && (await state.factsFor(folder, harness, launch))?.signedIn === `yes`) {
                 return state.signIns.settled();
             }
             const cwd = state.cwdOf(folder);

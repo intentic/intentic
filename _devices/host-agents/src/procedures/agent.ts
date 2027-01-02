@@ -74,6 +74,9 @@ const runAfter = (state: HostState, folder: HostFolder, id: string, after: strin
         const wake = (): void => {
             clearTimeout(timer);
             waiters.delete(wake);
+            if (waiters.size === 0) {
+                state.nextRun.delete(id);
+            }
             resolve(state.liveIn(folder, id)?.run);
         };
         const timer = setTimeout(wake, NEXT_RUN_WAIT_MS);

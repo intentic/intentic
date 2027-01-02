@@ -1,0 +1,16 @@
+{
+    "what": "Boot over 100 stored conversations across 5 folders (10,001 rows total plus a corrupt record), list one folder, mark one seen, and open one transcript twice",
+    "metric": "TranscriptRowSchema.safeParse calls",
+    "max": 101,
+    "covers": [
+        "_devices/host-agents/src/store.ts#conversationStore",
+        "_devices/host-agents/src/store.ts#rowsOf",
+        "_devices/host-agents/src/procedures/agents.ts#agentsProcedures"
+    ],
+    "test": "_devices/host-agents/src/tests/store-load.perf.integration.test.ts",
+    "fixtures": [
+        "_devices/host-agents/src/store.ts",
+        "_devices/host-agents/src/state.ts",
+        "_devices/host-agents/src/tests/world.ts"
+    ]
+}

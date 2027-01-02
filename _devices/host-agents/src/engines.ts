@@ -59,7 +59,99 @@ const fetchedLaunch = async (host: PlaceHost, harness: HarnessSpec, adapter: Ada
     return runtime === undefined ? undefined : { argv: [...runtime, program, ...args], env: {}, source: `fetched` };
 };
 
-export const harnessState = async (host: PlaceHost, harness: HarnessSpec): Promise<HarnessState> => {
+// Shares `home`, `which`, `exists` and `bun.program` within a single lookup pass so shared runtimes (`node`, `npm`,
+// `bun`) and repeated probes are asked once instead of per harness.
+const memoizedHost = (
+    host: PlaceHost,
+    prewarmed?: { readonly bins: ReadonlyMap<string, string | undefined>; readonly files: ReadonlyMap<string, boolean> },
+): PlaceHost => {
+    let home: Promise<string> | undefined;
+    let bunProgram: Promise<string | undefined> | undefined;
+    const bins = new Map<string, Promise<string | undefined>>();
+    const files = new Map<string, Promise<boolean>>();
+    if (prewarmed !== undefined) {
+        for (const [bin, found] of prewarmed.bins) {
+            bins.set(bin, Promise.resolve(found));
+        }
+        for (const [file, exists] of prewarmed.files) {
+            files.set(file, Promise.resolve(exists));
+        }
+    }
+    const bun =
+        host.bun === undefined
+            ? undefined
+            : {
+                  ...host.bun,
+                  program: () => {
+                      bunProgram ??= host.bun!.program();
+                      return bunProgram;
+                  },
+              };
+    return {
+        ...host,
+        bun,
+        home: () => {
+            home ??= host.home();
+            return home;
+        },
+        which: (bin) => {
+            let pending = bins.get(bin);
+            if (pending === undefined) {
+                pending = host.which(bin);
+                bins.set(bin, pending);
+            }
+            return pending;
+        },
+        exists: (path) => {
+            let pending = files.get(path);
+            if (pending === undefined) {
+                pending = host.exists(path);
+                files.set(path, pending);
+            }
+            return pending;
+        },
+    };
+};
+
+// Where a host supports batch probing (WSL), fetches every executable and adapter file check in one shell round-trip.
+const prepareHost = async (host: PlaceHost, harnesses: readonly HarnessSpec[]): Promise<PlaceHost> => {
+    const scoped = memoizedHost(host);
+    if (host.probe === undefined) {
+        return scoped;
+    }
+    const binSet = new Set<string>();
+    const fileSet = new Set<string>();
+    let needsNode = false;
+    let needsNpm = false;
+    for (const harness of harnesses) {
+        if (harness.adapter !== undefined) {
+            binSet.add(harness.adapter.bin);
+            const entry = harness.adapter.entry(host);
+            if (entry.kind === `script`) {
+                needsNode = true;
+            }
+            if (host.bun === undefined) {
+                needsNpm = true;
+            }
+            const dir = await engineDir(scoped, harness.id, harness.adapter);
+            fileSet.add(host.join(dir, FETCHED_MARK));
+            fileSet.add(host.join(dir, `node_modules`, ...entry.path));
+        }
+        if (harness.cli !== undefined) {
+            binSet.add(harness.cli.bin);
+        }
+    }
+    if (needsNode) {
+        binSet.add(`node`);
+    }
+    if (needsNpm) {
+        binSet.add(`npm`);
+    }
+    const prewarmed = await host.probe([...binSet], [...fileSet]);
+    return memoizedHost(scoped, prewarmed);
+};
+
+const evaluateHarness = async (host: PlaceHost, harness: HarnessSpec): Promise<HarnessState> => {
     const { adapter, cli } = harness;
     if (adapter !== undefined) {
         const onPath = await host.which(adapter.bin);
@@ -87,6 +179,45 @@ export const harnessState = async (host: PlaceHost, harness: HarnessSpec): Promi
     return host.bun === undefined && (await host.which(`npm`)) === undefined
         ? { state: `missing`, why: `${harness.label} can't be set up here: there is no npm to fetch it with. Install Node.js, then try again.` }
         : { state: `fetchable` };
+};
+
+export const harnessState = async (host: PlaceHost, harness: HarnessSpec): Promise<HarnessState> =>
+    evaluateHarness(await prepareHost(host, [harness]), harness);
+
+/** Evaluates every harness in `harnesses`, sharing runtime/home lookups and using one batch probe where the host offers it. */
+export const harnessStates = async (
+    host: PlaceHost,
+    harnesses: readonly HarnessSpec[],
+): Promise<readonly { readonly harness: HarnessSpec; readonly standing: HarnessState }[]> => {
+    const scoped = await prepareHost(host, harnesses);
+    return Promise.all(harnesses.map(async (harness) => ({ harness, standing: await evaluateHarness(scoped, harness) })));
+};
+
+/**
+ * Finds the first ready harness in `harnesses`, or returns the state of `fallback` when none are ready.
+ * On hosts without batch probing, stops as soon as a ready harness is found instead of probing every harness after it.
+ */
+export const firstReadyHarness = async (
+    host: PlaceHost,
+    harnesses: readonly HarnessSpec[],
+    fallbackId: string,
+): Promise<{ readonly harness: HarnessSpec; readonly standing: HarnessState } | undefined> => {
+    if (host.probe !== undefined) {
+        const all = await harnessStates(host, harnesses);
+        return all.find(({ standing }) => standing.state === `ready`) ?? all.find(({ harness }) => harness.id === fallbackId);
+    }
+    const scoped = memoizedHost(host);
+    let fallback: { readonly harness: HarnessSpec; readonly standing: HarnessState } | undefined;
+    for (const harness of harnesses) {
+        const standing = await evaluateHarness(scoped, harness);
+        if (standing.state === `ready`) {
+            return { harness, standing };
+        }
+        if (harness.id === fallbackId) {
+            fallback = { harness, standing };
+        }
+    }
+    return fallback;
 };
 
 // What fetches a package there: Bun on this process's own side, itself fetched the first time, else the place's npm.

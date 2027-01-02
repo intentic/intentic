@@ -81,10 +81,20 @@ export const bunHere = (options: BunOptions = {}): PlaceBun | undefined => {
     // The pinned one, else the newest an earlier app version fetched: an app update moves the pin, and what the old one
     // fetched it goes on running until a harness is next fetched, so no harness the reader set up comes undone.
     const program = async (): Promise<string | undefined> => {
+        const pinned = at(version);
+        if (existsSync(pinned)) {
+            return pinned;
+        }
         // no folder yet is the answer "none fetched", not a failure
-        const fetched = (await readdir(root).catch(() => [])).filter((entry) => VERSION.test(entry));
+        const fetched = (await readdir(root).catch(() => [])).filter((entry) => entry !== version && VERSION.test(entry));
         const newestFirst = fetched.toSorted((a, b) => b.localeCompare(a, `en`, { numeric: true }));
-        return [version, ...newestFirst].map(at).find((candidate) => existsSync(candidate));
+        for (const entry of newestFirst) {
+            const candidate = at(entry);
+            if (existsSync(candidate)) {
+                return candidate;
+            }
+        }
+        return undefined;
     };
     const fetchPinned = async (onLine: (line: string) => void): Promise<string> => {
         const pinned = at(version);

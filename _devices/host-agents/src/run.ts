@@ -37,17 +37,41 @@ export const createRun = (id: string, conversationId: string, opening: readonly 
     const startedAt = now();
     const fold = new TranscriptFold(opening, now);
     const rowIds = new RunRowIds(opening);
-    const stamped = (): TranscriptRow[] =>
+    let ended = false;
+    let settledRows: TranscriptRow[] | undefined;
+
+    const stampAll = (): TranscriptRow[] =>
         fold.rows.map((row, index) => {
             const rowId = rowIds.at(index);
             return rowId === undefined ? { ...row, run: id } : { ...row, run: id, rowId };
         });
+
+    const stamped = (): readonly TranscriptRow[] => {
+        if (!ended) {
+            return stampAll();
+        }
+        settledRows ??= stampAll();
+        return settledRows;
+    };
+
+    const clonedForAttach = (): TranscriptRow[] => {
+        const rows = structuredClone(fold.rows);
+        for (let index = 0; index < rows.length; index += 1) {
+            const row = rows[index]!;
+            row.run = id;
+            const rowId = rowIds.at(index);
+            if (rowId !== undefined) {
+                row.rowId = rowId;
+            }
+        }
+        return rows;
+    };
+
     // Facts are replayed to every attach, so a window joining late still learns the model, the mode and the spend.
     const facts: Entry[] = [];
     const sinks = new Set<StreamSink<AttachFrame>>();
     const waiting = new Map<string, (reply: AgentReply | undefined) => void>();
     let seq = 0;
-    let ended = false;
 
     const deliver = (entry: Entry): void => {
         for (const sink of sinks) {
@@ -118,7 +142,7 @@ export const createRun = (id: string, conversationId: string, opening: readonly 
             sinks.clear();
         },
         attach: (sink) => {
-            sink.emit({ kind: `attached`, run: id, startedAt, seq, rows: structuredClone(stamped()) });
+            sink.emit({ kind: `attached`, run: id, startedAt, seq, rows: clonedForAttach() });
             for (const fact of facts) {
                 sink.emit(fact);
             }

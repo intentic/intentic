@@ -1,0 +1,15 @@
+{
+    "what": "List all seven harnesses on a WSL-style host with Claude fetched, Codex and Grok on PATH, and Gemini fetchable",
+    "metric": "WSL shell probe round-trips",
+    "max": 1,
+    "covers": [
+        "_devices/host-agents/src/engines.ts#harnessStates",
+        "_devices/host-agents/src/engines.ts#prepareHost",
+        "_devices/host-agents/src/procedures/providers.ts#providersProcedures"
+    ],
+    "test": "_devices/host-agents/src/tests/wsl-probe.perf.integration.test.ts",
+    "fixtures": [
+        "_devices/host-agents/src/engines.ts",
+        "_devices/host-agents/src/tests/world.ts"
+    ]
+}
