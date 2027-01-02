@@ -258,7 +258,10 @@
     box-shadow: var(--sunset-ledge), var(--wallpaper-card-drop);
     text-shadow: none;
 }
-[data-skin="sanctum-sunset"][data-wallpaper] :is(.agents-board :is(.board-plate:not(.ground-rows), .child-tray:not(.ground-rows *)), .home-room :is(.home-earlier, .home-tray)) {
+/* Every board plate wears the one glass, collapsible group panels (LaneGroupBlock's ground-rows) with running batch
+   cards (BacklogCard) included (2027-01-02): a panel's rows keep no pane of their own (styles.css's .ground-rows .session-card),
+   and a child tray lying on a plate or panel still takes no glass box of its own. */
+[data-skin="sanctum-sunset"][data-wallpaper] :is(.agents-board :is(.board-plate, .child-tray:not(.ground-rows *)), .home-room :is(.home-earlier, .home-tray)) {
     background: linear-gradient(180deg, rgb(24 30 50 / 0.52), rgb(18 23 40 / 0.52)) border-box;
     -webkit-backdrop-filter: blur(24px) saturate(1.4) brightness(0.8);
     backdrop-filter: blur(24px) saturate(1.4) brightness(0.8);
@@ -266,7 +269,7 @@
 }
 /* Over the dusk, which is dark already, a dark tint made it one more solid card: here the glass is a breath of light, thin
    enough for the ridges and the mist to be made out through it, on a drop that lets it float (2026-12-26, the owner). */
-[data-skin="sanctum-sunset"][data-wallpaper="sunset"] :is(.agents-board :is(.board-plate:not(.ground-rows), .child-tray:not(.ground-rows *)), .home-room :is(.home-earlier, .home-tray)) {
+[data-skin="sanctum-sunset"][data-wallpaper="sunset"] :is(.agents-board :is(.board-plate, .child-tray:not(.ground-rows *)), .home-room :is(.home-earlier, .home-tray)) {
     --color-muted: #c9baa2;
     --color-subtle: #bbab91;
     background: linear-gradient(180deg, rgb(190 200 235 / 0.07), rgb(190 200 235 / 0.045)) border-box;
