@@ -383,6 +383,8 @@ export const RAW_ROUTES = {
     // too, both checked in the handler. Each request naming a model is placed on one of the provider's accounts before
     // the translator sees it, so a refusal names the account that gave it. Held open while a model streams its answer.
     "ALL /translator-gateway/{session}/*": { auth: "door", control: "never", stream: true },
+    // The translator reads its public model catalog at startup and on refresh. Its config carries a per-boot ticket.
+    "GET /translator-catalog/{ticket}": { auth: "door", beforeBoot: true, control: "never" },
     // The other side of the translator, for the one endpoint whose API refuses what it writes: its requests to a Mistral key's
     // endpoint, put the way Mistral takes them (the daemon's endpoints/mistral/). On that endpoint's own key, checked in the
     // handler. Held open while a model streams its answer.

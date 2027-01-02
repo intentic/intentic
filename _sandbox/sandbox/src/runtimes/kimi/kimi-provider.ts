@@ -18,6 +18,7 @@ import { cliAdapter, type CliTurnDeps } from "../vendor-cli/vendor-cli-turn.js";
 const SEED_KIMI_MODELS: readonly Model[] = [
     { id: "kimi-k3", label: "Kimi K3", efforts: ["low", "high", "max"] },
     { id: "kimi-k3.1-pro", label: "Kimi K3.1 Pro", efforts: ["low", "high", "max"] },
+    { id: "kimi-k3.2-flash", label: "Kimi K3.2 Flash", efforts: ["low", "high", "max"] },
     { id: "kimi-k3-256k", label: "Kimi K3 256K", efforts: ["low", "high", "max"] },
     { id: "kimi-k2.7-code", label: "Kimi K2.7 Code", efforts: ["low", "high"] },
     { id: "kimi-k2.7-code-highspeed", label: "Kimi K2.7 Code HighSpeed", efforts: ["low", "high"] },

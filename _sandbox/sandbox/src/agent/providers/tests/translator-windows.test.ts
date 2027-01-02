@@ -3,6 +3,7 @@ import { createTranslatorWindows, kimiWindowsIn, type Windows, windowsIn } from 
 
 const TABLE: Windows = new Map([
     ["kimi-k3.1-pro", 1_048_576],
+    ["kimi-k3.2-flash", 1_048_576],
     ["kimi-k2", 131_072],
 ]);
 const PRO: Windows = new Map([["k3.1-pro", 1_048_576]]);
@@ -13,6 +14,12 @@ const windowsOver = (lists: readonly Windows[], table: Windows = TABLE) =>
     createTranslatorWindows({ table: async () => table, kimiAccounts: async () => lists.map((list, index) => ({ name: `k${String(index)}`, read: async () => list })) });
 
 describe("a Kimi model's window goes by the plans that serve it", () => {
+    test("K3.2 Flash uses Kimi's unprefixed id and stays within the connected plans' windows", async () => {
+        const flash = new Map([["k3.2-flash", 1_048_576]]);
+        expect(await windowsOver([flash, PLUS]).of("kimi", "kimi-k3.2-flash")).toBe(1_048_576);
+        expect(await windowsOver([flash, new Map([["k3.2-flash", 262_144]])]).of("kimi", "kimi-k3.2-flash")).toBe(262_144);
+    });
+
     test.each([
         ["a Pro account has the whole of it", [PRO], 1_048_576],
         ["a Plus account has what Plus gives, whatever the table says", [PLUS], 262_144],

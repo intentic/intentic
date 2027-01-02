@@ -60,9 +60,11 @@ const clientOver = (world: World, over: Partial<Parameters<typeof createCliProxy
 // else in the file, so a key shared with the request bearer fails every endpoint sync; it is also the key to every
 // credential the proxy holds, which a harness handed the bearer must not have.
 test("keeps the management key apart from the request bearer, and out of every other line", () => {
-    const config = renderConfig({ port: 8789, authDir: "/agent-auth/cliproxy", apiKey: "api", managementKey: "management-only", compat: "" });
+    const config = renderConfig({ port: 8789, sandboxPort: 7777, authDir: "/agent-auth/cliproxy", apiKey: "api", managementKey: "management-only", compat: "" });
 
     expect(config).toContain(`config-version: 8`);
+    expect(config).toMatch(/models:\n  catalog: "http:\/\/127\.0\.0\.1:7777\/translator-catalog\/[\w-]{43}"/u);
+    expect(config).not.toMatch(/(?:codex|devin)-catalog/u);
     expect(config).toContain(`access:\n  api-keys:\n    - "api"`);
     expect(config).toContain(`antigravity-credits: false`);
     expect(config.split("\n").filter((line) => line.includes("management-only"))).toEqual([`  secret-key: "management-only"`]);

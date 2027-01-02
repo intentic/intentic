@@ -12,6 +12,7 @@ import {
 } from "../../schemas/phone-passwords.js";
 import { RelinkAnswerSchema, RelinkRequestSchema } from "../../schemas/platform-link.js";
 import { SendUploadSchema } from "../../schemas/sends.js";
+import { TranslatorCatalogSchema } from "../../schemas/providers/translator-catalog.js";
 import { OkSchema } from "../../schemas/shared.js";
 import { SpeechTranscriptSchema } from "../../schemas/speech.js";
 import {
@@ -57,6 +58,7 @@ export interface RawJsonRoute {
 }
 
 export const RAW_JSON_ROUTES = {
+    "GET /translator-catalog/{ticket}": { output: TranslatorCatalogSchema },
     // A sandbox.toml against what this sandbox is, for `definition.*` to act on (contracts/definition.contract.ts).
     "POST /definition/diff": { text: true, output: DefinitionDiffSchema },
     // A plan read off an archive, for `arrivals.apply` to apply by its token (contracts/arrivals.contract.ts).

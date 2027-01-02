@@ -36,6 +36,7 @@ import { createAccountPinning, logPins, type PinReport } from "./translator-pref
 import { createCredentialModels, knownListsFile, meteredModels, refusedModelsFile, retiredIn } from "./translator-models.js";
 import { translatorWindows } from "./routes/translator-windows.js";
 import { tableModels } from "./translator-table.js";
+import { translatorCatalogUrl } from "./translator-catalog-source.js";
 import { type AwaitingVerification, createAccountVerification, verificationLedgerFile } from "./translator-verification.js";
 
 // CLIProxyAPI: a bundled Go proxy holding the user's Codex/Grok/Kimi/Gemini subscriptions and re-serving them keyed by
@@ -92,9 +93,11 @@ export const cliProxyManagementKey = (): string => MANAGEMENT_KEY;
 // Exported for the test alone: the proxy is a separate binary reading this file, so the rendered output is the only
 // assertable surface.
 // Rendered in the v8 layout (`config-version: 8`), accepted by both CLIProxyAPI 8.1.x and 8.2.0.
-export const renderConfig = (opts: { port: number; authDir: string; apiKey: string; managementKey: string; compat: string }): string =>
+export const renderConfig = (opts: { port: number; sandboxPort: number; authDir: string; apiKey: string; managementKey: string; compat: string }): string =>
     [
         `config-version: 8`,
+        `models:`,
+        `  catalog: ${JSON.stringify(translatorCatalogUrl(opts.sandboxPort))}`,
         `server:`,
         `  host: "127.0.0.1"`,
         `  port: ${opts.port}`,
@@ -164,7 +167,7 @@ export const startTranslator = (services: Services): void => {
                     return NO_ENDPOINTS;
                 }),
             );
-            const rendered = renderConfig({ port, authDir, apiKey: config.translator.token, managementKey: cliProxyManagementKey(), compat });
+            const rendered = renderConfig({ port, sandboxPort: config.sandbox.port, authDir, apiKey: config.translator.token, managementKey: cliProxyManagementKey(), compat });
             await writeFile(configPath, rendered, { mode: 0o600 });
             // Daemon-owned and stamped, so the in-life sweep never reads it as abandoned. A plain child in the daemon's
             // own process group, so a crashed daemon's copy is reclaimed with it by netd (supervise.blood).
