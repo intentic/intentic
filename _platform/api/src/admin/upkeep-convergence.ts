@@ -16,10 +16,18 @@ import { hostReportsOf, reporterOf } from "../sandbox/host-report.js";
 // Reports older than this describe machines that may since have updated or gone; a report is posted every keeper pass.
 const REPORT_WINDOW_MS = 7 * DAY_MS;
 
+/* The kinds upkeep only reports and never clears (_devices/machine/src/upkeep: `second-ic.ts`, `other-account.ts`), each
+ * counted under `skipped` on every pass. Their owner is told on This device; no release was meant to clear them. */
+const REPORT_ONLY_KINDS: ReadonlySet<string> = new Set([`ic`, `agent`]);
+
+// What a pass left that it was meant to clear: everything skipped, less what it only reports.
+const uncleared = ({ skipped, kinds = {} }: NonNullable<HostReport[`upkeep`]>): number =>
+    skipped - Object.entries(kinds).reduce((sum, [kind, count]) => sum + (REPORT_ONLY_KINDS.has(kind) ? count : 0), 0);
+
 export interface ConvergenceRow {
     readonly version: string;
     readonly machines: number;
-    // Machines whose last pass left something for a person (`skipped` above zero).
+    // Machines whose last pass left something it was meant to clear (`uncleared` above zero).
     readonly holding: number;
     readonly found: number;
     readonly fixed: number;
@@ -46,7 +54,7 @@ export const upkeepConvergence = (reports: readonly HostReport[]): ConvergenceRo
         const version = upkeep.agentVersion ?? `unknown`;
         const row = rows.get(version) ?? { machines: 0, holding: 0, found: 0, fixed: 0, kinds: {} };
         row.machines += 1;
-        row.holding += upkeep.skipped > 0 ? 1 : 0;
+        row.holding += uncleared(upkeep) > 0 ? 1 : 0;
         row.found += upkeep.found;
         row.fixed += upkeep.fixed;
         for (const [kind, count] of Object.entries(upkeep.kinds ?? {})) {
@@ -66,6 +74,7 @@ export const convergenceDigestLines = (rows: readonly ConvergenceRow[]): SweptLi
         return [];
     }
     const kinds = Object.entries(newest.kinds)
+        .filter(([kind]) => !REPORT_ONLY_KINDS.has(kind))
         .toSorted(([, left], [, right]) => right - left)
         .slice(0, 5)
         .map(([kind, count]) => `${kind} ${count}`)
