@@ -152,7 +152,7 @@ const details = (row: ScriptRow, refresh: () => Promise<void>): HTMLElement => {
     );
 };
 
-const scriptRow = (row: ScriptRow, refresh: () => Promise<void>): HTMLElement => {
+const scriptRow = (row: ScriptRow, refresh: () => Promise<void>, redraw: () => void): HTMLElement => {
     const sub = row.stopped ?? (row.errors > 0 ? `${row.errors} error${row.errors === 1 ? "" : "s"} · ${row.sites.map(siteOf).join(", ")}` : row.sites.map(siteOf).join(", "));
     const name = h("button", { class: "name script-name", text: row.name, title: `${row.name} — ${row.on ? "on" : "off"}` });
     name.type = "button";
@@ -163,7 +163,7 @@ const scriptRow = (row: ScriptRow, refresh: () => Promise<void>): HTMLElement =>
         } else {
             opened.add(row.id);
         }
-        void refresh();
+        redraw();
     });
     const head = h(
         "div",
@@ -221,7 +221,10 @@ export const renderScripts = (state: PopupState, refresh: () => Promise<void>): 
     const wanted = state.sandboxes.some((sandbox) => sandbox.scopes.scripts === "on");
     const { rows } = state.scripts;
     const intro = turnOn(state, refresh);
-    const list: HTMLElement[] = rows.map((row) => scriptRow(row, refresh));
+    const redraw = (): void => {
+        renderScripts(state, refresh);
+    };
+    const list: HTMLElement[] = rows.map((row) => scriptRow(row, refresh, redraw));
     if (rows.length === 0 && intro === undefined) {
         list.push(h("p", { class: "empty", text: "None yet. When your agent writes one, it asks you here first." }));
     }

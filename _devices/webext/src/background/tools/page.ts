@@ -18,7 +18,7 @@ import {
 import { renderPage, toPageState } from "@intentic/browser/page";
 import { type DocumentMark, markDocument } from "../../page/driver.js";
 import { flashBanner, OVERLAY_LOOK } from "../../page/overlay.js";
-import { isAgentWindow, type Opened, openInAgentWindow, ownWindow } from "../agent-window.js";
+import { isAgentWindow, type Opened, openInAgentWindow } from "../agent-window.js";
 import { askPerson } from "../asking.js";
 import { APPROVAL_HOLD_MS, assertRunning, assertScope, needsConfirm, originPattern, RefusedError } from "../policy.js";
 import { type SandboxKey, store } from "../store.js";
@@ -228,11 +228,12 @@ const OPENED_WINDOW = `(This opened in a window of your own, behind the person's
 // Navigating needs the acting scope but not a grant on the destination; reading what lands there needs the read
 // grant, since the destination — not the source page — is the subject of this action.
 export const openUrl = async (from: SandboxKey, url: string, where: "current" | "new"): Promise<string> => {
-    const [scopes, paused] = await Promise.all([store.scopes(from), store.paused()]);
+    const { scopes, paused, settings } = await store.tabsContext(from);
     assertRunning(paused);
-    assertScope(scopes, "act");
+    assertScope(scopes!, "act");
     const target = /^https?:\/\//.test(url) ? url : `https://${url}`;
-    const { tab, created } = (await ownWindow()) ? await openInAgentWindow(from, target, where === "new") : await openInFront(target, where);
+    const { tab, created } =
+        settings.workIn === "own-window" ? await openInAgentWindow(from, target, where === "new") : await openInFront(target, where);
     const opened = created ? `Opened ${target}. ${OPENED_WINDOW}` : `Opened ${target}.`;
     if (tab?.id === undefined) {
         return opened;
@@ -255,8 +256,7 @@ type Consent = "unasked" | "asked" | "kept";
 // Asks the person when the switches require it. The question renders in the page, next to what it's about; an
 // unanswered question is a no (page/overlay.ts).
 const confirmed = async (from: SandboxKey, tab: TargetTab, what: string, sensitive: boolean): Promise<Consent> => {
-    const scopes = await store.scopes(from);
-    if (!needsConfirm(scopes, sensitive)) {
+    if (!needsConfirm(tab.scopes, sensitive)) {
         return "unasked";
     }
     if (await store.takeApproval({ tabId: tab.id, url: tab.url, what }, Date.now())) {
@@ -417,16 +417,15 @@ const RESTORE_SETTLE_MS = 250;
 export const screenshot = async (from: SandboxKey, tabId?: number, capMs: number = CAPTURE_CAP_MS): Promise<{ data: string; mimeType: string }> => {
     assertScope(await store.scopes(from), "screenshot");
     const tab = await targetTab(from, "read", tabId);
-    const target = await chrome.tabs.get(tab.id);
-    if (target.windowId === undefined) {
+    if (tab.windowId === undefined) {
         throw new RefusedError(`That tab is not in a window this browser can capture.`);
     }
-    if (target.active !== true) {
+    if (!tab.active) {
         throw new RefusedError(
             `Tab ${tab.id} is not the one showing in its window, and a screenshot is of what a window shows, so it would be another page. Use snapshot or read for it instead.`,
         );
     }
-    const windowId = target.windowId;
+    const windowId = tab.windowId;
     const window = await chrome.windows.get(windowId);
     const restore = window.state === "minimized" && (await isAgentWindow(windowId, from));
     if (window.state === "minimized" && !restore) {

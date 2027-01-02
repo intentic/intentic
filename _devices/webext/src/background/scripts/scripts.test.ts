@@ -189,6 +189,17 @@ test("a script stops while its site is not allowed for acting, or the browser is
     await store.setPaused(false);
     await syncScripts();
     expect(fake.registered.has(id)).toBe(true);
+
+    // Syncing again when registrations are already in line skips redundant api.update calls.
+    let updates = 0;
+    const api = chrome.userScripts!;
+    const origUpdate = api.update;
+    api.update = async (scripts) => {
+        updates += 1;
+        await origUpdate(scripts);
+    };
+    await syncScripts();
+    expect(updates).toBe(0);
 });
 
 test("a script's messages count only with its own secret, and its log and storage are its own", async () => {

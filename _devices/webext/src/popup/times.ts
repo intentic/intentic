@@ -40,10 +40,17 @@ export const agoChangesIn = (at: number, now: number = Date.now()): number => {
     return next === undefined ? turn : Math.min(turn, next * 1000 - 500 - elapsed);
 };
 
+// Shared formatter: avoids re-creating an ICU DateTimeFormat for up to 200 activity rows on every render.
+let localDateTime: Intl.DateTimeFormat | undefined;
+const formatLocal = (at: number): string => {
+    // zone-checked: the extension has no kit; this formats per call on the reader's own clock and browser language.
+    localDateTime ??= new Intl.DateTimeFormat(undefined, { dateStyle: "short", timeStyle: "medium" });
+    return localDateTime.format(at);
+};
+
 // A time that keeps itself current: tickTimes rewrites every one of these without redrawing the popup.
 export const when = (at: number, short: boolean): HTMLTimeElement => {
-    // zone-checked: the extension has no kit; this formats per call on the reader's own clock and browser language.
-    const node = h("time", { text: ago(at, short), title: new Date(at).toLocaleString() });
+    const node = h("time", { text: ago(at, short), title: formatLocal(at) });
     node.dataset["at"] = String(at);
     node.dataset["short"] = short ? "1" : "";
     return node;
@@ -59,7 +66,10 @@ export const tickTimes = (): void => {
     let soonest = Number.POSITIVE_INFINITY;
     for (const node of document.querySelectorAll<HTMLElement>("time[data-at]")) {
         const at = Number(node.dataset["at"]);
-        node.textContent = ago(at, node.dataset["short"] === "1", now);
+        const next = ago(at, node.dataset["short"] === "1", now);
+        if (node.textContent !== next) {
+            node.textContent = next;
+        }
         soonest = Math.min(soonest, agoChangesIn(at, now));
     }
     if (soonest !== Number.POSITIVE_INFINITY && !document.hidden) {

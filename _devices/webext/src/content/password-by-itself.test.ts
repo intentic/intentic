@@ -95,6 +95,34 @@ test("a sign-in that is drawn later is filled as it appears", async () => {
     expect(value("pass")).toBe("of SHOP");
 });
 
+test("an input revealed by style/class or switched to type=password later is still filled", async () => {
+    // Hidden password field already in DOM (zero box), revealed later via class change.
+    const origRect = Element.prototype.getBoundingClientRect;
+    Element.prototype.getBoundingClientRect = function (this: Element) {
+        return this.classList.contains("hidden") ? new DOMRect(0, 0, 0, 0) : new DOMRect(0, 0, 100, 20);
+    };
+    try {
+        const { arrives } = page(`<form><input id="pass" type="password" class="hidden" /></form>`);
+        arrives();
+        await settled(5);
+        expect(value("pass")).toBe("");
+        document.getElementById("pass")!.classList.remove("hidden");
+        await settled(300);
+        expect(value("pass")).toBe("of SHOP");
+    } finally {
+        Element.prototype.getBoundingClientRect = origRect;
+    }
+
+    // Ordinary text input switched dynamically to type=password.
+    const second = page(`<form><input id="p2" type="text" /></form>`);
+    second.arrives();
+    await settled(5);
+    expect(value("p2")).toBe("");
+    document.getElementById("p2")!.setAttribute("type", "password");
+    await settled(300);
+    expect(value("p2")).toBe("of SHOP");
+});
+
 test("the first step of a sign-in takes the user name alone", async () => {
     const { asked, arrives } = page(`<input id="user" autocomplete="username webauthn" />`);
     arrives();

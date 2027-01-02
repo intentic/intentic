@@ -49,30 +49,59 @@ export const collectPage = (): DriverSnapshot => {
     const MAX = 150;
     const refs: Element[] = [];
     window.intenticPageRefs = refs;
+    const shownSecrets = (window.intenticSecretFields ??= new WeakSet<Element>());
 
     // Never a secret's value, nor a name read off it: a password input, any field this document ever showed as one (a "show
     // password" button makes it text), one whose autocomplete names a password, one-time code, card number or CVC; any role.
-    const secret = (el: Element): boolean => {
-        const shown = (window.intenticSecretFields ??= new WeakSet<Element>());
-        if (el.matches("input[type=password i]")) {
-            shown.add(el);
+    const isPasswordTag = (el: Element, tag: string): boolean =>
+        tag === "input" && ((el instanceof HTMLInputElement && el.type === "password") || el.getAttribute("type")?.toLowerCase() === "password");
+    const isSecret = (el: Element, tag: string): boolean => {
+        if (isPasswordTag(el, tag)) {
+            shownSecrets.add(el);
+            return true;
         }
-        return shown.has(el) || el.matches("[autocomplete*=password i], [autocomplete*=one-time-code i], [autocomplete*=cc-number i], [autocomplete*=cc-csc i]");
+        if (shownSecrets.has(el)) {
+            return true;
+        }
+        const ac = el.getAttribute("autocomplete")?.toLowerCase();
+        return ac !== undefined && (ac.includes("password") || ac.includes("one-time-code") || ac.includes("cc-number") || ac.includes("cc-csc"));
     };
 
-    const boxVisible = (node: Element, allowZeroOpacity: boolean): boolean => {
+    const boxVisible = (node: Element, allowZeroOpacity: boolean): DOMRect | null => {
         const rect = node.getBoundingClientRect();
         if (rect.width <= 0 || rect.height <= 0) {
-            return false;
+            return null;
         }
         const style = window.getComputedStyle(node);
-        return style.visibility !== "hidden" && style.display !== "none" && (allowZeroOpacity || style.opacity !== "0");
+        return style.visibility !== "hidden" && style.display !== "none" && (allowZeroOpacity || style.opacity !== "0") ? rect : null;
+    };
+
+    const labelMaps = new WeakMap<Document | ShadowRoot, Map<string, HTMLElement>>();
+    const labelByFor = (root: Document | ShadowRoot, id: string): HTMLElement | null => {
+        let map = labelMaps.get(root);
+        if (map === undefined) {
+            map = new Map<string, HTMLElement>();
+            for (const label of root.querySelectorAll("label[for]")) {
+                const target = label.getAttribute("for");
+                if (target !== null && target !== "" && !map.has(target) && label instanceof HTMLElement) {
+                    map.set(target, label);
+                }
+            }
+            labelMaps.set(root, map);
+        }
+        return map.get(id) ?? null;
     };
 
     const labelFor = (el: Element): HTMLElement | null => {
-        const direct = el instanceof HTMLInputElement ? el.labels?.[0] : null;
-        if (direct != null) {
-            return direct;
+        if (
+            el instanceof HTMLInputElement ||
+            el instanceof HTMLButtonElement ||
+            el instanceof HTMLSelectElement ||
+            el instanceof HTMLTextAreaElement
+        ) {
+            if (el.labels != null) {
+                return el.labels[0] ?? null;
+            }
         }
         const wrapping = el.closest("label");
         if (wrapping instanceof HTMLElement) {
@@ -82,24 +111,24 @@ export const collectPage = (): DriverSnapshot => {
             return null;
         }
         const root = el.getRootNode();
-        const escaped = globalThis.CSS?.escape?.(el.id) ?? el.id.replace(/["\\]/g, "\\$&");
-        const inRoot = root instanceof Document || root instanceof ShadowRoot ? root.querySelector(`label[for="${escaped}"]`) : null;
-        const linked = inRoot ?? document.querySelector(`label[for="${escaped}"]`);
-        return linked instanceof HTMLElement ? linked : null;
+        const inRoot = root instanceof Document || root instanceof ShadowRoot ? labelByFor(root, el.id) : null;
+        return inRoot ?? (root === document ? null : labelByFor(document, el.id));
     };
 
-    const visible = (el: Element): boolean => {
+    const visibleBox = (el: Element, tag: string): DOMRect | null => {
         // A box or a radio is often the real control at opacity 0 (Material/Fluent) or 0×0 under a visible <label>:
         // keep it when either the control itself or its visible label has a box on screen.
-        const drawnOver = el.matches("input[type=checkbox i], input[type=radio i]");
-        if (boxVisible(el, drawnOver)) {
-            return true;
+        const inputType = tag === "input" ? (el.getAttribute("type") ?? "").toLowerCase() : "";
+        const drawnOver = inputType === "checkbox" || inputType === "radio";
+        const box = boxVisible(el, drawnOver);
+        if (box !== null) {
+            return box;
         }
         if (!drawnOver) {
-            return false;
+            return null;
         }
         const label = labelFor(el);
-        return label !== null && boxVisible(label, false);
+        return label !== null ? boxVisible(label, false) : null;
     };
 
     const INNER_CONTROLS =
@@ -108,12 +137,8 @@ export const collectPage = (): DriverSnapshot => {
     // Web components using ElementInternals (Fluent UI v3 `<fluent-button>`, `<fluent-radio>`, `<fluent-checkbox>`) or
     // closed shadow roots expose neither a native tag nor a `role` attribute. Infer their role from the custom tag name
     // only when no open shadow root already holds an interactive control (which `walk` collects directly, avoiding dupes).
-    const customRoleOf = (el: Element): string | undefined => {
-        const tag = el.tagName.toLowerCase();
+    const customRoleOfTag = (tag: string): string | undefined => {
         if (!tag.includes("-")) {
-            return undefined;
-        }
-        if (el.shadowRoot != null && el.shadowRoot.querySelector(INNER_CONTROLS) !== null) {
             return undefined;
         }
         if (/(?:^|-)radio(?:-button)?$/.test(tag)) {
@@ -148,6 +173,15 @@ export const collectPage = (): DriverSnapshot => {
         }
         return undefined;
     };
+    const customRoleOf = (el: Element, tag: string, hasInner?: boolean): string | undefined => {
+        if (!tag.includes("-")) {
+            return undefined;
+        }
+        if (hasInner === true || (hasInner === undefined && el.shadowRoot != null && el.shadowRoot.querySelector(INNER_CONTROLS) !== null)) {
+            return undefined;
+        }
+        return customRoleOfTag(tag);
+    };
 
     // What a person calls an element: its own role when it states one, else its tag's, an input's by its type.
     const TAG_ROLES = new Map(Object.entries({ a: "link", button: "button", select: "combobox", textarea: "textbox" }));
@@ -155,10 +189,9 @@ export const collectPage = (): DriverSnapshot => {
     for (const role of ["file", "password"]) {
         INPUT_ROLES.set(role, role);
     }
-    const roleOf = (el: Element): string => {
+    const roleOf = (el: Element, tag: string, sec: boolean): string => {
         // A secret's own role is not read, so `role="textbox"` cannot turn a password input into a textbox.
-        const explicit = secret(el) ? null : el.getAttribute("role");
-        const tag = el.tagName.toLowerCase();
+        const explicit = sec ? null : el.getAttribute("role");
         if (explicit !== null && explicit !== "") {
             return explicit;
         }
@@ -167,63 +200,99 @@ export const collectPage = (): DriverSnapshot => {
         }
         return /^h[1-6]$/.test(tag)
             ? "heading"
-            : (TAG_ROLES.get(tag) ?? customRoleOf(el) ?? (el instanceof HTMLElement && el.isContentEditable ? "textbox" : "element"));
+            : (TAG_ROLES.get(tag) ?? customRoleOf(el, tag) ?? (el instanceof HTMLElement && el.isContentEditable ? "textbox" : "element"));
     };
 
     // Text projected into <slot>s inside a shadow-DOM control (e.g. `<fluent-button>` v2's `<button><slot></slot></button>`),
     // which neither `.textContent` nor jsdom's `.innerText` on the shadow `<button>` sees.
     const slottedText = (el: Element): string => {
-        const slots = Array.from(el.querySelectorAll("slot"));
+        const slots = el.querySelectorAll("slot");
         if (slots.length === 0) {
             return "";
         }
-        return slots
-            .flatMap((slot) => slot.assignedNodes?.({ flatten: true }) ?? [])
-            .map((node) => (node instanceof HTMLElement ? (node.innerText ?? node.textContent) : node.textContent) ?? "")
-            .join(" ");
+        const parts: string[] = [];
+        for (const slot of slots) {
+            for (const node of slot.assignedNodes?.({ flatten: true }) ?? []) {
+                const part = (node instanceof HTMLElement ? (node.innerText ?? node.textContent) : node.textContent) ?? "";
+                if (part !== "") {
+                    parts.push(part);
+                }
+            }
+        }
+        return parts.join(" ");
     };
 
-    const nameOf = (el: Element): string => {
+    const cleanName = (value: string | null | undefined): string | undefined => {
+        if (value === null || value === undefined) {
+            return undefined;
+        }
+        const trimmed = value.trim();
+        return trimmed === "" ? undefined : trimmed.replace(/\s+/g, " ").slice(0, 120);
+    };
+
+    // Evaluates accessible-name sources in priority order, stopping at the first non-empty match so cheap attributes
+    // skip label queries, innerText layouts, slot traversals and shadow-root queries.
+    const nameOf = (el: Element, sec: boolean): string => {
+        const ariaLabel = cleanName(el.getAttribute("aria-label"));
+        if (ariaLabel !== undefined) {
+            return ariaLabel;
+        }
         const root = el.getRootNode();
         const labelled = el.getAttribute("aria-labelledby");
-        const byId =
-            labelled === null
-                ? null
-                : labelled
-                      .trim()
-                      .split(/\s+/)
-                      .map((id) => {
-                          if (id === "") {
-                              return null;
-                          }
-                          const inRoot = root instanceof Document || root instanceof ShadowRoot ? root.getElementById(id) : null;
-                          return inRoot ?? document.getElementById(id);
-                      })
-                      .map((node) => (node === null ? "" : (node.innerText ?? node.textContent ?? "")))
-                      .filter((part) => part.trim() !== "")
-                      .join(" ");
+        if (labelled !== null) {
+            const parts: string[] = [];
+            for (const id of labelled.trim().split(/\s+/)) {
+                if (id === "") {
+                    continue;
+                }
+                const inRoot = root instanceof Document || root instanceof ShadowRoot ? root.getElementById(id) : null;
+                const node = inRoot ?? document.getElementById(id);
+                if (node !== null) {
+                    const part = node.innerText ?? node.textContent ?? "";
+                    if (part.trim() !== "") {
+                        parts.push(part);
+                    }
+                }
+            }
+            const byId = cleanName(parts.join(" "));
+            if (byId !== undefined) {
+                return byId;
+            }
+        }
         const label = labelFor(el);
-        const singleHost = root instanceof ShadowRoot && root.querySelectorAll(INNER_CONTROLS).length === 1 ? root.host : null;
-        const hostLabel = singleHost === null ? null : (singleHost.getAttribute("aria-label") ?? singleHost.getAttribute("title") ?? labelFor(singleHost)?.textContent ?? null);
-        const ownText = el instanceof HTMLElement ? (el.innerText ?? el.textContent ?? "") : (el.textContent ?? "");
-        const ownValue =
-            secret(el) || !(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) ? "" : el.value;
-        const candidates: readonly (string | null | undefined)[] = [
-            el.getAttribute("aria-label"),
-            byId,
-            label?.innerText ?? label?.textContent ?? null,
-            el.getAttribute("alt"),
-            el.getAttribute("placeholder"),
-            el.getAttribute("title"),
-            el.getAttribute("name"),
-            // innerText is what's visible; jsdom lays nothing out, so it has none and textContent stands in.
-            ownText,
-            slottedText(el),
-            hostLabel,
-            ownValue,
-        ];
-        const named = candidates.find((candidate): candidate is string => candidate !== null && candidate !== undefined && candidate.trim() !== "");
-        return named?.trim().replace(/\s+/g, " ").slice(0, 120) ?? "";
+        const labelName = cleanName(label?.innerText ?? label?.textContent);
+        if (labelName !== undefined) {
+            return labelName;
+        }
+        for (const attr of ["alt", "placeholder", "title", "name"]) {
+            const fromAttr = cleanName(el.getAttribute(attr));
+            if (fromAttr !== undefined) {
+                return fromAttr;
+            }
+        }
+        // innerText is what's visible; jsdom lays nothing out, so it has none and textContent stands in.
+        const ownText = cleanName(el instanceof HTMLElement ? (el.innerText ?? el.textContent) : el.textContent);
+        if (ownText !== undefined) {
+            return ownText;
+        }
+        const slotted = cleanName(slottedText(el));
+        if (slotted !== undefined) {
+            return slotted;
+        }
+        if (root instanceof ShadowRoot && root.querySelectorAll(INNER_CONTROLS).length === 1) {
+            const singleHost = root.host;
+            const hostLabel = cleanName(singleHost.getAttribute("aria-label") ?? singleHost.getAttribute("title") ?? labelFor(singleHost)?.textContent);
+            if (hostLabel !== undefined) {
+                return hostLabel;
+            }
+        }
+        if (!sec && (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement)) {
+            const ownValue = cleanName(el.value);
+            if (ownValue !== undefined) {
+                return ownValue;
+            }
+        }
+        return "";
     };
 
     // Pictures, videos, sounds and drawings a person sees as content, so save_media has a ref to aim at: undefined for
@@ -244,9 +313,7 @@ export const collectPage = (): DriverSnapshot => {
                     : [0, 0];
         return width > 0 && height > 0 ? `${width}×${height}` : `${Math.round(box.width)}×${Math.round(box.height)}`;
     };
-    const mediaOf = (el: Element): { readonly role: string; readonly size: string } | null | undefined => {
-        const tag = el.tagName.toLowerCase();
-        const box = el.getBoundingClientRect();
+    const mediaOf = (el: Element, tag: string, box: DOMRect): { readonly role: string; readonly size: string } | null | undefined => {
         if (!MEDIA_TAGS.has(tag)) {
             return undefined;
         }
@@ -259,7 +326,7 @@ export const collectPage = (): DriverSnapshot => {
         return box.width < 64 || box.height < 64 ? null : { role: tag, size: sizeOf(el, box) };
     };
     // A secret's value is never reported, only that the field exists; a box says whether it is ticked.
-    const valueOf = (el: Element, role: string): string | undefined => {
+    const valueOf = (el: Element, role: string, sec: boolean): string | undefined => {
         if (role === "checkbox" || role === "radio" || role === "switch") {
             if (el instanceof HTMLInputElement) {
                 return el.checked ? "checked" : "unchecked";
@@ -281,7 +348,7 @@ export const collectPage = (): DriverSnapshot => {
             }
             return "unchecked";
         }
-        if (secret(el) || role === "password" || role === "button") {
+        if (sec || role === "password" || role === "button") {
             return undefined;
         }
         const value = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement ? el.value : "";
@@ -293,21 +360,50 @@ export const collectPage = (): DriverSnapshot => {
     const MEDIA_BEYOND = 20;
 
     // Shadow roots are walked; iframes are not, since a cross-document ref couldn't be acted on from here.
-    const selector =
-        'a[href], button, input, textarea, select, summary, [role], [onclick], [contenteditable=""], [contenteditable="true"], h1, h2, h3, img, video, audio, canvas';
+    const DIRECT_UPPER = new Set(["BUTTON", "INPUT", "TEXTAREA", "SELECT", "SUMMARY", "H1", "H2", "H3", "IMG", "VIDEO", "AUDIO", "CANVAS"]);
+    const HOST_ROLES = new Set([
+        "button",
+        "radio",
+        "checkbox",
+        "switch",
+        "link",
+        "tab",
+        "menuitem",
+        "menuitemcheckbox",
+        "menuitemradio",
+        "option",
+        "combobox",
+        "textbox",
+    ]);
+    const isCandidate = (el: Element, upper: string): boolean => {
+        if (DIRECT_UPPER.has(upper)) {
+            return true;
+        }
+        if (upper === "A" && el.hasAttribute("href")) {
+            return true;
+        }
+        if (el.hasAttribute("role") || el.hasAttribute("onclick")) {
+            return true;
+        }
+        const ce = el.getAttribute("contenteditable");
+        return ce === "" || ce === "true";
+    };
     const found: Element[] = [];
     const walk = (root: Document | ShadowRoot): void => {
-        for (const el of Array.from(root.querySelectorAll("*"))) {
+        for (const el of root.querySelectorAll("*")) {
+            const rawTag = el.tagName;
+            const upper = rawTag.toUpperCase();
+            if (upper === "INPUT" && isPasswordTag(el, "input")) {
+                shownSecrets.add(el);
+            }
             const shadow = el.shadowRoot;
-            const customInner = el.tagName.includes("-") && shadow != null && shadow.querySelector(INNER_CONTROLS) !== null;
+            const hasDash = rawTag.includes("-");
+            const customInner = shadow != null && hasDash && shadow.querySelector(INNER_CONTROLS) !== null;
             // Skip a custom element host whose own shadow root already contains the real interactive control (e.g.
             // `<fluent-button role="button">` wrapping `<button><slot></slot></button>`), unless the host is a container.
-            const hostRole = el.getAttribute("role");
-            const skipHost =
-                customInner &&
-                (hostRole === null ||
-                    ["button", "radio", "checkbox", "switch", "link", "tab", "menuitem", "menuitemcheckbox", "menuitemradio", "option", "combobox", "textbox"].includes(hostRole));
-            if (!skipHost && (el.matches(selector) || customRoleOf(el) !== undefined)) {
+            const hostRole = customInner ? el.getAttribute("role") : null;
+            const skipHost = customInner && (hostRole === null || HOST_ROLES.has(hostRole));
+            if (!skipHost && (isCandidate(el, upper) || (hasDash && !customInner && customRoleOfTag(rawTag.toLowerCase()) !== undefined))) {
                 found.push(el);
             }
             if (shadow != null) {
@@ -321,15 +417,32 @@ export const collectPage = (): DriverSnapshot => {
     let beyond = 0;
     for (const el of found) {
         const full = elements.length >= MAX;
+        if (full && beyond >= MEDIA_BEYOND) {
+            break;
+        }
+        const tag = el.tagName.toLowerCase();
         // Once full, only media is looked at at all, and only so many more.
-        const media = full && (beyond >= MEDIA_BEYOND || !MEDIA_TAGS.has(el.tagName.toLowerCase())) ? null : visible(el) ? mediaOf(el) : null;
-        const role = media?.role ?? roleOf(el);
-        const name = media === null ? "" : nameOf(el);
-        if (media === null || (name === "" && media === undefined && !NAMELESS.has(role))) {
+        if (full && !MEDIA_TAGS.has(tag)) {
             continue;
         }
-        beyond += full ? 1 : 0;
-        elements.push({ ref: `e${refs.length}`, role, name, value: valueOf(el, role), size: media?.size === "" ? undefined : media?.size });
+        const box = visibleBox(el, tag);
+        if (box === null) {
+            continue;
+        }
+        const media = mediaOf(el, tag, box);
+        if (media === null) {
+            continue;
+        }
+        const sec = isSecret(el, tag);
+        const role = media?.role ?? roleOf(el, tag, sec);
+        const name = nameOf(el, sec);
+        if (name === "" && media === undefined && !NAMELESS.has(role)) {
+            continue;
+        }
+        if (full) {
+            beyond += 1;
+        }
+        elements.push({ ref: `e${refs.length}`, role, name, value: valueOf(el, role, sec), size: media?.size === "" ? undefined : media?.size });
         refs.push(el);
     }
     return {

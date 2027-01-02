@@ -139,6 +139,13 @@ export const sha256 = async (text: string): Promise<string> => {
 };
 
 export const kept = {
+    scriptsAndRequests: async (): Promise<{ readonly scripts: InstalledScript[]; readonly requests: ScriptRequest[] }> => {
+        const stored = await chrome.storage.local.get([KEY_SCRIPTS, KEY_REQUESTS]);
+        return {
+            scripts: (ScriptsSchema.safeParse(stored[KEY_SCRIPTS]).data ?? []).filter(present),
+            requests: (RequestsSchema.safeParse(stored[KEY_REQUESTS]).data ?? []).filter(present),
+        };
+    },
     scripts: async (): Promise<InstalledScript[]> => await readScripts(),
     script: async (id: string): Promise<InstalledScript | undefined> => (await readScripts()).find((script) => script.id === id),
     // Writes one script, replacing the one with its id.
@@ -206,6 +213,17 @@ export const kept = {
         }),
 
     log: async (id: string): Promise<ScriptLogEntry[]> => await readLog(`${KEY_LOG_OF}${id}`),
+    logs: async (ids: readonly string[]): Promise<Map<string, ScriptLogEntry[]>> => {
+        const out = new Map<string, ScriptLogEntry[]>();
+        if (ids.length === 0) {
+            return out;
+        }
+        const stored = await chrome.storage.local.get(ids.map((id) => `${KEY_LOG_OF}${id}`));
+        for (const id of ids) {
+            out.set(id, (LogSchema.safeParse(stored[`${KEY_LOG_OF}${id}`]).data ?? []).filter(present));
+        }
+        return out;
+    },
     appendLog: async (id: string, entry: ScriptLogEntry): Promise<void> =>
         await locked(async () => {
             const key = `${KEY_LOG_OF}${id}`;

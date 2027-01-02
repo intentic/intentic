@@ -1,13 +1,12 @@
 import { errorMessage } from "@intentic/base/errors";
 import { WEBEXT_USER_SCRIPTS_FEATURE, type WebExtFacts } from "@intentic/sandbox-contract/webext";
-import { ownWindow } from "../agent-window.js";
 import { loopbackFeatures } from "../loopback-catch.js";
 import { declinedMessage, originPattern, RefusedError, siteOf } from "../policy.js";
 import { kept } from "../scripts/kept.js";
 import { availability, unavailableMessage } from "../scripts/runtime.js";
 import { DECLINE_HOLD_MS, passwordsNudgeShowing, type SandboxKey, store } from "../store.js";
 import { downloadsLine } from "./media-downloads.js";
-import { currentGrants } from "./tab-access.js";
+import { grantsFrom } from "./tab-access.js";
 
 // Who this browser is, what it may touch, and how the agent asks for more. `chrome.permissions.request` only
 // resolves from a user gesture, so the agent cannot grant itself a site; it can only leave a request, which opens the
@@ -17,14 +16,8 @@ import { currentGrants } from "./tab-access.js";
 // for waiting, because the icon itself is ember and an ember badge disappears into it. Waiting covers a question the
 // agent is asking on a page, which may be in its own window behind theirs (asking.ts).
 export const refreshBadge = async (): Promise<void> => {
-    const [requests, offered, paused, questions, scripts, nudge] = await Promise.all([
-        store.pending(),
-        store.inbox(),
-        store.paused(),
-        store.asking(),
-        kept.requests(),
-        store.passwordsNudge(),
-    ]);
+    const [local, questions, scripts] = await Promise.all([store.badgeLocal(), store.asking(), kept.requests()]);
+    const { pending: requests, inbox: offered, paused, nudge } = local;
     // The newest of each is the one named, in this order; the popup lists them all.
     const asking = questions.at(-1);
     const pending = requests.at(-1);
@@ -38,10 +31,12 @@ export const refreshBadge = async (): Promise<void> => {
         passwordsNudgeShowing(nudge) === undefined ? undefined : `saving the passwords you type here needs one click`,
     ];
     const first = waiting.find((each) => each !== undefined);
-    await chrome.action.setBadgeText({ text: paused ? `❚❚` : first === undefined ? `` : `!` });
-    await chrome.action.setBadgeBackgroundColor({ color: paused ? `#6f6353` : `#d93a2b` });
-    await chrome.action.setBadgeTextColor?.({ color: `#ffffff` });
-    await chrome.action.setTitle({ title: paused ? `Intentic — paused` : first === undefined ? `Intentic` : `Intentic — ${first}` });
+    await Promise.all([
+        chrome.action.setBadgeText({ text: paused ? `❚❚` : first === undefined ? `` : `!` }),
+        chrome.action.setBadgeBackgroundColor({ color: paused ? `#6f6353` : `#d93a2b` }),
+        chrome.action.setBadgeTextColor?.({ color: `#ffffff` }),
+        chrome.action.setTitle({ title: paused ? `Intentic — paused` : first === undefined ? `Intentic` : `Intentic — ${first}` }),
+    ]);
 };
 
 // The shortest gap between two popups the extension opens by itself, so an agent cycling through sites can't turn a
@@ -69,26 +64,35 @@ export const openPanel = async (force = false): Promise<void> => {
 
 // A browser's own account of itself, the answer to `describe` on the socket and the substance of its card.
 export const browserFacts = async (): Promise<WebExtFacts> => {
-    const [tabs, grants, paused, browser, loopback, scripts] = await Promise.all([
+    const [tabs, permissions, stored, browser, loopback, scripts] = await Promise.all([
         chrome.tabs.query({}),
-        currentGrants(),
-        store.paused(),
+        chrome.permissions.getAll(),
+        store.tabsContext(),
         browserName(),
         loopbackFeatures(),
         availability(),
     ]);
-    return { browser, tabs: tabs.length, grants, paused, features: [...loopback, ...(scripts === "ready" ? [WEBEXT_USER_SCRIPTS_FEATURE] : [])] };
+    const grants = grantsFrom(permissions.origins, stored.modes, stored.sandboxes);
+    return { browser, tabs: tabs.length, grants, paused: stored.paused, features: [...loopback, ...(scripts === "ready" ? [WEBEXT_USER_SCRIPTS_FEATURE] : [])] };
 };
 
 // Brave ships Chrome's user agent on purpose, so asking it is the only way to tell; any browser without the hook reads
-// as what its user agent says rather than failing. The person calls this browser Brave, and everything downstream —
-// their card, `describe`, the turn's own prompt — has to call it what they do.
+// as what its user agent says rather than failing. Cached per `navigator.brave` object so repeated reads don't repeat the IPC.
+const braveCache = new WeakMap<object, Promise<boolean>>();
 const isBrave = async (): Promise<boolean> => {
-    try {
-        return (await navigator.brave?.isBrave()) === true;
-    } catch {
+    const brave = navigator.brave;
+    if (brave === undefined) {
         return false;
     }
+    let pending = braveCache.get(brave);
+    if (pending === undefined) {
+        pending = brave
+            .isBrave()
+            .then((yes) => yes === true)
+            .catch(() => false);
+        braveCache.set(brave, pending);
+    }
+    return await pending;
 };
 
 // What a user agent claims to be, and the token its version follows. Chrome's token is in every Chromium UA, so it
@@ -119,30 +123,32 @@ const browserName = async (): Promise<string> => {
     return `${name} ${version} on ${os}`;
 };
 
-// What the agent is told when it asks what it may touch; reads as a list of sites, not match patterns, since a
-// model echoing this should echo something recognisable.
-// Whether this sandbox's agent can write scripts here, in one line, only once its card lets it.
-const scriptsLine = async (from: SandboxKey): Promise<string> => {
-    if ((await store.scopes(from)).scripts !== "on") {
-        return ``;
-    }
-    const state = await availability();
-    return state === "ready"
-        ? `Scripts: on. You can write user scripts that the person installs here (script_try, script_install; \`scripts\` lists them).`
-        : `Scripts: ${unavailableMessage(state)}`;
-};
-
 export const describeAccess = async (from: SandboxKey): Promise<string> => {
-    const [facts, own, scripts, downloads] = await Promise.all([browserFacts(), ownWindow(), scriptsLine(from), downloadsLine()]);
-    const lines = facts.grants.map((grant) => `  ${siteOf(grant.origin)} — ${grant.mode === "act" ? "read and act" : "read only"}`);
+    const [tabs, permissions, stored, browser, scriptsState, downloads] = await Promise.all([
+        chrome.tabs.query({}),
+        chrome.permissions.getAll(),
+        store.tabsContext(from),
+        browserName(),
+        availability(),
+        downloadsLine(),
+    ]);
+    const grants = grantsFrom(permissions.origins, stored.modes, stored.sandboxes);
+    const own = stored.settings.workIn === "own-window";
+    const scripts =
+        stored.scopes?.scripts !== "on"
+            ? ``
+            : scriptsState === "ready"
+              ? `Scripts: on. You can write user scripts that the person installs here (script_try, script_install; \`scripts\` lists them).`
+              : `Scripts: ${unavailableMessage(scriptsState)}`;
+    const lines = grants.map((grant) => `  ${siteOf(grant.origin)} — ${grant.mode === "act" ? "read and act" : "read only"}`);
     return [
-        `${facts.browser}, ${facts.tabs} tab${facts.tabs === 1 ? "" : "s"} open.`,
-        facts.paused ? `PAUSED: its owner has stopped the agent in the extension. Every tool refuses until they resume it.` : ``,
+        `${browser}, ${tabs.length} tab${tabs.length === 1 ? "" : "s"} open.`,
+        stored.paused ? `PAUSED: its owner has stopped the agent in the extension. Every tool refuses until they resume it.` : ``,
         own
             ? `You work in a window of your own, behind theirs, so they keep using their browser undisturbed: \`open\` loads pages there, and tools given no \`tab\` act on your tab in it. A page they already have open is in \`tabs\`; pass its id as \`tab\` to work on it where it is. When you need their yes, they are asked from the extension's icon.`
             : `They chose to have you work in the tab in front of them, where they watch: \`open\` points that tab somewhere else, and tools given no \`tab\` act on it.`,
         ``,
-        facts.grants.length === 0 ? `You are not allowed on any site yet. Use ask_access to ask for one.` : `Sites you may work on:`,
+        grants.length === 0 ? `You are not allowed on any site yet. Use ask_access to ask for one.` : `Sites you may work on:`,
         ...lines,
         scripts,
         downloads,

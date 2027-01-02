@@ -55,7 +55,7 @@ export const typeTicket = async (from: SandboxKey, ticket: string): Promise<Tick
     if (!focused.ok) {
         throw new RefusedError(focused.message);
     }
-    if (needsConfirm(await store.scopes(from), false)) {
+    if (needsConfirm(tab.scopes, false)) {
         const what = focused.field === "password" ? "this password field" : "this field";
         if (!(await askPerson(from, tab, `Your agent wants to type a stored secret into ${what}. Allow it?`, CONFIRM_TIMEOUT_MS))) {
             throw new RefusedError(`The person said no (or did not answer) to typing a secret into ${what}. Do not try another way round it; ask them what they would prefer.`);

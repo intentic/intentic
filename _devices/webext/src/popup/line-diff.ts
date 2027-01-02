@@ -15,23 +15,22 @@ const STEP_CELLS = 4;
 // Unchanged lines kept around each change, the rest folded into one "…" line.
 const CONTEXT = 3;
 
-const table = (before: readonly string[], after: readonly string[]): Uint32Array => {
-    const width = after.length + 1;
-    const lengths = new Uint32Array((before.length + 1) * width);
-    for (let i = before.length - 1; i >= 0; i--) {
-        for (let j = after.length - 1; j >= 0; j--) {
-            lengths[i * width + j] =
-                before[i] === after[j] ? lengths[(i + 1) * width + j + 1]! + 1 : Math.max(lengths[(i + 1) * width + j]!, lengths[i * width + j + 1]!);
+const table = (before: readonly string[], after: readonly string[], from: number): Uint32Array => {
+    const n = before.length - from;
+    const m = after.length - from;
+    const width = m + 1;
+    const lengths = new Uint32Array((n + 1) * width);
+    for (let i = n - 1; i >= 0; i--) {
+        const line = before[from + i];
+        const row = i * width;
+        const nextRow = row + width;
+        for (let j = m - 1; j >= 0; j--) {
+            lengths[row + j] =
+                line === after[from + j] ? lengths[nextRow + j + 1]! + 1 : Math.max(lengths[nextRow + j]!, lengths[row + j + 1]!);
         }
     }
     return lengths;
 };
-
-// The diagonals of step d's parity that hold any point of an n-by-m grid.
-const diagonalsAt = (d: number, n: number, m: number): readonly [number, number] => [
-    Math.max(-d, (m + d) % 2 === 0 ? -m : 1 - m),
-    Math.min(d, (n + d) % 2 === 0 ? n : n - 1),
-];
 
 // Where step d starts on diagonal k: one past the left neighbour's point (a removal) or the right one's (an
 // addition), whichever lies further and stays inside the grid; -1 when neither does.
@@ -77,16 +76,19 @@ const reachFromEnd = (before: readonly string[], after: readonly string[], from:
     };
     let work = 0;
     for (let d = 0; ; d++) {
-        const [low, high] = diagonalsAt(d, n, m);
+        const low = Math.max(-d, ((m + d) & 1) === 0 ? -m : 1 - m);
+        const high = Math.min(d, ((n + d) & 1) === 0 ? n : n - 1);
         lows.push(low);
         starts.push(rows.length);
         for (let k = low; k <= high; k += 2) {
             const entry = entryAt(v, shift, d, k, n, m);
             const x = entry < 0 ? entry : slide(entry, k);
             work += Math.max(0, x - entry) + 1;
-            v[k + shift] = Math.max(x, v[k + shift]!);
-            rows.push(v[k + shift]!);
-            if (k === n - m && v[k + shift]! >= n) {
+            const prev = v[k + shift]!;
+            const next = x > prev ? x : prev;
+            v[k + shift] = next;
+            rows.push(next);
+            if (k === n - m && next >= n) {
                 return { distance: d, within: (step, i, j) => at(step, before.length - i - (after.length - j)) >= before.length - i };
             }
             if (work > budget) {
@@ -113,20 +115,25 @@ export const lineDiff = (beforeText: string, afterText: string): DiffLine[] | un
     }
     const n = before.length - from;
     const m = after.length - from;
-    const fits = (before.length + 1) * (after.length + 1) <= MAX_CELLS;
+    const fits = (n + 1) * (m + 1) <= MAX_CELLS;
     const reach = reachFromEnd(before, after, from, (fits ? (n * m) / 4 : MAX_CELLS) / STEP_CELLS + n + m);
     if (reach === undefined && !fits) {
         return undefined;
     }
-    // Remaining edits from (i, j): from the search, else from the table (lengths of the common subsequence left).
-    const lengths = reach === undefined ? table(before, after) : undefined;
-    const width = after.length + 1;
+    // Remaining edits from (i, j): from the search, else from the table on the suffix past `from`.
+    const lengths = reach === undefined ? table(before, after, from) : undefined;
+    const width = m + 1;
     let left = reach?.distance ?? 0;
     const addFirst = (i: number, j: number): boolean =>
-        reach === undefined ? lengths![i * width + j + 1]! >= lengths![(i + 1) * width + j]! : reach.within(left - 1, i, j + 1);
+        reach === undefined
+            ? lengths![(i - from) * width + (j - from) + 1]! >= lengths![(i - from + 1) * width + (j - from)]!
+            : reach.within(left - 1, i, j + 1);
     const lines: DiffLine[] = [];
-    let i = 0;
-    let j = 0;
+    for (let k = 0; k < from; k++) {
+        lines.push({ kind: "same", text: before[k]! });
+    }
+    let i = from;
+    let j = from;
     while (i < before.length || j < after.length) {
         if (i < before.length && j < after.length && before[i] === after[j]) {
             lines.push({ kind: "same", text: before[i]! });
@@ -147,16 +154,28 @@ export const lineDiff = (beforeText: string, afterText: string): DiffLine[] | un
 
 // The changed lines with a little of what surrounds them; a run of unchanged lines between becomes one "…".
 export const aroundChanges = (lines: readonly DiffLine[]): (DiffLine | "fold")[] => {
-    const near = lines.map((line, index) =>
-        lines.slice(Math.max(0, index - CONTEXT), index + CONTEXT + 1).some((each) => each.kind !== "same") || line.kind !== "same",
-    );
+    const len = lines.length;
+    const near = new Uint8Array(len);
+    let markedUntil = -1;
+    for (let index = 0; index < len; index += 1) {
+        if (lines[index]!.kind !== "same") {
+            const start = Math.max(markedUntil + 1, index - CONTEXT);
+            const end = Math.min(len - 1, index + CONTEXT);
+            for (let at = start; at <= end; at += 1) {
+                near[at] = 1;
+            }
+            if (end > markedUntil) {
+                markedUntil = end;
+            }
+        }
+    }
     const shown: (DiffLine | "fold")[] = [];
-    lines.forEach((line, index) => {
-        if (near[index] === true) {
-            shown.push(line);
+    for (let index = 0; index < len; index += 1) {
+        if (near[index] === 1) {
+            shown.push(lines[index]!);
         } else if (shown.at(-1) !== "fold") {
             shown.push("fold");
         }
-    });
+    }
     return shown;
 };

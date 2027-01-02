@@ -1,4 +1,4 @@
-import { emptySignIn, setInputValue } from "./password-heuristics.js";
+import { emptySignIn, hasSignInCandidate, setInputValue } from "./password-heuristics.js";
 
 // A SIGN-IN FILLED WITHOUT ANYBODY ASKING, where Passwords says a fill needs no yes of the person's (`unasked`: Intentic OS
 // in Comfort). What a browser that does this gets wrong is that a page then has the password the moment it is opened, in a
@@ -46,15 +46,33 @@ export const fillByItself = (doc: Document, asks: Asks, isPerson: (event: Event)
     const done = new WeakSet<HTMLInputElement>();
     let kept: Promise<KeptAnswer> | undefined;
     let waits: ReturnType<typeof setTimeout> | undefined;
-    const watching = new MutationObserver(() => {
-        waits ??= setTimeout(() => {
+    // When no password or username input exists in the document yet, style/class/hidden changes alone cannot create one.
+    let hadCandidate = false;
+    const mayIntroduceInput = (records: readonly MutationRecord[]): boolean => {
+        for (const record of records) {
+            if (record.type === "childList") {
+                if (record.addedNodes.length > 0) {
+                    return true;
+                }
+            } else if (record.attributeName === "type" && record.target instanceof HTMLInputElement) {
+                return true;
+            }
+        }
+        return false;
+    };
+    const watching = new MutationObserver((records) => {
+        if (waits !== undefined || (!hadCandidate && !mayIntroduceInput(records))) {
+            return;
+        }
+        waits = setTimeout(() => {
             waits = undefined;
             void look();
         }, LOOKS_AGAIN_MS);
     });
 
     const look = async (): Promise<void> => {
-        const found = emptySignIn(doc);
+        hadCandidate = hasSignInCandidate(doc);
+        const found = hadCandidate ? emptySignIn(doc) : undefined;
         const field = found?.password ?? found?.username;
         if (found === undefined || field === undefined || done.has(field)) {
             return;
@@ -63,7 +81,7 @@ export const fillByItself = (doc: Document, asks: Asks, isPerson: (event: Event)
         done.add(field);
         kept ??= asks.candidates();
         const answer = await kept;
-        if (!answer.ok || answer.unasked !== true) {
+        if (!answer.ok || answer.unasked !== true || answer.items.length === 0) {
             watching.disconnect();
             return;
         }

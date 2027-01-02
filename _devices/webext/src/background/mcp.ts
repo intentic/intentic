@@ -20,23 +20,30 @@ import { MEDIA_TOOLS } from "./tools/media-tools.js";
 
 /* The peer MCP server dispatches the connected browser's tool surface. */
 
-const NO_ARGS = object({});
-const required = string().min(1);
-// Which tab to work in. Absent = the agent's own tab, in front in its window (agent-window.ts), or the tab in front of
-// the person when they chose to have it work there. An id comes from `tabs`, and naming one of the person's tabs is how
-// the agent works on a page they already have open, where it is, without bringing it forward.
-const tab = number().int().optional().describe("Which tab, from `tabs`. Omit for your own tab, the one `open` loaded.");
-// A user script's whole text, its `// ==UserScript==` header included: what the person reviews is what runs.
-const source = string()
-    .min(1)
-    .max(SOURCE_LIMIT)
-    .describe("The script's whole text, `// ==UserScript==` header included, exactly as the file in your sandbox holds it.");
-const filePath = string().max(200).optional().describe("Where that file is in your sandbox, e.g. userscripts/pr-sizes.user.js. Shown to the person beside the code.");
-const scriptId = required.describe("The script's id, from `scripts`.");
+// Built lazily on the first MCP message so waking the MV3 worker for popup opens, alarms, or passwords never pays
+// for constructing ~25 zod schemas.
+let cachedTools: readonly McpTool<SandboxKey>[] | undefined;
+const tools = (): readonly McpTool<SandboxKey>[] => {
+    if (cachedTools !== undefined) {
+        return cachedTools;
+    }
+    const NO_ARGS = object({});
+    const required = string().min(1);
+    // Which tab to work in. Absent = the agent's own tab, in front in its window (agent-window.ts), or the tab in front of
+    // the person when they chose to have it work there. An id comes from `tabs`, and naming one of the person's tabs is how
+    // the agent works on a page they already have open, where it is, without bringing it forward.
+    const tab = number().int().optional().describe("Which tab, from `tabs`. Omit for your own tab, the one `open` loaded.");
+    // A user script's whole text, its `// ==UserScript==` header included: what the person reviews is what runs.
+    const source = string()
+        .min(1)
+        .max(SOURCE_LIMIT)
+        .describe("The script's whole text, `// ==UserScript==` header included, exactly as the file in your sandbox holds it.");
+    const filePath = string().max(200).optional().describe("Where that file is in your sandbox, e.g. userscripts/pr-sizes.user.js. Shown to the person beside the code.");
+    const scriptId = required.describe("The script's id, from `scripts`.");
 
-// Every tool runs for the sandbox whose socket the call came over (`from`, link.ts): with that sandbox's switches, in
-// that sandbox's agent window, and reporting to that sandbox only.
-const TOOLS: readonly McpTool<SandboxKey>[] = [
+    // Every tool runs for the sandbox whose socket the call came over (`from`, link.ts): with that sandbox's switches, in
+    // that sandbox's agent window, and reporting to that sandbox only.
+    cachedTools = [
     tool({
         name: "describe",
         description:
@@ -283,7 +290,9 @@ const TOOLS: readonly McpTool<SandboxKey>[] = [
     }),
     ...KIT_TOOLS,
     ...MEDIA_TOOLS,
-];
+    ];
+    return cachedTools;
+};
 
 // One MCP server per sandbox, only so the activity list can say whose agent made each call: the audit hook is told the
 // call, not who placed it. Built on a sandbox's first call and kept for the worker's life, which is short.
@@ -296,7 +305,7 @@ const serverFor = (from: SandboxKey): McpHandler => {
     }
     const server = createMcpServer<SandboxKey>({
         serverInfo: () => ({ name: "intentic-webext", version: chrome.runtime.getManifest().version }),
-        tools: TOOLS,
+        tools: tools(),
         noSuchTool: (name) => `This browser has no tool called "${name}".`,
         refused: (error) => error instanceof RefusedError,
         errorMessage,

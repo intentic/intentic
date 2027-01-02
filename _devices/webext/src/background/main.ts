@@ -9,7 +9,7 @@ import { connecting } from "./connecting.js";
 import { closeLink, ensureLinks, followLinkAlarm, LINK_ALARM, linkState } from "./link.js";
 import { ALL_SITES, type PasswordsPageState, type PopupCommand, type PopupState, type SandboxState } from "./messages.js";
 import { type PairedSandbox, passwordsNudgeShowing, sandboxKey, sandboxName, store } from "./store.js";
-import { currentGrants, fileUnmodedGrants } from "./tools/tab-access.js";
+import { fileUnmodedGrants, grantsFrom } from "./tools/tab-access.js";
 import { openPanel, refreshBadge } from "./tools/access.js";
 import { notifySandboxGrantsChanged } from "./tools/grants-changed.js";
 import {
@@ -50,21 +50,31 @@ const trustedStorageOnly = async (): Promise<void> => {
     }
 };
 
+// Coalesces concurrent wake calls (module startup immediately followed by onStartup/onInstalled) into one pass.
+let waking: Promise<void> | undefined;
 const wake = (): void => {
-    void trustedStorageOnly();
-    // A build from before several sandboxes could be paired kept its one in other keys: moved first, so the first dial
-    // finds it, and the keepalive alarm (set only while some sandbox is paired) counts it.
-    void store
-        .migrate()
-        .then(followLinkAlarm)
-        .then(ensureLinks);
-    void refreshBadge();
-    void passwordsStartup();
-    void clearStaleAsking();
-    // Chrome clears every user script registration when the extension updates; this puts them back, and brings in a
-    // change made while no worker ran (a site revoked from the browser's settings).
+    if (waking !== undefined) {
+        return;
+    }
     listenToScripts();
-    void syncScripts();
+    waking = Promise.all([
+        trustedStorageOnly(),
+        // A build from before several sandboxes could be paired kept its one in other keys: moved first, so the first dial
+        // finds it, and the keepalive alarm (set only while some sandbox is paired) counts it.
+        store.migrate().then(async (sandboxes) => {
+            await Promise.all([followLinkAlarm(sandboxes), ensureLinks(sandboxes)]);
+        }),
+        refreshBadge(),
+        passwordsStartup(),
+        clearStaleAsking(),
+        // Chrome clears every user script registration when the extension updates; this puts them back, and brings in a
+        // change made while no worker ran (a site revoked from the browser's settings).
+        syncScripts(),
+    ])
+        .then(() => undefined)
+        .finally(() => {
+            waking = undefined;
+        });
 };
 
 chrome.runtime.onInstalled.addListener(wake);
@@ -124,33 +134,37 @@ chrome.permissions.onAdded.addListener((added) => {
     }
 });
 
-// One paired sandbox as the popup shows it: never its token, which the popup has no use for.
-const sandboxState = async (sandbox: PairedSandbox): Promise<SandboxState> => {
-    const key = sandboxKey(sandbox.url);
-    const [scopes, window, logo] = await Promise.all([store.scopes(key), agentWindow(key), store.logo(key)]);
-    return { url: key, name: sandboxName(sandbox), link: linkState(key), scopes, agentWindowOpen: window !== undefined, logo };
-};
-
-const readState = async (): Promise<PopupState> => {
-    const [paired, grants, pending, offered, paused, log, settings, passwords, asking, scripts, failed, nudge] = await Promise.all([
-        store.sandboxes(),
-        currentGrants(),
-        store.pending(),
-        store.inbox(),
-        store.paused(),
-        store.log(),
-        store.settings(),
-        passwordsUiStatus(),
+const readState = async (cachedPasswords = false): Promise<PopupState> => {
+    const [data, permissions, asking, windows] = await Promise.all([
+        store.popupData(),
+        chrome.permissions.getAll(),
         store.asking(),
-        scriptsState(),
-        store.connectFailed(),
-        store.passwordsNudge(),
+        store.agentWindows(),
     ]);
-    const sandboxes = await Promise.all(paired.map(sandboxState));
+    const grants = grantsFrom(permissions.origins, data.modes, data.sandboxes);
+    const keys = data.sandboxes.map((sandbox) => sandboxKey(sandbox.url));
+    const [extras, passwords, scripts, openWindows] = await Promise.all([
+        store.sandboxExtras(keys),
+        passwordsUiStatus({ cached: cachedPasswords, preloaded: { enabled: data.pwOn, turnedOff: data.pwOff } }),
+        scriptsState({ sandboxes: data.sandboxes, paused: data.paused, grants }),
+        Promise.all(keys.map(async (key) => (await agentWindow(key, windows)) !== undefined)),
+    ]);
+    const sandboxes: SandboxState[] = data.sandboxes.map((sandbox, index) => {
+        const key = keys[index]!;
+        return {
+            url: key,
+            name: sandboxName(sandbox),
+            link: linkState(key),
+            scopes: extras.scopes.get(key)!,
+            agentWindowOpen: openWindows[index] === true,
+            logo: extras.logos.get(key),
+        };
+    });
+    const { inbox: offered, failed } = data;
     return {
         sandboxes,
         grants,
-        pending,
+        pending: data.pending,
         offered:
             offered === undefined
                 ? undefined
@@ -161,11 +175,11 @@ const readState = async (): Promise<PopupState> => {
                       paired: sandboxes.some((sandbox) => sandbox.url === sandboxKey(offered.url)),
                       failed: failed?.url === sandboxKey(offered.url) ? failed.error : undefined,
                   },
-        paused,
-        log,
-        settings,
+        paused: data.paused,
+        log: data.log,
+        settings: data.settings,
         passwords,
-        passwordsNudge: passwordsNudgeShowing(nudge),
+        passwordsNudge: passwordsNudgeShowing(data.nudge),
         asking,
         scripts,
     };
@@ -372,7 +386,7 @@ const handle = async (command: PopupCommand): Promise<unknown> => {
     }
     switch (command.type) {
         case "state":
-            return await readState();
+            return await readState(command.cachedPasswords === true);
         case "allow":
             await choose(command.origin, command.mode);
             return { ok: true };

@@ -79,14 +79,26 @@ export const watchPage = (id: string): WatchStarted => {
     const changes = new Map<Element, { count: number; since: number; last: number; readonly kinds: Set<string> }>();
 
     const ours = (node: Node): boolean => node instanceof Element && (node.id === "intentic-agent-banner" || node.hasAttribute("data-intentic-ask"));
+    const allOurs = (nodes: NodeList): boolean => {
+        for (let i = 0; i < nodes.length; i += 1) {
+            if (!ours(nodes[i]!)) {
+                return false;
+            }
+        }
+        return true;
+    };
     // The element a mutation is about, or nothing when it is one that does not count.
     const counted = (record: MutationRecord): Element | undefined => {
         const target = record.target instanceof Element ? record.target : record.target.parentElement;
         if (target === null || ours(target)) {
             return undefined;
         }
-        const nodes = [...Array.from(record.addedNodes), ...Array.from(record.removedNodes)];
-        if (record.type === "childList" && nodes.length > 0 && nodes.every(ours)) {
+        if (
+            record.type === "childList" &&
+            record.addedNodes.length + record.removedNodes.length > 0 &&
+            allOurs(record.addedNodes) &&
+            allOurs(record.removedNodes)
+        ) {
             return undefined;
         }
         return document.head?.contains(target) === true && target.closest("title") === null ? undefined : target;
@@ -139,18 +151,27 @@ export const watchPage = (id: string): WatchStarted => {
         lastChange: started,
         longestStill: 0,
         busy: (now) => {
+            const top: [Element, { count: number; since: number; last: number; readonly kinds: Set<string> }][] = [];
             for (const [el, entry] of changes) {
                 if (now - entry.last > BUSY_WINDOW_MS) {
                     changes.delete(el);
+                    continue;
+                }
+                if (top.length < 3 || entry.count > top.at(-1)![1].count) {
+                    let at = top.length;
+                    while (at > 0 && entry.count > top[at - 1]![1].count) {
+                        at -= 1;
+                    }
+                    top.splice(at, 0, [el, entry]);
+                    if (top.length > 3) {
+                        top.length = 3;
+                    }
                 }
             }
-            return Array.from(changes.entries())
-                .sort((a, b) => b[1].count - a[1].count)
-                .slice(0, 3)
-                .map(([el, entry]) => {
-                    const over = Math.max(1, Math.round((now - entry.since) / 1000));
-                    return `${describe(el)}: ${entry.count} change${entry.count === 1 ? "" : "s"} in the last ${over} s (${Array.from(entry.kinds).join(", ")})`;
-                });
+            return top.map(([el, entry]) => {
+                const over = Math.max(1, Math.round((now - entry.since) / 1000));
+                return `${describe(el)}: ${entry.count} change${entry.count === 1 ? "" : "s"} in the last ${over} s (${Array.from(entry.kinds).join(", ")})`;
+            });
         },
         stop: () => {
             observer.disconnect();
@@ -222,14 +243,28 @@ export const waitRound = async (id: string, conditions: WaitConditions, roundMs:
         // Looks at the page, and otherwise marks the moment it will have been still long enough, unless it changes first.
         const check = (): void => {
             look = undefined;
-            const answer = report();
-            if (answer.state === "met") {
-                end(answer);
-            } else if (quietMs !== undefined && answer.stillMs < quietMs) {
-                // Only while the quiet stretch is still short: once it holds and only text is missing, nothing is due
-                // until the page changes again, and a mark at zero would re-read the page on every timer tick.
+            const now = Date.now();
+            const stillMs = now - watch.lastChange;
+            if (quietMs !== undefined && stillMs < quietMs) {
+                // Only while the quiet stretch is still short: skip innerText and busy() until quiet could hold; once it
+                // holds and only text is missing, nothing is due until the page changes again.
                 clearTimeout(quiet);
-                quiet = setTimeout(check, Math.max(0, watch.lastChange + quietMs - Date.now()));
+                quiet = setTimeout(check, Math.max(0, watch.lastChange + quietMs - now));
+                return;
+            }
+            const text = needle === undefined && textGone === undefined ? "" : (document.body?.innerText ?? document.body?.textContent ?? "");
+            const textShown = needle === undefined ? null : text.includes(needle);
+            const textGoneShown = textGone === undefined ? null : text.includes(textGone);
+            if (textShown !== false && textGoneShown !== true) {
+                end({
+                    state: "met",
+                    url: location.href,
+                    textShown,
+                    textGoneShown,
+                    stillMs,
+                    longestStillMs: Math.max(watch.longestStill, stillMs),
+                    busy: [],
+                });
             }
         };
         const ear = (): void => {

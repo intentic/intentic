@@ -18,36 +18,57 @@ const USERNAME_NAME = /\b(user(name)?|login|email|account|identifier)\b/i;
 const CARD_AUTOCOMPLETE = /^cc-/;
 const CARD_NAME = /\b(card|cvc|cvv|ccv|pan|iban)\b/i;
 
+const NON_USERNAME_TYPES = new Set([
+    "password",
+    "hidden",
+    "checkbox",
+    "radio",
+    "submit",
+    "button",
+    "reset",
+    "file",
+    "image",
+    "range",
+    "color",
+]);
+
 export const isIncognitoContext = (): boolean =>
     typeof chrome !== "undefined" && "extension" in chrome && (chrome as { extension?: { inIncognitoContext?: boolean } }).extension?.inIncognitoContext === true;
 
-const isPasswordInput = (el: HTMLInputElement): boolean => {
-    const ac = (el.getAttribute("autocomplete") ?? "").toLowerCase();
-    if (ac === "one-time-code") {
-        return false;
-    }
-    if (ac === "current-password" || ac === "new-password") {
-        return true;
+export const isPasswordInput = (el: HTMLInputElement): boolean => {
+    const rawAc = el.getAttribute("autocomplete");
+    if (rawAc !== null) {
+        const ac = rawAc.toLowerCase();
+        if (ac === "one-time-code") {
+            return false;
+        }
+        if (ac === "current-password" || ac === "new-password") {
+            return true;
+        }
     }
     return el.type === "password";
 };
 
-const shouldSkipField = (el: HTMLInputElement): boolean => {
-    const ac = (el.getAttribute("autocomplete") ?? "").toLowerCase();
-    if (ac === "one-time-code") {
-        return true;
+export const hasSignInCandidate = (doc: Document = document): boolean => {
+    const inputs = doc.getElementsByTagName("input");
+    for (let i = 0; i < inputs.length; i += 1) {
+        const el = inputs[i]!;
+        if (el.type === "password" || el.hasAttribute("autocomplete")) {
+            return true;
+        }
     }
-    if (CARD_AUTOCOMPLETE.test(ac)) {
-        return true;
-    }
-    const name = `${el.name} ${el.id} ${labelText(el)}`.toLowerCase();
-    if (CARD_NAME.test(name)) {
-        return true;
-    }
-    return isPasswordInput(el) && looksLikeOtp(el);
+    return false;
 };
 
 const labelText = (el: HTMLInputElement): string => {
+    if (el.labels !== null && el.labels !== undefined) {
+        for (const label of el.labels) {
+            if (label.textContent) {
+                return label.textContent;
+            }
+        }
+        return "";
+    }
     const id = el.id;
     if (id !== "") {
         const safe = typeof CSS !== "undefined" && "escape" in CSS ? CSS.escape(id) : id.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
@@ -60,7 +81,7 @@ const labelText = (el: HTMLInputElement): string => {
     return parentLabel?.textContent ?? "";
 };
 
-const looksLikeOtp = (el: HTMLInputElement): boolean => {
+const looksLikeOtp = (el: HTMLInputElement, label: string): boolean => {
     if (el.type === "password") {
         return false;
     }
@@ -69,27 +90,52 @@ const looksLikeOtp = (el: HTMLInputElement): boolean => {
         return true;
     }
     const val = el.value.trim();
-    if (/^\d{4,8}$/.test(val) && el.type !== "password") {
+    if (/^\d{4,8}$/.test(val)) {
         return true;
     }
-    const hint = `${el.name} ${el.id} ${el.getAttribute("autocomplete") ?? ""} ${labelText(el)}`.toLowerCase();
+    const hint = `${el.name} ${el.id} ${el.getAttribute("autocomplete") ?? ""} ${label}`.toLowerCase();
     return /\botp\b|one[- ]time|verification code|2fa|mfa/.test(hint);
 };
 
-export const isUsernameField = (el: HTMLInputElement): boolean => {
-    if (el.type === "password" || el.type === "hidden" || el.disabled || el.readOnly) {
-        return false;
-    }
-    // A list of tokens: Google's first step says `username webauthn`.
-    const ac = (el.getAttribute("autocomplete") ?? "").toLowerCase().split(/\s+/);
-    if (ac.some((token) => USERNAME_AUTOCOMPLETE.has(token))) {
+const shouldSkipField = (el: HTMLInputElement): boolean => {
+    const ac = (el.getAttribute("autocomplete") ?? "").toLowerCase();
+    if (ac === "one-time-code") {
         return true;
+    }
+    if (CARD_AUTOCOMPLETE.test(ac)) {
+        return true;
+    }
+    if (CARD_NAME.test(el.name) || CARD_NAME.test(el.id)) {
+        return true;
+    }
+    const label = labelText(el);
+    if (label !== "" && CARD_NAME.test(label)) {
+        return true;
+    }
+    return isPasswordInput(el) && looksLikeOtp(el, label);
+};
+
+export const isUsernameField = (el: HTMLInputElement): boolean => {
+    if (NON_USERNAME_TYPES.has(el.type) || el.disabled || el.readOnly) {
+        return false;
     }
     if (el.type === "email") {
         return true;
     }
-    const blob = `${el.name} ${el.id} ${labelText(el)}`;
-    return USERNAME_NAME.test(blob);
+    // A list of tokens: Google's first step says `username webauthn`.
+    const rawAc = el.getAttribute("autocomplete");
+    if (rawAc !== null && rawAc !== "") {
+        for (const token of rawAc.toLowerCase().split(/\s+/)) {
+            if (USERNAME_AUTOCOMPLETE.has(token)) {
+                return true;
+            }
+        }
+    }
+    if (USERNAME_NAME.test(el.name) || USERNAME_NAME.test(el.id)) {
+        return true;
+    }
+    const label = labelText(el);
+    return label !== "" && USERNAME_NAME.test(label);
 };
 
 // display:none or not laid out; jsdom tests stub layout so offsetParent may be null — still count in tests.
@@ -101,22 +147,50 @@ const laidOut = (el: HTMLInputElement): boolean => {
     return true;
 };
 
-const visiblePasswordFields = (root: Document | Element): HTMLInputElement[] =>
-    [...root.querySelectorAll("input")].filter((el) => isPasswordInput(el) && !shouldSkipField(el) && laidOut(el));
+const visiblePasswordFields = (root: Document | Element): HTMLInputElement[] => {
+    const found: HTMLInputElement[] = [];
+    const inputs = root.getElementsByTagName("input");
+    for (let i = 0; i < inputs.length; i += 1) {
+        const el = inputs[i]!;
+        if (isPasswordInput(el) && !shouldSkipField(el) && laidOut(el)) {
+            found.push(el);
+        }
+    }
+    return found;
+};
+
+const hasVisiblePasswordField = (root: Document | Element): boolean => {
+    const inputs = root.getElementsByTagName("input");
+    for (let i = 0; i < inputs.length; i += 1) {
+        const el = inputs[i]!;
+        if (isPasswordInput(el) && !shouldSkipField(el) && laidOut(el)) {
+            return true;
+        }
+    }
+    return false;
+};
 
 /**
  * The first step of a sign-in in two (Google, Microsoft): a user name or e-mail filled in, and no password field on the
  * page yet. The field the person is in when there are several, else the first filled one.
  */
 export const detectUsernameStep = (doc: Document = document): HTMLInputElement | undefined => {
-    if (visiblePasswordFields(doc).length > 0) {
+    if (hasVisiblePasswordField(doc)) {
         return undefined;
     }
-    const filled = [...doc.querySelectorAll("input")].filter(
-        (el) => isUsernameField(el) && !shouldSkipField(el) && laidOut(el) && el.value.trim() !== "",
-    );
-    const focused = filled.find((el) => el === doc.activeElement);
-    return focused ?? filled[0];
+    let first: HTMLInputElement | undefined;
+    const inputs = doc.getElementsByTagName("input");
+    for (let i = 0; i < inputs.length; i += 1) {
+        const el = inputs[i]!;
+        if (el.value.trim() === "" || !isUsernameField(el) || shouldSkipField(el) || !laidOut(el)) {
+            continue;
+        }
+        if (el === doc.activeElement) {
+            return el;
+        }
+        first ??= el;
+    }
+    return first;
 };
 
 /** A sign-in with nothing typed in it: its password field, its user name's, or on the first step of two the latter alone. */
@@ -133,16 +207,35 @@ const autocompleteOf = (el: HTMLInputElement): string[] => (el.getAttribute("aut
  * sign-in's first step only where it says so itself.
  */
 export const emptySignIn = (doc: Document = document): EmptySignIn | undefined => {
-    const form = detectPasswordForm(doc);
-    if (form !== undefined) {
-        const takes = form.kind === "login" && form.password.value === "" && !autocompleteOf(form.password).includes("new-password");
+    const inputs = doc.getElementsByTagName("input");
+    const passwords: HTMLInputElement[] = [];
+    let usernameStep: HTMLInputElement | undefined;
+    let sawUsernameStep = false;
+    for (let i = 0; i < inputs.length; i += 1) {
+        const el = inputs[i]!;
+        if (isPasswordInput(el) && !shouldSkipField(el) && laidOut(el)) {
+            passwords.push(el);
+            continue;
+        }
+        if (passwords.length === 0 && !sawUsernameStep) {
+            const rawAc = el.getAttribute("autocomplete");
+            if (rawAc !== null && rawAc.toLowerCase().split(/\s+/u).includes("username") && isUsernameField(el) && !shouldSkipField(el) && laidOut(el)) {
+                sawUsernameStep = true;
+                usernameStep = el.value === "" ? el : undefined;
+            }
+        }
+    }
+    if (passwords.length > 0) {
+        const kind = classifyPasswordFields(passwords);
+        const firstPassword = passwords[0]!;
+        const takes = kind === "login" && firstPassword.value === "" && !autocompleteOf(firstPassword).includes("new-password");
         if (!takes) {
             return undefined;
         }
-        return form.username === undefined ? { password: form.password } : { username: form.username, password: form.password };
+        const username = findUsernameNear(pickCapturePassword(passwords, kind), doc);
+        return username === undefined ? { password: firstPassword } : { username, password: firstPassword };
     }
-    const step = [...doc.querySelectorAll("input")].find((el) => isUsernameField(el) && autocompleteOf(el).includes("username") && !shouldSkipField(el) && laidOut(el));
-    return step === undefined || step.value !== "" ? undefined : { username: step };
+    return usernameStep === undefined ? undefined : { username: usernameStep };
 };
 
 const CONTINUE_WORDS = /\b(next|continue|sign in|log in|login|submit)\b/i;
@@ -190,13 +283,30 @@ const pickCapturePassword = (passwords: HTMLInputElement[], kind: PasswordFormKi
     return passwords[0] as HTMLInputElement;
 };
 
-const findUsernameNear = (password: HTMLInputElement, root: Document | Element): HTMLInputElement | undefined => {
-    const candidates = [...root.querySelectorAll("input")].filter(isUsernameField);
-    const form = password.form;
-    const inForm = form === null ? candidates : candidates.filter((c) => c.form === form);
-    const pool = inForm.length > 0 ? inForm : candidates;
+const nearestBefore = (pool: readonly HTMLInputElement[], password: HTMLInputElement): HTMLInputElement | undefined =>
     // The candidates come in the page's order, so the last one before the password is the nearest.
-    return pool.findLast((candidate) => (candidate.compareDocumentPosition(password) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0) ?? pool[0];
+    pool.findLast((candidate) => (candidate.compareDocumentPosition(password) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0) ?? pool[0];
+
+const findUsernameNear = (password: HTMLInputElement, root: Document | Element): HTMLInputElement | undefined => {
+    const form = password.form;
+    if (form !== null) {
+        const inForm: HTMLInputElement[] = [];
+        for (const el of form.elements) {
+            if (el instanceof HTMLInputElement && isUsernameField(el)) {
+                inForm.push(el);
+            }
+        }
+        if (inForm.length > 0) {
+            return nearestBefore(inForm, password);
+        }
+    }
+    const candidates: HTMLInputElement[] = [];
+    for (const el of root.querySelectorAll("input")) {
+        if (isUsernameField(el)) {
+            candidates.push(el);
+        }
+    }
+    return nearestBefore(candidates, password);
 };
 
 export const detectPasswordForm = (doc: Document = document): PasswordFieldSet | undefined => {

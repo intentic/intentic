@@ -1,5 +1,12 @@
 import type { ActionResult } from "./page-actions.js";
 
+declare global {
+    interface Window {
+        // Compiled payment/deletion regexes cached across describeRef calls on the same isolated document.
+        intenticSensitiveRe?: readonly [RegExp, RegExp];
+    }
+}
+
 /* WHAT AN AGENT IS TOLD OF A PAGE, AND WHAT THE PERSON IS ASKED ABOUT IT: its text, what a ref names and whether acting on
    it is theirs to say yes to, a key for the page as a whole, a scroll. For the person's own browser, whichever one it is:
    the one the extension sits in, or Intentic Browser on this computer. The rule of page-actions.ts holds here: each function
@@ -37,15 +44,26 @@ export const describeRef = (ref: string, pin?: string): RefDescription => {
     if (pin !== undefined) {
         window.intenticPinned = { pin, el };
     }
-    const slotted = Array.from(el.querySelectorAll("slot"))
-        .flatMap((slot) => slot.assignedNodes?.({ flatten: true }) ?? [])
-        .map((node) => (node instanceof HTMLElement ? (node.innerText ?? node.textContent) : node.textContent) ?? "")
-        .join(" ")
-        .trim();
     const root = el.getRootNode();
     const host = root instanceof ShadowRoot ? root.host : null;
     const rawText = ((el as HTMLElement).innerText ?? el.textContent ?? "").trim();
-    const text = (rawText !== "" ? rawText : slotted !== "" ? slotted : (el.getAttribute("value") ?? el.getAttribute("aria-label") ?? host?.getAttribute("aria-label") ?? ""))
+    const slottedText = (): string => {
+        const slots = el.querySelectorAll("slot");
+        if (slots.length === 0) {
+            return "";
+        }
+        const parts: string[] = [];
+        for (const slot of slots) {
+            for (const node of slot.assignedNodes?.({ flatten: true }) ?? []) {
+                const part = (node instanceof HTMLElement ? (node.innerText ?? node.textContent) : node.textContent) ?? "";
+                if (part !== "") {
+                    parts.push(part);
+                }
+            }
+        }
+        return parts.join(" ").trim();
+    };
+    const text = (rawText !== "" ? rawText : slottedText() || (el.getAttribute("value") ?? el.getAttribute("aria-label") ?? host?.getAttribute("aria-label") ?? ""))
         .trim()
         .slice(0, 120);
     // Credential check is scoped to the nearest enclosing form/dialog/section, crossing shadow boundaries, and to the
@@ -61,96 +79,121 @@ export const describeRef = (ref: string, pin?: string): RefDescription => {
         }
         return null;
     };
+    const enclosing = closestAcross(el, "form, dialog, [role='dialog'], [role='form'], section, article, main");
     const named = el.getAttribute("form") ?? host?.getAttribute("form") ?? null;
-    const scopes = [
-        closestAcross(el, "form, dialog, [role='dialog'], [role='form'], section, article, main"),
-        named === null ? null : document.getElementById(named),
-    ];
+    const namedForm = named === null ? null : document.getElementById(named);
     const credentials =
         'input[type="password"], input[autocomplete*="password" i], input[autocomplete*="cc-"], input[name*="card" i], input[autocomplete*="one-time-code" i]';
     // A password field a "show password" button turned into text is still one (collectPage remembers it).
     const secrets = window.intenticSecretFields;
-    const holdsCredentials = (scope: Element): boolean =>
-        scope.querySelector(credentials) !== null ||
-        (secrets !== undefined && Array.from(scope.querySelectorAll("input")).some((input) => secrets.has(input)));
+    const holdsCredentials = (scope: Element | null): boolean => {
+        if (scope === null) {
+            return false;
+        }
+        if (scope.querySelector(credentials) !== null) {
+            return true;
+        }
+        if (secrets === undefined) {
+            return false;
+        }
+        for (const input of scope.querySelectorAll("input")) {
+            if (secrets.has(input)) {
+                return true;
+            }
+        }
+        return false;
+    };
     // What the element says, including what an icon button or an <input type=submit> says only in its attributes.
-    const button = el.matches('input[type="submit" i], input[type="button" i], input[type="image" i]');
-    const said = [
-        text,
-        el.getAttribute("aria-label"),
-        el.getAttribute("title"),
-        button ? el.getAttribute("value") : null,
-        button ? el.getAttribute("alt") : null,
-    ]
-        .filter((part) => part !== null)
-        .join(" ");
-    // Words, in each language the editor speaks, since a page's are its own country's: each starts at a word's edge.
-    // Polish stems stay open at the end so every inflection matches (zapłać, zapłacić, zapłata); the others end at an edge
-    // too, for the longer words that mean something else (Entfernung, a distance; borrador, a draft; Bestellungen, a list).
-    // `\b` is ASCII-only even under /u, so a Polish letter would read as an edge; the edges are spelled as "no letter or
-    // digit" instead.
-    // pages' own button wording; an unmatched one is clicked unasked, so the lists err broad.
-    const edge = (words: string): RegExp => new RegExp(`(?<![\\p{L}\\p{N}])(?:${words})`, "iu");
-    const whole = (words: string): string => `(?:${words})(?![\\p{L}\\p{N}])`;
-    const money = edge(
-        [
-            whole("pay|buy|checkout|order|purchase|donate|transfer|withdraw|subscribe|send money"),
-            // zapłać, opłać, wpłać, wypłać, dopłać, płacę; płatność, płatny; zapłata, wpłata, wypłata.
-            "(?:za|o|do|w|wy)?pła[cć]",
-            "(?:za|o|do|w|wy)pla[cć]",
-            "płatn",
-            "(?:za|w|wy)płat",
-            // kup, kupuję, kupić, zakup, dokup, wykup; not a kupon (coupon).
-            "(?:za|do|wy)?kup(?!on)",
-            // zamów, zamówienie, zamawiam.
-            "zam[óo]w",
-            "zamaw",
-            "przele[wj]",
-            "subskry[bp]",
-            "darowizn",
-            "wesprz",
-            "doład",
-            "pieni[ąa]dz",
-            "pieni[ęe]dz",
-            "do\\s+kasy",
-            // German; "Zur Kasse" and "Bestellung abschließen", never a bare Bestellung.
-            whole("(?:be)?zahlen?|(?:be)?zahlung|kaufen?|bestellen?|kostenpflichtig|spenden?|(?:über|ueber)weis(?:en?|ung)|auszahl(?:en|ung)"),
-            whole("abonnieren|geld\\s+(?:senden|abheben)|zur\\s+kasse|bestellung\\s+(?:abschließen|aufgeben|absenden)"),
-            // Spanish.
-            whole("pag(?:ar|a|o)|pague|compr(?:ar|a|e|o)|don(?:ar|a)|transfer(?:ir|encia)|suscrib(?:ir|irse|irme|irte|ete)|suscríbe(?:te|se)"),
-            whole("(?:finalizar|tramitar|realizar)\\s+(?:la\\s+|el\\s+)?(?:compra|pedido)|(?:enviar|retirar)\\s+(?:dinero|fondos)"),
-            // French.
-            whole("pay(?:er|ez)|paiement|achet(?:er|ez)|achats?|command(?:er|ez)|virements?|abonnez-vous|[sm]['’]abonner"),
-            whole("passer\\s+(?:la\\s+|ma\\s+)?commande|faire\\s+un\\s+don|(?:envoyer|retirer)\\s+de\\s+l['’]argent"),
-        ].join("|"),
-    );
-    const destructive = edge(
-        [
-            whole("delete|remove|deactivate|close account|revoke|wipe|erase|uninstall|terminate"),
-            // usuń, usunąć, usuwam, usunięcie.
-            "usu[nńw]",
-            "s?kas(?:uj|ow)",
-            "dezaktyw",
-            "unieważ",
-            "uniewaz",
-            "wyczy[śs]",
-            "wyma[żz]",
-            "odinstal",
-            "opróżn",
-            // Only with what they end: a bare "Zamknij", "Anuluj", "Cofnij" or "Zakończ" closes a dialog or a wizard.
-            "zamk\\p{L}*\\s+kont",
-            "(?:cofn|odbier|odebr)\\p{L}*\\s+dostęp",
-            "(?:zakończ|anuluj|wypowi|rozwiąż)\\p{L}*\\s+(?:subskrypc|członkostw|umow|abonament|kont|plan)",
-            // German, Spanish and French, and again an ending only with what it ends.
-            whole("löschen?|entfernen?|deaktivieren?|deinstallieren?|widerrufen?|zurücksetzen|leeren"),
-            "konto\\s+(?:schließen|auflösen)|(?:abo|abonnement|mitgliedschaft|vertrag)\\s+(?:kündigen|beenden)",
-            whole("elimin(?:ar|a|e)|borr(?:ar|a|e)|quitar|suprimir|desactivar|desinstalar|revocar|vaciar"),
-            "cerrar\\s+(?:la\\s+|mi\\s+)?cuenta|(?:cancelar|anular)\\s+(?:la\\s+|mi\\s+)?(?:suscripci|membres|contrato)",
-            whole("supprim(?:er|ez)|effac(?:er|ez)|retir(?:er|ez)|enlever|désactiver|désinstaller|révoquer|vider|résilier"),
-            "(?:fermer|clôturer)\\s+(?:le\\s+|mon\\s+)?compte|annuler\\s+(?:l['’]|mon\\s+)?abonnement",
-        ].join("|"),
-    );
-    const sensitive = scopes.some((scope) => scope !== null && holdsCredentials(scope)) || money.test(said) || destructive.test(said);
+    const button =
+        el.tagName.toUpperCase() === "INPUT" && /^(submit|button|image)$/i.test(el.getAttribute("type") ?? "");
+    const hasCredentials = holdsCredentials(enclosing) || (namedForm !== enclosing && holdsCredentials(namedForm));
+    let sensitive = hasCredentials;
+    if (!sensitive) {
+        const said = [
+            text,
+            el.getAttribute("aria-label"),
+            el.getAttribute("title"),
+            button ? el.getAttribute("value") : null,
+            button ? el.getAttribute("alt") : null,
+        ]
+            .filter((part) => part !== null)
+            .join(" ");
+        // Words, in each language the editor speaks, since a page's are its own country's: each starts at a word's edge.
+        // Polish stems stay open at the end so every inflection matches (zapłać, zapłacić, zapłata); the others end at an edge
+        // too, for the longer words that mean something else (Entfernung, a distance; borrador, a draft; Bestellungen, a list).
+        // `\b` is ASCII-only even under /u, so a Polish letter would read as an edge; the edges are spelled as "no letter or
+        // digit" instead.
+        // pages' own button wording; an unmatched one is clicked unasked, so the lists err broad.
+        // Cache compiled Unicode regexes on the isolated window so repeated describeRef calls on the same document skip
+        // recompiling four languages of alternations on every click/fill.
+        let pair = window.intenticSensitiveRe;
+        if (pair === undefined) {
+            const edge = (words: string): RegExp => new RegExp(`(?<![\\p{L}\\p{N}])(?:${words})`, "iu");
+            const whole = (words: string): string => `(?:${words})(?![\\p{L}\\p{N}])`;
+            pair = [
+                edge(
+                    [
+                        whole("pay|buy|checkout|order|purchase|donate|transfer|withdraw|subscribe|send money"),
+                        // zapłać, opłać, wpłać, wypłać, dopłać, płacę; płatność, płatny; zapłata, wpłata, wypłata.
+                        "(?:za|o|do|w|wy)?pła[cć]",
+                        "(?:za|o|do|w|wy)pla[cć]",
+                        "płatn",
+                        "(?:za|w|wy)płat",
+                        // kup, kupuję, kupić, zakup, dokup, wykup; not a kupon (coupon).
+                        "(?:za|do|wy)?kup(?!on)",
+                        // zamów, zamówienie, zamawiam.
+                        "zam[óo]w",
+                        "zamaw",
+                        "przele[wj]",
+                        "subskry[bp]",
+                        "darowizn",
+                        "wesprz",
+                        "doład",
+                        "pieni[ąa]dz",
+                        "pieni[ęe]dz",
+                        "do\\s+kasy",
+                        // German; "Zur Kasse" and "Bestellung abschließen", never a bare Bestellung.
+                        whole("(?:be)?zahlen?|(?:be)?zahlung|kaufen?|bestellen?|kostenpflichtig|spenden?|(?:über|ueber)weis(?:en?|ung)|auszahl(?:en|ung)"),
+                        whole("abonnieren|geld\\s+(?:senden|abheben)|zur\\s+kasse|bestellung\\s+(?:abschließen|aufgeben|absenden)"),
+                        // Spanish.
+                        whole("pag(?:ar|a|o)|pague|compr(?:ar|a|e|o)|don(?:ar|a)|transfer(?:ir|encia)|suscrib(?:ir|irse|irme|irte|ete)|suscríbe(?:te|se)"),
+                        whole("(?:finalizar|tramitar|realizar)\\s+(?:la\\s+|el\\s+)?(?:compra|pedido)|(?:enviar|retirar)\\s+(?:dinero|fondos)"),
+                        // French.
+                        whole("pay(?:er|ez)|paiement|achet(?:er|ez)|achats?|command(?:er|ez)|virements?|abonnez-vous|[sm]['’]abonner"),
+                        whole("passer\\s+(?:la\\s+|ma\\s+)?commande|faire\\s+un\\s+don|(?:envoyer|retirer)\\s+de\\s+l['’]argent"),
+                    ].join("|"),
+                ),
+                edge(
+                    [
+                        whole("delete|remove|deactivate|close account|revoke|wipe|erase|uninstall|terminate"),
+                        // usuń, usunąć, usuwam, usunięcie.
+                        "usu[nńw]",
+                        "s?kas(?:uj|ow)",
+                        "dezaktyw",
+                        "unieważ",
+                        "uniewaz",
+                        "wyczy[śs]",
+                        "wyma[żz]",
+                        "odinstal",
+                        "opróżn",
+                        // Only with what they end: a bare "Zamknij", "Anuluj", "Cofnij" or "Zakończ" closes a dialog or a wizard.
+                        "zamk\\p{L}*\\s+kont",
+                        "(?:cofn|odbier|odebr)\\p{L}*\\s+dostęp",
+                        "(?:zakończ|anuluj|wypowi|rozwiąż)\\p{L}*\\s+(?:subskrypc|członkostw|umow|abonament|kont|plan)",
+                        // German, Spanish and French, and again an ending only with what it ends.
+                        whole("löschen?|entfernen?|deaktivieren?|deinstallieren?|widerrufen?|zurücksetzen|leeren"),
+                        "konto\\s+(?:schließen|auflösen)|(?:abo|abonnement|mitgliedschaft|vertrag)\\s+(?:kündigen|beenden)",
+                        whole("elimin(?:ar|a|e)|borr(?:ar|a|e)|quitar|suprimir|desactivar|desinstalar|revocar|vaciar"),
+                        "cerrar\\s+(?:la\\s+|mi\\s+)?cuenta|(?:cancelar|anular)\\s+(?:la\\s+|mi\\s+)?(?:suscripci|membres|contrato)",
+                        whole("supprim(?:er|ez)|effac(?:er|ez)|retir(?:er|ez)|enlever|désactiver|désinstaller|révoquer|vider|résilier"),
+                        "(?:fermer|clôturer)\\s+(?:le\\s+|mon\\s+)?compte|annuler\\s+(?:l['’]|mon\\s+)?abonnement",
+                    ].join("|"),
+                ),
+            ];
+            window.intenticSensitiveRe = pair;
+        }
+        sensitive = pair[0].test(said) || pair[1].test(said);
+    }
     // What a person would call it: a field shows no words of its own (a dropdown, every option's), so by its label.
     const called = (): string => {
         const field = !button && (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement);

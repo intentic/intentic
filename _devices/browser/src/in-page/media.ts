@@ -23,6 +23,13 @@ declare global {
         intenticFilePin?: { readonly pin: string; readonly input: HTMLInputElement } | undefined;
         intenticFileParts?: { readonly pin: string; readonly parts: Uint8Array<ArrayBuffer>[] } | undefined;
     }
+    // TC39 Uint8Array Base64 methods (Chrome 140+, Bun 1.5+, Node 25+); matches @types/bun, guarded with `?.` for Chrome 116-139.
+    interface Uint8Array {
+        toBase64(): string;
+    }
+    interface Uint8ArrayConstructor {
+        fromBase64(data: string): Uint8Array<ArrayBuffer>;
+    }
 }
 
 // A fetched file held in the page, ready to be read out in slices: its size and the type the page's answer gave it.
@@ -178,6 +185,10 @@ export const readStaged = async (slot: string, offset: number, length: number): 
         return { ok: false, data: "" };
     }
     const bytes = new Uint8Array(await staged.blob.slice(offset, offset + length).arrayBuffer());
+    const native = bytes.toBase64?.();
+    if (native !== undefined) {
+        return { ok: true, data: native };
+    }
     let binary = "";
     for (let at = 0; at < bytes.length; at += 0x8000) {
         binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
@@ -276,10 +287,13 @@ export const receiveFileSlice = (pin: string, data: string): boolean => {
     if (window.intenticFileParts?.pin !== pin) {
         window.intenticFileParts = { pin, parts: [] };
     }
-    const binary = atob(data);
-    const bytes = new Uint8Array(binary.length);
-    for (let at = 0; at < binary.length; at += 1) {
-        bytes[at] = binary.charCodeAt(at);
+    let bytes = Uint8Array.fromBase64?.(data);
+    if (bytes === undefined) {
+        const binary = atob(data);
+        bytes = new Uint8Array(binary.length);
+        for (let at = 0; at < binary.length; at += 1) {
+            bytes[at] = binary.charCodeAt(at);
+        }
     }
     window.intenticFileParts.parts.push(bytes);
     return true;

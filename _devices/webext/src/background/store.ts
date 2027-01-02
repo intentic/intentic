@@ -1,7 +1,7 @@
 import { serialLock } from "@intentic/base/async";
 import { type WebExtGrant, type WebExtScopes, WebExtScopesSchema } from "@intentic/sandbox-contract/webext";
 // Named imports, as in mcp.ts: the `z` namespace would keep zod's locales in the bundle.
-import { boolean, enum as zEnum, number, object, string } from "zod";
+import { array, boolean, enum as zEnum, number, object, record, string, type ZodType } from "zod";
 import { approvalCovers, type KeptApproval } from "./policy.js";
 import { DEFAULT_SETTINGS, type Settings } from "./settings.js";
 
@@ -68,6 +68,38 @@ const PendingSchema = object({ sandbox: string(), origin: string(), reason: stri
 const LogoSchema = string().startsWith("data:image/");
 const PasswordsNudgeSchema = object({ reason: zEnum(["wanted", "no-native"]), shown: boolean(), dismissed: boolean(), active: boolean(), at: number() });
 const PasswordsIntentSchema = object({ quietBrowser: boolean(), at: number() });
+const ModesSchema = record(string(), zEnum(["read", "act"])).catch({});
+const DeclinedSchema = record(string(), number()).catch({});
+const PausedSchema = boolean().optional().default(false).catch(true);
+const SettingsSchema = object({
+    openOnAsk: boolean().default(DEFAULT_SETTINGS.openOnAsk),
+    workIn: zEnum(["own-window", "front-tab"]).default(DEFAULT_SETTINGS.workIn),
+}).catch(DEFAULT_SETTINGS);
+const PairedSchema = object({ url: string(), token: string(), name: string().optional() }).transform((entry): PairedSandbox =>
+    entry.name !== undefined && entry.name !== "" ? { url: entry.url, token: entry.token, name: entry.name } : { url: entry.url, token: entry.token },
+);
+const OfferedSchema = object({ url: string(), token: string(), name: string().optional(), from: string().optional() }).transform((entry): OfferedPairing => {
+    const base: PairedSandbox = entry.name !== undefined && entry.name !== "" ? { url: entry.url, token: entry.token, name: entry.name } : { url: entry.url, token: entry.token };
+    return entry.from === undefined ? base : { ...base, from: entry.from };
+});
+const present = <T>(each: T | undefined): each is T => each !== undefined;
+const listOf = <T>(entry: ZodType<T>) =>
+    array(entry.optional().catch(undefined))
+        .catch([])
+        .transform((list) => list.filter(present));
+const SandboxesSchema = listOf(PairedSchema);
+const RequestsSchema = listOf(PendingSchema);
+const LogEntrySchema = object({
+    at: number(),
+    tool: string(),
+    detail: string(),
+    ok: boolean(),
+    note: string().optional(),
+    sandbox: string().optional(),
+});
+const LogSchema = listOf(LogEntrySchema);
+const NeverHostsSchema = listOf(string());
+const PromptedSchema = number().catch(0);
 
 // Why this browser was asked to turn saving on (passwords/nudge.ts): Passwords here said it wants browsers
 // (`wanted`), or this browser cannot reach it to ask, while a sandbox is paired (`no-native`).
@@ -110,13 +142,8 @@ export interface PairedSandbox {
 // A pairing waiting in the popup. `from` is the page that offered it (main.ts, from Chrome's own word on the sender),
 // shown beside the name, which the page chose; absent for a pasted code.
 export interface OfferedPairing extends PairedSandbox {
-    readonly from?: string;
+    readonly from?: string | undefined;
 }
-
-const OfferedFromSchema = object({ from: string() });
-
-const offeredOf = (pairing: PairedSandbox | undefined, from: string | undefined): OfferedPairing | undefined =>
-    pairing !== undefined && from !== undefined ? { ...pairing, from } : pairing;
 
 // What the popup and the activity list call a sandbox.
 export const sandboxName = (sandbox: Pick<PairedSandbox, "url" | "name">): string => {
@@ -130,16 +157,6 @@ export const sandboxName = (sandbox: Pick<PairedSandbox, "url" | "name">): strin
     }
 };
 
-const pairedOf = (raw: unknown): PairedSandbox | undefined => {
-    const value = raw as Partial<PairedSandbox> | undefined;
-    if (typeof value?.url !== "string" || typeof value.token !== "string") {
-        return undefined;
-    }
-    return typeof value.name === "string" && value.name !== ""
-        ? { url: value.url, token: value.token, name: value.name }
-        : { url: value.url, token: value.token };
-};
-
 // One line in the popup's activity list; `detail` is already redacted by the caller (audit.ts), so nothing typed
 // into a page reaches this file. `detail` is a sentence a person reads ("Typed 86 characters"), `note` the reason a
 // call failed. Entries written before that split hold the call's JSON in `detail` and no note.
@@ -148,10 +165,10 @@ export interface ActivityEntry {
     readonly tool: string;
     readonly detail: string;
     readonly ok: boolean;
-    readonly note?: string;
+    readonly note?: string | undefined;
     // The sandbox whose agent made the call, or whose link it was; absent for what the person did, and from entries
     // written before several sandboxes could be paired.
-    readonly sandbox?: SandboxKey;
+    readonly sandbox?: SandboxKey | undefined;
 }
 
 
@@ -217,35 +234,18 @@ export interface ConnectFailure {
 // record (tool calls, not pages).
 const LOG_LIMIT = 200;
 
-const read = async <T>(key: string, fallback: T, parse: (raw: unknown) => T | undefined): Promise<T> => {
-    const stored = await chrome.storage.local.get([key]);
-    return parse(stored[key]) ?? fallback;
-};
-
 // Read-modify-writes, one at a time. Several sandboxes call at once (two agents appending to the log, two links pushing
 // at startup), and chrome.storage has no transactions: two interleaved writes of the same key keep only the later. The
 // worker is one thread, so a queue here is enough. Nothing run under it may call something else that takes it.
 export const locked = serialLock();
 
-const readSandboxes = async (): Promise<PairedSandbox[]> =>
-    await read<PairedSandbox[]>(KEY_SANDBOXES, [], (raw) =>
-        Array.isArray(raw) ? raw.map(pairedOf).filter((paired): paired is PairedSandbox => paired !== undefined) : undefined,
-    );
-
-const readRequests = async (): Promise<PendingAccess[]> =>
-    await read<PendingAccess[]>(KEY_REQUESTS, [], (raw) =>
-        Array.isArray(raw) ? raw.flatMap((each) => {
-            const parsed = PendingSchema.safeParse(each);
-            return parsed.success ? [parsed.data] : [];
-        }) : undefined,
-    );
+const readSchema = async <T>(key: string, schema: ZodType<T>): Promise<T | undefined> => schema.safeParse((await chrome.storage.local.get([key]))[key]).data;
+const readSandboxes = async (): Promise<PairedSandbox[]> => SandboxesSchema.parse((await chrome.storage.local.get([KEY_SANDBOXES]))[KEY_SANDBOXES]);
+const readRequests = async (): Promise<PendingAccess[]> => RequestsSchema.parse((await chrome.storage.local.get([KEY_REQUESTS]))[KEY_REQUESTS]);
 
 const readAsking = async (): Promise<Asking[]> => {
     const raw: unknown = (await chrome.storage.session.get([KEY_ASKING]))[KEY_ASKING];
-    return Array.isArray(raw) ? raw.flatMap((each) => {
-        const parsed = AskingSchema.safeParse(each);
-        return parsed.success ? [parsed.data] : [];
-    }) : [];
+    return Array.isArray(raw) ? raw.flatMap((each) => { const p = AskingSchema.safeParse(each); return p.success ? [p.data] : []; }) : [];
 };
 
 const readAgentWindows = async (): Promise<Record<SandboxKey, number>> => {
@@ -260,24 +260,114 @@ const readAgentWindows = async (): Promise<Record<SandboxKey, number>> => {
 // the defaults may be wider than. The sandbox's next push replaces it.
 const LOCKED_SCOPES: WebExtScopes = { read: "off", act: "off", screenshot: "off", cookies: "off", scripts: "off", confirm: "always" };
 
+const resolveScopes = (missing: boolean, parsed: ReturnType<typeof WebExtScopesSchema.safeParse>): WebExtScopes => {
+    if (missing) {
+        return WebExtScopesSchema.parse({});
+    }
+    if (!parsed.success) {
+        console.warn("intentic: the stored permissions do not parse, so every switch is off until the sandbox sends them again", parsed.error);
+        return LOCKED_SCOPES;
+    }
+    return parsed.data;
+};
+
 export const store = {
     // Moves what a build before 2026-10-28 kept for its one sandbox into the list, once, on the worker's start: its
     // pairing becomes the first entry and its switches that entry's. The site it had asked for is dropped, since the
-    // call that asked went with the old worker.
-    migrate: async (): Promise<void> =>
+    // call that asked went with the old worker. Returns the current sandbox list so startup doesn't re-read it twice.
+    migrate: async (): Promise<PairedSandbox[]> =>
         await locked(async () => {
             const stored = await chrome.storage.local.get([LEGACY_SANDBOX, LEGACY_SCOPES, LEGACY_PENDING, KEY_SANDBOXES]);
-            const legacy = pairedOf(stored[LEGACY_SANDBOX]);
+            const legacy = PairedSchema.safeParse(stored[LEGACY_SANDBOX]).data;
+            let sandboxes = SandboxesSchema.parse(stored[KEY_SANDBOXES]);
             if (legacy !== undefined && !Array.isArray(stored[KEY_SANDBOXES])) {
+                sandboxes = [legacy];
                 await chrome.storage.local.set({
-                    [KEY_SANDBOXES]: [legacy],
+                    [KEY_SANDBOXES]: sandboxes,
                     ...(stored[LEGACY_SCOPES] === undefined ? {} : { [`${KEY_SCOPES_OF}${sandboxKey(legacy.url)}`]: stored[LEGACY_SCOPES] }),
                 });
             }
             if (LEGACY_SANDBOX in stored || LEGACY_SCOPES in stored || LEGACY_PENDING in stored) {
                 await chrome.storage.local.remove([LEGACY_SANDBOX, LEGACY_SCOPES, LEGACY_PENDING]);
             }
+            return sandboxes;
         }),
+
+    // Batched reads so a single tool check, badge refresh or popup draw makes one storage.local.get IPC instead of 5-20.
+    judgeContext: async (from: SandboxKey) => {
+        const sk = `${KEY_SCOPES_OF}${sandboxKey(from)}`;
+        const s = await chrome.storage.local.get([sk, KEY_PAUSED, KEY_MODES, KEY_SANDBOXES, KEY_DECLINED]);
+        return {
+            scopes: resolveScopes(s[sk] === undefined, WebExtScopesSchema.safeParse(s[sk])),
+            paused: PausedSchema.parse(s[KEY_PAUSED]),
+            modes: ModesSchema.parse(s[KEY_MODES]),
+            sandboxes: SandboxesSchema.parse(s[KEY_SANDBOXES]),
+            declined: DeclinedSchema.parse(s[KEY_DECLINED]),
+        };
+    },
+    tabsContext: async (from?: SandboxKey) => {
+        const sk = from === undefined ? undefined : `${KEY_SCOPES_OF}${sandboxKey(from)}`;
+        const keys = sk === undefined ? [KEY_MODES, KEY_SANDBOXES, KEY_PAUSED, KEY_SETTINGS] : [sk, KEY_MODES, KEY_SANDBOXES, KEY_PAUSED, KEY_SETTINGS];
+        const s = await chrome.storage.local.get(keys);
+        return {
+            scopes: sk === undefined ? undefined : resolveScopes(s[sk] === undefined, WebExtScopesSchema.safeParse(s[sk])),
+            modes: ModesSchema.parse(s[KEY_MODES]),
+            sandboxes: SandboxesSchema.parse(s[KEY_SANDBOXES]),
+            paused: PausedSchema.parse(s[KEY_PAUSED]),
+            settings: SettingsSchema.parse(s[KEY_SETTINGS]),
+        };
+    },
+    badgeLocal: async () => {
+        const s = await chrome.storage.local.get([KEY_REQUESTS, KEY_INBOX, KEY_PAUSED, KEY_PASSWORDS_NUDGE]);
+        return {
+            pending: RequestsSchema.parse(s[KEY_REQUESTS]),
+            inbox: OfferedSchema.safeParse(s[KEY_INBOX]).data,
+            paused: PausedSchema.parse(s[KEY_PAUSED]),
+            nudge: PasswordsNudgeSchema.safeParse(s[KEY_PASSWORDS_NUDGE]).data,
+        };
+    },
+    popupData: async () => {
+        const s = await chrome.storage.local.get([
+            KEY_SANDBOXES,
+            KEY_MODES,
+            KEY_REQUESTS,
+            KEY_INBOX,
+            KEY_PAUSED,
+            KEY_LOG,
+            KEY_SETTINGS,
+            KEY_CONNECT_FAILED,
+            KEY_PASSWORDS_NUDGE,
+            KEY_PASSWORDS,
+            KEY_PASSWORDS_OFF,
+        ]);
+        return {
+            sandboxes: SandboxesSchema.parse(s[KEY_SANDBOXES]),
+            modes: ModesSchema.parse(s[KEY_MODES]),
+            pending: RequestsSchema.parse(s[KEY_REQUESTS]),
+            inbox: OfferedSchema.safeParse(s[KEY_INBOX]).data,
+            paused: PausedSchema.parse(s[KEY_PAUSED]),
+            log: LogSchema.parse(s[KEY_LOG]),
+            settings: SettingsSchema.parse(s[KEY_SETTINGS]),
+            failed: ConnectFailureSchema.safeParse(s[KEY_CONNECT_FAILED]).data,
+            nudge: PasswordsNudgeSchema.safeParse(s[KEY_PASSWORDS_NUDGE]).data,
+            pwOn: s[KEY_PASSWORDS] === true,
+            pwOff: s[KEY_PASSWORDS_OFF] === true,
+        };
+    },
+    sandboxExtras: async (keys: readonly SandboxKey[]) => {
+        const scopes = new Map<SandboxKey, WebExtScopes>();
+        const logos = new Map<SandboxKey, string | undefined>();
+        if (keys.length === 0) {
+            return { scopes, logos };
+        }
+        const s = await chrome.storage.local.get(keys.flatMap((key) => [`${KEY_SCOPES_OF}${key}`, `${KEY_LOGO_OF}${key}`]));
+        for (const key of keys) {
+            const sk = `${KEY_SCOPES_OF}${key}`;
+            scopes.set(key, resolveScopes(s[sk] === undefined, WebExtScopesSchema.safeParse(s[sk])));
+            logos.set(key, LogoSchema.safeParse(s[`${KEY_LOGO_OF}${key}`]).data);
+        }
+        return { scopes, logos };
+    },
 
     // Every paired sandbox, in the order they were paired.
     sandboxes: async (): Promise<PairedSandbox[]> => await readSandboxes(),
@@ -300,11 +390,7 @@ export const store = {
             await chrome.storage.local.set({ [KEY_SANDBOXES]: list.map((paired) => (sandboxKey(paired.url) === renamed ? { ...paired, name } : paired)) });
         }),
     // One sandbox's logo, as its daemon last handed it over; none for one that has none, or never said.
-    logo: async (key: SandboxKey): Promise<string | undefined> => {
-        const name = `${KEY_LOGO_OF}${sandboxKey(key)}`;
-        const kept = LogoSchema.safeParse((await chrome.storage.local.get([name]))[name]);
-        return kept.success ? kept.data : undefined;
-    },
+    logo: async (key: SandboxKey): Promise<string | undefined> => await readSchema(`${KEY_LOGO_OF}${sandboxKey(key)}`, LogoSchema),
     setLogo: async (key: SandboxKey, logo: string | undefined): Promise<void> => {
         const name = `${KEY_LOGO_OF}${sandboxKey(key)}`;
         await (logo === undefined ? chrome.storage.local.remove([name]) : chrome.storage.local.set({ [name]: logo }));
@@ -314,10 +400,10 @@ export const store = {
     forgetSandbox: async (key: SandboxKey): Promise<void> =>
         await locked(async () => {
             const forgotten = sandboxKey(key);
-            const list = await readSandboxes();
+            const s = await chrome.storage.local.get([KEY_SANDBOXES, KEY_REQUESTS]);
             await chrome.storage.local.set({
-                [KEY_SANDBOXES]: list.filter((paired) => sandboxKey(paired.url) !== forgotten),
-                [KEY_REQUESTS]: (await readRequests()).filter((request) => request.sandbox !== forgotten),
+                [KEY_SANDBOXES]: SandboxesSchema.parse(s[KEY_SANDBOXES]).filter((paired) => sandboxKey(paired.url) !== forgotten),
+                [KEY_REQUESTS]: RequestsSchema.parse(s[KEY_REQUESTS]).filter((request) => request.sandbox !== forgotten),
             });
             await chrome.storage.local.remove([`${KEY_SCOPES_OF}${forgotten}`, `${KEY_LOGO_OF}${forgotten}`]);
             const windows = await readAgentWindows();
@@ -330,28 +416,22 @@ export const store = {
     // stored; a stored grant that does not parse is locked.
     scopes: async (key: SandboxKey): Promise<WebExtScopes> => {
         const name = `${KEY_SCOPES_OF}${sandboxKey(key)}`;
-        const raw: unknown = (await chrome.storage.local.get([name]))[name];
-        if (raw === undefined) {
-            return WebExtScopesSchema.parse({});
-        }
-        const parsed = WebExtScopesSchema.safeParse(raw);
-        if (!parsed.success) {
-            console.warn("intentic: the stored permissions do not parse, so every switch is off until the sandbox sends them again", parsed.error);
-            return LOCKED_SCOPES;
-        }
-        return parsed.data;
+        const raw = (await chrome.storage.local.get([name]))[name];
+        return resolveScopes(raw === undefined, WebExtScopesSchema.safeParse(raw));
     },
     setScopes: async (key: SandboxKey, scopes: WebExtScopes): Promise<void> =>
         await chrome.storage.local.set({ [`${KEY_SCOPES_OF}${sandboxKey(key)}`]: scopes }),
 
-    modes: async (): Promise<Record<string, WebExtGrant["mode"]>> =>
-        await read<Record<string, WebExtGrant["mode"]>>(KEY_MODES, {}, (raw) =>
-            typeof raw === "object" && raw !== null ? (raw as Record<string, WebExtGrant["mode"]>) : undefined,
-        ),
+    modes: async (): Promise<Record<string, WebExtGrant["mode"]>> => ModesSchema.parse((await chrome.storage.local.get([KEY_MODES]))[KEY_MODES]),
     setMode: async (origin: string, mode: WebExtGrant["mode"]): Promise<void> =>
         await locked(async () => {
             const modes = await store.modes();
             await chrome.storage.local.set({ [KEY_MODES]: { ...modes, [origin]: mode } });
+        }),
+    setModes: async (added: Record<string, WebExtGrant["mode"]>): Promise<void> =>
+        await locked(async () => {
+            const modes = await store.modes();
+            await chrome.storage.local.set({ [KEY_MODES]: { ...modes, ...added } });
         }),
     forgetMode: async (origin: string): Promise<void> =>
         await locked(async () => {
@@ -361,11 +441,10 @@ export const store = {
         }),
 
     // The owner's kill switch: only nothing stored is running, and a stored value that is not a boolean holds as paused.
-    paused: async (): Promise<boolean> => await read(KEY_PAUSED, false, (raw) => (typeof raw === "boolean" || raw === undefined ? raw : true)),
+    paused: async (): Promise<boolean> => PausedSchema.parse((await chrome.storage.local.get([KEY_PAUSED]))[KEY_PAUSED]),
     setPaused: async (paused: boolean): Promise<void> => await chrome.storage.local.set({ [KEY_PAUSED]: paused }),
 
-    log: async (): Promise<ActivityEntry[]> =>
-        await read<ActivityEntry[]>(KEY_LOG, [], (raw) => (Array.isArray(raw) ? (raw as ActivityEntry[]) : undefined)),
+    log: async (): Promise<ActivityEntry[]> => LogSchema.parse((await chrome.storage.local.get([KEY_LOG]))[KEY_LOG]),
     append: async (entry: ActivityEntry): Promise<void> =>
         await locked(async () => {
             const log = await store.log();
@@ -396,10 +475,7 @@ export const store = {
     setChoice: async (choice: SiteChoice): Promise<void> => await chrome.storage.local.set({ [KEY_CHOICE]: choice }),
     // Spends the pick if it is for `origin` and still fresh; one for another site is left for its own grant.
     takeChoice: async (origin: string, now: number): Promise<SiteChoice | undefined> => {
-        const choice = await read<SiteChoice | undefined>(KEY_CHOICE, undefined, (raw) => {
-            const parsed = SiteChoiceSchema.safeParse(raw);
-            return parsed.success ? parsed.data : undefined;
-        });
+        const choice = await readSchema(KEY_CHOICE, SiteChoiceSchema);
         if (choice?.origin !== origin) {
             return undefined;
         }
@@ -409,34 +485,25 @@ export const store = {
 
     // A pairing code the sandbox's page handed over, waiting for the popup to finish it: redeeming needs a host
     // permission, which Chrome only grants from a user gesture, so a page can't connect the browser on its own.
-    inbox: async (): Promise<OfferedPairing | undefined> =>
-        await read<OfferedPairing | undefined>(KEY_INBOX, undefined, (raw) => offeredOf(pairedOf(raw), OfferedFromSchema.safeParse(raw).data?.from)),
+    inbox: async (): Promise<OfferedPairing | undefined> => await readSchema(KEY_INBOX, OfferedSchema),
     setInbox: async (pairing: OfferedPairing | undefined): Promise<void> =>
         pairing === undefined ? await chrome.storage.local.remove([KEY_INBOX]) : await chrome.storage.local.set({ [KEY_INBOX]: pairing }),
     // The pairing the person just pressed Connect on, waiting for Chrome's grant of its origin.
-    armed: async (): Promise<ArmedPairing | undefined> =>
-        await read<ArmedPairing | undefined>(KEY_CONNECTING, undefined, (raw) => {
-            const parsed = ArmedSchema.safeParse(raw);
-            const pairing = parsed.success ? offeredOf(pairedOf(parsed.data), parsed.data.from) : undefined;
-            return parsed.success && pairing !== undefined ? { ...pairing, at: parsed.data.at } : undefined;
-        }),
+    armed: async (): Promise<ArmedPairing | undefined> => {
+        const parsed = ArmedSchema.safeParse((await chrome.storage.local.get([KEY_CONNECTING]))[KEY_CONNECTING]);
+        const pairing = parsed.success ? OfferedSchema.safeParse(parsed.data).data : undefined;
+        return parsed.success && pairing !== undefined ? { ...pairing, at: parsed.data.at } : undefined;
+    },
     setArmed: async (armed: ArmedPairing | undefined): Promise<void> =>
         armed === undefined ? await chrome.storage.local.remove([KEY_CONNECTING]) : await chrome.storage.local.set({ [KEY_CONNECTING]: armed }),
-    connectFailed: async (): Promise<ConnectFailure | undefined> =>
-        await read<ConnectFailure | undefined>(KEY_CONNECT_FAILED, undefined, (raw) => {
-            const parsed = ConnectFailureSchema.safeParse(raw);
-            return parsed.success ? parsed.data : undefined;
-        }),
+    connectFailed: async (): Promise<ConnectFailure | undefined> => await readSchema(KEY_CONNECT_FAILED, ConnectFailureSchema),
     setConnectFailed: async (failure: ConnectFailure | undefined): Promise<void> =>
         failure === undefined
             ? await chrome.storage.local.remove([KEY_CONNECT_FAILED])
             : await chrome.storage.local.set({ [KEY_CONNECT_FAILED]: failure }),
 
     // Sites the person declined, with when; entries past DECLINE_HOLD_MS are dropped on every write.
-    declined: async (): Promise<Record<string, number>> =>
-        await read<Record<string, number>>(KEY_DECLINED, {}, (raw) =>
-            typeof raw === "object" && raw !== null ? (raw as Record<string, number>) : undefined,
-        ),
+    declined: async (): Promise<Record<string, number>> => DeclinedSchema.parse((await chrome.storage.local.get([KEY_DECLINED]))[KEY_DECLINED]),
     decline: async (origin: string, at: number): Promise<void> =>
         await locked(async () => {
             const kept = Object.entries(await store.declined()).filter(([, when]) => at - when < DECLINE_HOLD_MS);
@@ -451,11 +518,7 @@ export const store = {
             }
         }),
 
-    settings: async (): Promise<Settings> =>
-        await read<Settings>(KEY_SETTINGS, DEFAULT_SETTINGS, (raw) => {
-            const value = raw as Partial<Settings> | undefined;
-            return typeof value === "object" && value !== null ? { ...DEFAULT_SETTINGS, ...value } : undefined;
-        }),
+    settings: async (): Promise<Settings> => SettingsSchema.parse((await chrome.storage.local.get([KEY_SETTINGS]))[KEY_SETTINGS]),
     setSettings: async (settings: Settings): Promise<void> => await chrome.storage.local.set({ [KEY_SETTINGS]: settings }),
 
     // Each sandbox's agent works in a window of its own, so two agents never point the same tab two ways.
@@ -471,11 +534,7 @@ export const store = {
             }
             await chrome.storage.session.set({ [KEY_AGENT_WINDOWS]: windows });
         }),
-    agentWindowBounds: async (): Promise<WindowBounds | undefined> =>
-        await read<WindowBounds | undefined>(KEY_AGENT_BOUNDS, undefined, (raw) => {
-            const parsed = BoundsSchema.safeParse(raw);
-            return parsed.success ? parsed.data : undefined;
-        }),
+    agentWindowBounds: async (): Promise<WindowBounds | undefined> => await readSchema(KEY_AGENT_BOUNDS, BoundsSchema),
     setAgentWindowBounds: async (bounds: WindowBounds | undefined): Promise<void> =>
         bounds === undefined ? await chrome.storage.local.remove([KEY_AGENT_BOUNDS]) : await chrome.storage.local.set({ [KEY_AGENT_BOUNDS]: bounds }),
 
@@ -493,26 +552,21 @@ export const store = {
         }),
 
     // When the popup last opened itself; kept in storage because the worker that opened it may not live to the next ask.
-    promptedAt: async (): Promise<number> => await read(KEY_PROMPTED, 0, (raw) => (typeof raw === "number" ? raw : undefined)),
+    promptedAt: async (): Promise<number> => PromptedSchema.parse((await chrome.storage.local.get([KEY_PROMPTED]))[KEY_PROMPTED]),
     setPromptedAt: async (at: number): Promise<void> => await chrome.storage.local.set({ [KEY_PROMPTED]: at }),
 
     // One kept yes (policy.ts KeptApproval), in storage since the worker that kept it may not be the one the retry
     // reaches. One at a time: it is for the retry of the action that just failed, not a stock of answers.
     keepApproval: async (approval: KeptApproval): Promise<void> => await chrome.storage.local.set({ [KEY_APPROVAL]: approval }),
-    passwordsEnabled: async (): Promise<boolean> =>
-        await read(KEY_PASSWORDS, false, (raw) => (typeof raw === "boolean" ? raw : undefined)),
+    passwordsEnabled: async (): Promise<boolean> => (await chrome.storage.local.get([KEY_PASSWORDS]))[KEY_PASSWORDS] === true,
     setPasswordsEnabled: async (on: boolean): Promise<void> =>
         on ? await chrome.storage.local.set({ [KEY_PASSWORDS]: true }) : await chrome.storage.local.remove([KEY_PASSWORDS]),
 
-    passwordsTurnedOff: async (): Promise<boolean> => await read(KEY_PASSWORDS_OFF, false, (raw) => (typeof raw === "boolean" ? raw : undefined)),
+    passwordsTurnedOff: async (): Promise<boolean> => (await chrome.storage.local.get([KEY_PASSWORDS_OFF]))[KEY_PASSWORDS_OFF] === true,
     setPasswordsTurnedOff: async (off: boolean): Promise<void> =>
         off ? await chrome.storage.local.set({ [KEY_PASSWORDS_OFF]: true }) : await chrome.storage.local.remove([KEY_PASSWORDS_OFF]),
 
-    passwordsNudge: async (): Promise<PasswordsNudge | undefined> =>
-        await read<PasswordsNudge | undefined>(KEY_PASSWORDS_NUDGE, undefined, (raw) => {
-            const parsed = PasswordsNudgeSchema.safeParse(raw);
-            return parsed.success ? parsed.data : undefined;
-        }),
+    passwordsNudge: async (): Promise<PasswordsNudge | undefined> => await readSchema(KEY_PASSWORDS_NUDGE, PasswordsNudgeSchema),
     setPasswordsNudge: async (nudge: PasswordsNudge | undefined): Promise<void> =>
         nudge === undefined ? await chrome.storage.local.remove([KEY_PASSWORDS_NUDGE]) : await chrome.storage.local.set({ [KEY_PASSWORDS_NUDGE]: nudge }),
 
@@ -525,16 +579,12 @@ export const store = {
         return parsed.success && now - parsed.data.at <= PASSWORDS_INTENT_MS ? parsed.data : undefined;
     },
 
-    neverSaveHosts: async (): Promise<string[]> =>
-        await read<string[]>(KEY_NEVER_SAVE, [], (raw) => (Array.isArray(raw) ? raw.filter((h) => typeof h === "string") : undefined)),
+    neverSaveHosts: async (): Promise<string[]> => NeverHostsSchema.parse((await chrome.storage.local.get([KEY_NEVER_SAVE]))[KEY_NEVER_SAVE]),
     setNeverSaveHosts: async (hosts: string[]): Promise<void> => await chrome.storage.local.set({ [KEY_NEVER_SAVE]: hosts }),
 
     // Spends the kept yes if it answers `wanted`; one that doesn't is left for its own retry until it expires.
     takeApproval: async (wanted: Omit<KeptApproval, "at">, now: number): Promise<boolean> => {
-        const kept = await read<KeptApproval | undefined>(KEY_APPROVAL, undefined, (raw) => {
-            const parsed = KeptApprovalSchema.safeParse(raw);
-            return parsed.success ? parsed.data : undefined;
-        });
+        const kept = await readSchema(KEY_APPROVAL, KeptApprovalSchema);
         if (!approvalCovers(kept, wanted, now)) {
             return false;
         }

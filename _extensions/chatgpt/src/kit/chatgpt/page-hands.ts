@@ -114,18 +114,41 @@ export const installReading = (site: ChatGptPage, host: string): boolean => {
     };
     // The accessible name as the snapshot computes it (page/driver.ts), so a name seen there finds the element here.
     const nameOf = (el: Element): string => {
-        const labelled = (el.getAttribute("aria-labelledby") ?? "")
-            .split(/\s+/)
-            .filter((id) => id !== "")
-            .map((id) => document.getElementById(id)?.textContent ?? "")
-            .join(" ");
-        const candidates = [el.getAttribute("aria-label"), labelled, el.getAttribute("alt"), el.getAttribute("placeholder"), el.getAttribute("title"), textOf(el)];
-        return squash(candidates.find((candidate) => candidate !== null && candidate.trim() !== "") ?? "");
+        const direct = el.getAttribute("aria-label");
+        if (direct !== null && direct.trim() !== "") {
+            return squash(direct);
+        }
+        const labelledAttr = el.getAttribute("aria-labelledby");
+        if (labelledAttr !== null && labelledAttr.trim() !== "") {
+            const parts: string[] = [];
+            for (const id of labelledAttr.split(/\s+/)) {
+                if (id !== "") {
+                    const part = document.getElementById(id)?.textContent ?? "";
+                    if (part !== "") {
+                        parts.push(part);
+                    }
+                }
+            }
+            const labelled = parts.join(" ");
+            if (labelled.trim() !== "") {
+                return squash(labelled);
+            }
+        }
+        for (const attr of ["alt", "placeholder", "title"]) {
+            const val = el.getAttribute(attr);
+            if (val !== null && val.trim() !== "") {
+                return squash(val);
+            }
+        }
+        return squash(textOf(el));
     };
     const visible = (el: Element): boolean => {
         const rect = el.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) {
+            return false;
+        }
         const style = window.getComputedStyle(el);
-        return rect.width > 0 && rect.height > 0 && style.visibility !== "hidden" && style.display !== "none";
+        return style.visibility !== "hidden" && style.display !== "none";
     };
     const fallbackOf = (lookup: Lookup): Element[] => {
         if (lookup.testId !== undefined) {
@@ -134,12 +157,31 @@ export const installReading = (site: ChatGptPage, host: string): boolean => {
         const byId = lookup.id === undefined ? null : document.getElementById(lookup.id);
         return byId === null ? [] : [byId];
     };
+    const ROLE_SELECTORS = new Map<string, string>([
+        ["button", 'button, input[type="submit" i], input[type="button" i], [role="button"]'],
+        ["link", 'a[href], [role="link"]'],
+        ["textbox", 'textarea, input, [contenteditable], [role="textbox"]'],
+    ]);
+    const candidatesFor = (role: string): NodeListOf<Element> => document.querySelectorAll(ROLE_SELECTORS.get(role) ?? `[role="${role}"]`);
     const findAll = (lookup: Lookup): Element[] => {
         const name = regex(lookup.name);
-        const byRole = Array.from(document.querySelectorAll("*")).filter((el) => roleOf(el) === lookup.role && visible(el) && name.test(nameOf(el)));
+        const byRole: Element[] = [];
+        for (const el of candidatesFor(lookup.role)) {
+            if (roleOf(el) === lookup.role && visible(el) && name.test(nameOf(el))) {
+                byRole.push(el);
+            }
+        }
         return byRole.length > 0 ? byRole : fallbackOf(lookup).filter(visible);
     };
-    const locate = (lookup: Lookup): Element | undefined => findAll(lookup)[0];
+    const locate = (lookup: Lookup): Element | undefined => {
+        const name = regex(lookup.name);
+        for (const el of candidatesFor(lookup.role)) {
+            if (roleOf(el) === lookup.role && visible(el) && name.test(nameOf(el))) {
+                return el;
+            }
+        }
+        return fallbackOf(lookup).find(visible);
+    };
     window.intenticChatgpt = { ...window.intenticChatgpt, reading: { site, regex, squash, textOf, nameOf, findAll, locate } };
     return true;
 };
@@ -275,12 +317,27 @@ export const installWatching = (): boolean => {
             .join(" ");
     // A working line ("Thinking", "Creating image") in the answer's own turns: one elsewhere on the page (a label left
     // over from an earlier turn, the sidebar) says nothing about this answer.
+    const busyRe = regex(site.working);
+    const busyFlags = site.working.flags.includes("i") ? site.working.flags : `${site.working.flags}i`;
+    const busyAnyCase = new RegExp(site.working.source, busyFlags);
+    const busyAnywhere = new RegExp(site.working.source.replace(/^\^/, ""), busyFlags);
     const working = (baseline: Baseline): string => {
-        const busy = regex(site.working);
         for (const turn of turnsSince(baseline)) {
-            const line = Array.from(turn.querySelectorAll("*")).find((el) => el.children.length === 0 && busy.test(squash(textOf(el))));
-            if (line !== undefined) {
-                return squash(textOf(line)).slice(0, 80);
+            if (!busyAnywhere.test(turn.textContent ?? "")) {
+                continue;
+            }
+            for (const el of turn.querySelectorAll("*")) {
+                if (el.children.length !== 0) {
+                    continue;
+                }
+                const raw = squash(el.textContent ?? "");
+                if (raw === "" || !busyAnyCase.test(raw)) {
+                    continue;
+                }
+                const shown = squash(textOf(el));
+                if (busyRe.test(shown)) {
+                    return shown.slice(0, 80);
+                }
             }
         }
         return "";

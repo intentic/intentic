@@ -260,10 +260,15 @@ const renderWelcome = (state: PopupState): void => {
 // ── Sites ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 // Sites of one domain side by side (api.intentic.dev beside app.intentic.dev), then by name.
-const bySite = (a: WebExtGrant, b: WebExtGrant): number => {
-    const [siteA, siteB] = [siteOf(a.origin), siteOf(b.origin)];
-    return domainOf(siteA).localeCompare(domainOf(siteB)) || siteA.localeCompare(siteB);
-};
+const siteCollator = new Intl.Collator();
+const sortedGrants = (grants: readonly WebExtGrant[]): WebExtGrant[] =>
+    grants
+        .map((grant) => {
+            const site = siteOf(grant.origin);
+            return { grant, site, domain: domainOf(site) };
+        })
+        .sort((a, b) => siteCollator.compare(a.domain, b.domain) || siteCollator.compare(a.site, b.site))
+        .map((entry) => entry.grant);
 
 // What was typed into "Find or add a site", as the site it names: an origin pattern, or why it is none.
 const typedSite = (state: PopupState, typed: string): { readonly origin: string } | { readonly refusal: string } => {
@@ -353,7 +358,7 @@ const siteNotes = (state: PopupState): HTMLElement[] => {
 let here: string | undefined;
 
 const renderSites = (state: PopupState): void => {
-    const grants = state.grants.toSorted(bySite);
+    const grants = sortedGrants(state.grants);
     byId("site-notes").replaceChildren(...siteNotes(state));
     const typed = byId<HTMLInputElement>("find-site").value.trim();
     const needle = typed.toLowerCase();
@@ -401,50 +406,70 @@ const renderSettings = (state: PopupState): void => {
 };
 
 let current: PopupState | undefined;
-let drawn = "";
+// Per-section change keys so an incoming activity entry only redraws Activity instead of tearing down Sites favicons,
+// Sandboxes logos, open Scripts disclosures and Settings.
+const drawn: Record<string, string> = {};
+let hasScriptsTab = false;
 let busy: Promise<void> | undefined;
 let again = false;
+let nextCached = false;
 
-// The site of the tab in front, when Chrome names it: `activeTab` does once the person clicks the toolbar icon, and
-// a popup that opened by itself (an agent's request) gets nothing, which simply leaves the "this tab" row out.
-const tabInFront = async (sandboxes: ReadonlySet<string>): Promise<string | undefined> => {
-    const [inFront] = await chrome.tabs.query({ active: true, currentWindow: true });
-    const pattern = originPattern(inFront?.url);
-    return pattern === undefined || sandboxes.has(pattern) ? undefined : pattern;
+const paint = (section: string, key: string, run: () => void): void => {
+    if (drawn[section] !== key) {
+        drawn[section] = key;
+        run();
+    }
 };
 
-const draw = async (): Promise<void> => {
-    const state = await send<PopupState>({ type: "state" });
-    const front = await tabInFront(sandboxOrigins(state));
+const SILENT_KEY = /^(?:promptedAt|approval|agentWindowBounds|passwordsNeverHosts|choice|connecting|declined|userScript(?:Tries|Declines)|mediaNotes)$|^(?:userScriptData|kit):/;
+const PASSWORDS_KEY = /^passwords(?:On|TurnedOff|Nudge)$/;
+const logoKey = (logo: string | undefined): string => (logo === undefined ? "" : `${logo.length}:${logo.slice(0, 24)}:${logo.slice(-24)}`);
+
+const draw = async (cachedPasswords: boolean): Promise<void> => {
+    const [state, tabs] = await Promise.all([
+        send<PopupState>({ type: "state", cachedPasswords }),
+        chrome.tabs.query({ active: true, currentWindow: true }),
+    ]);
+    const { sandboxes, grants, pending, offered, paused, log, settings, passwords, passwordsNudge, asking, scripts } = state;
+    const pattern = originPattern(tabs[0]?.url);
+    const front = pattern === undefined || sandboxOrigins(state).has(pattern) ? undefined : pattern;
     current = state;
     here = front;
-    // Redraws only when something changed: replacing a button under a pointer mid-click loses the click.
-    const key = JSON.stringify([state, front]);
-    if (key !== drawn) {
-        drawn = key;
-        renderHeader(state);
-        renderAlerts(state);
-        renderWelcome(state);
-        renderSites(state);
-        const scripts = renderScripts(state, refresh);
-        renderSandboxes(state, refresh);
-        renderActivity(state);
-        renderSettings(state);
-        renderTabs(state, scripts);
-    }
+    const heads = sandboxes.map((s) => [s.url, s.name, s.link, s.scopes, s.agentWindowOpen, logoKey(s.logo)]);
+    const faces = sandboxes.map((s) => [s.url, s.name, logoKey(s.logo)]);
+    const enc = JSON.stringify;
+    paint("h", enc([heads, paused]), () => renderHeader(state));
+    paint("a", enc([paused, offered, asking, pending, scripts.requests, passwordsNudge, passwords.browser, heads]), () => renderAlerts(state));
+    paint("w", enc([sandboxes.length === 0, offered === undefined]), () => renderWelcome(state));
+    paint("s", enc([grants, front, pending.length === 0, heads]), () => renderSites(state));
+    paint("u", enc([scripts.availability, scripts.toggle, scripts.rows, heads]), () => {
+        hasScriptsTab = renderScripts(state, refresh);
+    });
+    paint("b", enc([heads, paused]), () => renderSandboxes(state, refresh));
+    paint("l", enc([log, faces]), () => renderActivity(state));
+    paint("g", enc([settings, passwords, sandboxes.length]), () => renderSettings(state));
+    paint("t", enc([sandboxes.length, grants.length, paused, scripts.rows.map((r) => [r.stopped, r.errors]), hasScriptsTab, heads]), () =>
+        renderTabs(state, hasScriptsTab),
+    );
     tickTimes();
 };
 
 // One draw at a time; a change that lands mid-draw asks for one more rather than racing it.
-const refresh = async (): Promise<void> => {
+const refreshWith = async (cachedPasswords: boolean): Promise<void> => {
+    if (!cachedPasswords) {
+        nextCached = false;
+    }
     if (busy !== undefined) {
         again = true;
         return await busy;
     }
+    nextCached = cachedPasswords;
     busy = (async () => {
         do {
+            const cached = nextCached;
             again = false;
-            await draw();
+            nextCached = true;
+            await draw(cached);
         } while (again);
     })();
     try {
@@ -453,6 +478,8 @@ const refresh = async (): Promise<void> => {
         busy = undefined;
     }
 };
+
+const refresh = async (): Promise<void> => await refreshWith(false);
 
 const wireFind = (): void => {
     const form = byId<HTMLFormElement>("find-form");
@@ -509,19 +536,25 @@ const wire = (): void => {
 
     // Follows the worker while open, never on a timer: what it stores (a request arriving, the agent's next call, a
     // pause from another window), and what it holds in memory and tells (a sandbox's socket opening or dropping).
-    chrome.storage.onChanged.addListener(() => void refresh());
+    chrome.storage.onChanged.addListener((changes) => {
+        const keys = Object.keys(changes);
+        if (keys.every((key) => SILENT_KEY.test(key))) {
+            return;
+        }
+        void refreshWith(!keys.some((key) => PASSWORDS_KEY.test(key)));
+    });
     chrome.runtime.onMessage.addListener((message) => {
         if (message === POPUP_CHANGED) {
-            void refresh();
+            void refreshWith(true);
         }
     });
     // A site Chrome grants or takes back from its own menu, and the tab in front changing, for the "this tab" row.
     chrome.permissions.onAdded.addListener(() => void refresh());
     chrome.permissions.onRemoved.addListener(() => void refresh());
-    chrome.tabs.onActivated.addListener(() => void refresh());
+    chrome.tabs.onActivated.addListener(() => void refreshWith(true));
     chrome.tabs.onUpdated.addListener((_id, change, updated) => {
         if (updated.active === true && change.url !== undefined) {
-            void refresh();
+            void refreshWith(true);
         }
     });
     // Back in sight: what nothing tells (Passwords locked or unlocked in the desktop app) is read again, and the times

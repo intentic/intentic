@@ -88,9 +88,17 @@ export const whyStopped = (
     return readOnly === undefined ? undefined : `${siteOf(readOnly)} is read only`;
 };
 
-export const stopContext = async (): Promise<{ readonly ready: boolean; readonly paused: boolean; readonly modes: ReadonlyMap<string, WebExtGrant["mode"]> }> => {
-    const [state, paused, grants] = await Promise.all([availability(), store.paused(), currentGrants()]);
-    return { ready: state === "ready", paused, modes: new Map(grants.map((grant) => [grant.origin, grant.mode])) };
+export const stopContext = async (cached?: {
+    readonly ready?: boolean | undefined;
+    readonly paused?: boolean | undefined;
+    readonly grants?: readonly WebExtGrant[] | undefined;
+}): Promise<{ readonly ready: boolean; readonly paused: boolean; readonly modes: ReadonlyMap<string, WebExtGrant["mode"]> }> => {
+    const [ready, paused, grants] = await Promise.all([
+        cached?.ready !== undefined ? cached.ready : availability().then((state) => state === "ready"),
+        cached?.paused !== undefined ? cached.paused : store.paused(),
+        cached?.grants !== undefined ? cached.grants : currentGrants(),
+    ]);
+    return { ready, paused, modes: new Map(grants.map((grant) => [grant.origin, grant.mode])) };
 };
 
 // Where the script's world may reach: its own sites and its @connect hosts, nothing else. Styles may be inline, since
@@ -143,22 +151,64 @@ const registrationOf = (script: InstalledScript): chrome.RegisteredUserScript =>
 let syncing: Promise<void> | undefined;
 let syncAgain = false;
 
+const sameList = (a: readonly string[] | undefined, b: readonly string[] | undefined): boolean => {
+    const left = a ?? [];
+    const right = b ?? [];
+    return left.length === right.length && left.every((value, index) => value === right[index]);
+};
+
+const sameRegistration = (existing: chrome.RegisteredUserScript, next: chrome.RegisteredUserScript): boolean => {
+    const leftJs = existing.js ?? [];
+    const rightJs = next.js ?? [];
+    return (
+        existing.runAt === next.runAt &&
+        existing.worldId === next.worldId &&
+        sameList(existing.matches, next.matches) &&
+        sameList(existing.excludeMatches, next.excludeMatches) &&
+        leftJs.length === rightJs.length &&
+        leftJs.every((source, index) => source.code === rightJs[index]?.code)
+    );
+};
+
 const syncOnce = async (): Promise<void> => {
-    const api = scriptsApi();
+    const api = chrome.userScripts;
     if (api === undefined) {
         return;
     }
-    const [scripts, context] = await Promise.all([kept.scripts(), stopContext()]);
+    let existing: chrome.RegisteredUserScript[];
+    try {
+        existing = await api.getScripts();
+    } catch {
+        return;
+    }
+    const [scripts, context] = await Promise.all([kept.scripts(), stopContext({ ready: true })]);
     const running = scripts.filter((script) => whyStopped(script, context) === undefined);
-    const registered = new Set((await api.getScripts()).map((each) => each.id));
+    const registered = new Map(existing.map((each) => [each.id, each]));
     const wanted = new Set(running.map((script) => script.id));
-    const stale = [...registered].filter((id) => !wanted.has(id));
+    const stale = [...registered.keys()].filter((id) => !wanted.has(id));
     if (stale.length > 0) {
         await api.unregister({ ids: stale });
     }
+    if (running.length === 0) {
+        return;
+    }
+    await Promise.all(running.map(async (script) => await api.configureWorld({ worldId: script.id, messaging: true, csp: cspFor(script) })));
+    const toRegister: chrome.RegisteredUserScript[] = [];
+    const toUpdate: chrome.RegisteredUserScript[] = [];
     for (const script of running) {
-        await api.configureWorld({ worldId: script.id, messaging: true, csp: cspFor(script) });
-        await (registered.has(script.id) ? api.update([registrationOf(script)]) : api.register([registrationOf(script)]));
+        const next = registrationOf(script);
+        const prev = registered.get(script.id);
+        if (prev === undefined) {
+            toRegister.push(next);
+        } else if (!sameRegistration(prev, next)) {
+            toUpdate.push(next);
+        }
+    }
+    if (toRegister.length > 0) {
+        await api.register(toRegister);
+    }
+    if (toUpdate.length > 0) {
+        await api.update(toUpdate);
     }
 };
 

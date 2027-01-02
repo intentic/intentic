@@ -5,7 +5,7 @@ import { RPCHandler } from "@orpc/server/websocket";
 import { tellPopup } from "./messages.js";
 import { refreshPresentation } from "./tools/presentation.js";
 import { createWebExtRouter } from "./router.js";
-import { type SandboxKey, sandboxKey, sandboxName, store } from "./store.js";
+import { type PairedSandbox, type SandboxKey, sandboxKey, sandboxName, store } from "./store.js";
 
 // This browser's peer-dial sockets (sandbox-contract/peer-dial.ts), one per paired sandbox, shaped by the MV3 service
 // worker's lifetime (Chrome kills it after ~30s idle):
@@ -72,16 +72,17 @@ const dial = (key: SandboxKey): PeerLink => {
 // only started a worker every minute to find that out.
 export const LINK_ALARM = "intentic-link";
 
-export const followLinkAlarm = async (): Promise<void> => {
-    if ((await store.sandboxes()).length > 0) {
+export const followLinkAlarm = async (known?: readonly PairedSandbox[]): Promise<void> => {
+    const list = known ?? (await store.sandboxes());
+    if (list.length > 0) {
         chrome.alarms.create(LINK_ALARM, { periodInMinutes: 1 });
     } else {
         await chrome.alarms.clear(LINK_ALARM);
     }
 };
 
-const reconcile = async (): Promise<void> => {
-    const paired = new Set((await store.sandboxes()).map((sandbox) => sandboxKey(sandbox.url)));
+const reconcile = async (known?: readonly PairedSandbox[]): Promise<void> => {
+    const paired = new Set((known ?? (await store.sandboxes())).map((sandbox) => sandboxKey(sandbox.url)));
     for (const [key, link] of links) {
         if (!paired.has(key)) {
             link.stop("unpaired");
@@ -103,8 +104,9 @@ const reconcile = async (): Promise<void> => {
 // One pass at a time: two passes reading the list together would each dial the same sandbox, and the socket of the one
 // that lost would live on with nothing holding it.
 let ensuring: Promise<void> = Promise.resolve();
-export const ensureLinks = async (): Promise<void> => {
-    ensuring = ensuring.then(reconcile, reconcile);
+export const ensureLinks = async (known?: readonly PairedSandbox[]): Promise<void> => {
+    const run = async () => await reconcile(known);
+    ensuring = ensuring.then(run, run);
     await ensuring;
 };
 

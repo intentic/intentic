@@ -72,7 +72,7 @@ const uploadFile = async (from: SandboxKey, ref: string, ticket: string | undefi
     const pin = await inputFor(page, ref, file);
     const { origin, host } = new URL(target.url);
     const what = `give ${host} the file “${file.name}” (${megabytes(file.data.byteLength)}) from its sandbox`;
-    if (needsConfirm(await store.scopes(from), false) && !(await askPerson(from, target, `Your agent wants to ${what}. Allow it?`, CONFIRM_TIMEOUT_MS))) {
+    if (needsConfirm(target.scopes, false) && !(await askPerson(from, target, `Your agent wants to ${what}. Allow it?`, CONFIRM_TIMEOUT_MS))) {
         throw new RefusedError(`The person said no (or did not answer) to: ${what}. Do not try another way round it; ask them what they would prefer.`);
     }
     // Checked again, minutes later where they were asked: the tab may have been paused, narrowed to reading, or moved to another site.

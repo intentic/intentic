@@ -19,8 +19,8 @@ export const ownWindow = async (): Promise<boolean> => (await store.settings()).
 
 // A sandbox's agent window while it is still open, with its tabs. An id kept for a window that has since closed is
 // forgotten here, so the next `open` makes a new one.
-export const agentWindow = async (from: SandboxKey): Promise<chrome.windows.Window | undefined> => {
-    const id = await store.agentWindowId(from);
+export const agentWindow = async (from: SandboxKey, knownWindows?: Readonly<Record<SandboxKey, number>>): Promise<chrome.windows.Window | undefined> => {
+    const id = knownWindows !== undefined ? knownWindows[from] : await store.agentWindowId(from);
     if (id === undefined) {
         return undefined;
     }
@@ -41,7 +41,7 @@ export const isAgentWindow = async (windowId: number | undefined, from?: Sandbox
 };
 
 // The sandbox whose agent window `windowId` is, if it is one.
-export const agentWindowOwner = async (windowId: number | undefined): Promise<SandboxKey | undefined> =>
+const agentWindowOwner = async (windowId: number | undefined): Promise<SandboxKey | undefined> =>
     Object.entries(await store.agentWindows()).find(([, id]) => id === windowId)?.[0];
 
 // The tab in front in a sandbox's agent window: what its tools given no tab work on.
@@ -97,10 +97,18 @@ export const openInAgentWindow = async (from: SandboxKey, url: string, fresh: bo
 // where to open the next one.
 export const rememberBounds = async (window: chrome.windows.Window): Promise<void> => {
     const { left, top, width, height } = window;
-    if (!(await isAgentWindow(window.id)) || window.state === "minimized" || window.state === "fullscreen") {
+    if (
+        window.id === undefined ||
+        window.state === "minimized" ||
+        window.state === "fullscreen" ||
+        left === undefined ||
+        top === undefined ||
+        width === undefined ||
+        height === undefined
+    ) {
         return;
     }
-    if (left === undefined || top === undefined || width === undefined || height === undefined) {
+    if (!(await isAgentWindow(window.id))) {
         return;
     }
     await store.setAgentWindowBounds({ left, top, width, height });

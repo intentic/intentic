@@ -39,7 +39,8 @@ export const tellPopup = (): void => {
 
 export type PopupCommand =
     // Everything the popup renders, in one round trip: a popup that made six calls would paint in six stages.
-    | { readonly type: "state" }
+    // `cachedPasswords` reuses a recent native hello when an unrelated storage change (like activity log) triggers a redraw.
+    | { readonly type: "state"; readonly cachedPasswords?: boolean }
     // The person pressed Connect: on a pasted code, or (no code) on the pairing a sandbox's page parked. Sent before the
     // popup asks Chrome for the sandbox's origin, since Chrome's dialog closes the popup (background/connecting.ts).
     | { readonly type: "connect"; readonly code?: string }

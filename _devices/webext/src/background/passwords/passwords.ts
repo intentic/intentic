@@ -41,17 +41,37 @@ export type EnableResult = { readonly ok: true; readonly notice?: string } | { r
 const hasNative = async (): Promise<boolean> => await chrome.permissions.contains({ permissions: [NATIVE] });
 const hasAllSites = async (): Promise<boolean> => await chrome.permissions.contains({ origins: [ALL_SITES] });
 
-const scriptRegistered = async (): Promise<boolean> =>
+const registeredScript = async (): Promise<chrome.scripting.RegisteredContentScript | undefined> =>
     (
         await chrome.scripting
             .getRegisteredContentScripts({ ids: [SCRIPT_ID] })
             // Chrome throws for an id it never registered, which is the "none" this asks about
             .catch(() => [])
-    ).some((script) => script.id === SCRIPT_ID);
+    ).find((script) => script.id === SCRIPT_ID);
 
+const scriptRegistered = async (): Promise<boolean> => (await registeredScript()) !== undefined;
+
+const sameStrings = (a: readonly string[] | undefined, b: readonly string[] | undefined): boolean => {
+    const left = a ?? [];
+    const right = b ?? [];
+    return left.length === right.length && left.every((value, index) => value === right[index]);
+};
+
+const braveCache = new WeakMap<object, Promise<boolean>>();
 const browserName = async (): Promise<string> => {
-    if (navigator.brave?.isBrave !== undefined && (await navigator.brave.isBrave())) {
-        return "Brave";
+    const brave = navigator.brave;
+    if (brave?.isBrave !== undefined) {
+        let pending = braveCache.get(brave);
+        if (pending === undefined) {
+            pending = brave
+                .isBrave()
+                .then((yes) => yes === true)
+                .catch(() => false);
+            braveCache.set(brave, pending);
+        }
+        if (await pending) {
+            return "Brave";
+        }
     }
     const ua = navigator.userAgent;
     if (/Edg\//.test(ua)) {
@@ -135,20 +155,31 @@ const unregisterPasswordScript = async (): Promise<void> => {
 
 /** Registers the capture script while saving is on and every site is held, and removes it otherwise; answers whether it is registered. */
 export const syncPasswordContentScript = async (): Promise<boolean> => {
-    if (!(await store.passwordsEnabled()) || !(await hasAllSites())) {
+    const [enabled, all] = await Promise.all([store.passwordsEnabled(), hasAllSites()]);
+    if (!enabled || !all) {
         await unregisterPasswordScript();
         return false;
     }
     // No paired sandbox's own app gets the capture script.
+    const [sandboxes, existing] = await Promise.all([store.sandboxes(), registeredScript()]);
     const excludeMatches = [EXCLUDE_INTENTIC];
-    for (const sandbox of await store.sandboxes()) {
+    for (const sandbox of sandboxes) {
         const own = sandboxOwnOrigin(sandbox.url);
         if (own !== undefined && !excludeMatches.includes(own)) {
             excludeMatches.push(own);
         }
     }
     const script = { id: SCRIPT_ID, matches: [ALL_SITES], excludeMatches, js: ["passwords.js"], runAt: "document_idle" as const, persistAcrossSessions: true };
-    if (await scriptRegistered()) {
+    if (existing !== undefined) {
+        if (
+            sameStrings(existing.matches, script.matches) &&
+            sameStrings(existing.excludeMatches, script.excludeMatches) &&
+            sameStrings(existing.js, script.js) &&
+            existing.runAt === script.runAt &&
+            existing.persistAcrossSessions === script.persistAcrossSessions
+        ) {
+            return true;
+        }
         await chrome.scripting.updateContentScripts([script]);
     } else {
         await chrome.scripting.registerContentScripts([script]);
@@ -268,19 +299,40 @@ const kindOfHello = (hello: KeyringNativeResponse | Error): PasswordsUiKind => {
     return hello.code === "locked" ? { kind: "locked" } : { kind: "missing-host", message: hello.refusal };
 };
 
+// Short-lived reuse of the last hello for background popup redraws (e.g. activity log updates while the popup is open),
+// so agent tool calls don't ping the native keyring binary on every log append. Opening/focusing the popup always asks fresh.
+const HELLO_CACHE_MS = 15_000;
+let lastHello: { readonly at: number; readonly answer: KeyringNativeResponse | Error } | undefined;
+
 const helloOrError = async (): Promise<KeyringNativeResponse | Error> => {
+    let answer: KeyringNativeResponse | Error;
     try {
-        return await sayHello();
+        answer = await sayHello();
     } catch (error) {
-        return error instanceof Error ? error : new Error(errorMessage(error));
+        answer = error instanceof Error ? error : new Error(errorMessage(error));
     }
+    lastHello = { at: Date.now(), answer };
+    return answer;
 };
 
-export const passwordsUiStatus = async (): Promise<PasswordsUiStatus> => {
-    const [enabled, turnedOff, browser, saving, native] = await Promise.all([store.passwordsEnabled(), store.passwordsTurnedOff(), browserName(), browserSaving(), hasNative()]);
+export const passwordsUiStatus = async (options?: {
+    readonly cached?: boolean;
+    readonly preloaded?: { readonly enabled: boolean; readonly turnedOff: boolean };
+}): Promise<PasswordsUiStatus> => {
+    const [enabled, turnedOff, browser, saving, native] = await Promise.all([
+        options?.preloaded !== undefined ? options.preloaded.enabled : store.passwordsEnabled(),
+        options?.preloaded !== undefined ? options.preloaded.turnedOff : store.passwordsTurnedOff(),
+        browserName(),
+        browserSaving(),
+        hasNative(),
+    ]);
     const common = { enabled, browser, browserSaving: saving };
+    const cachedHello =
+        options?.cached === true && lastHello !== undefined && nativeHostFeatures() !== undefined && Date.now() - lastHello.at < HELLO_CACHE_MS
+            ? lastHello.answer
+            : undefined;
     // Asked whenever it can be: each hello also tells Passwords how this browser stands.
-    const hello = native ? await helloOrError() : undefined;
+    const hello = native ? (cachedHello ?? (await helloOrError())) : undefined;
     if (!enabled || hello === undefined) {
         return { kind: "off", turnedOff, ...common };
     }
@@ -321,6 +373,9 @@ export const handlePasswordContentMessage = async (message: PasswordContentMessa
     // The content script skips private windows itself; this holds even if it did not.
     if ((message.type === "capture" || message.type === "username") && sender.tab?.incognito === true) {
         return { ok: false, error: "Nothing is saved from a private window." };
+    }
+    if ((message.type === "capture" || message.type === "username") && (await store.neverSaveHosts()).includes(host)) {
+        return { ok: false, code: "never", refusal: "Never save is set for this site." };
     }
     switch (message.type) {
         case "username": {

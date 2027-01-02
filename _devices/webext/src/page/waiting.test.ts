@@ -180,6 +180,47 @@ test("a page already still enough, waiting on text, is not read again until it c
     }
 });
 
+// While a page is actively mutating under a quietFor wait, quiet cannot hold yet: innerText and busy() must not run on
+// every 50 ms check tick, only when the round actually ends.
+test("a page changing continuously under quietFor skips innerText and busy() until the round ends", async () => {
+    document.body.innerHTML = `<div id="stream">0</div>`;
+    const body = document.body;
+    const stream = document.getElementById("stream")!;
+    let bodyReads = 0;
+    let elReads = 0;
+    Object.defineProperty(body, "innerText", {
+        configurable: true,
+        get() {
+            bodyReads += 1;
+            return body.textContent;
+        },
+    });
+    Object.defineProperty(stream, "innerText", {
+        configurable: true,
+        get() {
+            elReads += 1;
+            return stream.textContent;
+        },
+    });
+    let tick = 0;
+    const iv = setInterval(() => {
+        tick += 1;
+        stream.textContent = `Token ${tick}`;
+    }, 100);
+    try {
+        watchPage("w");
+        const answer = await settle(waitRound("w", ask({ text: "Done", quietMs: 5_000 }), 5_000, true), 5_000);
+        expect(answer?.state).toBe("waiting");
+        expect(answer?.busy[0]).toMatch(/^div#stream "Token \d+":/);
+        expect(bodyReads).toBe(1);
+        expect(elReads).toBe(1);
+    } finally {
+        clearInterval(iv);
+        Reflect.deleteProperty(body, "innerText");
+        Reflect.deleteProperty(stream, "innerText");
+    }
+});
+
 // A round the worker gave up on (a page frozen, then thawed) may end after the next has started. It must neither take the
 // running round's ear nor leave a timer that stops the watch under a later round: stopped, the watch hears nothing more,
 // and a page still changing reads as quiet.

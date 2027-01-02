@@ -57,6 +57,10 @@ const busy = new Set<number>();
 // Chats in the session area, since tab ids mean nothing after a restart; the project in the local one, for good.
 const MEMORY = { chats: kitStorage("session", "chatgpt-chats"), project: kitStorage("local", "chatgpt-project") };
 
+// Injected check: the helpers stay in the isolated world across steps on the same ChatGPT document, so subsequent steps
+// skip reinstalling all four installers unless the document navigated or redirected off `host`.
+const helpersReady = (host: string): boolean => location.host === host && window.intenticChatgpt?.asking !== undefined;
+
 // One function into the tab, with the arguments pageCall bound to it there.
 const inject = async <Result>(page: number, call: PageCall<Result>): Promise<Awaited<Result> | undefined> =>
     // SAFETY: a PageCall's func and args were checked against each other where they were bound (pageCall).
@@ -171,23 +175,28 @@ const chromeHost = (from: SandboxKey): ChatgptHost<Collected> => {
             await chrome.tabs.update(page, { url });
             await untilTabLoaded(page);
         },
-        // The helpers stay in the isolated world, where the page's own scripts never see them, so `cleanup` is not run.
+        // The helpers stay in the isolated world, where the page's own scripts never see them, so `cleanup` is not run
+        // and already-installed helpers on the same ChatGPT document are reused without four extra injections per step.
         run: async <Result>(page: number, { helpers, step }: PageStep<Result>): Promise<Result | undefined> => {
-            for (const helper of helpers) {
-                await inject(page, helper);
+            if ((await answerOf(page, helpersReady, [CHATGPT_SITE.host])) !== true) {
+                const [reading, acting, watching, asking, ...rest] = helpers;
+                if (reading !== undefined) {
+                    await inject(page, reading);
+                }
+                await Promise.all([acting, watching].filter((helper): helper is PageCall<boolean> => helper !== undefined).map((helper) => inject(page, helper)));
+                if (asking !== undefined) {
+                    await inject(page, asking);
+                }
+                for (const extra of rest) {
+                    await inject(page, extra);
+                }
             }
             // SAFETY: a step answers its Result or null, and answerOf turns null into undefined.
             return (await inject(page, step)) as Result | undefined;
         },
         announce: (page, message) => announce(page, message),
         confirmSend: async (page, url) => await confirmSend(from, page, url),
-        collectFiles: async (tickets) => {
-            const files: Collected[] = [];
-            for (const ticket of tickets) {
-                files.push(await collectFile(from, ticket));
-            }
-            return files;
-        },
+        collectFiles: async (tickets) => await Promise.all(tickets.map(async (ticket) => await collectFile(from, ticket))),
         allowFiles: async (page, url, files) => await allowFiles(from, page, url, files),
         attachFiles: async (page, files) => await attachFiles(page, files),
         saveImage: async (page, src, stem) => await saveMediaFromTab(from, page, src, stem),

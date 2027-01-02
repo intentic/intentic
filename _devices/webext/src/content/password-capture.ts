@@ -5,7 +5,9 @@ import {
     fillInputValue,
     isContinueLike,
     isIncognitoContext,
+    isPasswordInput,
     isUsernameField,
+    type PasswordFieldSet,
     siteNameForCapture,
 } from "./password-heuristics.js";
 import { OVERLAY_MATERIALS } from "../page/overlay.js";
@@ -22,12 +24,20 @@ type BgFill =
 
 const send = async <T>(message: Record<string, unknown>): Promise<T> => (await chrome.runtime.sendMessage(message)) as T;
 
+// Loaded lazily on the first sign-in interaction rather than on every page load, so ordinary browsing does not wake
+// the service worker on every visit. The worker also enforces neverSaveHosts on capture/username as a backstop.
 const neverHosts = new Set<string>();
-void send<string[]>({ channel: "passwords", type: "never-list" }).then((list) => {
-    for (const h of list ?? []) {
-        neverHosts.add(h);
-    }
-});
+let neverLoaded: Promise<void> | undefined;
+const ensureNeverHosts = (): Promise<void> => {
+    neverLoaded ??= send<string[]>({ channel: "passwords", type: "never-list" })
+        .then((list) => {
+            for (const h of list ?? []) {
+                neverHosts.add(h);
+            }
+        })
+        .catch(() => undefined);
+    return neverLoaded;
+};
 
 chrome.runtime.onMessage.addListener((message) => {
     if (typeof message === "object" && message !== null && (message as { channel?: string }).channel === "passwords") {
@@ -47,12 +57,12 @@ let hadPasswordFilled = false;
 const STEP_MS = 5 * 60_000;
 let stepName: { host: string; username: string; at: number } | undefined;
 
-const noteUsernameStep = (): void => {
+const noteUsernameStep = (known?: HTMLInputElement): void => {
     if (isIncognitoContext()) {
         return;
     }
     const host = location.hostname;
-    const username = detectUsernameStep(document)?.value.trim();
+    const username = (known ?? detectUsernameStep(document))?.value.trim();
     if (neverHosts.has(host) || username === undefined || username === "" || username.length > 256) {
         return;
     }
@@ -63,30 +73,32 @@ const noteUsernameStep = (): void => {
 const stepUsername = (host: string): string | undefined =>
     stepName !== undefined && stepName.host === host && Date.now() - stepName.at <= STEP_MS ? stepName.username : undefined;
 
-const captureFailedFlag = (): boolean => {
+const captureFailedFlag = (form: PasswordFieldSet): boolean => {
     if (lastCapture === undefined || lastCapture.host !== location.hostname) {
         return false;
     }
     if (Date.now() - lastCapture.at > 20_000) {
         return false;
     }
-    const form = detectPasswordForm(document);
-    if (form === undefined || form.kind !== "login") {
+    if (form.kind !== "login") {
         return false;
     }
     const user = form.username?.value.trim() ?? "";
     return user === lastCapture.username;
 };
 
-const captureFromPage = async (): Promise<void> => {
+const captureFromPage = async (detected?: PasswordFieldSet, fromUnload = false): Promise<void> => {
     if (isIncognitoContext()) {
         return;
     }
     const host = location.hostname;
+    if (!fromUnload) {
+        await ensureNeverHosts();
+    }
     if (neverHosts.has(host)) {
         return;
     }
-    const form = detectPasswordForm(document);
+    const form = detected ?? detectPasswordForm(document);
     if (form === undefined) {
         return;
     }
@@ -100,7 +112,7 @@ const captureFromPage = async (): Promise<void> => {
     // None on the page: the first step's, if this page took one; else the worker fills it in from the one it kept.
     const username = own === undefined || own === "" ? stepUsername(host) : own;
     const title = siteNameForCapture();
-    const failed = captureFailedFlag();
+    const failed = captureFailedFlag(form);
     const response = await send<BgCaptureResult>({
         channel: "passwords",
         type: "capture",
@@ -160,19 +172,16 @@ const showToast = (host: string, username: string | undefined, saved: BgCaptureR
     setTimeout(() => root.remove(), 8000);
 };
 
+const SUBMIT_WORDS = /\b(sign in|log in|continue|submit|register|create account)\b/i;
+
 const isSubmitLike = (el: Element): boolean => {
     if (!(el instanceof HTMLElement)) {
         return false;
     }
-    const words = /\b(sign in|log in|continue|submit|register|create account)\b/i;
-    return el.matches('button[type="submit"], input[type="submit"]') || (el.getAttribute("role") === "button" && words.test(el.textContent ?? ""));
+    return el.matches('button[type="submit"], input[type="submit"]') || (el.getAttribute("role") === "button" && SUBMIT_WORDS.test(el.textContent ?? ""));
 };
 
-const nearPassword = (el: Element): boolean => {
-    const form = detectPasswordForm(document);
-    if (form === undefined) {
-        return false;
-    }
+const nearPassword = (el: Element, form: PasswordFieldSet): boolean => {
     const container = form.password.closest("form") ?? form.password.parentElement;
     return container !== null && (container === el || container.contains(el));
 };
@@ -200,17 +209,28 @@ document.addEventListener(
         if (!(el instanceof Element)) {
             return;
         }
-        // Next on a sign-in's first step, which has no password field yet.
         const control = el.closest("button, input[type=submit], input[type=button], [role=button]");
-        if (control !== null && isContinueLike(control) && detectPasswordForm(document) === undefined) {
-            noteUsernameStep();
+        if (control === null) {
             return;
         }
-        const button = el.closest("button, input[type=submit]");
-        if (button === null || !isSubmitLike(button) || !nearPassword(button)) {
+        // Next on a sign-in's first step, which has no password field yet.
+        if (isContinueLike(control)) {
+            const form = detectPasswordForm(document);
+            if (form === undefined) {
+                noteUsernameStep();
+                return;
+            }
+            if (control.matches("button, input[type=submit]") && isSubmitLike(control) && nearPassword(control, form)) {
+                void captureFromPage(form);
+            }
             return;
         }
-        void captureFromPage();
+        if (control.matches("button, input[type=submit]") && isSubmitLike(control)) {
+            const form = detectPasswordForm(document);
+            if (form !== undefined && nearPassword(control, form)) {
+                void captureFromPage(form);
+            }
+        }
     },
     true,
 );
@@ -219,8 +239,14 @@ document.addEventListener(
 document.addEventListener(
     "keydown",
     (event) => {
-        if (event.key === "Enter" && event.target instanceof HTMLInputElement && detectPasswordForm(document) === undefined && detectUsernameStep(document) === event.target) {
-            noteUsernameStep();
+        if (
+            event.key === "Enter" &&
+            event.target instanceof HTMLInputElement &&
+            event.target.value.trim() !== "" &&
+            isUsernameField(event.target) &&
+            detectUsernameStep(document) === event.target
+        ) {
+            noteUsernameStep(event.target);
         }
     },
     true,
@@ -232,6 +258,7 @@ document.addEventListener(
         const t = event.target;
         if (t instanceof HTMLInputElement && t.type === "password" && t.value.length > 0) {
             hadPasswordFilled = true;
+            void ensureNeverHosts();
         }
     },
     true,
@@ -241,7 +268,7 @@ document.addEventListener(
 const leaving = (): void => {
     if (hadPasswordFilled) {
         hadPasswordFilled = false;
-        void captureFromPage();
+        void captureFromPage(undefined, true);
     }
 };
 window.addEventListener("beforeunload", leaving);
@@ -356,9 +383,10 @@ document.addEventListener(
             return;
         }
         // A sign-in's own fields: a search box on a site with a password kept is none.
-        if (t.type !== "password" && !isUsernameField(t) && t !== detectPasswordForm(document)?.username) {
+        if (!isPasswordInput(t) && !isUsernameField(t)) {
             return;
         }
+        void ensureNeverHosts();
         typedIn = undefined;
         void (async () => {
             const response = await keptHere();

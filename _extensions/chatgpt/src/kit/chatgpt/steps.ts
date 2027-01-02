@@ -202,9 +202,12 @@ export const watchStep = async (baseline: Baseline, prompt: string, roundMs: num
         const box = acting.composer();
         return box !== undefined && wanted !== "" && squash(acting.composerText(box)) === wanted;
     };
-    const sent = (): boolean => {
+    const sent = (isGenerating: boolean): boolean => {
+        if (isGenerating || watching.answeredSince(baseline)) {
+            return true;
+        }
         const now = acting.counts();
-        return now.user > baseline.user || now.images > baseline.images || watching.answeredSince(baseline) || acting.generating() || !stillComposed();
+        return now.user > baseline.user || now.images > baseline.images || !stillComposed();
     };
     // Before anything shows the prompt went: a limit that blocked it, or, once the page has been still, unsent.
     const unsent = (settled: boolean, blocked = watching.alerts()): Watched | undefined =>
@@ -232,13 +235,13 @@ export const watchStep = async (baseline: Baseline, prompt: string, roundMs: num
         return judged === "text" ? watched("done") : regex(site.refusal).test(text) ? watched("failed", { failure: text }) : watched("answered");
     };
     // A verdict, or undefined to keep watching.
-    const verdict = (settled: boolean): Watched | undefined => {
-        if (!sent()) {
+    const verdict = (settled: boolean, isGenerating: boolean): Watched | undefined => {
+        if (!sent(isGenerating)) {
             return unsent(settled);
         }
         // A button of ChatGPT's own waiting on the person ends the watch, Stop or not: the kit never presses one.
         const asks = asking.confirmations(baseline);
-        return asks !== "" ? watched("asking", { asks }) : acting.generating() || !settled ? undefined : stopped();
+        return asks !== "" ? watched("asking", { asks }) : isGenerating || !settled ? undefined : stopped();
     };
     return await new Promise<Watched>((resolve) => {
         let stillSince: number | undefined;
@@ -252,8 +255,9 @@ export const watchStep = async (baseline: Baseline, prompt: string, roundMs: num
             resolve(result);
         };
         const look = (): void => {
-            stillSince = acting.generating() ? undefined : (stillSince ?? Date.now());
-            const result = verdict(settled());
+            const isGenerating = acting.generating();
+            stillSince = isGenerating ? undefined : (stillSince ?? Date.now());
+            const result = verdict(settled(), isGenerating);
             if (result !== undefined) {
                 finish(result);
                 return;
@@ -276,7 +280,7 @@ export const watchStep = async (baseline: Baseline, prompt: string, roundMs: num
             }, LOOK_GAP_MS);
         });
         observer.observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true });
-        const cap = setTimeout(() => finish(verdict(settled()) ?? watched("working")), roundMs);
+        const cap = setTimeout(() => finish(verdict(settled(), acting.generating()) ?? watched("working")), roundMs);
         look();
     });
 };

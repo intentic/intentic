@@ -36,6 +36,10 @@ export const megabytes = (bytes: number): string =>
 const tooLarge = (cap: number): string => `That file is larger than the ${cap / 1_048_576} MB one save carries, so nothing was saved.`;
 
 export const fromBase64 = (data: string): Uint8Array<ArrayBuffer> => {
+    const native = Uint8Array.fromBase64?.(data);
+    if (native !== undefined) {
+        return native;
+    }
     const binary = atob(data);
     const bytes = new Uint8Array(binary.length);
     for (let at = 0; at < binary.length; at += 1) {
@@ -45,6 +49,10 @@ export const fromBase64 = (data: string): Uint8Array<ArrayBuffer> => {
 };
 
 export const toBase64 = (bytes: Uint8Array): string => {
+    const native = bytes.toBase64?.();
+    if (native !== undefined) {
+        return native;
+    }
     let binary = "";
     for (let at = 0; at < bytes.length; at += 0x8000) {
         binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
@@ -66,35 +74,68 @@ export const stemOfUrl = (url: string): string => {
 /* WHAT THE BYTES ARE. */
 
 const ascii = (bytes: Uint8Array, from: number, to: number): string => String.fromCharCode(...bytes.subarray(from, to));
-const startsWith = (bytes: Uint8Array, signature: readonly number[]): boolean => signature.every((value, at) => bytes[at] === value);
 
 // What a file's first bytes say it is, for the formats a page hands out as media or files; undefined for anything
 // else. `text/html` is here only so a sign-in page answering in place of a picture can be told apart.
 export const sniffType = (head: Uint8Array): string | undefined => {
-    const riff = ascii(head, 0, 4) === "RIFF" ? ascii(head, 8, 12) : undefined;
-    const brand = ascii(head, 4, 8) === "ftyp" ? ascii(head, 8, 12) : undefined;
-    const signatures: readonly (readonly [boolean, string])[] = [
-        [startsWith(head, [0x89, 0x50, 0x4e, 0x47]), "image/png"],
-        [startsWith(head, [0xff, 0xd8, 0xff]), "image/jpeg"],
-        [ascii(head, 0, 4) === "GIF8", "image/gif"],
-        [riff === "WEBP", "image/webp"],
-        [riff === "WAVE", "audio/wav"],
-        [brand === "avif" || brand === "avis", "image/avif"],
-        [brand !== undefined && ["heic", "heix", "mif1", "msf1"].includes(brand), "image/heic"],
-        [brand === "qt  ", "video/quicktime"],
-        [brand === "M4A ", "audio/mp4"],
-        [brand !== undefined, "video/mp4"],
-        [startsWith(head, [0x1a, 0x45, 0xdf, 0xa3]), "video/webm"],
-        [ascii(head, 0, 4) === "OggS", "audio/ogg"],
-        [ascii(head, 0, 4) === "fLaC", "audio/flac"],
-        [ascii(head, 0, 3) === "ID3" || (head[0] === 0xff && ((head[1] ?? 0) & 0xe0) === 0xe0), "audio/mpeg"],
-        [ascii(head, 0, 5) === "%PDF-", "application/pdf"],
-        [startsWith(head, [0x50, 0x4b, 0x03, 0x04]), "application/zip"],
-        [startsWith(head, [0, 0, 1, 0]), "image/x-icon"],
-    ];
-    const known = signatures.find(([matches]) => matches)?.[1];
-    if (known !== undefined) {
-        return known;
+    const b0 = head[0];
+    const b1 = head[1];
+    const b2 = head[2];
+    const b3 = head[3];
+    if (b0 === 0x89 && b1 === 0x50 && b2 === 0x4e && b3 === 0x47) {
+        return "image/png";
+    }
+    if (b0 === 0xff && b1 === 0xd8 && b2 === 0xff) {
+        return "image/jpeg";
+    }
+    if (b0 === 0x47 && b1 === 0x49 && b2 === 0x46 && b3 === 0x38) {
+        return "image/gif";
+    }
+    if (b0 === 0x52 && b1 === 0x49 && b2 === 0x46 && b3 === 0x46) {
+        const riff = ascii(head, 8, 12);
+        if (riff === "WEBP") {
+            return "image/webp";
+        }
+        if (riff === "WAVE") {
+            return "audio/wav";
+        }
+    }
+    if (head.length >= 12 && head[4] === 0x66 && head[5] === 0x74 && head[6] === 0x79 && head[7] === 0x70) {
+        const brand = ascii(head, 8, 12);
+        if (brand === "avif" || brand === "avis") {
+            return "image/avif";
+        }
+        if (brand === "heic" || brand === "heix" || brand === "mif1" || brand === "msf1") {
+            return "image/heic";
+        }
+        if (brand === "qt  ") {
+            return "video/quicktime";
+        }
+        if (brand === "M4A ") {
+            return "audio/mp4";
+        }
+        return "video/mp4";
+    }
+    if (b0 === 0x1a && b1 === 0x45 && b2 === 0xdf && b3 === 0xa3) {
+        return "video/webm";
+    }
+    if (b0 === 0x4f && b1 === 0x67 && b2 === 0x67 && b3 === 0x53) {
+        return "audio/ogg";
+    }
+    if (b0 === 0x66 && b1 === 0x4c && b2 === 0x61 && b3 === 0x43) {
+        return "audio/flac";
+    }
+    if ((b0 === 0x49 && b1 === 0x44 && b2 === 0x33) || (b0 === 0xff && ((b1 ?? 0) & 0xe0) === 0xe0)) {
+        return "audio/mpeg";
+    }
+    if (b0 === 0x25 && b1 === 0x50 && b2 === 0x44 && b3 === 0x46 && head[4] === 0x2d) {
+        return "application/pdf";
+    }
+    if (b0 === 0x50 && b1 === 0x4b && b2 === 0x03 && b3 === 0x04) {
+        return "application/zip";
+    }
+    if (b0 === 0 && b1 === 0 && b2 === 1 && b3 === 0) {
+        return "image/x-icon";
     }
     const text = ascii(head, 0, Math.min(head.length, 512))
         .replace(/^\uFEFF/u, "")
@@ -225,6 +266,12 @@ export const cappedBody = async (response: Response, cap: number): Promise<Uint8
         }
         chunks.push(read.value);
     }
+    if (chunks.length === 1) {
+        const only = chunks[0]!;
+        if (only.buffer instanceof ArrayBuffer && only.byteOffset === 0 && only.byteLength === only.buffer.byteLength) {
+            return new Uint8Array(only.buffer);
+        }
+    }
     const data = new Uint8Array(size);
     let at = 0;
     for (const chunk of chunks) {
@@ -249,13 +296,28 @@ const fromDataUrl = async (url: string, cap: number): Promise<Fetched> => {
 
 // The file the page holds under `slot`, read out a slice at a time.
 const readOut = async (page: PageForFiles, slot: string, bytes: number): Promise<Uint8Array<ArrayBuffer>> => {
-    const data = new Uint8Array(bytes);
-    for (let offset = 0; offset < bytes; offset += page.slice) {
+    const readSlice = async (offset: number): Promise<Uint8Array<ArrayBuffer>> => {
         const slice = await page.run(readStaged, [slot, offset, page.slice]);
         if (!slice.ok) {
             throw new Refused(`The page let go of the file while it was being read (it may have navigated). Try again.`);
         }
-        data.set(fromBase64(slice.data), offset);
+        return fromBase64(slice.data);
+    };
+    if (bytes === 0) {
+        return new Uint8Array(0);
+    }
+    if (bytes <= page.slice) {
+        const only = await readSlice(0);
+        if (only.byteLength === bytes) {
+            return only;
+        }
+        const data = new Uint8Array(bytes);
+        data.set(only);
+        return data;
+    }
+    const data = new Uint8Array(bytes);
+    for (let offset = 0; offset < bytes; offset += page.slice) {
+        data.set(await readSlice(offset), offset);
     }
     return data;
 };
