@@ -34,7 +34,7 @@ const press = (): void => {
 
 <template>
     <component
-        :is="address !== undefined ? RouterLink : pressed ? `button` : row ? `span` : `div`"
+        :is="address !== undefined ? RouterLink : pressed ? `button` : `span`"
         :to="address"
         :type="pressed ? `button` : undefined"
         :aria-label="said"

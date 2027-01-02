@@ -1,5 +1,5 @@
-<!-- What a lane draws of the work done in batches (view/boardBatches.ts): what is under way, leading Active; what waits for its
-     hour, as rows of Up next, with the runs automations have booked; under the agents that stand still in Attention, the
+<!-- What a lane draws of the work done in batches (view/boardBatches.ts): what is under way, under Active's working turns and
+     above Up next; what waits for its hour, as rows of Up next, with the runs automations have booked; under the agents that stand still in Attention, the
      problems that need the reader, what waits on a person and is no chat's, and what a list's agent asks; on a panel under
      those, the problems that can wait; and on one at Finished's foot, what was done on a person's yes. -->
 <script setup lang="ts">
@@ -43,7 +43,7 @@ const { asks, owed, wait, asking, running, waiting, findings, scheduled, ahead, 
     </template>
     <WaitRows v-else-if="part === `canWait`" :rows="wait" :fit="fit" :now="now" />
     <SettledRows v-else-if="part === `settled`" :rows="settled" :fit="fit" :now="now" />
-    <div v-else-if="running.length > 0" class="flex flex-col gap-4 pb-6">
+    <div v-else-if="running.length > 0" class="flex flex-col gap-4" data-backlog-running>
         <BacklogCard v-for="backlog in running" :key="backlog.id" :backlog="backlog" :fit="fit" :now="now" @open="(id) => emit(`open`, id)" />
     </div>
 </template>

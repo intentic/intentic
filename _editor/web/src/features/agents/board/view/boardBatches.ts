@@ -14,8 +14,8 @@ import type { BoardAsk } from "../../../asks/boardAsks";
 import { canWait, type InboxRow } from "../../../inbox/inboxSources";
 import type { BesideCards } from "./laneGroups";
 
-// THE WORK THE SANDBOX DOES IN BATCHES, as the board's lanes draw it (2026-12-30): a list with a batch under way leads Active,
-// one waiting for its hour stands up next with tonight's findings, and what a list's agent asks is one card in Attention. An
+// THE WORK THE SANDBOX DOES IN BATCHES, as the board's lanes draw it (2026-12-30): a list with a batch under way stands in Active
+// below the turns working (2027-01-02), one waiting for its hour up next with tonight's findings, and what a list's agent asks is one card in Attention. An
 // owner with a long list used to meet it as one agent card a question, or not at all. The runs automations have booked stand
 // up next too (2026-12-31): the board is where all work is seen, begun or not. So is whatever waits on a person and is no chat's
 // (features/asks/boardAsks.ts), which had a page of its own until then, and every finding nobody will start on unasked

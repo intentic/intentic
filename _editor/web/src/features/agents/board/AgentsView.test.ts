@@ -11,6 +11,8 @@ import { accountsLoaded } from "../../../models/providers/providerAccounts";
 import { endpointsLoaded } from "../../../models/providers/providerCatalog";
 import { buildIdeas, buildPrompt } from "../../../models/starters/buildIdeas";
 import { NO_ATTENTION } from "../../../models/agent-status/agentStatus-lanes";
+import { rpcKey } from "../../../lib/queryKeys";
+import { queryClient } from "../../../lib/queryPersistence";
 import { fleetAgent } from "../../../testing/fleetAgent";
 import { cardPress, cardsIn, dealt, freshBoards, mountBoard, redrawn, scrolledTo, settle } from "../../../testing/mountedBoard";
 
@@ -57,6 +59,45 @@ it(`keeps the card the docked chat reads in sight however far down it is, and sc
     await openFromOutside(3);
     await openFromOutside(0);
     expect(scrolledTo).toEqual([`agent 3`, `agent 0`]);
+});
+
+
+it(`stands a running batch under Working and above Up next, folded to its counts until opened`, async () => {
+    const roster = [
+        landed(0, { status: `running`, title: `working agent` }),
+        landed(1, { status: `landed`, title: `booked agent`, next: { kind: `send`, at: Date.now() + 3_600_000 } as never }),
+    ];
+    const batch = {
+        id: `tracked`,
+        title: `Tracked changes`,
+        batch: 5,
+        order: `oldest`,
+        pace: { kind: `daily` as const, at: `08:40` },
+        counts: { waiting: 738, working: 5, done: 52, nothing: 195, ask: 0 },
+        groups: [{ name: `main`, waiting: 738 }],
+        months: [],
+        batchNow: [{ id: `b1`, title: `Fix shell on Windows`, state: `working` as const, at: 1, tries: 0 }],
+    };
+    setAgents(roster, 100);
+    queryClient.setQueryData(rpcKey(`backlogs.list`), { backlogs: [batch] });
+    const board = await mountBoard();
+    const backlogBox = await waitFor(() => {
+        const box = board.querySelector(`[data-backlog-running]`);
+        expect(box).not.toBeNull();
+        return box!;
+    });
+    const workingUnit = cardPress(board, `working agent`).closest(`[data-fold-unit]`)!;
+    const upNext = [...board.querySelectorAll(`[data-lane-panel]`)].find((el) => el.textContent?.includes(t(`agents.activeGroups.next`)));
+    expect(upNext?.textContent).toContain(t(`agents.activeGroups.next`));
+    expect(backlogBox.textContent).toContain(`52 done`);
+    expect(backlogBox.textContent).not.toContain(`Fix shell on Windows`);
+    // Document order: working turn, then the running batch, then Up next.
+    expect(workingUnit.compareDocumentPosition(backlogBox) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(backlogBox.compareDocumentPosition(upNext!) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    // One press on its head opens the batch's items in place.
+    (backlogBox.querySelector(`button[aria-expanded]`) as HTMLElement).click();
+    await settle();
+    expect(backlogBox.textContent).toContain(`Fix shell on Windows`);
 });
 
 it(`adds a column when the modifier says so, and collapses the split to the one card clicked without it`, async () => {

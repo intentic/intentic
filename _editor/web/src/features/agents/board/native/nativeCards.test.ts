@@ -37,7 +37,7 @@ it(`holds an automation's wake over the lane, its yes last, and carries each ans
 
 it(`draws a list under way by its batch, and one that waits by what it takes next, telling how many it left out`, () => {
     const under = backlogCard(list(), { words: `2 of 5`, underWay: true, next: [] }, page);
-    expect(under).toMatchObject({ lane: `active`, at: `over`, end: `2 of 5`, mark: { spin: true } });
+    expect(under).toMatchObject({ lane: `active`, at: `under`, end: `2 of 5`, mark: { spin: true }, rest: 0 });
     expect(under.rows?.map(({ title }) => title)).toEqual([`Item a`, `Item b`]);
 
     const next = Array.from({ length: ROWS_TOLD + 5 }, (_, at) => item(`n${at}`));

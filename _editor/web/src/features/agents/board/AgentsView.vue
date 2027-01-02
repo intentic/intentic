@@ -333,6 +333,8 @@ const rowFit = computed(() => fit.value === `full` || fit.value === `compact`);
 // lane, a row each: as panes of their own they were some twenty equal boxes, and none of them led (2026-12-27, the owner). Not
 // where a lane spans the board, whose cards stand two abreast, nor on a mini or tile board, whose cards are slimmer than rows.
 const onSheet = (lane: FleetLane): boolean => lane !== `attention` && rowFit.value && !spans(lane);
+// A batch under way leads Active's groups only when no turn is working (AgentsView's template draws it under Working otherwise).
+const hasWorkingGroup = computed(() => opening.groupsFor(`active`).some(({ key }) => key === `working`));
 // What a card says it runs on: nothing for a private one, nor for an automation's.
 const setupOf = (agent: FleetAgent): CardSetup | undefined =>
     isSealed(agent) || stackTitleOf(agent, jobLabel) !== undefined ? undefined : cardSetup(agent, sessionMark(agent, user.value?.email, presenceOthers.value));
@@ -615,7 +617,6 @@ onMounted(() => markHinted(`board`, `visited`));
                             @reject="releaseWake(entry.id, `reject`)"
                         />
                     </div>
-                    <LaneBatches v-if="lane.key === 'active'" part="running" :batches="batches" :fit="fit" @open="openBatches" />
                     <LaunchCards v-if="lane.key === 'active'" :launching="launching" :dense="narrow" :fit="fit" />
                     <!-- Runs sit above their lane's agent cards, since a run is a container of several of them and a container belongs above its contents, not among them. -->
                     <div v-if="runsFor(lane.key).length > 0" class="flex flex-col gap-4" :class="onSheet(lane.key) ? 'pb-6' : 'pb-4'">
@@ -670,75 +671,82 @@ onMounted(() => markHinted(`board`, `visited`));
                         v-else-if="!bareLane(lane.key)"
                         class="relative flex flex-col gap-6 pb-2.5"
                     >
-                        <LaneGroupBlock v-for="group in opening.groupsFor(lane.key)" :key="group.key" :group="group" :rows="rowFit" :spans="spans(lane.key)" :sheet="onSheet(lane.key)" :fill="fills[lane.key]">
-                            <template #beside><LaneBatches :part="group.key === `wait` ? `canWait` : group.key === `settled` ? `settled` : lane.key === `attention` ? `asking` : `waiting`" :batches="batches" :fit="fit" :spans="spans(lane.key)" v-bind="marked" @open="openBatches" /></template>
-                            <LaneCards
-                                v-slot="{ card, card: { agent } }"
-                                :cards="(group.headed ? group.shown : fills[lane.key].drawn(group.shown)).map(cardIn(lane.key, group))"
-                                :appear="opening.opened.value && !fills[lane.key].filling.value"
-                                :comings="comings"
-                            >
-                                <!-- A card and the children riding under it (ChildRows), one unit to the lane: they arrive, leave, space and slide as one (laneMotion). -->
-                                <div class="flex flex-col" :class="card.sheet ? `sheet-row` : ``" data-fold-unit>
-                                    <!-- Swiped aside on a touch screen, the card files itself (cardSwipe.ts); its ⋯ keeps the same press. -->
-                                    <SwipeRow
-                                        :action="card.swipe && cardSwipeAction(card.swipe)"
-                                        :disabled="card.pending !== undefined"
-                                        :class="card.row ? `rounded-lg` : `rounded-2xl`"
-                                        @commit="swipeCard(agent)"
-                                    >
-                                        <AgentCard
-                                            :ref="(el) => setCardEl(agent.id, el)"
+                        <template v-for="group in opening.groupsFor(lane.key)" :key="group.key">
+                            <LaneGroupBlock :group="group" :rows="rowFit" :spans="spans(lane.key)" :sheet="onSheet(lane.key)" :fill="fills[lane.key]">
+                                <template #beside><LaneBatches :part="group.key === `wait` ? `canWait` : group.key === `settled` ? `settled` : lane.key === `attention` ? `asking` : `waiting`" :batches="batches" :fit="fit" :spans="spans(lane.key)" v-bind="marked" @open="openBatches" /></template>
+                                <LaneCards
+                                    v-slot="{ card, card: { agent } }"
+                                    :cards="(group.headed ? group.shown : fills[lane.key].drawn(group.shown)).map(cardIn(lane.key, group))"
+                                    :appear="opening.opened.value && !fills[lane.key].filling.value"
+                                    :comings="comings"
+                                >
+                                    <!-- A card and the children riding under it (ChildRows), one unit to the lane: they arrive, leave, space and slide as one (laneMotion). -->
+                                    <div class="flex flex-col" :class="card.sheet ? `sheet-row` : ``" data-fold-unit>
+                                        <!-- Swiped aside on a touch screen, the card files itself (cardSwipe.ts); its ⋯ keeps the same press. -->
+                                        <SwipeRow
+                                            :action="card.swipe && cardSwipeAction(card.swipe)"
+                                            :disabled="card.pending !== undefined"
+                                            :class="card.row ? `rounded-lg` : `rounded-2xl`"
+                                            @commit="swipeCard(agent)"
+                                        >
+                                            <AgentCard
+                                                :ref="(el) => setCardEl(agent.id, el)"
+                                                :agent="agent"
+                                                :dense="card.dense"
+                                                :fit="card.fit"
+                                                :row="card.row"
+                                                :sheet="card.sheet"
+                                                :repeats="card.repeats"
+                                                :model="card.model"
+                                                :dragging="card.dragging"
+                                                :pending="card.pending"
+                                                :selected="card.ringed"
+                                                :opening="card.opening"
+                                                :still="card.still"
+                                                :found="card.found"
+                                                :match="card.snippet"
+                                                :id-match="card.idMatch"
+                                                :query="card.query"
+                                                :match-case="card.matchCase"
+                                                :family="card.family"
+                                                :placed="card.lane"
+                                                :call="card.call"
+                                                @open="(event) => focusAgent(agent, event)"
+                                                @review="drillIn(agent)"
+                                                @changes="reviewAgent(agent)"
+                                                @enter="enterAgent(agent)"
+                                                @resolve="resolveNow(agent.id, agent.sandboxId)"
+                                                @keep-deleted="(owner, main) => keepDeletedNow(agent.id, owner, main)"
+                                                @restore-deleted="(owner) => restoreDeletedNow(agent.id, owner, agent.sandboxId)"
+                                                @land="pressLand(agent, `land`, mobile)"
+                                                @reland="pressLand(agent, `reland`, mobile)"
+                                                @unwatch="unwatchNow(agent.id, agent.sandboxId)"
+                                                @stop-job="(jobId) => agents.stopJob(agent.id, jobId)"
+                                                @archive="familyArchive.request(agent)"
+                                                @restore="restore(familyIds(agent))"
+                                                @close="closeAgent(agent)"
+                                                @grab="(event, box) => grabCard(event, agent, box)"
+                                                menus
+                                                @menu="(event, presses) => openCardMenu(agent, event, presses)"
+                                            />
+                                        </SwipeRow>
+                                        <ChildRows
+                                            v-if="card.tray"
                                             :agent="agent"
-                                            :dense="card.dense"
-                                            :fit="card.fit"
-                                            :row="card.row"
-                                            :sheet="card.sheet"
-                                            :repeats="card.repeats"
-                                            :model="card.model"
-                                            :dragging="card.dragging"
-                                            :pending="card.pending"
-                                            :selected="card.ringed"
-                                            :opening="card.opening"
-                                            :still="card.still"
-                                            :found="card.found"
-                                            :match="card.snippet"
-                                            :id-match="card.idMatch"
-                                            :query="card.query"
-                                            :match-case="card.matchCase"
-                                            :family="card.family"
-                                            :placed="card.lane"
-                                            :call="card.call"
-                                            @open="(event) => focusAgent(agent, event)"
-                                            @review="drillIn(agent)"
-                                            @changes="reviewAgent(agent)"
-                                            @enter="enterAgent(agent)"
-                                            @resolve="resolveNow(agent.id, agent.sandboxId)"
-                                            @keep-deleted="(owner, main) => keepDeletedNow(agent.id, owner, main)"
-                                            @restore-deleted="(owner) => restoreDeletedNow(agent.id, owner, agent.sandboxId)"
-                                            @land="pressLand(agent, `land`, mobile)"
-                                            @reland="pressLand(agent, `reland`, mobile)"
-                                            @unwatch="unwatchNow(agent.id, agent.sandboxId)"
-                                            @stop-job="(jobId) => agents.stopJob(agent.id, jobId)"
-                                            @archive="familyArchive.request(agent)"
-                                            @restore="restore(familyIds(agent))"
-                                            @close="closeAgent(agent)"
-                                            @grab="(event, box) => grabCard(event, agent, box)"
-                                            menus
-                                            @menu="(event, presses) => openCardMenu(agent, event, presses)"
+                                            :focused="card.ringed"
+                                            :raised="card.trayRaised"
+                                            :compact="card.trayCompact"
+                                            :class="card.dragging ? `opacity-40` : ``"
                                         />
-                                    </SwipeRow>
-                                    <ChildRows
-                                        v-if="card.tray"
-                                        :agent="agent"
-                                        :focused="card.ringed"
-                                        :raised="card.trayRaised"
-                                        :compact="card.trayCompact"
-                                        :class="card.dragging ? `opacity-40` : ``"
-                                    />
-                                </div>
-                            </LaneCards>
-                        </LaneGroupBlock>
+                                    </div>
+                                </LaneCards>
+                                </LaneGroupBlock>
+                            <!-- A batch under way stands below Working and above Up next, folded to its bar and counts: work
+                                 going by itself never pushes the turns in flight down the lane (laneGroups.ts). -->
+                            <LaneBatches v-if="lane.key === 'active' && group.key === 'working'" part="running" :batches="batches" :fit="fit" @open="openBatches" />
+                        </template>
+                        <!-- Active with no turn working (only Up next, or nothing in its cards at all): a batch under way still leads what waits. -->
+                        <LaneBatches v-if="lane.key === 'active' && !hasWorkingGroup" part="running" :batches="batches" :fit="fit" @open="openBatches" />
                     </div>
                     <!-- The lane's fold lives in its header (FinishedLaneActions); a tile board's header has no room for it, so
                          there alone it stays a row under the cards: the count, one press away. Hidden while filtering. -->

@@ -82,6 +82,7 @@ const press = async (host: HTMLElement, name: string): Promise<void> => {
 };
 
 beforeEach(() => {
+    localStorage.clear();
     activeSandboxId.value = `shop`;
     mayPress = true;
     jest.clearAllMocks();
@@ -130,17 +131,34 @@ it(`names the runs automations have booked, the first few until it is opened`, a
 it(`says a refused pace on the card`, async () => {
     rpc.pace.mockRejectedValueOnce(new Error(`The computer is asleep.`));
     const host = mount(BacklogCard, { backlog: list(), now: NOW });
+    expect(host.textContent).not.toContain(`Keep going`);
+    await press(host, `Videos`);
     await press(host, `Keep going`);
     await waitFor(() => expect(host.querySelector(`[role="alert"]`)?.textContent).toContain(`The computer is asleep.`));
 });
 
-it(`names how far the batch is and opens the chat it runs in`, async () => {
+it(`folds a running batch to its counts until opened, keeps that fold, and opens its chat from inside`, async () => {
     const opened = jest.fn();
-    const batchNow = [{ id: `x`, title: `X`, state: `done` as const }, { id: `y`, title: `Y`, state: `working` as const }];
-    const host = mount(BacklogCard, { backlog: list({ batchNow, conversationId: `c1`, pace: { kind: `going` } }), now: NOW, onOpen: opened });
+    const batchNow = [{ id: `x`, title: `Fix login crash`, state: `done` as const }, { id: `y`, title: `Add export button`, state: `working` as const }];
+    const backlog = list({ batchNow, conversationId: `c1`, pace: { kind: `going` } });
+    const host = mount(BacklogCard, { backlog, now: NOW, onOpen: opened });
     expect(host.textContent).toContain(`1 of 2`);
+    expect(host.textContent).toContain(`3 done`);
+    expect(host.textContent).not.toContain(`Fix login crash`);
+    expect(host.textContent).not.toContain(`Keep going`);
     await press(host, `Videos`);
+    expect(opened.mock.calls).toEqual([]);
+    expect(host.textContent).toContain(`Fix login crash`);
+    expect(host.textContent).toContain(`Keep going`);
+    await press(host, `Open its chat`);
     expect(opened).toHaveBeenCalledWith(`c1`);
+
+    // A second card for the same list finds it left open, and shutting it is remembered too.
+    const again = mount(BacklogCard, { backlog, now: NOW });
+    expect(again.textContent).toContain(`Fix login crash`);
+    await press(again, `Videos`);
+    const third = mount(BacklogCard, { backlog, now: NOW });
+    expect(third.textContent).not.toContain(`Fix login crash`);
 });
 
 it(`leads to the chat by its address where the card stands on a page of its own`, async () => {

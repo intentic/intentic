@@ -114,7 +114,7 @@ const ITEM_MARKS: Partial<Record<BacklogItem[`state`], NativeMark>> = {
 };
 const draftRow = ({ id, title, from }: UpcomingDraft, end?: string): LiveCardRow => ({ id, title, ...said(`says`, from), ...said(`end`, end) });
 
-/** A list worked through in batches: under way over Active's agents, waiting for its hour in Up next. */
+/** A list worked through in batches: under way under Active's agents and above Up next with its lines shut behind one press (rest 0), waiting for its hour in Up next. */
 export const backlogCard = (backlog: BacklogSummary, { words, underWay, next }: { readonly words: string; readonly underWay: boolean; readonly next: readonly BacklogItem[] }, page: CardPage): LiveCard => {
     const { counts } = backlog;
     const left = leftOf(backlog);
@@ -122,7 +122,7 @@ export const backlogCard = (backlog: BacklogSummary, { words, underWay, next }: 
     return {
         id,
         lane: `active`,
-        at: underWay ? `over` : `next`,
+        at: underWay ? `under` : `next`,
         mark: underWay ? SPINS : mark(`list-check`),
         title: backlog.title,
         end: words,
@@ -134,6 +134,7 @@ export const backlogCard = (backlog: BacklogSummary, { words, underWay, next }: 
                       left + counts.working > 0 ? t(`agents.batches.left`, { count: left + counts.working }) : undefined,
                   ]),
                   rows: backlog.batchNow.map((item) => ({ ...draftRow(itemDraft(item)), mark: ITEM_MARKS[item.state] ?? {} })),
+                  rest: 0,
               }
             : listed(next.map((item) => draftRow(itemDraft(item))), left)),
         ...said(`note`, backlog.trouble),

@@ -31,7 +31,7 @@ export const standingOf = ({ batchNow, pace, counts, nextAt }: BacklogSummary, n
     return pace.kind === `off` || counts.waiting > 0 ? { kind: `off` } : { kind: `caughtUp` };
 };
 
-/** Whether it is work under way, which leads the Active lane; anything else it does by itself is up next. */
+/** Whether it is work under way, drawn in Active below its working turns; anything else it does by itself is up next. */
 export const underWay = (standing: BacklogStanding): boolean => standing.kind === `running` || standing.kind === `soon`;
 
 /** Whether the board draws it at all: a list switched off with nothing in line has nothing to say, and none to press. */
