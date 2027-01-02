@@ -263,12 +263,12 @@ test(`writes models and default before marking a catalog loaded`, async () => {
     });
     const observed: Array<{ ids: string[]; fallback: string; answered: boolean }> = [];
     const stop = watch(
-        () => providerModelsState.value.kimi,
+        () => providerModelsState.value[`kimi`],
         (state) => {
             if (state === `loaded`) {
                 observed.push({
-                    ids: (chatModels.value.kimi ?? []).map((entry) => entry.value),
-                    fallback: providerDefaultModel.value.kimi ?? ``,
+                    ids: (chatModels.value[`kimi`] ?? []).map((entry) => entry.value),
+                    fallback: providerDefaultModel.value[`kimi`] ?? ``,
                     answered: answeredCatalogs.value.has(`kimi`),
                 });
             }
